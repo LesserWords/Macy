@@ -574,13 +574,27 @@ DEFAULT_PER_ARTICLE_MONTHLY_USD = Decimal("6.00")
 DEFAULT_FIXED_RESEARCH_MONTHLY_USD = Decimal("10.00")
 
 
+_DEPTH_RESEARCH_MULTIPLIERS: dict[str, Decimal] = {
+    "shallow": Decimal("0.60"),
+    "standard": Decimal("1.00"),
+    "deep": Decimal("1.80"),
+}
+_DEPTH_PER_ARTICLE_DELTA_USD: dict[str, Decimal] = {
+    "shallow": Decimal("-0.50"),
+    "standard": Decimal("0.00"),
+    "deep": Decimal("1.50"),
+}
+
+
 def estimate_monthly_cost(
     articles_per_week: int,
     *,
     per_article_monthly_usd: Decimal = DEFAULT_PER_ARTICLE_MONTHLY_USD,
     fixed_research_monthly_usd: Decimal = DEFAULT_FIXED_RESEARCH_MONTHLY_USD,
+    candidate_themes_count: int = 10,
+    research_depth: str = "standard",
 ) -> Decimal:
-    """Estimate monthly cost in USD: volume * per_article_estimate + fixed_research (F02 AC6)."""
+    """Estimate monthly cost in USD across weekly volume, theme pool (5-30), and depth."""
     if (
         isinstance(articles_per_week, bool)
         or not isinstance(articles_per_week, int)
@@ -588,8 +602,28 @@ def estimate_monthly_cost(
     ):
         msg = "articles_per_week must be an integer between 1 and 20"
         raise ValueError(msg)
-    total = Decimal(articles_per_week) * per_article_monthly_usd + fixed_research_monthly_usd
-    return total.quantize(Decimal("0.01"))
+    if (
+        isinstance(candidate_themes_count, bool)
+        or not isinstance(candidate_themes_count, int)
+        or not (5 <= candidate_themes_count <= 30)
+    ):
+        msg = "candidate_themes_count must be an integer between 5 and 30"
+        raise ValueError(msg)
+    norm_depth = str(research_depth).strip().lower()
+    if norm_depth not in _DEPTH_RESEARCH_MULTIPLIERS:
+        msg = f"Invalid research_depth '{research_depth}': expected shallow, standard, or deep"
+        raise ValueError(msg)
+
+    effective_per_article = max(
+        Decimal("1.00"),
+        per_article_monthly_usd + _DEPTH_PER_ARTICLE_DELTA_USD[norm_depth],
+    )
+    pool_factor = Decimal(candidate_themes_count) / Decimal(10)
+    research_component = (
+        fixed_research_monthly_usd * pool_factor * _DEPTH_RESEARCH_MULTIPLIERS[norm_depth]
+    )
+    total = Decimal(articles_per_week) * effective_per_article + research_component
+    return max(Decimal("0.01"), total.quantize(Decimal("0.01")))
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:
@@ -2277,6 +2311,28 @@ def resolve_campaign(
         return _resolve(managed_conn)
 
 
+def _validate_run_overrides(
+    *,
+    candidate_themes_count: int | None,
+    research_depth: str | None,
+) -> dict[str, Any]:
+    snapshot: dict[str, Any] = {}
+    if candidate_themes_count is not None:
+        if (
+            isinstance(candidate_themes_count, bool)
+            or not isinstance(candidate_themes_count, int)
+            or not (5 <= candidate_themes_count <= 30)
+        ):
+            msg = "candidate_themes_count must be an integer between 5 and 30"
+            raise ValueError(msg)
+        snapshot["candidate_themes_count"] = candidate_themes_count
+    if research_depth is not None:
+        from engine.contracts import resolve_research_profile
+
+        snapshot["research_depth"] = resolve_research_profile(research_depth).depth
+    return snapshot
+
+
 def run_week(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -2285,9 +2341,16 @@ def run_week(  # noqa: PLR0913
     user_id: uuid.UUID | None = None,
     offline: bool = False,
     window_days: int = 7,
+    candidate_themes_count: int | None = None,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Trigger and execute a weekly run for a campaign (F18 AC1-AC2)."""
     from engine import pipeline, scheduler
+
+    override_snapshot = _validate_run_overrides(
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+    )
 
     def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
         ws = resolve_workspace(c, workspace_identifier=workspace_identifier)
@@ -2308,6 +2371,16 @@ def run_week(  # noqa: PLR0913
             window_days=window_days,
             created_by=actor_id,
         )
+        if override_snapshot:
+            events.emit(
+                c,
+                workspace_id=ws_id,
+                event_type="run.config_snapshot",
+                entity_type="run",
+                entity_id=run_id,
+                payload=override_snapshot,
+                actor_user_id=actor_id,
+            )
 
         adapters: dict[str, Any] = {}
         if offline:
@@ -2645,6 +2718,38 @@ def _build_report_items_for_run(
     return items, rec_count
 
 
+def _resolve_report_run_meta(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    camp_row: dict[str, Any] | None,
+) -> dict[str, Any]:
+    camp_cfg = dict(camp_row.get("config") or {}) if camp_row else {}
+    snap = db.get_latest_run_event_payload(
+        conn, workspace_id=workspace_id, run_id=run_id, event_type="run.config_snapshot"
+    )
+    if snap:
+        camp_cfg.update(snap)
+    try:
+        validated = CampaignConfig.model_validate(camp_cfg)
+    except Exception:
+        validated = CampaignConfig()
+
+    summary = db.get_latest_run_event_payload(
+        conn, workspace_id=workspace_id, run_id=run_id, event_type="run.discovery_summary"
+    )
+    return {
+        "target_themes_count": int(
+            (summary or {}).get("target_themes_count", validated.candidate_themes_count)
+        ),
+        "research_depth": str((summary or {}).get("research_depth", validated.research_depth)),
+        "effective_window_days": (summary or {}).get("effective_window_days"),
+        "auto_widened": bool((summary or {}).get("auto_widened", False)),
+        "partial_shortlist": bool((summary or {}).get("partial_shortlist", False)),
+    }
+
+
 def _execute_report(
     conn: psycopg.Connection[Any],
     *,
@@ -2663,9 +2768,13 @@ def _execute_report(
     )
     camp_name = camp_row.get("name", "Campaign") if camp_row else "Campaign"
     articles_per_week = int(camp_row.get("articles_per_week", 1)) if camp_row else 1
+    run_meta = _resolve_report_run_meta(
+        conn, workspace_id=workspace_id, run_id=run_id, camp_row=camp_row
+    )
+    target_limit = max(5, min(30, run_meta["target_themes_count"]))
 
     raw_items = db.get_opportunity_report_items(
-        conn, workspace_id=workspace_id, run_id=run_id, limit=10
+        conn, workspace_id=workspace_id, run_id=run_id, limit=target_limit
     )
     items, rec_count = _build_report_items_for_run(
         conn,
@@ -2692,6 +2801,11 @@ def _execute_report(
         "articles_per_week": articles_per_week,
         "recommended_count": rec_count,
         "total_count": len(items),
+        "target_themes_count": target_limit,
+        "research_depth": run_meta["research_depth"],
+        "effective_window_days": run_meta["effective_window_days"],
+        "auto_widened": run_meta["auto_widened"],
+        "partial_shortlist": run_meta["partial_shortlist"],
         "items": items,
     }
 
@@ -2882,6 +2996,7 @@ def decide_topic(  # noqa: PLR0913
     note: str | None = None,
     auto_brief: bool = False,
     offline: bool = False,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Approve or reject a scored opportunity and optionally generate its brief (F10, F12)."""
 
@@ -2902,6 +3017,7 @@ def decide_topic(  # noqa: PLR0913
                     "opportunity_id": opportunity_id,
                     "user_id": user_id,
                     "offline": offline,
+                    "research_depth": research_depth,
                 },
             )
         return updated
@@ -2910,6 +3026,80 @@ def decide_topic(  # noqa: PLR0913
         return _run(conn)
     with db.get_connection() as managed_conn:
         return _run(managed_conn)
+
+
+def _execute_bulk_reject_topics(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    user_id: uuid.UUID,
+    opportunity_ids: list[uuid.UUID] | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    run_row = db.get_run(conn, workspace_id=workspace_id, run_id=run_id)
+    if not run_row:
+        msg = f"Run {run_id} not found"
+        raise ValueError(msg)
+    _validate_topic_approver(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        campaign_id=uuid.UUID(str(run_row["campaign_id"])),
+    )
+    allowed_set = {str(oid) for oid in opportunity_ids} if opportunity_ids is not None else None
+    opps = db.list_opportunities(conn, workspace_id=workspace_id, run_id=run_id)
+    rejected_ids: list[uuid.UUID] = []
+    for opp in opps:
+        if opp.get("status") != "scored":
+            continue
+        opp_id = uuid.UUID(str(opp["id"]))
+        if allowed_set is not None and str(opp_id) not in allowed_set:
+            continue
+        _execute_decide_topic(
+            conn,
+            workspace_id=workspace_id,
+            opportunity_id=opp_id,
+            decision="rejected",
+            user_id=user_id,
+            note=note,
+        )
+        rejected_ids.append(opp_id)
+    return {
+        "run_id": run_id,
+        "rejected_count": len(rejected_ids),
+        "rejected_ids": rejected_ids,
+    }
+
+
+def bulk_reject_topics(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    user_id: uuid.UUID,
+    opportunity_ids: list[uuid.UUID] | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    """Reject multiple remaining scored opportunities in a run atomically (ADR-035)."""
+    if conn is not None:
+        return _execute_bulk_reject_topics(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            user_id=user_id,
+            opportunity_ids=opportunity_ids,
+            note=note,
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_bulk_reject_topics(
+            managed_conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            user_id=user_id,
+            opportunity_ids=opportunity_ids,
+            note=note,
+        )
 
 
 def _execute_generate_brief(
@@ -2936,6 +3126,7 @@ def _execute_generate_brief(
         extractor_adapter=params.get("extractor_adapter"),
         format_slug=str(params.get("format_slug") or "blog"),
         funnel_stage=params.get("funnel_stage"),
+        research_depth=params.get("research_depth"),
     )
 
 
@@ -2952,6 +3143,7 @@ def generate_brief(  # noqa: PLR0913
     extractor_adapter: ExtractorPort | None = None,
     format_slug: str = "blog",
     funnel_stage: str | None = None,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Generate a grounded, brand-pinned editorial brief for an approved topic (F12 AC1-AC3)."""
     params = {
@@ -2965,6 +3157,7 @@ def generate_brief(  # noqa: PLR0913
         "extractor_adapter": extractor_adapter,
         "format_slug": format_slug,
         "funnel_stage": funnel_stage,
+        "research_depth": research_depth,
     }
     if conn is not None:
         return _execute_generate_brief(conn, params)
@@ -4696,13 +4889,32 @@ def _resolve_approval_run(
     )
 
 
+def _resolve_approval_limit(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_row: dict[str, Any],
+    camp_row: dict[str, Any] | None,
+    requested_limit: int | None,
+) -> int:
+    if requested_limit is not None:
+        return min(max(1, requested_limit), 30)
+    run_meta = _resolve_report_run_meta(
+        conn,
+        workspace_id=workspace_id,
+        run_id=uuid.UUID(str(run_row["id"])),
+        camp_row=camp_row,
+    )
+    return min(max(5, int(run_meta["target_themes_count"])), 30)
+
+
 def _execute_list_topics_for_approval(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     run_id: uuid.UUID | None,
-    limit: int,
+    limit: int | None,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
     run_row = _resolve_approval_run(conn, workspace_id=workspace_id, run_id=run_id)
@@ -4715,10 +4927,13 @@ def _execute_list_topics_for_approval(
         db.get_campaign(conn, workspace_id=workspace_id, campaign_id=camp_id) if camp_id else None
     )
     articles_per_week = int(camp_row.get("articles_per_week", 1)) if camp_row else 1
-    raw_items = db.get_opportunity_report_items(
-        conn, workspace_id=workspace_id, run_id=target_run_id, limit=max(limit, 100)
+    eff_limit = _resolve_approval_limit(
+        conn, workspace_id=workspace_id, run_row=run_row, camp_row=camp_row, requested_limit=limit
     )
-    scored_raw = [it for it in raw_items if it.get("status") == "scored"][:limit]
+    raw_items = db.get_opportunity_report_items(
+        conn, workspace_id=workspace_id, run_id=target_run_id, limit=max(eff_limit, 100)
+    )
+    scored_raw = [it for it in raw_items if it.get("status") == "scored"][:eff_limit]
     items, _ = _build_report_items_for_run(
         conn,
         workspace_id=workspace_id,
@@ -4737,7 +4952,7 @@ def list_topics_for_approval(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     run_id: uuid.UUID | None = None,
-    limit: int = 50,
+    limit: int | None = None,
 ) -> list[dict[str, Any]]:
     """List Gate 1 opportunities strictly in status 'scored' for a workspace (M5-04)."""
     if conn is not None:
@@ -4855,6 +5070,10 @@ def _execute_run_mcp_research(
         raise ValueError(msg)
 
     camp_id = uuid.UUID(str(campaign["id"]))
+    override_snapshot = _validate_run_overrides(
+        candidate_themes_count=params.get("max_themes"),
+        research_depth=params.get("research_depth"),
+    )
     run_row = _resolve_mcp_research_run(
         conn,
         workspace_id=workspace_id,
@@ -4864,6 +5083,16 @@ def _execute_run_mcp_research(
         window_days=int(params.get("window_days", 7)),
     )
     target_run_id = uuid.UUID(str(run_row["id"]))
+    if override_snapshot:
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="run.config_snapshot",
+            entity_type="run",
+            entity_id=target_run_id,
+            payload=override_snapshot,
+            actor_user_id=user_id,
+        )
     budget.check_run_budget(
         conn,
         workspace_id=workspace_id,
@@ -4920,10 +5149,15 @@ def _execute_run_mcp_research(
     documents = _format_mcp_research_documents(
         conn, workspace_id=workspace_id, run_id=target_run_id
     )
+    run_meta = _resolve_report_run_meta(
+        conn, workspace_id=workspace_id, run_id=target_run_id, camp_row=campaign
+    )
     return {
         "workspace_id": workspace_id,
         "run_id": target_run_id,
         "query": clean_query or None,
+        "target_themes_count": run_meta["target_themes_count"],
+        "research_depth": run_meta["research_depth"],
         "document_count": len(documents),
         "documents": documents,
     }
@@ -4938,6 +5172,8 @@ def run_mcp_research(  # noqa: PLR0913
     run_id: uuid.UUID | None = None,
     window_days: int = 7,
     offline: bool | None = None,
+    max_themes: int | None = None,
+    research_depth: str | None = None,
     feed_adapter: FeedSourcePort | None = None,
     news_search_adapter: NewsSearchPort | None = None,
     extractor_adapter: ExtractorPort | None = None,
@@ -4951,6 +5187,8 @@ def run_mcp_research(  # noqa: PLR0913
         "run_id": run_id,
         "window_days": window_days,
         "offline": offline,
+        "max_themes": max_themes,
+        "research_depth": research_depth,
         "feed_adapter": feed_adapter,
         "news_search_adapter": news_search_adapter,
         "extractor_adapter": extractor_adapter,
@@ -5395,6 +5633,7 @@ def _execute_get_or_create_mcp_brief(
                 "extractor_adapter": params.get("extractor_adapter"),
                 "format_slug": str(params.get("format_slug") or "blog"),
                 "funnel_stage": params.get("funnel_stage"),
+                "research_depth": params.get("research_depth"),
             },
         )
         created = True
@@ -5409,11 +5648,19 @@ def _execute_get_or_create_mcp_brief(
         or opp_ctx.get("funnel_stage")
         or "mofu"
     )
+    eff_depth = str(
+        brief_row.get("research_depth")
+        or params.get("research_depth")
+        or (opp_ctx.get("campaign_config") or {}).get("research_depth")
+        or "standard"
+    )
     return {
         **brief_row,
         "run_id": run_id,
         "created": created,
         "funnel_stage": eff_funnel,
+        "research_depth": eff_depth,
+        "hydration_fallback": bool(brief_row.get("hydration_fallback", False)),
         "primary_keyword": payload.get("primary_keyword"),
         "outline": payload.get("outline"),
         "cited_documents": _resolve_brief_cited_documents(
@@ -5433,6 +5680,7 @@ def get_or_create_mcp_brief(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     format_slug: str = "blog",
     funnel_stage: str | None = None,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Return latest brief or generate a budget-preflighted editorial brief via MCP (M5-05)."""
     params: dict[str, Any] = {
@@ -5444,6 +5692,7 @@ def get_or_create_mcp_brief(  # noqa: PLR0913
         "llm_adapter": llm_adapter,
         "format_slug": format_slug,
         "funnel_stage": funnel_stage,
+        "research_depth": research_depth,
     }
     if conn is not None:
         return _execute_get_or_create_mcp_brief(conn, params)

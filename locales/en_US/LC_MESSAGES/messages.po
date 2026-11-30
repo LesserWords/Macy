@@ -1085,5 +1085,57 @@ msgstr "Adapt Draft to Selected Workspace"
 msgid "Draft adapted cleanly and staged at Gate 2 in the target workspace."
 msgstr "Draft adapted cleanly and staged at Gate 2 in the target workspace."
 
+msgid "Shallow (fast headline/snippet screening)"
+msgstr "Shallow (fast headline/snippet screening)"
+
+msgid "Standard (full article extract)"
+msgstr "Standard (full article extract)"
+
+msgid "Deep (full extract + pre-score SEO)"
+msgstr "Deep (full extract + pre-score SEO)"
+
+msgid "Candidate Themes per Run"
+msgstr "Candidate Themes per Run"
+
+msgid "Default Research Depth"
+msgstr "Default Research Depth"
+
+msgid "Auto-widen lookback window (7d to 14d to 30d)"
+msgstr "Auto-widen lookback window (7d to 14d to 30d)"
+
+msgid ""
+"High discovery spend: 20+ themes with Deep research increases discovery API cost. "
+"Consider Shallow discovery with per-theme Deep briefs."
+msgstr ""
+"High discovery spend: 20+ themes with Deep research increases discovery API cost. "
+"Consider Shallow discovery with per-theme Deep briefs."
+
+msgid "Brief Research Depth"
+msgstr "Brief Research Depth"
+
+msgid "Rejected {count} remaining topics."
+msgstr "Rejected {count} remaining topics."
+
+msgid "Auto-widened lookback window to {days}d to gather grounded themes."
+msgstr "Auto-widened lookback window to {days}d to gather grounded themes."
+
+msgid "Partial shortlist: run budget cap was reached mid-scoring."
+msgstr "Partial shortlist: run budget cap was reached mid-scoring."
+
+msgid "Filter Themes"
+msgstr "Filter Themes"
+
+msgid "Hide already covered"
+msgstr "Hide already covered"
+
+msgid "Bulk Reject Remaining"
+msgstr "Bulk Reject Remaining"
+
+msgid "Found / Target Themes"
+msgstr "Found / Target Themes"
+
+msgid "Research Depth"
+msgstr "Research Depth"
+
 #~ msgid "Add New Source"
 #~ msgstr "Add New Source"

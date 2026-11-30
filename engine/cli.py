@@ -264,6 +264,18 @@ def _handle_verify_sources(args: argparse.Namespace) -> int:
         return 1
 
 
+def _parse_theme_pool_count(raw: str) -> int:
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        msg = f"Expected integer between 5 and 30, got '{raw}'"
+        raise argparse.ArgumentTypeError(msg) from exc
+    if not (5 <= val <= 30):
+        msg = f"candidate themes must be between 5 and 30 (got {val})"
+        raise argparse.ArgumentTypeError(msg)
+    return val
+
+
 def _handle_run_week(args: argparse.Namespace) -> int:
     try:
         workspace_identifier = args.workspace_flag or args.workspace
@@ -277,6 +289,8 @@ def _handle_run_week(args: argparse.Namespace) -> int:
             user_id=user_uuid,
             offline=bool(args.offline),
             window_days=int(args.window_days),
+            candidate_themes_count=getattr(args, "themes", None),
+            research_depth=getattr(args, "depth", None),
         )
         print(
             f"Run {res.get('id')} finished with status '{res.get('status')}': "
@@ -518,6 +532,7 @@ def _handle_brief(args: argparse.Namespace) -> int:
             offline=bool(getattr(args, "offline", False)),
             format_slug=str(getattr(args, "format_slug", "blog") or "blog"),
             funnel_stage=getattr(args, "funnel_stage", None),
+            research_depth=getattr(args, "depth", None),
         )
         _print_cli_result(
             res,
@@ -851,6 +866,18 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         default=7,
         help="Research lookback window in days",
     )
+    run_week_parser.add_argument(
+        "--themes",
+        type=_parse_theme_pool_count,
+        default=None,
+        help="Candidate themes count per run (5-30)",
+    )
+    run_week_parser.add_argument(
+        "--depth",
+        choices=("shallow", "standard", "deep"),
+        default=None,
+        help="Research depth profile (shallow|standard|deep)",
+    )
     run_week_parser.set_defaults(func=_handle_run_week)
 
     # run-stage
@@ -1168,6 +1195,12 @@ def _register_editorial_stage_parsers(subparsers: Any) -> None:
     br_p.add_argument("--topic-id", required=True, help="Approved topic/opportunity UUID")
     br_p.add_argument("--format-slug", default="blog", help="Format pack slug (default: blog)")
     br_p.add_argument("--funnel-stage", default=None, help="Funnel stage override (tofu|mofu|bofu)")
+    br_p.add_argument(
+        "--depth",
+        choices=("shallow", "standard", "deep"),
+        default=None,
+        help="Research depth override (shallow|standard|deep)",
+    )
     br_p.add_argument("--offline", action="store_true", default=False)
     br_p.add_argument("--json", action="store_true", default=False)
     br_p.set_defaults(func=_handle_brief)

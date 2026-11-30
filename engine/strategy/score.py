@@ -14,9 +14,16 @@ from typing import Any
 import psycopg
 from pydantic import BaseModel
 
-from engine import config, db, llm
-from engine.contracts import Opportunity, ResearchRecord, ScoringWeights
-from engine.integrations.ports import LLMPort
+from engine import budget, config, db, events, llm
+from engine.contracts import (
+    CampaignConfig,
+    Opportunity,
+    ResearchDepthProfile,
+    ResearchRecord,
+    ScoringWeights,
+    resolve_research_profile,
+)
+from engine.integrations.ports import KeywordProviderPort, LLMPort
 
 PROMPT_FILE = Path(__file__).resolve().parent.parent.parent / "prompts" / "score.md"
 
@@ -228,47 +235,179 @@ def _rank_opportunities_for_run(
     return ranked_opps
 
 
-def score_run(
+def _resolve_scoring_settings(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    camp_config: dict[str, Any],
+) -> tuple[int, ResearchDepthProfile]:
+    merged_cfg = dict(camp_config)
+    snap = db.get_latest_run_event_payload(
+        conn, workspace_id=workspace_id, run_id=run_id, event_type="run.config_snapshot"
+    )
+    if snap:
+        merged_cfg.update(snap)
+    try:
+        cfg = CampaignConfig.model_validate(merged_cfg)
+    except Exception:
+        cfg = CampaignConfig()
+    return cfg.candidate_themes_count, resolve_research_profile(cfg.research_depth)
+
+
+def _filter_prescore_candidates(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    records: list[dict[str, Any]],
+    target_count: int,
+) -> list[dict[str, Any]]:
+    """Filter sitemap-covered and previously rejected records before scoring LLM calls."""
+    viable: list[dict[str, Any]] = []
+    for rec in records:
+        payload = rec.get("payload") or {}
+        title = str(payload.get("headline") or rec.get("title") or "")
+        canon_url = str(rec.get("canonical_url") or rec.get("url") or "") or None
+        if db.find_similar_publication(conn, workspace_id=workspace_id, title=title) is not None:
+            continue
+        if db.find_rejected_story_match(
+            conn, workspace_id=workspace_id, title=title, canonical_url=canon_url
+        ):
+            continue
+        viable.append(rec)
+        if len(viable) >= target_count:
+            break
+    return viable
+
+
+def _lookup_prescore_keyword_data(
+    record_row: dict[str, Any],
+    *,
+    keyword_provider: KeywordProviderPort | None,
+    locale: str,
+    market: str,
+) -> Any | None:
+    if keyword_provider is None:
+        return None
+    payload = record_row.get("payload") or {}
+    seed = str(payload.get("headline") or record_row.get("title") or "").strip()[:80]
+    if not seed:
+        return None
+    try:
+        hits = keyword_provider.lookup([seed], locale=locale, market=market)
+    except Exception:
+        return None
+    return hits[0] if hits else None
+
+
+def _record_partial_shortlist_cap(
     conn: psycopg.Connection[Any],
     run_row: dict[str, Any],
     *,
-    llm_adapter: LLMPort | None = None,
-    model: str | None = None,
-) -> list[dict[str, Any]]:
-    """Execute opportunity scoring stage across all verified records for a run (F09 AC1)."""
-    ws_id = uuid.UUID(str(run_row["workspace_id"]))
+    scored_count: int,
+    target_count: int,
+) -> None:
+    workspace_id = uuid.UUID(str(run_row["workspace_id"]))
     run_id = uuid.UUID(str(run_row["id"]))
+    prev = db.get_latest_run_event_payload(
+        conn, workspace_id=workspace_id, run_id=run_id, event_type="run.discovery_summary"
+    )
+    summary_payload = dict(prev) if prev else {"target_themes_count": target_count}
+    summary_payload.update(
+        {
+            "target_themes_count": target_count,
+            "scored_count": scored_count,
+            "partial_shortlist": True,
+        }
+    )
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="run.discovery_summary",
+        entity_type="run",
+        entity_id=run_id,
+        payload=summary_payload,
+        actor_user_id=run_row.get("created_by"),
+    )
 
-    campaign_row = db.get_campaign(conn, workspace_id=ws_id, campaign_id=run_row["campaign_id"])
+
+def _resolve_scoring_context(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    campaign_row: dict[str, Any] | None,
+) -> tuple[ScoringWeights, str, str, Any, Any, dict[str, Any]]:
     camp_config = campaign_row.get("config", {}) if campaign_row else {}
+    locale = str((campaign_row or {}).get("locale") or "pt-BR")
+    market = str((campaign_row or {}).get("market") or "BR")
     weights_dict = camp_config.get("scoring_weights", {})
     try:
         weights = ScoringWeights(**weights_dict) if weights_dict else ScoringWeights()
     except Exception:
         weights = ScoringWeights()
-
-    brand_row = db.get_current_brand_profile(conn, workspace_id=ws_id)
+    brand_row = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     brand_profile = (
         (brand_row.get("payload") or brand_row.get("profile") or {}) if brand_row else {}
     )
-
-    ws_row = db.get_workspace(conn, workspace_id=ws_id)
+    ws_row = db.get_workspace(conn, workspace_id=workspace_id)
     ind_slug = ws_row.get("industry_pack") if ws_row else config.get_default_industry_pack()
     ws_cfg = ws_row.get("config") if ws_row else None
     industry_pack: Any = config.resolve_industry_pack_dict(ind_slug, ws_cfg) if ind_slug else {}
+    return weights, locale, market, brand_profile, industry_pack, camp_config
 
+
+def score_run(
+    conn: psycopg.Connection[Any],
+    run_row: dict[str, Any],
+    *,
+    llm_adapter: LLMPort | None = None,
+    keyword_provider: KeywordProviderPort | None = None,
+    model: str | None = None,
+) -> list[dict[str, Any]]:
+    """Execute opportunity scoring stage across bounded verified records for a run (F09 AC1)."""
+    ws_id = uuid.UUID(str(run_row["workspace_id"]))
+    run_id = uuid.UUID(str(run_row["id"]))
+    campaign_row = db.get_campaign(conn, workspace_id=ws_id, campaign_id=run_row["campaign_id"])
+    weights, locale, market, brand_profile, industry_pack, camp_config = _resolve_scoring_context(
+        conn, workspace_id=ws_id, campaign_row=campaign_row
+    )
+    target_count, profile = _resolve_scoring_settings(
+        conn, workspace_id=ws_id, run_id=run_id, camp_config=camp_config
+    )
     records = _fetch_verified_records_for_scoring(conn, ws_id, run_id)
-    for rec in records:
-        score_record(
-            conn,
-            workspace_id=ws_id,
-            run_id=run_id,
-            record_row=rec,
-            campaign_weights=weights,
-            brand_profile=brand_profile,
-            industry_pack=industry_pack,
-            llm_adapter=llm_adapter,
-            model=model,
+    viable_records = _filter_prescore_candidates(
+        conn, workspace_id=ws_id, records=records, target_count=target_count
+    )
+    scored_count = 0
+    for rec in viable_records:
+        kw_data = (
+            _lookup_prescore_keyword_data(
+                rec, keyword_provider=keyword_provider, locale=locale, market=market
+            )
+            if profile.pre_score_seo_volume
+            else None
         )
+        try:
+            score_record(
+                conn,
+                workspace_id=ws_id,
+                run_id=run_id,
+                record_row=rec,
+                campaign_weights=weights,
+                brand_profile=brand_profile,
+                industry_pack=industry_pack,
+                llm_adapter=llm_adapter,
+                model=model,
+                keyword_data=kw_data,
+            )
+            scored_count += 1
+        except budget.BudgetCapReached:
+            _record_partial_shortlist_cap(
+                conn,
+                run_row,
+                scored_count=scored_count,
+                target_count=target_count,
+            )
+            break
 
     return _rank_opportunities_for_run(conn, ws_id, run_id)

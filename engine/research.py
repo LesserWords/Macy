@@ -8,6 +8,7 @@ import logging
 import posixpath
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -16,9 +17,15 @@ import psycopg
 from lingua import Language, LanguageDetector, LanguageDetectorBuilder
 from pydantic import BaseModel, Field
 
-from engine import db, llm
+from engine import db, events, llm
 from engine.config import load_prompt
-from engine.contracts import ResearchRecord
+from engine.contracts import (
+    CampaignConfig,
+    ResearchDepthProfile,
+    ResearchRecord,
+    compute_max_per_source,
+    resolve_research_profile,
+)
 from engine.integrations.ports import ExtractorPort, FeedSourcePort, LLMPort, NewsSearchPort
 
 TRACKING_PARAM_EXACT: frozenset[str] = frozenset(
@@ -292,6 +299,209 @@ def _run_llm_research_extraction(  # noqa: PLR0913
     )
 
 
+def _mark_hydration_fallback(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    doc_row: dict[str, Any],
+    warning: str,
+) -> dict[str, Any]:
+    meta = dict(doc_row.get("meta") or {})
+    meta["hydration_fallback"] = True
+    meta["hydration_warning"] = warning
+    db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=doc_row.get("source_id"),
+        url=str(doc_row["url"]),
+        canonical_url=str(doc_row["canonical_url"]),
+        title=str(doc_row["title"]),
+        published_at=doc_row.get("published_at"),
+        date_status=str(doc_row.get("date_status") or "unverified"),
+        fetch_status=str(doc_row.get("fetch_status") or "ok"),
+        extracted_text=doc_row.get("extracted_text"),
+        meta=meta,
+    )
+    return {"hydrated": False, "hydration_fallback": True, "warning": warning}
+
+
+def _persist_hydrated_doc(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    doc_row: dict[str, Any],
+    extracted: ResearchRecord,
+) -> dict[str, Any]:
+    raw_meta = extracted.raw or {}
+    old_meta = dict(doc_row.get("meta") or {})
+    full_text = str(raw_meta.get("extracted_text") or extracted.summary or "")
+    new_meta = dict(old_meta)
+    new_meta["extraction_status"] = "hydrated"
+    new_meta["hydration_fallback"] = False
+    new_meta.pop("hydration_warning", None)
+    if full_text:
+        new_meta["summary"] = extracted.summary or new_meta.get("summary") or ""
+        new_meta["facts"] = extracted.facts or new_meta.get("facts") or []
+    http_raw = raw_meta.get("http_status")
+    return db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=doc_row.get("source_id"),
+        url=str(doc_row["url"]),
+        canonical_url=str(doc_row["canonical_url"]),
+        title=extracted.headline or str(doc_row["title"]),
+        published_at=extracted.published_at or doc_row.get("published_at"),
+        date_status=str(doc_row.get("date_status") or "verified"),
+        fetch_status="ok",
+        http_status=int(http_raw) if isinstance(http_raw, int) else None,
+        extracted_text=full_text or doc_row.get("extracted_text"),
+        meta=new_meta,
+    )
+
+
+def _enrich_hydrated_doc_with_llm(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    run_id: uuid.UUID,
+    updated_doc: dict[str, Any],
+    llm_adapter: LLMPort | None,
+) -> None:
+    final_meta = dict(updated_doc.get("meta") or {})
+    source_name = str(final_meta.get("site_name") or "Primary Source")
+    source_role = str(final_meta.get("source_role") or "news")
+    try:
+        record = _run_llm_research_extraction(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            doc_row=updated_doc,
+            source_name=source_name,
+            source_role=source_role,
+            llm_adapter=llm_adapter,
+        )
+    except Exception as exc:
+        _LOG.warning("Hydration LLM extraction skipped for %s: %s", document_id, exc)
+        return
+    final_meta["summary"] = record.summary
+    final_meta["facts"] = list(record.facts)
+    final_meta["extraction_status"] = "hydrated"
+    db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=updated_doc.get("source_id"),
+        url=str(updated_doc["url"]),
+        canonical_url=str(updated_doc["canonical_url"]),
+        title=str(updated_doc["title"]),
+        published_at=updated_doc.get("published_at"),
+        date_status=str(updated_doc.get("date_status") or "verified"),
+        fetch_status="ok",
+        extracted_text=updated_doc.get("extracted_text"),
+        meta=final_meta,
+    )
+    payload = record.model_dump(mode="json")
+    payload["extraction_status"] = "hydrated"
+    db.upsert_research_record(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        document_id=document_id,
+        status="extracted",
+        schema_version=record.schema_version,
+        payload=payload,
+    )
+
+
+def hydrate_primary_document(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    run_id: uuid.UUID,
+    extractor_adapter: ExtractorPort,
+    llm_adapter: LLMPort | None = None,
+) -> dict[str, Any]:
+    """Lazily hydrate a snippet_only primary document once with snippet fallback (ADR-035)."""
+    doc_row = db.get_document(conn, workspace_id=workspace_id, document_id=document_id)
+    if doc_row is None:
+        return {"hydrated": False, "hydration_fallback": False}
+
+    meta = dict(doc_row.get("meta") or {})
+    if meta.get("extraction_status") != "snippet_only":
+        return {"hydrated": False, "hydration_fallback": bool(meta.get("hydration_fallback"))}
+
+    target_url = str(doc_row.get("canonical_url") or doc_row["url"])
+    try:
+        extracted = extractor_adapter.extract(target_url)
+    except Exception as exc:
+        return _mark_hydration_fallback(
+            conn, workspace_id=workspace_id, doc_row=doc_row, warning=str(exc)
+        )
+
+    fetch_status = str((extracted.raw or {}).get("fetch_status", "ok"))
+    if fetch_status != "ok":
+        return _mark_hydration_fallback(
+            conn,
+            workspace_id=workspace_id,
+            doc_row=doc_row,
+            warning=f"Hydration fetch_status={fetch_status}",
+        )
+
+    updated_doc = _persist_hydrated_doc(
+        conn, workspace_id=workspace_id, doc_row=doc_row, extracted=extracted
+    )
+    _enrich_hydrated_doc_with_llm(
+        conn,
+        workspace_id=workspace_id,
+        document_id=document_id,
+        run_id=run_id,
+        updated_doc=updated_doc,
+        llm_adapter=llm_adapter,
+    )
+    return {"hydrated": True, "hydration_fallback": False}
+
+
+def extract_evidence_facts_for_document(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    doc_row: dict[str, Any],
+    llm_adapter: LLMPort | None,
+) -> list[str]:
+    """Run LLM fact extraction on an evidence document and persist extracted facts."""
+    meta = dict(doc_row.get("meta") or {})
+    source_name = str(meta.get("source_name") or "Evidence")
+    source_role = str(meta.get("source_role") or "data")
+    record = _run_llm_research_extraction(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        doc_row=doc_row,
+        source_name=source_name,
+        source_role=source_role,
+        llm_adapter=llm_adapter,
+    )
+    meta["facts"] = list(record.facts)
+    if record.summary:
+        meta["summary"] = record.summary
+    db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=doc_row.get("source_id"),
+        url=str(doc_row["url"]),
+        canonical_url=str(doc_row["canonical_url"]),
+        title=str(doc_row["title"]),
+        published_at=doc_row.get("published_at"),
+        date_status=str(doc_row.get("date_status") or "verified"),
+        fetch_status=str(doc_row.get("fetch_status") or "ok"),
+        extracted_text=doc_row.get("extracted_text"),
+        meta=meta,
+    )
+    return list(record.facts)
+
+
 def process_feed_item(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
@@ -523,6 +733,337 @@ def collect_site_search_sources(  # noqa: PLR0913
     return collected_rows
 
 
+@dataclass(frozen=True)
+class _RunResearchSettings:
+    candidate_themes_count: int
+    research_depth: str
+    profile: ResearchDepthProfile
+    auto_widen_window: bool
+    max_per_source: int | None
+
+
+def _resolve_run_research_settings(
+    conn: psycopg.Connection[Any],
+    run: dict[str, Any],
+    campaign: dict[str, Any] | None,
+) -> _RunResearchSettings:
+    raw_cfg: dict[str, Any] = {}
+    if campaign and isinstance(campaign.get("config"), dict):
+        raw_cfg.update(campaign["config"])
+    ws_id = uuid.UUID(str(run["workspace_id"]))
+    run_id = uuid.UUID(str(run["id"]))
+    snap = db.get_latest_run_event_payload(
+        conn, workspace_id=ws_id, run_id=run_id, event_type="run.config_snapshot"
+    )
+    if snap:
+        raw_cfg.update(snap)
+    try:
+        cfg = CampaignConfig.model_validate(raw_cfg)
+    except Exception:
+        cfg = CampaignConfig()
+    profile = resolve_research_profile(cfg.research_depth)
+    return _RunResearchSettings(
+        candidate_themes_count=cfg.candidate_themes_count,
+        research_depth=cfg.research_depth,
+        profile=profile,
+        auto_widen_window=cfg.auto_widen_window,
+        max_per_source=cfg.max_per_source,
+    )
+
+
+def _process_snippet_only_item(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    source_row: dict[str, Any],
+    item: ResearchRecord,
+) -> dict[str, Any]:
+    """Persist verified headline+snippet without full URL scrape or LLM extraction."""
+    canonical = canonicalize_url(item.canonical_url or item.url)
+    resolved_pub, date_status = resolve_date_status(item.published_at, url=canonical)
+    source_name = str(source_row.get("name", item.source))
+    source_role = str(source_row.get("role", "news"))
+    extracted_text = item.summary or item.headline
+    doc_row = db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=source_row.get("id"),
+        url=item.url,
+        canonical_url=canonical,
+        title=item.headline,
+        published_at=resolved_pub,
+        date_status=date_status,
+        fetch_status="ok",
+        extracted_text=extracted_text,
+        meta={
+            "site_name": source_name,
+            "source_role": source_role,
+            "summary": item.summary,
+            "facts": list(item.facts),
+            "entities": list(item.entities),
+            "extraction_status": "snippet_only",
+        },
+    )
+    record = ResearchRecord(
+        schema_version=1,
+        headline=item.headline,
+        source=source_name,
+        url=doc_row["url"],
+        canonical_url=doc_row["canonical_url"],
+        published_at=doc_row["published_at"],
+        event_date=item.event_date,
+        summary=item.summary or item.headline,
+        facts=list(item.facts),
+        entities=list(item.entities),
+        source_type=item.source_type or source_role,
+        verification_status=doc_row["date_status"],
+    )
+    payload = record.model_dump(mode="json")
+    payload["extraction_status"] = "snippet_only"
+    return db.upsert_research_record(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        document_id=doc_row["id"],
+        status="extracted",
+        schema_version=record.schema_version,
+        payload=payload,
+    )
+
+
+def _fetch_feed_batches(
+    feed_sources: list[dict[str, Any]],
+    *,
+    since: datetime | None,
+    feed_adapter: FeedSourcePort,
+) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
+    batches: list[tuple[dict[str, Any], list[ResearchRecord]]] = []
+    failures: list[Exception] = []
+    attempted = 0
+    for src in feed_sources:
+        feed_url = src.get("feed_url")
+        if not feed_url:
+            continue
+        attempted += 1
+        try:
+            batches.append((src, feed_adapter.fetch_feed(str(feed_url), since=since)))
+        except Exception as exc:
+            failures.append(exc)
+            _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+    if failures and len(failures) == attempted:
+        raise failures[0]
+    return batches
+
+
+def _fetch_site_search_batches(  # noqa: PLR0913
+    site_search_sources: list[dict[str, Any]],
+    *,
+    since: datetime | None,
+    locale: str,
+    market: str,
+    news_search_adapter: NewsSearchPort,
+) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
+    batches: list[tuple[dict[str, Any], list[ResearchRecord]]] = []
+    failures: list[Exception] = []
+    attempted = 0
+    since_date = since.date() if since is not None else None
+    for src in site_search_sources:
+        domain = str(src.get("domain") or "").strip().lower()
+        if not domain:
+            continue
+        attempted += 1
+        topics = [str(t).strip() for t in (src.get("topics") or []) if str(t).strip()]
+        domain_query = f"site:{domain} {' '.join(topics)}".strip()
+        try:
+            found = news_search_adapter.search(
+                domain_query, locale=locale, market=market, since=since_date
+            )
+            batches.append((src, found))
+        except Exception as exc:
+            failures.append(exc)
+            _LOG.warning("research site search skipped (%s): %s", domain, exc)
+    if failures and len(failures) == attempted:
+        raise failures[0]
+    return batches
+
+
+def _fetch_batches_for_sources(  # noqa: PLR0913
+    *,
+    feed_sources: list[dict[str, Any]],
+    site_search_sources: list[dict[str, Any]],
+    since: datetime | None,
+    locale: str,
+    market: str,
+    feed_adapter: FeedSourcePort,
+    news_search_adapter: NewsSearchPort,
+) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
+    """Fetch per-source batches; a mode whose sources all fail raises (matches v0.3.0)."""
+    feed_batches = _fetch_feed_batches(feed_sources, since=since, feed_adapter=feed_adapter)
+    search_batches = _fetch_site_search_batches(
+        site_search_sources,
+        since=since,
+        locale=locale,
+        market=market,
+        news_search_adapter=news_search_adapter,
+    )
+    return [*feed_batches, *search_batches]
+
+
+def _next_unseen_item(
+    items: list[ResearchRecord],
+    offsets: list[int],
+    idx: int,
+    seen_canonicals: set[str],
+) -> ResearchRecord | None:
+    while offsets[idx] < len(items):
+        candidate = items[offsets[idx]]
+        offsets[idx] += 1
+        canon = canonicalize_url(candidate.canonical_url or candidate.url)
+        if canon not in seen_canonicals:
+            seen_canonicals.add(canon)
+            return candidate
+    return None
+
+
+def _interleave_round_robin_pass(  # noqa: PLR0913
+    batches: list[tuple[dict[str, Any], list[ResearchRecord]]],
+    *,
+    selected: list[tuple[dict[str, Any], ResearchRecord]],
+    offsets: list[int],
+    taken_per_src: list[int],
+    per_source_limit: int,
+    max_total: int,
+    seen_canonicals: set[str],
+) -> None:
+    made_progress = True
+    while len(selected) < max_total and made_progress:
+        made_progress = False
+        for idx, (src, items) in enumerate(batches):
+            if len(selected) >= max_total or taken_per_src[idx] >= per_source_limit:
+                continue
+            item = _next_unseen_item(items, offsets, idx, seen_canonicals)
+            if item is not None:
+                selected.append((src, item))
+                taken_per_src[idx] += 1
+                made_progress = True
+
+
+def _interleave_source_batches(  # noqa: PLR0913
+    batches: list[tuple[dict[str, Any], list[ResearchRecord]]],
+    *,
+    max_per_source: int,
+    max_total: int,
+    seen_canonicals: set[str],
+    allow_backfill: bool = True,
+) -> list[tuple[dict[str, Any], ResearchRecord]]:
+    selected: list[tuple[dict[str, Any], ResearchRecord]] = []
+    if max_total <= 0 or not batches:
+        return selected
+    offsets = [0] * len(batches)
+    taken_per_src = [0] * len(batches)
+
+    _interleave_round_robin_pass(
+        batches,
+        selected=selected,
+        offsets=offsets,
+        taken_per_src=taken_per_src,
+        per_source_limit=max_per_source,
+        max_total=max_total,
+        seen_canonicals=seen_canonicals,
+    )
+    if allow_backfill and len(selected) < max_total:
+        _interleave_round_robin_pass(
+            batches,
+            selected=selected,
+            offsets=offsets,
+            taken_per_src=taken_per_src,
+            per_source_limit=max_total,
+            max_total=max_total,
+            seen_canonicals=seen_canonicals,
+        )
+    return selected
+
+
+def _build_window_sequence(run: dict[str, Any], *, auto_widen: bool) -> list[int]:
+    w_start: datetime | None = run.get("window_start")
+    w_end: datetime | None = run.get("window_end")
+    initial_days = (
+        max(1, round((w_end - w_start).total_seconds() / 86400))
+        if w_start is not None and w_end is not None
+        else 7
+    )
+    if not auto_widen:
+        return [initial_days]
+    windows = [initial_days]
+    for candidate in (14, 30):
+        if candidate > initial_days:
+            windows.append(candidate)
+    return windows
+
+
+def _collect_single_window(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    since: datetime | None,
+    locale: str,
+    market: str,
+    feed_sources: list[dict[str, Any]],
+    site_search_sources: list[dict[str, Any]],
+    feed_adapter: FeedSourcePort,
+    news_search_adapter: NewsSearchPort,
+    extractor_adapter: ExtractorPort,
+    llm_adapter: LLMPort | None,
+    settings: _RunResearchSettings,
+    seen_canonicals: set[str],
+    remaining_cap: int,
+) -> int:
+    batches = _fetch_batches_for_sources(
+        feed_sources=feed_sources,
+        site_search_sources=site_search_sources,
+        since=since,
+        locale=locale,
+        market=market,
+        feed_adapter=feed_adapter,
+        news_search_adapter=news_search_adapter,
+    )
+    non_empty_count = sum(1 for _src, items in batches if items)
+    per_source_cap = compute_max_per_source(
+        settings.candidate_themes_count,
+        non_empty_count or 1,
+        settings.max_per_source,
+    )
+    picked = _interleave_source_batches(
+        batches,
+        max_per_source=per_source_cap,
+        max_total=remaining_cap,
+        seen_canonicals=seen_canonicals,
+        allow_backfill=settings.max_per_source is None,
+    )
+    for src, item in picked:
+        if settings.profile.discovery_extract_mode == "snippet_only":
+            _process_snippet_only_item(
+                conn,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                source_row=src,
+                item=item,
+            )
+        else:
+            process_feed_item(
+                conn,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                source_row=src,
+                item=item,
+                extractor_adapter=extractor_adapter,
+                llm_adapter=llm_adapter,
+            )
+    return len(picked)
+
+
 def collect(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     run: dict[str, Any],
@@ -533,14 +1074,15 @@ def collect(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     include_shared: bool = True,
 ) -> list[dict[str, Any]]:
-    """Execute a run's research collection across feed and site_search sources (F07 AC1)."""
+    """Run bounded two-speed discovery with fair sampling and widening (F07, ADR-035)."""
     workspace_id = uuid.UUID(str(run["workspace_id"]))
     run_id = uuid.UUID(str(run["id"]))
     campaign_id = uuid.UUID(str(run["campaign_id"]))
     window_start: datetime | None = run.get("window_start")
-    since_date: date | None = window_start.date() if window_start is not None else None
+    window_end: datetime = run.get("window_end") or datetime.now(UTC)
 
     campaign = db.get_campaign(conn, workspace_id=workspace_id, campaign_id=campaign_id)
+    settings = _resolve_run_research_settings(conn, run, campaign)
     locale = str((campaign or {}).get("locale") or run.get("locale") or "pt-BR")
     market = str((campaign or {}).get("market") or run.get("market") or "BR")
 
@@ -553,32 +1095,58 @@ def collect(  # noqa: PLR0913
     site_search_sources = [s for s in enabled_sources if s.get("fetch_mode") == "site_search"]
 
     seen_canonicals: set[str] = set()
-    collect_feed_sources(
+    windows = _build_window_sequence(run, auto_widen=settings.auto_widen_window)
+    pool_cap = settings.profile.raw_pool_cap(settings.candidate_themes_count)
+    processed = 0
+    effective_window_days = windows[0]
+    viable_records: list[dict[str, Any]] = []
+
+    for idx, win_days in enumerate(windows):
+        since_dt = (
+            window_start
+            if idx == 0 and window_start is not None
+            else window_end - timedelta(days=win_days)
+        )
+        processed += _collect_single_window(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            since=since_dt,
+            locale=locale,
+            market=market,
+            feed_sources=feed_sources,
+            site_search_sources=site_search_sources,
+            feed_adapter=feed_adapter,
+            news_search_adapter=news_search_adapter,
+            extractor_adapter=extractor_adapter,
+            llm_adapter=llm_adapter,
+            settings=settings,
+            seen_canonicals=seen_canonicals,
+            remaining_cap=max(0, pool_cap - processed),
+        )
+        dedup(conn, run)
+        effective_window_days = win_days
+        all_records = db.list_research_records(conn, workspace_id=workspace_id, run_id=run_id)
+        viable_records = [r for r in all_records if r.get("status") not in ("duplicate", "failed")]
+        if len(viable_records) >= settings.candidate_themes_count or processed >= pool_cap:
+            break
+
+    events.emit(
         conn,
         workspace_id=workspace_id,
-        run_id=run_id,
-        since=window_start,
-        feed_adapter=feed_adapter,
-        extractor_adapter=extractor_adapter,
-        llm_adapter=llm_adapter,
-        sources=feed_sources,
-        seen_canonicals=seen_canonicals,
+        event_type="run.discovery_summary",
+        entity_type="run",
+        entity_id=run_id,
+        payload={
+            "target_themes_count": settings.candidate_themes_count,
+            "research_depth": settings.research_depth,
+            "effective_window_days": effective_window_days,
+            "auto_widened": effective_window_days > windows[0],
+            "collected_count": len(viable_records),
+            "partial_shortlist": False,
+        },
+        actor_user_id=run.get("created_by"),
     )
-    collect_site_search_sources(
-        conn,
-        workspace_id=workspace_id,
-        run_id=run_id,
-        locale=locale,
-        market=market,
-        since=since_date,
-        news_search_adapter=news_search_adapter,
-        extractor_adapter=extractor_adapter,
-        llm_adapter=llm_adapter,
-        sources=site_search_sources,
-        seen_canonicals=seen_canonicals,
-    )
-    # Wire deduplication into research collection (F08 AC1, AC2)
-    dedup(conn, run)
     return db.list_research_records(conn, workspace_id=workspace_id, run_id=run_id)
 
 

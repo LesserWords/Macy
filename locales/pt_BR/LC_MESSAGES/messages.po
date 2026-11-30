@@ -1087,5 +1087,57 @@ msgstr "Adaptar Rascunho para o Workspace Selecionado"
 msgid "Draft adapted cleanly and staged at Gate 2 in the target workspace."
 msgstr "Rascunho adaptado com sucesso e enviado ao Gate 2 no workspace de destino."
 
+msgid "Shallow (fast headline/snippet screening)"
+msgstr "Superficial (triagem rápida por título e trecho)"
+
+msgid "Standard (full article extract)"
+msgstr "Padrão (extração completa do artigo)"
+
+msgid "Deep (full extract + pre-score SEO)"
+msgstr "Profunda (extração completa + SEO pré-pontuação)"
+
+msgid "Candidate Themes per Run"
+msgstr "Temas Candidatos por Execução"
+
+msgid "Default Research Depth"
+msgstr "Profundidade Padrão de Pesquisa"
+
+msgid "Auto-widen lookback window (7d to 14d to 30d)"
+msgstr "Ampliar janela automaticamente (7d para 14d para 30d)"
+
+msgid ""
+"High discovery spend: 20+ themes with Deep research increases discovery API cost. "
+"Consider Shallow discovery with per-theme Deep briefs."
+msgstr ""
+"Custo elevado de descoberta: 20+ temas com pesquisa Profunda aumenta o gasto de API. "
+"Considere descoberta Superficial com briefings Profundos por tema."
+
+msgid "Brief Research Depth"
+msgstr "Profundidade de Pesquisa do Briefing"
+
+msgid "Rejected {count} remaining topics."
+msgstr "{count} temas restantes rejeitados."
+
+msgid "Auto-widened lookback window to {days}d to gather grounded themes."
+msgstr "Janela ampliada automaticamente para {days}d para reunir temas embasados."
+
+msgid "Partial shortlist: run budget cap was reached mid-scoring."
+msgstr "Lista parcial: o teto de orçamento da execução foi atingido durante a pontuação."
+
+msgid "Filter Themes"
+msgstr "Filtrar Temas"
+
+msgid "Hide already covered"
+msgstr "Ocultar já cobertos"
+
+msgid "Bulk Reject Remaining"
+msgstr "Rejeitar Restantes em Lote"
+
+msgid "Found / Target Themes"
+msgstr "Encontrados / Meta de Temas"
+
+msgid "Research Depth"
+msgstr "Profundidade de Pesquisa"
+
 #~ msgid "Add New Source"
 #~ msgstr "Adicionar Nova Fonte"

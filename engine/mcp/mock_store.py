@@ -20,6 +20,7 @@ from engine.contracts import (
     Opportunity,
     PublishRequest,
     ScoringWeights,
+    resolve_research_profile,
 )
 from engine.crawl import crawl_site as _run_site_crawl_core
 from engine.integrations.fakes import (
@@ -607,6 +608,11 @@ class MockStore:
         """Execute offline research collection in the seeded mock workspace."""
         workspace_id = request.workspace_id
         self.require_member(workspace_id=workspace_id, user_id=request.user_id)
+        if request.max_themes is not None and not (5 <= request.max_themes <= 30):
+            msg = "candidate_themes_count must be between 5 and 30"
+            raise ValueError(msg)
+        profile = resolve_research_profile(request.research_depth)
+        target_themes = request.max_themes or 10
         ws = self._workspaces[workspace_id]
         target_run_id = request.run_id or uuid.uuid4()
         self.preflight_spend(workspace_id=workspace_id, run_id=request.run_id)
@@ -619,15 +625,19 @@ class MockStore:
             "cost_usd": Decimal("0.000000"),
             "created_at": datetime.now(UTC),
         }
-        clean_query = (request.query or "optica").strip() or "optica"
+        clean_query = (request.query or "saas").strip() or "saas"
         feed_items = self.feed_source.fetch_feed(f"https://feed.{ws['slug']}.example.com/rss")
         search_items = self.news_search.search(
             clean_query, locale=ws["locale"], market=ws["market"]
         )
         docs: list[dict[str, Any]] = []
-        for item in [*feed_items, *search_items]:
-            extracted = self.extractor.extract(item.url)
-            raw_meta = extracted.raw or {}
+        for item in [*feed_items, *search_items][: profile.raw_pool_cap(target_themes)]:
+            if profile.discovery_extract_mode == "snippet_only":
+                passage = item.summary
+            else:
+                extracted = self.extractor.extract(item.url)
+                raw_meta = extracted.raw or {}
+                passage = str(raw_meta.get("extracted_text") or item.summary)
             docs.append(
                 {
                     "document_id": uuid.uuid4(),
@@ -639,7 +649,7 @@ class MockStore:
                     "published_at": item.published_at,
                     "date_status": item.verification_status,
                     "fetch_status": "ok",
-                    "extracted_passage": str(raw_meta.get("extracted_text") or item.summary),
+                    "extracted_passage": passage,
                     "summary": item.summary,
                     "facts": list(item.facts),
                 }
@@ -649,6 +659,8 @@ class MockStore:
             "workspace_id": workspace_id,
             "run_id": target_run_id,
             "query": request.query.strip() if request.query else None,
+            "target_themes_count": target_themes,
+            "research_depth": profile.depth,
             "document_count": len(docs),
             "documents": docs,
         }
@@ -772,7 +784,7 @@ class MockStore:
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
         run_id: uuid.UUID | None = None,
-        limit: int = 50,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         """List seeded Gate 1 opportunities strictly in status 'scored'."""
         self.require_member(workspace_id=workspace_id, user_id=user_id)
@@ -786,7 +798,8 @@ class MockStore:
             and (run_id is None or o["run_id"] == run_id)
         ]
         items.sort(key=lambda o: float(o["total"]), reverse=True)
-        return items[:limit]
+        effective_limit = min(max(1, limit), 30) if limit is not None else 10
+        return items[:effective_limit]
 
     def decide_topic(  # noqa: PLR0913
         self,
@@ -849,6 +862,7 @@ class MockStore:
     def get_or_create_brief(self, request: BriefRequest) -> dict[str, Any]:
         """Return or create a seeded brief anchored to verified mock evidence docs."""
         self.require_member(workspace_id=request.workspace_id, user_id=request.user_id)
+        profile = resolve_research_profile(request.research_depth)
         opp = self._opportunities.get(request.opportunity_id)
         if opp is None or opp["workspace_id"] != request.workspace_id:
             msg = f"Opportunity {request.opportunity_id} not found"
@@ -868,6 +882,7 @@ class MockStore:
                 version=(int(existing["version"]) + 1) if existing else 1,
                 created_at=datetime.now(UTC),
             )
+            existing["research_depth"] = profile.depth
             self._briefs[new_id] = existing
             created = True
 
@@ -886,6 +901,8 @@ class MockStore:
             **existing,
             "primary_keyword": existing["payload"]["primary_keyword"],
             "outline": existing["payload"]["outline"],
+            "research_depth": str(existing.get("research_depth") or profile.depth),
+            "hydration_fallback": False,
             "created": created,
             "cited_documents": cited,
         }
