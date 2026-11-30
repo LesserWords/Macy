@@ -926,30 +926,62 @@ def _next_unseen_item(
     return None
 
 
-def _interleave_source_batches(
+def _interleave_round_robin_pass(  # noqa: PLR0913
     batches: list[tuple[dict[str, Any], list[ResearchRecord]]],
     *,
-    max_per_source: int,
+    selected: list[tuple[dict[str, Any], ResearchRecord]],
+    offsets: list[int],
+    taken_per_src: list[int],
+    per_source_limit: int,
     max_total: int,
     seen_canonicals: set[str],
-) -> list[tuple[dict[str, Any], ResearchRecord]]:
-    selected: list[tuple[dict[str, Any], ResearchRecord]] = []
-    if max_total <= 0:
-        return selected
-    offsets = [0] * len(batches)
-    taken_per_src = [0] * len(batches)
-
+) -> None:
     made_progress = True
     while len(selected) < max_total and made_progress:
         made_progress = False
         for idx, (src, items) in enumerate(batches):
-            if len(selected) >= max_total or taken_per_src[idx] >= max_per_source:
+            if len(selected) >= max_total or taken_per_src[idx] >= per_source_limit:
                 continue
             item = _next_unseen_item(items, offsets, idx, seen_canonicals)
             if item is not None:
                 selected.append((src, item))
                 taken_per_src[idx] += 1
                 made_progress = True
+
+
+def _interleave_source_batches(  # noqa: PLR0913
+    batches: list[tuple[dict[str, Any], list[ResearchRecord]]],
+    *,
+    max_per_source: int,
+    max_total: int,
+    seen_canonicals: set[str],
+    allow_backfill: bool = True,
+) -> list[tuple[dict[str, Any], ResearchRecord]]:
+    selected: list[tuple[dict[str, Any], ResearchRecord]] = []
+    if max_total <= 0 or not batches:
+        return selected
+    offsets = [0] * len(batches)
+    taken_per_src = [0] * len(batches)
+
+    _interleave_round_robin_pass(
+        batches,
+        selected=selected,
+        offsets=offsets,
+        taken_per_src=taken_per_src,
+        per_source_limit=max_per_source,
+        max_total=max_total,
+        seen_canonicals=seen_canonicals,
+    )
+    if allow_backfill and len(selected) < max_total:
+        _interleave_round_robin_pass(
+            batches,
+            selected=selected,
+            offsets=offsets,
+            taken_per_src=taken_per_src,
+            per_source_limit=max_total,
+            max_total=max_total,
+            seen_canonicals=seen_canonicals,
+        )
     return selected
 
 
@@ -997,9 +1029,10 @@ def _collect_single_window(  # noqa: PLR0913
         feed_adapter=feed_adapter,
         news_search_adapter=news_search_adapter,
     )
+    non_empty_count = sum(1 for _src, items in batches if items)
     per_source_cap = compute_max_per_source(
         settings.candidate_themes_count,
-        len(batches) or 1,
+        non_empty_count or 1,
         settings.max_per_source,
     )
     picked = _interleave_source_batches(
@@ -1007,6 +1040,7 @@ def _collect_single_window(  # noqa: PLR0913
         max_per_source=per_source_cap,
         max_total=remaining_cap,
         seen_canonicals=seen_canonicals,
+        allow_backfill=settings.max_per_source is None,
     )
     for src, item in picked:
         if settings.profile.discovery_extract_mode == "snippet_only":

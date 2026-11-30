@@ -30,6 +30,7 @@ def _register_brief_and_draft_tools(bundle: MCPBundleProtocol) -> None:
         offline: bool | None = None,
         format_slug: str = "blog",
         funnel_stage: str | None = None,
+        research_depth: str | None = None,
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
@@ -51,6 +52,7 @@ def _register_brief_and_draft_tools(bundle: MCPBundleProtocol) -> None:
                     offline=offline,
                     format_slug=format_slug,
                     funnel_stage=funnel_stage,
+                    research_depth=research_depth,
                 )
             )
 

@@ -4889,13 +4889,32 @@ def _resolve_approval_run(
     )
 
 
+def _resolve_approval_limit(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_row: dict[str, Any],
+    camp_row: dict[str, Any] | None,
+    requested_limit: int | None,
+) -> int:
+    if requested_limit is not None:
+        return min(max(1, requested_limit), 30)
+    run_meta = _resolve_report_run_meta(
+        conn,
+        workspace_id=workspace_id,
+        run_id=uuid.UUID(str(run_row["id"])),
+        camp_row=camp_row,
+    )
+    return min(max(5, int(run_meta["target_themes_count"])), 30)
+
+
 def _execute_list_topics_for_approval(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     run_id: uuid.UUID | None,
-    limit: int,
+    limit: int | None,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
     run_row = _resolve_approval_run(conn, workspace_id=workspace_id, run_id=run_id)
@@ -4908,10 +4927,13 @@ def _execute_list_topics_for_approval(
         db.get_campaign(conn, workspace_id=workspace_id, campaign_id=camp_id) if camp_id else None
     )
     articles_per_week = int(camp_row.get("articles_per_week", 1)) if camp_row else 1
-    raw_items = db.get_opportunity_report_items(
-        conn, workspace_id=workspace_id, run_id=target_run_id, limit=max(limit, 100)
+    eff_limit = _resolve_approval_limit(
+        conn, workspace_id=workspace_id, run_row=run_row, camp_row=camp_row, requested_limit=limit
     )
-    scored_raw = [it for it in raw_items if it.get("status") == "scored"][:limit]
+    raw_items = db.get_opportunity_report_items(
+        conn, workspace_id=workspace_id, run_id=target_run_id, limit=max(eff_limit, 100)
+    )
+    scored_raw = [it for it in raw_items if it.get("status") == "scored"][:eff_limit]
     items, _ = _build_report_items_for_run(
         conn,
         workspace_id=workspace_id,
@@ -4930,7 +4952,7 @@ def list_topics_for_approval(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     run_id: uuid.UUID | None = None,
-    limit: int = 50,
+    limit: int | None = None,
 ) -> list[dict[str, Any]]:
     """List Gate 1 opportunities strictly in status 'scored' for a workspace (M5-04)."""
     if conn is not None:
@@ -5048,6 +5070,10 @@ def _execute_run_mcp_research(
         raise ValueError(msg)
 
     camp_id = uuid.UUID(str(campaign["id"]))
+    override_snapshot = _validate_run_overrides(
+        candidate_themes_count=params.get("max_themes"),
+        research_depth=params.get("research_depth"),
+    )
     run_row = _resolve_mcp_research_run(
         conn,
         workspace_id=workspace_id,
@@ -5057,6 +5083,16 @@ def _execute_run_mcp_research(
         window_days=int(params.get("window_days", 7)),
     )
     target_run_id = uuid.UUID(str(run_row["id"]))
+    if override_snapshot:
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="run.config_snapshot",
+            entity_type="run",
+            entity_id=target_run_id,
+            payload=override_snapshot,
+            actor_user_id=user_id,
+        )
     budget.check_run_budget(
         conn,
         workspace_id=workspace_id,
@@ -5113,10 +5149,15 @@ def _execute_run_mcp_research(
     documents = _format_mcp_research_documents(
         conn, workspace_id=workspace_id, run_id=target_run_id
     )
+    run_meta = _resolve_report_run_meta(
+        conn, workspace_id=workspace_id, run_id=target_run_id, camp_row=campaign
+    )
     return {
         "workspace_id": workspace_id,
         "run_id": target_run_id,
         "query": clean_query or None,
+        "target_themes_count": run_meta["target_themes_count"],
+        "research_depth": run_meta["research_depth"],
         "document_count": len(documents),
         "documents": documents,
     }
@@ -5131,6 +5172,8 @@ def run_mcp_research(  # noqa: PLR0913
     run_id: uuid.UUID | None = None,
     window_days: int = 7,
     offline: bool | None = None,
+    max_themes: int | None = None,
+    research_depth: str | None = None,
     feed_adapter: FeedSourcePort | None = None,
     news_search_adapter: NewsSearchPort | None = None,
     extractor_adapter: ExtractorPort | None = None,
@@ -5144,6 +5187,8 @@ def run_mcp_research(  # noqa: PLR0913
         "run_id": run_id,
         "window_days": window_days,
         "offline": offline,
+        "max_themes": max_themes,
+        "research_depth": research_depth,
         "feed_adapter": feed_adapter,
         "news_search_adapter": news_search_adapter,
         "extractor_adapter": extractor_adapter,
@@ -5588,6 +5633,7 @@ def _execute_get_or_create_mcp_brief(
                 "extractor_adapter": params.get("extractor_adapter"),
                 "format_slug": str(params.get("format_slug") or "blog"),
                 "funnel_stage": params.get("funnel_stage"),
+                "research_depth": params.get("research_depth"),
             },
         )
         created = True
@@ -5602,11 +5648,19 @@ def _execute_get_or_create_mcp_brief(
         or opp_ctx.get("funnel_stage")
         or "mofu"
     )
+    eff_depth = str(
+        brief_row.get("research_depth")
+        or params.get("research_depth")
+        or (opp_ctx.get("campaign_config") or {}).get("research_depth")
+        or "standard"
+    )
     return {
         **brief_row,
         "run_id": run_id,
         "created": created,
         "funnel_stage": eff_funnel,
+        "research_depth": eff_depth,
+        "hydration_fallback": bool(brief_row.get("hydration_fallback", False)),
         "primary_keyword": payload.get("primary_keyword"),
         "outline": payload.get("outline"),
         "cited_documents": _resolve_brief_cited_documents(
@@ -5626,6 +5680,7 @@ def get_or_create_mcp_brief(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     format_slug: str = "blog",
     funnel_stage: str | None = None,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Return latest brief or generate a budget-preflighted editorial brief via MCP (M5-05)."""
     params: dict[str, Any] = {
@@ -5637,6 +5692,7 @@ def get_or_create_mcp_brief(  # noqa: PLR0913
         "llm_adapter": llm_adapter,
         "format_slug": format_slug,
         "funnel_stage": funnel_stage,
+        "research_depth": research_depth,
     }
     if conn is not None:
         return _execute_get_or_create_mcp_brief(conn, params)

@@ -36,6 +36,8 @@ class ResearchRequest:
     run_id: uuid.UUID | None = None
     window_days: int = 7
     offline: bool | None = None
+    max_themes: int | None = None
+    research_depth: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,7 @@ class BriefRequest:
     offline: bool | None = None
     format_slug: str = "blog"
     funnel_stage: str | None = None
+    research_depth: str | None = None
 
 
 @dataclass(frozen=True)
@@ -197,7 +200,7 @@ class MCPStoreProtocol(ActorLookupProtocol, Protocol):
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
         run_id: uuid.UUID | None = None,
-        limit: int = 50,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]: ...
 
     def decide_topic(  # noqa: PLR0913

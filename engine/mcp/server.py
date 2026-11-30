@@ -89,6 +89,8 @@ class ServiceStoreAdapter:
             run_id=request.run_id,
             window_days=request.window_days,
             offline=request.offline,
+            max_themes=request.max_themes,
+            research_depth=request.research_depth,
         )
 
     def ingest_research(self, request: IngestResearchRequest) -> dict[str, Any]:
@@ -121,7 +123,7 @@ class ServiceStoreAdapter:
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
         run_id: uuid.UUID | None = None,
-        limit: int = 50,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         return services.list_topics_for_approval(
             workspace_id=workspace_id,
@@ -157,6 +159,7 @@ class ServiceStoreAdapter:
             offline=request.offline,
             format_slug=request.format_slug,
             funnel_stage=request.funnel_stage,
+            research_depth=request.research_depth,
         )
 
     def generate_draft(self, request: GenerateDraftRequest) -> dict[str, Any]:

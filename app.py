@@ -193,6 +193,10 @@ def _extract_campaign_defaults(existing: dict[str, Any] | None) -> dict[str, Any
             "goal": default_cfg.goal,
             "weights_data": {},
             "default_weights": default_cfg.scoring_weights,
+            "candidate_themes_count": default_cfg.candidate_themes_count,
+            "research_depth": default_cfg.research_depth,
+            "auto_widen_window": default_cfg.auto_widen_window,
+            "max_per_source": default_cfg.max_per_source,
         }
 
     cfg_data = dict(existing.get("config") or {})
@@ -208,7 +212,56 @@ def _extract_campaign_defaults(existing: dict[str, Any] | None) -> dict[str, Any
         "goal": str(cfg_data.get("goal") or default_cfg.goal),
         "weights_data": dict(cfg_data.get("scoring_weights") or {}),
         "default_weights": default_cfg.scoring_weights,
+        "candidate_themes_count": int(
+            cfg_data.get("candidate_themes_count") or default_cfg.candidate_themes_count
+        ),
+        "research_depth": str(cfg_data.get("research_depth") or default_cfg.research_depth),
+        "auto_widen_window": bool(cfg_data.get("auto_widen_window", default_cfg.auto_widen_window)),
+        "max_per_source": cfg_data.get("max_per_source"),
     }
+
+
+def _should_warn_high_discovery_cost(candidate_themes_count: int, research_depth: str) -> bool:
+    """Return True when broad theme pool (>=20) combines with deep discovery."""
+    return candidate_themes_count >= 20 and research_depth == "deep"
+
+
+def _render_campaign_theme_pool_controls(defaults: dict[str, Any]) -> tuple[int, str, bool]:
+    depth_options = ("shallow", "standard", "deep")
+    depth_labels = {
+        "shallow": _("Shallow (fast headline/snippet screening)"),
+        "standard": _("Standard (full article extract)"),
+        "deep": _("Deep (full extract + pre-score SEO)"),
+    }
+    candidate_themes = int(
+        st.slider(
+            _("Candidate Themes per Run"),
+            min_value=5,
+            max_value=30,
+            value=max(5, min(30, int(defaults.get("candidate_themes_count", 10)))),
+            step=1,
+            key="campaign_candidate_themes_count",
+        )
+    )
+    default_depth = str(defaults.get("research_depth") or "standard")
+    depth_idx = depth_options.index(default_depth) if default_depth in depth_options else 1
+    research_depth = str(
+        st.selectbox(
+            _("Default Research Depth"),
+            options=depth_options,
+            index=depth_idx,
+            format_func=lambda val: depth_labels.get(val, val),
+            key="campaign_research_depth",
+        )
+    )
+    auto_widen = bool(
+        st.checkbox(
+            _("Auto-widen lookback window (7d to 14d to 30d)"),
+            value=bool(defaults.get("auto_widen_window", True)),
+            key="campaign_auto_widen_window",
+        )
+    )
+    return candidate_themes, research_depth, auto_widen
 
 
 def _render_campaign_settings(user: dict[str, Any], workspace: dict[str, Any]) -> None:
@@ -247,13 +300,34 @@ def _render_campaign_settings(user: dict[str, Any], workspace: dict[str, Any]) -
         key="campaign_run_cap",
     )
     goal = st.text_input(_("Campaign Goal"), value=defaults["goal"], key="campaign_goal")
+    candidate_themes, research_depth, auto_widen = _render_campaign_theme_pool_controls(defaults)
     weights = _render_scoring_weights(defaults["weights_data"], defaults["default_weights"])
 
-    est_cost = services.estimate_monthly_cost(volume)
+    est_cost = services.estimate_monthly_cost(
+        volume,
+        candidate_themes_count=candidate_themes,
+        research_depth=research_depth,
+    )
     st.markdown(f"**{_('Estimated Monthly Cost')}:** {i18n.format_currency_usd(est_cost)}")
+    if _should_warn_high_discovery_cost(candidate_themes, research_depth):
+        st.warning(
+            _(
+                "High discovery spend: 20+ themes with Deep research increases discovery API cost. "
+                "Consider Shallow discovery with per-theme Deep briefs."
+            )
+        )
 
     if st.button(_("Save Campaign"), key="save_campaign_btn"):
         try:
+            cfg_payload: dict[str, Any] = {
+                "goal": goal,
+                "scoring_weights": weights,
+                "candidate_themes_count": candidate_themes,
+                "research_depth": research_depth,
+                "auto_widen_window": auto_widen,
+            }
+            if defaults.get("max_per_source") is not None:
+                cfg_payload["max_per_source"] = defaults["max_per_source"]
             services.save_campaign(
                 workspace_id=workspace["workspace_id"],
                 user_id=user["user_id"],
@@ -265,7 +339,7 @@ def _render_campaign_settings(user: dict[str, Any], workspace: dict[str, Any]) -
                 schedule_cron=cron,
                 monthly_cap_usd=monthly_cap,
                 run_cap_usd=run_cap,
-                config={"goal": goal, "scoring_weights": weights},
+                config=cfg_payload,
             )
             st.success(_("Campaign settings saved successfully."))
         except ValueError as exc:
@@ -1132,6 +1206,8 @@ def _render_opportunity_card(
     item: dict[str, Any],
     user: dict[str, Any],
     workspace: dict[str, Any],
+    *,
+    default_depth: str = "standard",
 ) -> None:
     """Render single opportunity card in weekly report (F09 AC3, AC4, F10 AC1-AC5)."""
     with st.container():
@@ -1191,7 +1267,7 @@ def _render_opportunity_card(
                 st.markdown(f"- **{crit_name}**: `{sc_val}/10`{est_label} — {ev_text}")
 
         # Gate 1 Decision UI (F10 AC1-AC5)
-        _render_opportunity_actions(item, user, workspace)
+        _render_opportunity_actions(item, user, workspace, default_depth=default_depth)
 
         st.divider()
 
@@ -1311,6 +1387,8 @@ def _render_approved_brief_section(
     item: dict[str, Any],
     user: dict[str, Any],
     workspace: dict[str, Any],
+    *,
+    default_depth: str = "standard",
 ) -> None:
     latest_brief = item.get("latest_brief")
     if latest_brief is not None:
@@ -1326,6 +1404,16 @@ def _render_approved_brief_section(
         st.caption(_("Configure a Brand Profile to generate an editorial brief."))
         return
 
+    depth_options = ("shallow", "standard", "deep")
+    def_idx = depth_options.index(default_depth) if default_depth in depth_options else 1
+    brief_depth = str(
+        st.selectbox(
+            _("Brief Research Depth"),
+            options=depth_options,
+            index=def_idx,
+            key=f"brief_depth_{item['id']}",
+        )
+    )
     if st.button(_("Generate Brief"), key=f"gen_brief_{item['id']}"):
         try:
             services.generate_brief(
@@ -1333,6 +1421,7 @@ def _render_approved_brief_section(
                 opportunity_id=item["id"],
                 user_id=user["user_id"],
                 offline=_use_offline_brief_mode(workspace["workspace_id"], user["user_id"]),
+                research_depth=brief_depth,
             )
             st.rerun()
         except Exception as exc:
@@ -1344,6 +1433,8 @@ def _handle_approve_click(
     user: dict[str, Any],
     workspace: dict[str, Any],
     note: str | None,
+    *,
+    research_depth: str | None = None,
 ) -> None:
     try:
         services.decide_topic(
@@ -1368,6 +1459,7 @@ def _handle_approve_click(
                 opportunity_id=opp_id,
                 user_id=user["user_id"],
                 offline=_use_offline_brief_mode(workspace["workspace_id"], user["user_id"]),
+                research_depth=research_depth,
             )
         except Exception as brief_exc:
             st.warning(str(brief_exc))
@@ -1375,35 +1467,26 @@ def _handle_approve_click(
     st.rerun()
 
 
-def _render_opportunity_actions(
+def _render_scored_opportunity_controls(
     item: dict[str, Any],
     user: dict[str, Any],
     workspace: dict[str, Any],
+    default_depth: str,
 ) -> None:
-    """Render Gate 1 Decision UI actions and status alerts (F10 AC1-AC5, F12 AC1)."""
-    status = item.get("status", "scored")
-    if status == "approved":
-        st.success(_("Topic Approved"))
-        if item.get("decision_note"):
-            st.caption(f"**{_('Decision Note')}:** {item['decision_note']}")
-        _render_approved_brief_section(item, user, workspace)
-        return
-
-    if status == "rejected":
-        st.error(_("Topic Rejected"))
-        if item.get("decision_note"):
-            st.caption(f"**{_('Decision Note')}:** {item['decision_note']}")
-        return
-
-    if status == "expired":
-        st.info(_("Topic Expired (Not decided in previous run)"))
-        return
-
-    note_key = f"note_{item['id']}"
     note_val = st.text_input(
         _("Decision Note (optional)"),
-        key=note_key,
+        key=f"note_{item['id']}",
         placeholder=_("e.g. Focus on practical tips"),
+    )
+    depth_options = ("shallow", "standard", "deep")
+    def_idx = depth_options.index(default_depth) if default_depth in depth_options else 1
+    selected_depth = str(
+        st.selectbox(
+            _("Brief Research Depth"),
+            options=depth_options,
+            index=def_idx,
+            key=f"opp_depth_{item['id']}",
+        )
     )
     b1, b2, _spacer = st.columns([1, 1, 3])
     with b1:
@@ -1413,6 +1496,7 @@ def _render_opportunity_actions(
                 user,
                 workspace,
                 note_val.strip() if note_val else None,
+                research_depth=selected_depth,
             )
     with b2:
         if st.button(_("Reject"), key=f"reject_{item['id']}"):
@@ -1428,8 +1512,123 @@ def _render_opportunity_actions(
                 st.rerun()
             except Exception as exc:
                 st.error(str(exc))
-
         st.divider()
+
+
+def _render_opportunity_actions(
+    item: dict[str, Any],
+    user: dict[str, Any],
+    workspace: dict[str, Any],
+    *,
+    default_depth: str = "standard",
+) -> None:
+    """Render Gate 1 Decision UI actions and status alerts (F10 AC1-AC5, F12 AC1)."""
+    status = item.get("status", "scored")
+    if status == "approved":
+        st.success(_("Topic Approved"))
+        if item.get("decision_note"):
+            st.caption(f"**{_('Decision Note')}:** {item['decision_note']}")
+        _render_approved_brief_section(item, user, workspace, default_depth=default_depth)
+        return
+
+    if status == "rejected":
+        st.error(_("Topic Rejected"))
+        if item.get("decision_note"):
+            st.caption(f"**{_('Decision Note')}:** {item['decision_note']}")
+        return
+
+    if status == "expired":
+        st.info(_("Topic Expired (Not decided in previous run)"))
+        return
+
+    _render_scored_opportunity_controls(item, user, workspace, default_depth)
+
+
+def _matches_status_filter(item: dict[str, Any], status_filter: str) -> bool:
+    if status_filter == "All":
+        return True
+    if status_filter == "Recommended":
+        return bool(item.get("is_recommended"))
+    if status_filter == "Already Covered":
+        return bool(item.get("already_covered"))
+    if status_filter == "Approved":
+        return item.get("status") == "approved"
+    if status_filter == "Rejected":
+        return item.get("status") == "rejected"
+    return True
+
+
+def _filter_opportunity_items(
+    items: list[dict[str, Any]],
+    status_filter: str = "All",
+    hide_already_covered: bool = False,
+) -> list[dict[str, Any]]:
+    """Filter Gate 1 opportunity items by status chip and already-covered flag."""
+    filtered: list[dict[str, Any]] = []
+    for item in items:
+        if hide_already_covered and item.get("already_covered"):
+            continue
+        if _matches_status_filter(item, status_filter):
+            filtered.append(item)
+    return filtered
+
+
+def _handle_bulk_reject(
+    run_id: uuid.UUID,
+    user: dict[str, Any],
+    workspace: dict[str, Any],
+    note: str | None = None,
+) -> None:
+    try:
+        res = services.bulk_reject_topics(
+            workspace_id=workspace["workspace_id"],
+            run_id=run_id,
+            user_id=user["user_id"],
+            note=note,
+        )
+        st.warning(_("Rejected {count} remaining topics.").format(count=res["rejected_count"]))
+        st.rerun()
+    except Exception as exc:
+        st.error(str(exc))
+
+
+def _render_report_filters_and_bulk_actions(
+    *,
+    report_data: dict[str, Any],
+    selected_run_id: uuid.UUID,
+    user: dict[str, Any],
+    workspace: dict[str, Any],
+) -> tuple[str, bool]:
+    if report_data.get("auto_widened") and report_data.get("effective_window_days"):
+        st.info(
+            _("Auto-widened lookback window to {days}d to gather grounded themes.").format(
+                days=report_data["effective_window_days"]
+            )
+        )
+    if report_data.get("partial_shortlist"):
+        st.warning(_("Partial shortlist: run budget cap was reached mid-scoring."))
+
+    f1, f2, f3 = st.columns([2, 2, 1])
+    with f1:
+        status_filter = str(
+            st.selectbox(
+                _("Filter Themes"),
+                options=("All", "Recommended", "Already Covered", "Approved", "Rejected"),
+                key=f"report_filter_{selected_run_id}",
+            )
+        )
+    with f2:
+        hide_covered = bool(
+            st.checkbox(
+                _("Hide already covered"),
+                value=False,
+                key=f"hide_covered_{selected_run_id}",
+            )
+        )
+    with f3:
+        if st.button(_("Bulk Reject Remaining"), key=f"bulk_reject_{selected_run_id}"):
+            _handle_bulk_reject(selected_run_id, user, workspace, note="Bulk pruned in Gate 1")
+    return status_filter, hide_covered
 
 
 def _render_weekly_report(user: dict[str, Any], workspace: dict[str, Any]) -> None:
@@ -1474,21 +1673,36 @@ def _render_weekly_report(user: dict[str, Any], workspace: dict[str, Any]) -> No
         run_id=selected_run_id,
     )
 
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.metric(_("Articles / Week"), report_data.get("articles_per_week", 1))
     with c2:
         st.metric(_("Recommended Topics"), report_data.get("recommended_count", 0))
     with c3:
-        st.metric(_("Total Opportunities"), report_data.get("total_count", 0))
+        found_cnt = report_data.get("total_count", 0)
+        target_cnt = report_data.get("target_themes_count", 10)
+        st.metric(_("Found / Target Themes"), f"{found_cnt} / {target_cnt}")
+    with c4:
+        st.metric(_("Research Depth"), str(report_data.get("research_depth", "standard")).title())
 
-    items = report_data.get("items", [])
+    default_depth = str(report_data.get("research_depth") or "standard")
+    status_filter, hide_covered = _render_report_filters_and_bulk_actions(
+        report_data=report_data,
+        selected_run_id=selected_run_id,
+        user=user,
+        workspace=workspace,
+    )
+    items = _filter_opportunity_items(
+        report_data.get("items", []),
+        status_filter=status_filter,
+        hide_already_covered=hide_covered,
+    )
     if not items:
         st.info(_("No opportunities scored for this run."))
         return
 
     for item in items:
-        _render_opportunity_card(item, user, workspace)
+        _render_opportunity_card(item, user, workspace, default_depth=default_depth)
 
 
 def _draft_status_label(status: str) -> str:

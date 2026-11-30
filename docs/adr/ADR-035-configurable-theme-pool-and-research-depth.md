@@ -105,6 +105,6 @@ flowchart TD
 - Semantic deduplication via `pgvector` embeddings replaces `pg_trgm` title matching across multi-language feeds.
 
 ## Action items
-- [ ] `M12-01` — Config contracts, `ResearchDepthProfile`, bounded round-robin discovery, auto-widening, pre-score filter, dynamic report limit, and partial-cap shortlist resilience (`docs/plans/M12.md#m12-01`).
-- [ ] `M12-02` — Lazy primary-document hydration with snippet fallback, depth-parameterized evidence sweep (`shallow`/`standard`/`deep`), per-theme depth override, and dynamic monthly cost estimator (`docs/plans/M12.md#m12-02`).
-- [ ] `M12-03` — QOL Admin UI controls & shortlist UX, CLI (`--themes`, `--depth`), MCP & `--stateless` parity, `pt-BR`/`en-US` translations, offline E2E journey, and documentation sweep (`docs/plans/M12.md#m12-03`).
+- [x] `M12-01` — Config contracts, `ResearchDepthProfile`, bounded round-robin discovery, auto-widening, pre-score filter, dynamic report limit, and partial-cap shortlist resilience (`docs/plans/M12.md#m12-01`).
+- [x] `M12-02` — Lazy primary-document hydration with snippet fallback, depth-parameterized evidence sweep (`shallow`/`standard`/`deep`), per-theme depth override, and dynamic monthly cost estimator (`docs/plans/M12.md#m12-02`).
+- [x] `M12-03` — QOL Admin UI controls & shortlist UX, CLI (`--themes`, `--depth`), MCP parity, `pt-BR`/`en-US` translations, offline E2E journey, and documentation sweep (`docs/plans/M12.md#m12-03`).
