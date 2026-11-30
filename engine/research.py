@@ -8,6 +8,7 @@ import logging
 import posixpath
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -16,9 +17,15 @@ import psycopg
 from lingua import Language, LanguageDetector, LanguageDetectorBuilder
 from pydantic import BaseModel, Field
 
-from engine import db, llm
+from engine import db, events, llm
 from engine.config import load_prompt
-from engine.contracts import ResearchRecord
+from engine.contracts import (
+    CampaignConfig,
+    ResearchDepthProfile,
+    ResearchRecord,
+    compute_max_per_source,
+    resolve_research_profile,
+)
 from engine.integrations.ports import ExtractorPort, FeedSourcePort, LLMPort, NewsSearchPort
 
 TRACKING_PARAM_EXACT: frozenset[str] = frozenset(
@@ -523,6 +530,272 @@ def collect_site_search_sources(  # noqa: PLR0913
     return collected_rows
 
 
+@dataclass(frozen=True)
+class _RunResearchSettings:
+    candidate_themes_count: int
+    research_depth: str
+    profile: ResearchDepthProfile
+    auto_widen_window: bool
+    max_per_source: int | None
+
+
+def _resolve_run_research_settings(
+    conn: psycopg.Connection[Any],
+    run: dict[str, Any],
+    campaign: dict[str, Any] | None,
+) -> _RunResearchSettings:
+    raw_cfg: dict[str, Any] = {}
+    if campaign and isinstance(campaign.get("config"), dict):
+        raw_cfg.update(campaign["config"])
+    ws_id = uuid.UUID(str(run["workspace_id"]))
+    run_id = uuid.UUID(str(run["id"]))
+    snap = db.get_latest_run_event_payload(
+        conn, workspace_id=ws_id, run_id=run_id, event_type="run.config_snapshot"
+    )
+    if snap:
+        raw_cfg.update(snap)
+    try:
+        cfg = CampaignConfig.model_validate(raw_cfg)
+    except Exception:
+        cfg = CampaignConfig()
+    profile = resolve_research_profile(cfg.research_depth)
+    return _RunResearchSettings(
+        candidate_themes_count=cfg.candidate_themes_count,
+        research_depth=cfg.research_depth,
+        profile=profile,
+        auto_widen_window=cfg.auto_widen_window,
+        max_per_source=cfg.max_per_source,
+    )
+
+
+def _process_snippet_only_item(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    source_row: dict[str, Any],
+    item: ResearchRecord,
+) -> dict[str, Any]:
+    """Persist verified headline+snippet without full URL scrape or LLM extraction."""
+    canonical = canonicalize_url(item.canonical_url or item.url)
+    resolved_pub, date_status = resolve_date_status(item.published_at, url=canonical)
+    source_name = str(source_row.get("name", item.source))
+    source_role = str(source_row.get("role", "news"))
+    extracted_text = item.summary or item.headline
+    doc_row = db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=source_row.get("id"),
+        url=item.url,
+        canonical_url=canonical,
+        title=item.headline,
+        published_at=resolved_pub,
+        date_status=date_status,
+        fetch_status="ok",
+        extracted_text=extracted_text,
+        meta={
+            "site_name": source_name,
+            "source_role": source_role,
+            "summary": item.summary,
+            "facts": list(item.facts),
+            "entities": list(item.entities),
+            "extraction_status": "snippet_only",
+        },
+    )
+    record = ResearchRecord(
+        schema_version=1,
+        headline=item.headline,
+        source=source_name,
+        url=doc_row["url"],
+        canonical_url=doc_row["canonical_url"],
+        published_at=doc_row["published_at"],
+        event_date=item.event_date,
+        summary=item.summary or item.headline,
+        facts=list(item.facts),
+        entities=list(item.entities),
+        source_type=item.source_type or source_role,
+        verification_status=doc_row["date_status"],
+    )
+    payload = record.model_dump(mode="json")
+    payload["extraction_status"] = "snippet_only"
+    return db.upsert_research_record(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        document_id=doc_row["id"],
+        status="extracted",
+        schema_version=record.schema_version,
+        payload=payload,
+    )
+
+
+def _fetch_batches_for_sources(  # noqa: PLR0913
+    *,
+    feed_sources: list[dict[str, Any]],
+    site_search_sources: list[dict[str, Any]],
+    since: datetime | None,
+    locale: str,
+    market: str,
+    feed_adapter: FeedSourcePort,
+    news_search_adapter: NewsSearchPort,
+) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
+    batches: list[tuple[dict[str, Any], list[ResearchRecord]]] = []
+    failures: list[Exception] = []
+    since_date = since.date() if since is not None else None
+    active_count = 0
+
+    for src in feed_sources:
+        feed_url = src.get("feed_url")
+        if not feed_url:
+            continue
+        active_count += 1
+        try:
+            batches.append((src, feed_adapter.fetch_feed(str(feed_url), since=since)))
+        except Exception as exc:
+            failures.append(exc)
+            _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+
+    for src in site_search_sources:
+        domain = str(src.get("domain") or "").strip().lower()
+        if not domain:
+            continue
+        active_count += 1
+        topics = [str(t).strip() for t in (src.get("topics") or []) if str(t).strip()]
+        domain_query = f"site:{domain} {' '.join(topics)}".strip()
+        try:
+            found = news_search_adapter.search(
+                domain_query, locale=locale, market=market, since=since_date
+            )
+            batches.append((src, found))
+        except Exception as exc:
+            failures.append(exc)
+            _LOG.warning("research site search skipped (%s): %s", domain, exc)
+
+    if active_count > 0 and failures and len(failures) == active_count:
+        raise failures[0]
+    return batches
+
+
+def _next_unseen_item(
+    items: list[ResearchRecord],
+    offsets: list[int],
+    idx: int,
+    seen_canonicals: set[str],
+) -> ResearchRecord | None:
+    while offsets[idx] < len(items):
+        candidate = items[offsets[idx]]
+        offsets[idx] += 1
+        canon = canonicalize_url(candidate.canonical_url or candidate.url)
+        if canon not in seen_canonicals:
+            seen_canonicals.add(canon)
+            return candidate
+    return None
+
+
+def _interleave_source_batches(
+    batches: list[tuple[dict[str, Any], list[ResearchRecord]]],
+    *,
+    max_per_source: int,
+    max_total: int,
+    seen_canonicals: set[str],
+) -> list[tuple[dict[str, Any], ResearchRecord]]:
+    selected: list[tuple[dict[str, Any], ResearchRecord]] = []
+    if max_total <= 0:
+        return selected
+    offsets = [0] * len(batches)
+    taken_per_src = [0] * len(batches)
+
+    made_progress = True
+    while len(selected) < max_total and made_progress:
+        made_progress = False
+        for idx, (src, items) in enumerate(batches):
+            if len(selected) >= max_total or taken_per_src[idx] >= max_per_source:
+                continue
+            item = _next_unseen_item(items, offsets, idx, seen_canonicals)
+            if item is not None:
+                selected.append((src, item))
+                taken_per_src[idx] += 1
+                made_progress = True
+    return selected
+
+
+def _build_window_sequence(run: dict[str, Any], *, auto_widen: bool) -> list[int]:
+    w_start: datetime | None = run.get("window_start")
+    w_end: datetime | None = run.get("window_end")
+    initial_days = (
+        max(1, round((w_end - w_start).total_seconds() / 86400))
+        if w_start is not None and w_end is not None
+        else 7
+    )
+    if not auto_widen:
+        return [initial_days]
+    windows = [initial_days]
+    for candidate in (14, 30):
+        if candidate > initial_days:
+            windows.append(candidate)
+    return windows
+
+
+def _collect_single_window(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    since: datetime | None,
+    locale: str,
+    market: str,
+    feed_sources: list[dict[str, Any]],
+    site_search_sources: list[dict[str, Any]],
+    feed_adapter: FeedSourcePort,
+    news_search_adapter: NewsSearchPort,
+    extractor_adapter: ExtractorPort,
+    llm_adapter: LLMPort | None,
+    settings: _RunResearchSettings,
+    seen_canonicals: set[str],
+    remaining_cap: int,
+) -> int:
+    batches = _fetch_batches_for_sources(
+        feed_sources=feed_sources,
+        site_search_sources=site_search_sources,
+        since=since,
+        locale=locale,
+        market=market,
+        feed_adapter=feed_adapter,
+        news_search_adapter=news_search_adapter,
+    )
+    per_source_cap = compute_max_per_source(
+        settings.candidate_themes_count,
+        len(batches) or 1,
+        settings.max_per_source,
+    )
+    picked = _interleave_source_batches(
+        batches,
+        max_per_source=per_source_cap,
+        max_total=remaining_cap,
+        seen_canonicals=seen_canonicals,
+    )
+    for src, item in picked:
+        if settings.profile.discovery_extract_mode == "snippet_only":
+            _process_snippet_only_item(
+                conn,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                source_row=src,
+                item=item,
+            )
+        else:
+            process_feed_item(
+                conn,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                source_row=src,
+                item=item,
+                extractor_adapter=extractor_adapter,
+                llm_adapter=llm_adapter,
+            )
+    return len(picked)
+
+
 def collect(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     run: dict[str, Any],
@@ -533,14 +806,15 @@ def collect(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     include_shared: bool = True,
 ) -> list[dict[str, Any]]:
-    """Execute a run's research collection across feed and site_search sources (F07 AC1)."""
+    """Run bounded two-speed discovery with fair sampling and widening (F07, ADR-035)."""
     workspace_id = uuid.UUID(str(run["workspace_id"]))
     run_id = uuid.UUID(str(run["id"]))
     campaign_id = uuid.UUID(str(run["campaign_id"]))
     window_start: datetime | None = run.get("window_start")
-    since_date: date | None = window_start.date() if window_start is not None else None
+    window_end: datetime = run.get("window_end") or datetime.now(UTC)
 
     campaign = db.get_campaign(conn, workspace_id=workspace_id, campaign_id=campaign_id)
+    settings = _resolve_run_research_settings(conn, run, campaign)
     locale = str((campaign or {}).get("locale") or run.get("locale") or "pt-BR")
     market = str((campaign or {}).get("market") or run.get("market") or "BR")
 
@@ -553,32 +827,58 @@ def collect(  # noqa: PLR0913
     site_search_sources = [s for s in enabled_sources if s.get("fetch_mode") == "site_search"]
 
     seen_canonicals: set[str] = set()
-    collect_feed_sources(
+    windows = _build_window_sequence(run, auto_widen=settings.auto_widen_window)
+    pool_cap = settings.profile.raw_pool_cap(settings.candidate_themes_count)
+    processed = 0
+    effective_window_days = windows[0]
+    viable_records: list[dict[str, Any]] = []
+
+    for idx, win_days in enumerate(windows):
+        since_dt = (
+            window_start
+            if idx == 0 and window_start is not None
+            else window_end - timedelta(days=win_days)
+        )
+        processed += _collect_single_window(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            since=since_dt,
+            locale=locale,
+            market=market,
+            feed_sources=feed_sources,
+            site_search_sources=site_search_sources,
+            feed_adapter=feed_adapter,
+            news_search_adapter=news_search_adapter,
+            extractor_adapter=extractor_adapter,
+            llm_adapter=llm_adapter,
+            settings=settings,
+            seen_canonicals=seen_canonicals,
+            remaining_cap=max(0, pool_cap - processed),
+        )
+        dedup(conn, run)
+        effective_window_days = win_days
+        all_records = db.list_research_records(conn, workspace_id=workspace_id, run_id=run_id)
+        viable_records = [r for r in all_records if r.get("status") not in ("duplicate", "failed")]
+        if len(viable_records) >= settings.candidate_themes_count or processed >= pool_cap:
+            break
+
+    events.emit(
         conn,
         workspace_id=workspace_id,
-        run_id=run_id,
-        since=window_start,
-        feed_adapter=feed_adapter,
-        extractor_adapter=extractor_adapter,
-        llm_adapter=llm_adapter,
-        sources=feed_sources,
-        seen_canonicals=seen_canonicals,
+        event_type="run.discovery_summary",
+        entity_type="run",
+        entity_id=run_id,
+        payload={
+            "target_themes_count": settings.candidate_themes_count,
+            "research_depth": settings.research_depth,
+            "effective_window_days": effective_window_days,
+            "auto_widened": effective_window_days > windows[0],
+            "collected_count": len(viable_records),
+            "partial_shortlist": False,
+        },
+        actor_user_id=run.get("created_by"),
     )
-    collect_site_search_sources(
-        conn,
-        workspace_id=workspace_id,
-        run_id=run_id,
-        locale=locale,
-        market=market,
-        since=since_date,
-        news_search_adapter=news_search_adapter,
-        extractor_adapter=extractor_adapter,
-        llm_adapter=llm_adapter,
-        sources=site_search_sources,
-        seen_canonicals=seen_canonicals,
-    )
-    # Wire deduplication into research collection (F08 AC1, AC2)
-    dedup(conn, run)
     return db.list_research_records(conn, workspace_id=workspace_id, run_id=run_id)
 
 

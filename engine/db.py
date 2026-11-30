@@ -4306,6 +4306,88 @@ def insert_keyword_ranking(  # noqa: PLR0913
         return uuid.UUID(str(row[0]))
 
 
+def get_latest_run_event_payload(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    event_type: str,
+) -> dict[str, Any] | None:
+    """Return the most recent event payload for a run scoped to workspace_id."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT payload
+            FROM events
+            WHERE workspace_id = %(workspace_id)s
+              AND type = %(event_type)s
+              AND entity_id = %(run_id)s
+            ORDER BY occurred_at DESC
+            LIMIT 1
+            """,
+            {
+                "workspace_id": workspace_id,
+                "event_type": event_type,
+                "run_id": run_id,
+            },
+        )
+        row = cur.fetchone()
+    if not row or not isinstance(row.get("payload"), dict):
+        return None
+    return dict(row["payload"])
+
+
+def find_rejected_story_match(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    title: str,
+    canonical_url: str | None = None,
+    threshold: float = 0.60,
+) -> bool:
+    """Return True if workspace has a previously rejected/declined story matching title or URL."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT 1
+            FROM opportunities prev_o
+            JOIN research_records prev_r
+              ON prev_o.record_id = prev_r.id
+             AND prev_o.workspace_id = prev_r.workspace_id
+            JOIN documents prev_d
+              ON prev_r.document_id = prev_d.id
+             AND prev_r.workspace_id = prev_d.workspace_id
+            WHERE prev_o.workspace_id = %(workspace_id)s
+              AND (
+                  prev_o.status = 'rejected'
+                  OR EXISTS (
+                      SELECT 1 FROM briefs prev_b
+                      JOIN drafts prev_d_draft
+                        ON prev_d_draft.workspace_id = prev_b.workspace_id
+                       AND prev_d_draft.brief_id = prev_b.id
+                      WHERE prev_b.workspace_id = prev_o.workspace_id
+                        AND prev_b.opportunity_id = prev_o.id
+                        AND prev_d_draft.status = 'declined'
+                  )
+              )
+              AND (
+                  (%(canonical_url)s::text IS NOT NULL
+                   AND prev_d.canonical_url = %(canonical_url)s)
+                  OR (%(title)s::text <> ''
+                      AND similarity(prev_d.title, %(title)s) >= %(threshold)s)
+              )
+            LIMIT 1
+            """,
+            {
+                "workspace_id": workspace_id,
+                "title": title,
+                "canonical_url": canonical_url,
+                "threshold": threshold,
+            },
+        )
+        return cur.fetchone() is not None
+
+
 def list_keyword_rankings(
     conn: psycopg.Connection[Any],
     *,

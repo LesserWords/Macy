@@ -2277,6 +2277,28 @@ def resolve_campaign(
         return _resolve(managed_conn)
 
 
+def _validate_run_overrides(
+    *,
+    candidate_themes_count: int | None,
+    research_depth: str | None,
+) -> dict[str, Any]:
+    snapshot: dict[str, Any] = {}
+    if candidate_themes_count is not None:
+        if (
+            isinstance(candidate_themes_count, bool)
+            or not isinstance(candidate_themes_count, int)
+            or not (5 <= candidate_themes_count <= 30)
+        ):
+            msg = "candidate_themes_count must be an integer between 5 and 30"
+            raise ValueError(msg)
+        snapshot["candidate_themes_count"] = candidate_themes_count
+    if research_depth is not None:
+        from engine.contracts import resolve_research_profile
+
+        snapshot["research_depth"] = resolve_research_profile(research_depth).depth
+    return snapshot
+
+
 def run_week(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -2285,9 +2307,16 @@ def run_week(  # noqa: PLR0913
     user_id: uuid.UUID | None = None,
     offline: bool = False,
     window_days: int = 7,
+    candidate_themes_count: int | None = None,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Trigger and execute a weekly run for a campaign (F18 AC1-AC2)."""
     from engine import pipeline, scheduler
+
+    override_snapshot = _validate_run_overrides(
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+    )
 
     def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
         ws = resolve_workspace(c, workspace_identifier=workspace_identifier)
@@ -2308,6 +2337,16 @@ def run_week(  # noqa: PLR0913
             window_days=window_days,
             created_by=actor_id,
         )
+        if override_snapshot:
+            events.emit(
+                c,
+                workspace_id=ws_id,
+                event_type="run.config_snapshot",
+                entity_type="run",
+                entity_id=run_id,
+                payload=override_snapshot,
+                actor_user_id=actor_id,
+            )
 
         adapters: dict[str, Any] = {}
         if offline:
@@ -2645,6 +2684,38 @@ def _build_report_items_for_run(
     return items, rec_count
 
 
+def _resolve_report_run_meta(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    camp_row: dict[str, Any] | None,
+) -> dict[str, Any]:
+    camp_cfg = dict(camp_row.get("config") or {}) if camp_row else {}
+    snap = db.get_latest_run_event_payload(
+        conn, workspace_id=workspace_id, run_id=run_id, event_type="run.config_snapshot"
+    )
+    if snap:
+        camp_cfg.update(snap)
+    try:
+        validated = CampaignConfig.model_validate(camp_cfg)
+    except Exception:
+        validated = CampaignConfig()
+
+    summary = db.get_latest_run_event_payload(
+        conn, workspace_id=workspace_id, run_id=run_id, event_type="run.discovery_summary"
+    )
+    return {
+        "target_themes_count": int(
+            (summary or {}).get("target_themes_count", validated.candidate_themes_count)
+        ),
+        "research_depth": str((summary or {}).get("research_depth", validated.research_depth)),
+        "effective_window_days": (summary or {}).get("effective_window_days"),
+        "auto_widened": bool((summary or {}).get("auto_widened", False)),
+        "partial_shortlist": bool((summary or {}).get("partial_shortlist", False)),
+    }
+
+
 def _execute_report(
     conn: psycopg.Connection[Any],
     *,
@@ -2663,9 +2734,13 @@ def _execute_report(
     )
     camp_name = camp_row.get("name", "Campaign") if camp_row else "Campaign"
     articles_per_week = int(camp_row.get("articles_per_week", 1)) if camp_row else 1
+    run_meta = _resolve_report_run_meta(
+        conn, workspace_id=workspace_id, run_id=run_id, camp_row=camp_row
+    )
+    target_limit = max(5, min(30, run_meta["target_themes_count"]))
 
     raw_items = db.get_opportunity_report_items(
-        conn, workspace_id=workspace_id, run_id=run_id, limit=10
+        conn, workspace_id=workspace_id, run_id=run_id, limit=target_limit
     )
     items, rec_count = _build_report_items_for_run(
         conn,
@@ -2692,6 +2767,11 @@ def _execute_report(
         "articles_per_week": articles_per_week,
         "recommended_count": rec_count,
         "total_count": len(items),
+        "target_themes_count": target_limit,
+        "research_depth": run_meta["research_depth"],
+        "effective_window_days": run_meta["effective_window_days"],
+        "auto_widened": run_meta["auto_widened"],
+        "partial_shortlist": run_meta["partial_shortlist"],
         "items": items,
     }
 
