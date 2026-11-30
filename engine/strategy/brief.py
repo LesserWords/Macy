@@ -8,6 +8,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,14 @@ import psycopg
 from pydantic import BaseModel, ValidationError
 
 from engine import budget, config, db, events, llm, research, seo
-from engine.contracts import BrandProfile, EditorialBrief, KeywordData, ResearchRecord
+from engine.contracts import (
+    BrandProfile,
+    EditorialBrief,
+    KeywordData,
+    ResearchDepthProfile,
+    ResearchRecord,
+    resolve_research_profile,
+)
 from engine.integrations.config import plugin_config
 from engine.integrations.fakes import FakeExtractor, FakeKeywordProvider, FakeLLM, FakeNewsSearch
 from engine.integrations.ports import ExtractorPort, KeywordProviderPort, LLMPort, NewsSearchPort
@@ -176,6 +184,7 @@ class _BriefExecutionSpec:
     adapters: BriefAdapters
     format_slug: str = "blog"
     funnel_stage: str | None = None
+    research_depth: str | None = None
 
 
 def _prepare_brief_input(ctx: _BriefPromptContext) -> dict[str, Any]:
@@ -296,13 +305,56 @@ def _resolve_evidence_adapters(
     return search_port, extractor_port
 
 
-def _attach_single_evidence_item(
+@dataclass(frozen=True)
+class _EvidenceAttachmentConfig:
+    run_id: uuid.UUID | None = None
+    run_cap_usd: Decimal = Decimal("50.00")
+    llm_adapter: LLMPort | None = None
+    extract_facts: bool = False
+
+
+def _maybe_extract_attached_facts(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    doc_row: dict[str, Any],
+    canonical: str,
+    attach_cfg: _EvidenceAttachmentConfig,
+    cap_state: dict[str, bool] | None,
+) -> None:
+    if attach_cfg.run_id is None:
+        return
+    try:
+        budget.check_run_budget(
+            conn,
+            workspace_id=workspace_id,
+            run_id=attach_cfg.run_id,
+            run_cap_usd=attach_cfg.run_cap_usd,
+            estimated_cost=Decimal("0.002000"),
+        )
+        research.extract_evidence_facts_for_document(
+            conn,
+            workspace_id=workspace_id,
+            run_id=attach_cfg.run_id,
+            doc_row=doc_row,
+            llm_adapter=attach_cfg.llm_adapter,
+        )
+    except budget.BudgetCapReached:
+        if cap_state is not None:
+            cap_state["capped"] = True
+    except Exception as exc:
+        logger.debug("Evidence fact extraction failed for '%s': %s", canonical, exc)
+
+
+def _attach_single_evidence_item(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
     source_row: dict[str, Any],
     item: ResearchRecord,
     extractor_port: ExtractorPort,
+    attach_cfg: _EvidenceAttachmentConfig | None = None,
+    cap_state: dict[str, bool] | None = None,
 ) -> None:
     extracted = extractor_port.extract(item.url)
     raw_meta = extracted.raw or {}
@@ -310,11 +362,11 @@ def _attach_single_evidence_item(
     resolved_pub, date_status = research.resolve_date_status(
         extracted.published_at or item.published_at, url=canonical
     )
-    facts = extracted.facts or item.facts
+    facts = list(extracted.facts or item.facts)
     summary = extracted.summary or item.summary
     extracted_text = str(raw_meta.get("extracted_text") or summary or "")
 
-    db.upsert_document(
+    doc_row = db.upsert_document(
         conn,
         workspace_id=workspace_id,
         source_id=source_row.get("id"),
@@ -332,6 +384,22 @@ def _attach_single_evidence_item(
             "facts": facts,
         },
     )
+    should_extract = (
+        attach_cfg is not None
+        and attach_cfg.extract_facts
+        and not facts
+        and attach_cfg.run_id is not None
+        and not (cap_state or {}).get("capped")
+    )
+    if should_extract and attach_cfg is not None:
+        _maybe_extract_attached_facts(
+            conn,
+            workspace_id=workspace_id,
+            doc_row=doc_row,
+            canonical=canonical,
+            attach_cfg=attach_cfg,
+            cap_state=cap_state,
+        )
 
 
 def _search_source_for_evidence(  # noqa: PLR0913
@@ -344,6 +412,9 @@ def _search_source_for_evidence(  # noqa: PLR0913
     market: str,
     search_port: NewsSearchPort,
     extractor_port: ExtractorPort,
+    hits_limit: int = 2,
+    attach_cfg: _EvidenceAttachmentConfig | None = None,
+    cap_state: dict[str, bool] | None = None,
 ) -> None:
     domain = str(source_row.get("domain") or "").strip().lower()
     topics = [str(t).strip() for t in (source_row.get("topics") or []) if str(t).strip()]
@@ -358,7 +429,7 @@ def _search_source_for_evidence(  # noqa: PLR0913
         logger.debug("Evidence search failed for domain '%s': %s", domain, exc)
         return
 
-    for item in hits[:2]:
+    for item in hits[:hits_limit]:
         try:
             _attach_single_evidence_item(
                 conn,
@@ -366,11 +437,88 @@ def _search_source_for_evidence(  # noqa: PLR0913
                 source_row=source_row,
                 item=item,
                 extractor_port=extractor_port,
+                attach_cfg=attach_cfg,
+                cap_state=cap_state,
             )
         except budget.BudgetCapReached:
             raise
         except Exception as exc:
             logger.debug("Evidence extraction failed for '%s': %s", item.url, exc)
+
+
+def _run_open_web_evidence_sweep(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    opp_title: str,
+    locale: str,
+    market: str,
+    search_port: NewsSearchPort,
+    extractor_port: ExtractorPort,
+    profile: ResearchDepthProfile,
+    attach_cfg: _EvidenceAttachmentConfig,
+    cap_state: dict[str, bool],
+) -> None:
+    if profile.open_web_queries <= 0:
+        return
+    base = (opp_title or "industry report").strip()[:55]
+    suffixes = (
+        ("benchmark statistics", "research report")
+        if locale.startswith("en")
+        else (
+            "dados pesquisa",
+            "estudo mercado",
+        )
+    )
+    open_src = {"id": None, "name": "Open Web Evidence", "role": "data"}
+    for suffix in suffixes[: profile.open_web_queries]:
+        query = f"{base} {suffix}".strip()
+        try:
+            hits = search_port.search(query, locale=locale, market=market)
+        except Exception as exc:
+            logger.debug("Open-web evidence query failed (%s): %s", query, exc)
+            continue
+        for item in hits[: profile.evidence_hits_per_source]:
+            try:
+                _attach_single_evidence_item(
+                    conn,
+                    workspace_id=workspace_id,
+                    source_row=open_src,
+                    item=item,
+                    extractor_port=extractor_port,
+                    attach_cfg=attach_cfg,
+                    cap_state=cap_state,
+                )
+            except Exception as exc:
+                logger.debug("Open-web evidence extract failed (%s): %s", item.url, exc)
+
+
+def _truncate_evidence_for_prompt(
+    docs: list[dict[str, Any]],
+    *,
+    primary_id: str,
+    max_total_chars: int = 12000,
+) -> list[dict[str, Any]]:
+    """Keep primary doc guaranteed and enforce deterministic prompt char ceiling."""
+    if not docs:
+        return []
+    primary = [d for d in docs if str(d.get("id")) == primary_id]
+    secondary = [d for d in docs if str(d.get("id")) != primary_id]
+    ordered = [*primary, *secondary]
+
+    kept: list[dict[str, Any]] = []
+    used_chars = 0
+    for doc in ordered:
+        is_primary = str(doc.get("id")) == primary_id
+        fact_chars = sum(len(str(f)) for f in (doc.get("facts") or []))
+        doc_chars = (
+            len(str(doc.get("title") or "")) + len(str(doc.get("summary") or "")) + fact_chars
+        )
+        if kept and not is_primary and used_chars + doc_chars > max_total_chars:
+            continue
+        kept.append(doc)
+        used_chars += doc_chars
+    return kept
 
 
 def _format_evidence_doc(doc: dict[str, Any]) -> dict[str, Any]:
@@ -391,15 +539,76 @@ def _format_evidence_doc(doc: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _sync_evidence_sources(
+def _resolve_brief_depth_profile(
+    conn: psycopg.Connection[Any],
+    *,
+    opp_ctx: dict[str, Any],
+    explicit_depth: str | None,
+) -> ResearchDepthProfile:
+    if explicit_depth is not None:
+        return resolve_research_profile(explicit_depth)
+    ws_id = uuid.UUID(str(opp_ctx["workspace_id"]))
+    run_id = uuid.UUID(str(opp_ctx["run_id"]))
+    snap = db.get_latest_run_event_payload(
+        conn, workspace_id=ws_id, run_id=run_id, event_type="run.config_snapshot"
+    )
+    if snap and snap.get("research_depth"):
+        return resolve_research_profile(str(snap["research_depth"]))
+    camp_cfg = opp_ctx.get("campaign_config")
+    if isinstance(camp_cfg, dict) and camp_cfg.get("research_depth"):
+        return resolve_research_profile(str(camp_cfg["research_depth"]))
+    return resolve_research_profile("standard")
+
+
+def _hydrate_primary_if_needed(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    opp_ctx: dict[str, Any],
+    opportunity_id: uuid.UUID,
+    offline: bool,
+    adapters: BriefAdapters,
+    profile: ResearchDepthProfile,
+) -> tuple[dict[str, Any], bool]:
+    doc_meta = opp_ctx.get("document_meta")
+    meta = doc_meta if isinstance(doc_meta, dict) else {}
+    if not profile.hydrate_primary_on_approve or meta.get("extraction_status") != "snippet_only":
+        return opp_ctx, bool(meta.get("hydration_fallback"))
+
+    ws_id = uuid.UUID(str(opp_ctx["workspace_id"]))
+    _sp, ext_port = _resolve_evidence_adapters(conn, ws_id, offline=offline, adapters=adapters)
+    if ext_port is None:
+        return opp_ctx, bool(meta.get("hydration_fallback"))
+
+    resolved_llm = adapters.llm_adapter or (FakeLLM() if offline else None)
+    hy_res = research.hydrate_primary_document(
+        conn,
+        workspace_id=ws_id,
+        document_id=uuid.UUID(str(opp_ctx["primary_document_id"])),
+        run_id=uuid.UUID(str(opp_ctx["run_id"])),
+        extractor_adapter=ext_port,
+        llm_adapter=resolved_llm,
+    )
+    refreshed = (
+        db.get_opportunity_context(conn, workspace_id=ws_id, opportunity_id=opportunity_id)
+        if hy_res.get("hydrated")
+        else None
+    )
+    return refreshed or opp_ctx, bool(hy_res.get("hydration_fallback"))
+
+
+def _sync_evidence_sources(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
     opp_ctx: dict[str, Any],
     opp_title: str,
     offline: bool,
     adapters: BriefAdapters,
+    profile: ResearchDepthProfile | None = None,
+    cap_state: dict[str, bool] | None = None,
 ) -> None:
+    resolved_profile = profile or resolve_research_profile("standard")
     ws_id = uuid.UUID(str(opp_ctx["workspace_id"]))
+    run_id = uuid.UUID(str(opp_ctx["run_id"]))
     locale = str(opp_ctx.get("campaign_locale") or "pt-BR")
     market = str(opp_ctx.get("campaign_market") or "BR")
     search_port, extractor_port = _resolve_evidence_adapters(
@@ -407,6 +616,17 @@ def _sync_evidence_sources(
     )
     if search_port is None or extractor_port is None:
         return
+
+    run_row = db.get_run(conn, workspace_id=ws_id, run_id=run_id)
+    run_cap = Decimal(str((run_row or {}).get("run_cap_usd") or "50.00"))
+    resolved_llm = adapters.llm_adapter or (FakeLLM() if offline else None)
+    attach_cfg = _EvidenceAttachmentConfig(
+        run_id=run_id,
+        run_cap_usd=run_cap,
+        llm_adapter=resolved_llm,
+        extract_facts=resolved_profile.extract_evidence_facts,
+    )
+    state = cap_state if cap_state is not None else {"capped": False}
 
     all_sources = db.list_sources(
         conn,
@@ -421,7 +641,7 @@ def _sync_evidence_sources(
         and src.get("role") in EVIDENCE_ROLES
         and (not src.get("locales") or locale in src["locales"])
     ]
-    for src in matching_sources[:3]:
+    for src in matching_sources[: resolved_profile.evidence_max_sources]:
         _search_source_for_evidence(
             conn,
             workspace_id=ws_id,
@@ -431,7 +651,22 @@ def _sync_evidence_sources(
             market=market,
             search_port=search_port,
             extractor_port=extractor_port,
+            hits_limit=resolved_profile.evidence_hits_per_source,
+            attach_cfg=attach_cfg,
+            cap_state=state,
         )
+    _run_open_web_evidence_sweep(
+        conn,
+        workspace_id=ws_id,
+        opp_title=opp_title,
+        locale=locale,
+        market=market,
+        search_port=search_port,
+        extractor_port=extractor_port,
+        profile=resolved_profile,
+        attach_cfg=attach_cfg,
+        cap_state=state,
+    )
 
 
 def _build_primary_fallback_doc(opp_ctx: dict[str, Any]) -> dict[str, Any]:
@@ -449,27 +684,41 @@ def _build_primary_fallback_doc(opp_ctx: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _gather_evidence_documents(
+def _gather_evidence_documents(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     opp_ctx: dict[str, Any],
     *,
     offline: bool,
     adapters: BriefAdapters,
+    profile: ResearchDepthProfile | None = None,
+    cap_state: dict[str, bool] | None = None,
 ) -> list[dict[str, Any]]:
+    resolved_profile = profile or resolve_research_profile("standard")
     ws_id = uuid.UUID(str(opp_ctx["workspace_id"]))
     record_payload = opp_ctx.get("record_payload") or {}
     opp_title = str(record_payload.get("headline") or opp_ctx.get("document_title") or "")
     _sync_evidence_sources(
-        conn, opp_ctx=opp_ctx, opp_title=opp_title, offline=offline, adapters=adapters
+        conn,
+        opp_ctx=opp_ctx,
+        opp_title=opp_title,
+        offline=offline,
+        adapters=adapters,
+        profile=resolved_profile,
+        cap_state=cap_state,
     )
 
-    docs = db.list_evidence_documents(conn, workspace_id=ws_id, roles=EVIDENCE_ROLES, limit=20)
+    docs = db.list_evidence_documents(
+        conn,
+        workspace_id=ws_id,
+        roles=EVIDENCE_ROLES,
+        limit=resolved_profile.evidence_doc_limit,
+    )
     formatted = [_format_evidence_doc(d) for d in docs]
     primary_id = str(opp_ctx["primary_document_id"])
     primary_fetch_ok = str(opp_ctx.get("document_fetch_status") or "ok").strip().lower() == "ok"
     if primary_fetch_ok and all(item["id"] != primary_id for item in formatted):
         formatted.append(_build_primary_fallback_doc(opp_ctx))
-    return formatted
+    return _truncate_evidence_for_prompt(formatted, primary_id=primary_id)
 
 
 _SEED_PUNCTUATION = re.compile(r"[:;,.!?\"'“”‘’«»()\[\]{}|/\\—–]+")
@@ -676,8 +925,25 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
     brand_profile_id = uuid.UUID(str(brand_row["id"]))
     brand_version = int(brand_row["version"])
 
+    profile = _resolve_brief_depth_profile(
+        conn, opp_ctx=opp_ctx, explicit_depth=spec.research_depth
+    )
+    opp_ctx, hydration_fallback = _hydrate_primary_if_needed(
+        conn,
+        opp_ctx=opp_ctx,
+        opportunity_id=spec.opportunity_id,
+        offline=spec.offline,
+        adapters=spec.adapters,
+        profile=profile,
+    )
+    cap_state: dict[str, bool] = {"capped": False}
     evidence_docs = _gather_evidence_documents(
-        conn, opp_ctx, offline=spec.offline, adapters=spec.adapters
+        conn,
+        opp_ctx,
+        offline=spec.offline,
+        adapters=spec.adapters,
+        profile=profile,
+        cap_state=cap_state,
     )
     keywords = _resolve_brief_keywords(
         conn, opp_ctx, offline=spec.offline, keyword_provider=spec.adapters.keyword_provider
@@ -736,6 +1002,11 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
 
     validate_brief_evidence_references(editorial_brief, conn=conn, workspace_id=spec.workspace_id)
 
+    brief_payload = editorial_brief.model_dump(mode="json")
+    brief_payload["research_depth"] = profile.depth
+    brief_payload["hydration_fallback"] = hydration_fallback
+    brief_payload["evidence_cap_reached"] = cap_state["capped"]
+
     brief_row = db.create_next_brief_version(
         conn,
         workspace_id=spec.workspace_id,
@@ -744,7 +1015,7 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
         prompt_version=prompt_ver,
         keywords=[kw.model_dump(mode="json") for kw in keywords],
         schema_version=editorial_brief.schema_version,
-        payload=editorial_brief.model_dump(mode="json"),
+        payload=brief_payload,
     )
 
     events.emit(
@@ -762,10 +1033,17 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
             "brand_version": brand_version,
             "primary_keyword": editorial_brief.primary_keyword,
             "revision": bool(spec.revision_findings),
+            "research_depth": profile.depth,
+            "hydration_fallback": hydration_fallback,
+            "evidence_cap_reached": cap_state["capped"],
         },
         actor_user_id=spec.actor_user_id,
     )
-    return brief_row
+    result = dict(brief_row)
+    result["research_depth"] = profile.depth
+    result["hydration_fallback"] = hydration_fallback
+    result["evidence_cap_reached"] = cap_state["capped"]
+    return result
 
 
 def brief(  # noqa: PLR0913
@@ -783,6 +1061,7 @@ def brief(  # noqa: PLR0913
     model: str | None = None,
     format_slug: str = "blog",
     funnel_stage: str | None = None,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Generate and persist a grounded, brand-pinned editorial brief for an approved topic."""
     if isinstance(opportunity, dict):
@@ -812,6 +1091,7 @@ def brief(  # noqa: PLR0913
         ),
         format_slug=format_slug or "blog",
         funnel_stage=funnel_stage,
+        research_depth=research_depth,
     )
     if conn is not None:
         return _execute_brief(conn, spec)

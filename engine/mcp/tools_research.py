@@ -100,6 +100,8 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
         run_id: str | None = None,
         window_days: int = 7,
         offline: bool | None = None,
+        max_themes: int | None = None,
+        research_depth: str | None = None,
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
@@ -120,6 +122,8 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
                     run_id=parse_optional_uuid(run_id, "run_id"),
                     window_days=window_days,
                     offline=offline,
+                    max_themes=max_themes,
+                    research_depth=research_depth,
                 )
             )
 
@@ -163,7 +167,7 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
     def macy_list_topics_awaiting_approval(
         workspace_id: str,
         run_id: str | None = None,
-        limit: int = 50,
+        limit: int | None = None,
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:

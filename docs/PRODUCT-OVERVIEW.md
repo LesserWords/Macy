@@ -163,7 +163,7 @@ Measured stage-by-stage on live OpenRouter runs using `anthropic/claude-haiku-5.
 
 | Pipeline Stage | Engine / Model | 0-Revision Post | 1 Auto-Revision + 10-Topic Scoring | Agent-Driven Mode 2B |
 |---|---|---|---|---|
-| `research` *(live RSS / normalization)* | `Haiku 5.5` / `trafilatura` | `$0.00–$0.01` | `~$0.007–$0.01` | `$0.00` *(agent ingests docs)* |
+| `research` *(live RSS / normalization)* | `Haiku 5.5` / `trafilatura` | `$0.00–$0.01` | `~$0.007–$0.01` *(or `~$0.05–$0.08` for 30 `shallow` themes)* | `$0.00` *(agent ingests docs)* |
 | `score` *(3–10 candidate opportunities)* | `Haiku 5.5` | `~$0.01` | `~$0.04` *(10 candidates)* | `~$0.01` |
 | `brief` *(keywords, outline, required facts)* | `Sonnet 5.5` | `~$0.035–$0.05` | `~$0.05` | `~$0.035` |
 | `write` *(draft + FK-linked claims)* | `Sonnet 5.5` | `~$0.08–$0.09` | `~$0.16` *(initial + 1 revision)* | `$0.00` *(written by host agent)* |

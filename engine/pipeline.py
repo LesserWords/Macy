@@ -297,6 +297,26 @@ def _mark_integration_missing(
     return db.get_run(conn, workspace_id=ws_id, run_id=run_id) or run_row
 
 
+def _resolve_optional_keyword_provider(
+    conn: psycopg.Connection[Any],
+    *,
+    ws_id: uuid.UUID,
+    run_id: uuid.UUID,
+    offline: bool | None,
+) -> Any | None:
+    if offline is True or not _is_live_mode(offline):
+        from engine.integrations.fakes import FakeKeywordProvider
+
+        return FakeKeywordProvider()
+    try:
+        plugin_cls, settings_obj = plugin_config(conn, workspace_id=ws_id, port="keyword_provider")
+    except IntegrationMissing:
+        return None
+    return _instantiate_plugin(
+        plugin_cls, settings_obj, conn=conn, workspace_id=ws_id, run_id=run_id
+    )
+
+
 def execute_run(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     run_id: uuid.UUID,
@@ -383,7 +403,10 @@ def execute_run(  # noqa: PLR0913
             new_status="running",
             stage="score",
         )
-        score.score_run(conn, run_row, llm_adapter=l_adapter)
+        kw_adapter = _resolve_optional_keyword_provider(
+            conn, ws_id=ws_id, run_id=run_id, offline=offline
+        )
+        score.score_run(conn, run_row, llm_adapter=l_adapter, keyword_provider=kw_adapter)
 
         _finish_run(conn, ws_id, run_id, run_row["campaign_id"], status="completed")
     except Exception as exc:

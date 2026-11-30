@@ -45,6 +45,7 @@ def test_service_store_adapter_forwards_format_slug_and_funnel_stage() -> None:
         offline=True,
         format_slug="linkedin_post",
         funnel_stage="bofu",
+        research_depth=None,
     )
 
 

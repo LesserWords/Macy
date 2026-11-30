@@ -38,3 +38,4 @@ One file per decision. Template: [../templates/adr.md](../templates/adr.md). To 
 | [032](ADR-032-oss-context-overlay-and-public-readiness.md) | OSS public-readiness, hybrid 3-layer context overlay + DB snapshot (`MACY_CONTEXT_DIR`), Apache-2.0 & clean `macy` release | Accepted | F01, F03, F04, F08, F09, F20–F23 |
 | [033](ADR-033-macy-package-cli-and-tooling-identity.md) | Clean-break unified `macy` Python package, CLI entrypoint, `macy.*` plugin groups & default image identity | Accepted | F01, F05, F18, F20–F23 |
 | [034](ADR-034-white-label-brand-composition-and-persona-adaptation.md) | White-label brand composition (YAML `extends`) & pass-by-value cross-workspace persona adaptation | Accepted | F01, F03, F12–F14, F21, F23 |
+| [035](ADR-035-configurable-theme-pool-and-research-depth.md) | Configurable theme pool (`5–30`) & two-speed research depth (`shallow \| standard \| deep`) | Accepted | F02, F07–F10, F12, F17, F19, F21 |

@@ -31,8 +31,8 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
 | Surface | Name / URI | Purpose |
 |---|---|---|
 | Discovery Tools | `macy_list_workspaces`, `macy_get_workspace_status` | List accessible workspaces; inspect budget caps, sources, integrations, and Gate 1/2 queues |
-| Research & Gate 1 Tools | `macy_ingest_research_documents`, `macy_research_topic`, `macy_score_topics`, `macy_list_topics_awaiting_approval`, `macy_decide_topic` | Ingest SSRF-validated external docs (Agent-Driven Mode), gather source-backed research, score `'scored'` candidates, and approve/reject Gate 1 topics |
-| Drafting, Import & Quality Tools | `macy_get_editorial_brief`, `macy_generate_draft`, `macy_import_draft`, `macy_adapt_draft`, `macy_verify_claims`, `macy_evaluate_draft` | Retrieve/create SEO briefs, draft articles with FK-linked `draft_claims`, import external `.md` drafts (Agent-Driven Mode), adapt drafts across personas by value (`adapt_brand`), verify claims, evaluate deterministic checks + rubric |
+| Research & Gate 1 Tools | `macy_ingest_research_documents`, `macy_research_topic`, `macy_score_topics`, `macy_list_topics_awaiting_approval`, `macy_decide_topic` | Ingest SSRF-validated external docs (Agent-Driven Mode), gather configurable `5–30` source-backed research pools (`max_themes`, `research_depth=shallow\|standard\|deep`), list scored candidates (`limit <= 30`), and approve/reject Gate 1 topics |
+| Drafting, Import & Quality Tools | `macy_get_editorial_brief`, `macy_generate_draft`, `macy_import_draft`, `macy_adapt_draft`, `macy_verify_claims`, `macy_evaluate_draft` | Retrieve/create SEO briefs (with optional `research_depth` override & lazy hydration), draft articles with FK-linked `draft_claims`, import external `.md` drafts (Agent-Driven Mode), adapt drafts across personas by value (`adapt_brand`), verify claims, evaluate deterministic checks + rubric |
 | Gate 2 & Publish Tools | `macy_list_drafts_awaiting_approval`, `macy_decide_draft`, `macy_publish_draft` | Review evaluated drafts, record creator decision (`approved`/`declined`), and publish via `PublisherPort` |
 | SEO & GEO Audit Tools | `macy_audit_url`, `macy_crawl_site` | Audit a single public URL across 7 weighted SEO/GEO categories (`A+..F`) or run a bounded BFS site crawl (`free` `20`, `paid` `50`, hard cap `200`) |
 | Resources (`application/json`) | `macy://workspaces/{workspace_id}/brand`, `macy://workspaces/{workspace_id}/weekly-report`, `macy://drafts/{draft_id}/claims` | Tenant-scoped brand rules, latest weekly report, and full draft + claims + quality bundle |
@@ -241,7 +241,32 @@ MCP_AUTH_TOKEN="<token>" uv run python scripts/post_deploy_smoke.py --url "https
 
 ---
 
-## 6. Agent-Driven Mode: External Agent Compliance Loop (`macy_ingest_research_documents` + `macy_import_draft`)
+## 6. Two-Speed Research & Brief Loop (`ADR-035`)
+
+Use this two-speed flow to keep research fast and focused:
+1. Run `macy_research_topic` with a wide `themes` count (`5` to `30`) and `depth="shallow"` (or `"standard"`).
+2. Read the shortlist with `macy_list_topics_awaiting_approval` and review scores, evidence, and freshness.
+3. Approve only the winners with `macy_decide_topic`. Reject duplicates or weak stories.
+4. Generate the full brief with `macy_get_editorial_brief` and override `depth="deep"` when an approved theme needs extra evidence.
+
+```mermaid
+sequenceDiagram
+    participant Client as MCP Client
+    participant Macy as Macy MCP Server
+    Client->>Macy: macy_research_topic (themes=20, depth="shallow")
+    Macy-->>Client: 20 scored candidates (lightweight evidence)
+    Client->>Macy: macy_decide_topic (approve winners, reject rest)
+    Macy-->>Client: Approved topics saved
+    Client->>Macy: macy_get_editorial_brief (depth="deep")
+    Macy-->>Client: Full brief with hydrated facts and sources
+```
+
+> [!TIP]
+> See [Theme Pool & Research Depth Visual Guide](guides/theme-pool-and-research-depth.md) for Web UI, CLI, and MCP walkthroughs and cost-control tips.
+
+---
+
+## 7. Agent-Driven Mode: External Agent Compliance Loop (`macy_ingest_research_documents` + `macy_import_draft`)
 
 Macy supports **Agent-Driven Mode** (an external AI agent conducts search/writing and uses Macy as the Editorial Compliance & Gate 2 Pipeline):
 
@@ -263,7 +288,7 @@ Macy supports **Agent-Driven Mode** (an external AI agent conducts search/writin
 
 ---
 
-## 7. URL & Site SEO/GEO Audits over MCP (`macy_audit_url` + `macy_crawl_site`)
+## 8. URL & Site SEO/GEO Audits over MCP (`macy_audit_url` + `macy_crawl_site`)
 
 AI clients can trigger CMS-agnostic technical SEO + GEO audits across WordPress, Webflow, headless CMSs, or custom sites directly over MCP:
 - **`macy_audit_url(workspace_id, url, check_external=False)`:** Fetches the public URL via `safe_http` and scores all 7 categories (`onpage`, `performance`, `usability`, `security`, `links`, `social`, `ai`/GEO), returning the weighted `0–100` score, `A+..F` letter grade, category breakdown, and persisted audit record ID (`audit_pages`).
@@ -271,7 +296,7 @@ AI clients can trigger CMS-agnostic technical SEO + GEO audits across WordPress,
 
 ---
 
-## 8. Zero-DB Stateless `stdio` MCP Mode (`--stateless`, Path B, `M7`)
+## 9. Zero-DB Stateless `stdio` MCP Mode (`--stateless`, Path B, `M7`)
 
 Run Macy as a pure local compliance and SEO audit MCP server without PostgreSQL or Docker:
 

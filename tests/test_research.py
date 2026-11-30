@@ -888,7 +888,7 @@ def test_collect_feed_and_site_search_f07_ac1(
         schedule_cron="0 10 * * 2",
         monthly_cap_usd=Decimal("90.00"),
         run_cap_usd=Decimal("9.00"),
-        config={"focus": "retail"},
+        config={"focus": "retail", "auto_widen_window": False},
         config_schema_version=1,
         created_by=user_id,
     )

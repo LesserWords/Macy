@@ -3,7 +3,7 @@
 This guide covers local development, the `macy` CLI reference, quality gates, testing suites, and extending Macy (plugins, packs, prompts, translations, and migrations).
 
 > **Related docs:**
-> - Product & workflow overview → [README.md](../../README.md) · [User & Editorial Guide](user-guide.md)
+> - Product & workflow overview → [README.md](../../README.md) · [User & Editorial Guide](user-guide.md) · [Theme Pool & Research Depth Visual Guide](theme-pool-and-research-depth.md)
 > - AI client & HTTP MCP setup → [MCP Guide](../MCP.md)
 > - Env variables & external API keys → [Environment Variables & External Credentials Guide](environment-and-credentials.md)
 > - Database schema & design invariants → [DATA-MODEL.md](../architecture/DATA-MODEL.md)
@@ -80,9 +80,10 @@ Invoke via `docker compose exec app macy <command>` or locally via `uv run macy 
 
 | Command | Arguments & Flags | Description |
 |---|---|---|
-| `run-week` | `[<workspace> \| --workspace <slug-or-id>] [--campaign <name-or-id>] [--user-id <uuid>] [--offline] [--window-days 7]` | Triggers a run, executes research + scoring synchronously, and compiles the weekly report on completion. In live/production mode (`offline=False` or `APP_ENV=staging\|production`), missing `llm`/`news_search` integrations block cleanly (`blocked_reason='integration_missing'`). |
+| `run-week` | `[<workspace> \| --workspace <slug-or-id>] [--campaign <name-or-id>] [--user-id <uuid>] [--offline] [--window-days 7] [--themes <5..30>] [--depth shallow\|standard\|deep]` | Triggers a run, executes bounded discovery + scoring synchronously, and compiles the weekly report (defaulting `--themes`/`--depth` to campaign settings; per-run overrides snapshot without mutating saved settings). In live/production mode (`offline=False` or `APP_ENV=staging\|production`), missing `llm`/`news_search` integrations block cleanly (`blocked_reason='integration_missing'`). |
 | `run-now` | `<workspace> [--campaign <name-or-id>] [--user-id <uuid>] [--offline]` | Queues a manual run (`run_now`) for the background worker loop (`python -m engine --worker` / `KEEP_ALIVE=true`). Passing `--offline` executes the queued run immediately with fake adapters. |
 | `run-stage` | `<run-or-record-uuid> [--stage <stage>] [--offline]` | Re-runs failed items for a `research_record` UUID or resumes/re-runs a `blocked`/`failed` run stage (`research`, `score`) cleanly with configured live adapters (pass `--offline` to force fakes). |
+| `brief` | `--workspace <slug-or-id> --topic-id <uuid> [--format-slug blog] [--funnel-stage tofu\|mofu\|bofu] [--depth shallow\|standard\|deep] [--offline] [--json]` | Generates or loads the editorial brief for an approved topic (`--depth` overrides the research depth for this brief without changing the campaign default). |
 | `crontab` | `[--workspace <slug-or-id>]` | Generates a Supercronic crontab emitting `CRON_TZ=<workspace-tz> <schedule_cron> macy run-week --workspace ...` plus daily `02:00 UTC` `macy purge`. |
 | `webhooks-deliver` | `[--batch-size 10]` | Dispatches due `pending` / retrying `webhook_deliveries` rows using Standard Webhooks HMAC-SHA256 signing and `safe_http`. |
 

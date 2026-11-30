@@ -1,7 +1,9 @@
 """Domain contracts and Pydantic models for the Content Engine (PRD §5.3, DATA-MODEL)."""
 
+import math
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Literal, Self
 
@@ -37,6 +39,99 @@ class ScoringWeights(BaseModel):
         return self
 
 
+ResearchDepth = Literal["shallow", "standard", "deep"]
+
+
+@dataclass(frozen=True)
+class ResearchDepthProfile:
+    """Immutable discovery and briefing resource profile per research depth (ADR-035)."""
+
+    depth: ResearchDepth
+    discovery_extract_mode: Literal["snippet_only", "full"]
+    raw_pool_multiplier: float
+    raw_pool_max: int
+    pre_score_seo_volume: bool
+    hydrate_primary_on_approve: bool
+    evidence_max_sources: int
+    evidence_hits_per_source: int
+    evidence_doc_limit: int
+    open_web_queries: int
+    extract_evidence_facts: bool
+
+    def raw_pool_cap(self, candidate_themes_count: int) -> int:
+        """Compute bounded raw item pool cap for Phase 1 discovery."""
+        bounded_n = max(5, min(30, candidate_themes_count))
+        return min(math.ceil(bounded_n * self.raw_pool_multiplier), self.raw_pool_max)
+
+
+RESEARCH_DEPTH_PROFILES: dict[ResearchDepth, ResearchDepthProfile] = {
+    "shallow": ResearchDepthProfile(
+        depth="shallow",
+        discovery_extract_mode="snippet_only",
+        raw_pool_multiplier=1.5,
+        raw_pool_max=45,
+        pre_score_seo_volume=False,
+        hydrate_primary_on_approve=True,
+        evidence_max_sources=1,
+        evidence_hits_per_source=1,
+        evidence_doc_limit=8,
+        open_web_queries=0,
+        extract_evidence_facts=False,
+    ),
+    "standard": ResearchDepthProfile(
+        depth="standard",
+        discovery_extract_mode="full",
+        raw_pool_multiplier=1.5,
+        raw_pool_max=45,
+        pre_score_seo_volume=False,
+        hydrate_primary_on_approve=True,
+        evidence_max_sources=3,
+        evidence_hits_per_source=2,
+        evidence_doc_limit=15,
+        open_web_queries=0,
+        extract_evidence_facts=False,
+    ),
+    "deep": ResearchDepthProfile(
+        depth="deep",
+        discovery_extract_mode="full",
+        raw_pool_multiplier=2.0,
+        raw_pool_max=60,
+        pre_score_seo_volume=True,
+        hydrate_primary_on_approve=True,
+        evidence_max_sources=8,
+        evidence_hits_per_source=4,
+        evidence_doc_limit=25,
+        open_web_queries=2,
+        extract_evidence_facts=True,
+    ),
+}
+
+
+def resolve_research_profile(depth: str | None) -> ResearchDepthProfile:
+    """Resolve a ResearchDepthProfile by depth name, raising ValueError on unknown names."""
+    if depth is None:
+        return RESEARCH_DEPTH_PROFILES["standard"]
+    normalized = str(depth).strip().lower()
+    for key, profile in RESEARCH_DEPTH_PROFILES.items():
+        if key == normalized:
+            return profile
+    msg = f"Invalid research_depth '{depth}': expected shallow, standard, or deep"
+    raise ValueError(msg)
+
+
+def compute_max_per_source(
+    candidate_themes_count: int,
+    active_source_count: int,
+    explicit_max: int | None = None,
+) -> int:
+    """Compute fair-share per-source collection ceiling for multi-source round-robin sampling."""
+    bounded_n = max(5, min(30, candidate_themes_count))
+    if explicit_max is not None:
+        return max(1, min(30, explicit_max))
+    divisor = max(1, min(active_source_count, 5))
+    return min(bounded_n, max(2, math.ceil(bounded_n / divisor)))
+
+
 class CampaignConfig(BaseModel):
     """Campaign strategy and configuration contract."""
 
@@ -47,6 +142,10 @@ class CampaignConfig(BaseModel):
         default_factory=lambda: {"TOFU": "low", "MOFU": "medium", "BOFU": "high"}
     )
     pillars: list[str] = Field(default_factory=list)
+    candidate_themes_count: int = Field(default=10, ge=5, le=30)
+    research_depth: ResearchDepth = "standard"
+    auto_widen_window: bool = True
+    max_per_source: int | None = Field(default=None, ge=1, le=30)
 
 
 class BrandProfile(BaseModel):

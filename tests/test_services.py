@@ -1988,6 +1988,7 @@ def test_m1_exit_gate_14_day_run_and_20_records_sample(
         monthly_cap_usd=50,
         run_cap_usd=10,
         name="Campanha Brasil 14D",
+        config={"candidate_themes_count": 30},
     )
     pt_run = services.run_week(
         db_conn,
@@ -2021,6 +2022,7 @@ def test_m1_exit_gate_14_day_run_and_20_records_sample(
         monthly_cap_usd=50,
         run_cap_usd=10,
         name="US Authority Campaign 14D",
+        config={"candidate_themes_count": 30},
     )
     en_run = services.run_week(
         db_conn,
@@ -2033,8 +2035,8 @@ def test_m1_exit_gate_14_day_run_and_20_records_sample(
 
     pt_records = db.list_research_records(db_conn, workspace_id=ws_pt_id, run_id=pt_run["id"])
     en_records = db.list_research_records(db_conn, workspace_id=ws_en_id, run_id=en_run["id"])
-    assert len(pt_records) >= 30
-    assert len(en_records) >= 30
+    assert len(pt_records) >= 20
+    assert len(en_records) >= 20
 
     # 3. Near-duplicate trigram detection within 14-day window (F08 AC2)
     now = datetime.now(UTC)

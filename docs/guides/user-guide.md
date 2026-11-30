@@ -111,13 +111,27 @@ Open **Runs** to inspect the active campaign's schedule, spend caps, run history
   - Per-run cost table and per-published-article breakdown against the **`< $5.00` pilot target**
 
 ### B. Reviewing Topics & Generating Briefs (`Weekly Report` — Gate 1)
+
+> [!TIP]
+> For a visual step-by-step walkthrough with diagrams for Web UI, CLI, and MCP, read [Interactive Visual Guide: Theme Pool & Research Depth](theme-pool-and-research-depth.md).
+
+```mermaid
+flowchart LR
+    Pool["1. Review 5-30 Themes"] --> Filter["2. Filter or Hide Covered"]
+    Filter --> Decision["3. Approve or Reject"]
+    Decision --> Depth["4. Set Brief Depth (shallow / standard / deep)"]
+    Depth --> Brief["5. Generate Brief & Draft"]
+```
+
 Once a run completes research and scoring, click **View Weekly Report** (or select **Weekly Report** in the sidebar) and pick the run:
 
-1. **Inspect the Top 10 Opportunities:**
+1. **Inspect the Candidate Theme Pool (`5–30` themes):**
+   - Check the top **Found / Target Themes** and **Research Depth** counters, plus any **Auto-widened** (`7d -> 14d -> 30d`) or **Partial shortlist** notice.
+   - Use **Filter Themes** (`All`, `Recommended`, `Already Covered`, `Approved`, `Rejected`), **Hide already covered**, or **Bulk Reject Remaining** to triage wide pools cleanly.
    - Top *N* opportunities (matching `articles_per_week`, minimum `3`) are marked with a star as **Recommended Topic**.
    - Each card shows **Angle**, **Funnel Stage** (`TOFU`/`MOFU`/`BOFU`), **Total Score** (`/100`), **Confidence**, **Publication Date** (`Verified` or `Unverified` — unverified dates are never shown as verified), **View Original** link, **Summary**, and **Evaluation Scores & Evidence** (with `(Estimated)` badges where keyword data is not yet fetched).
-2. **Make Gate 1 Decision (Campaign Creator `owner` only):**
-   - Optionally enter a **Decision Note**.
+2. **Make Gate 1 Decision & Choose Brief Depth (Campaign Creator `owner` only):**
+   - Optionally enter a **Decision Note** and adjust the per-theme **Brief Research Depth** (`shallow`, `standard`, `deep` — enabling fast `shallow` discovery across 20–30 themes plus a targeted `deep` brief on the 1–3 winners without changing your campaign default).
    - Click **Approve** (up to `articles_per_week` approvals per run) or **Reject** (prevents the same story/duplicate cluster from being recommended in future runs).
    - Any undecided `scored` topics expire automatically when the next run begins.
 3. **Inspect the Editorial Brief:**
