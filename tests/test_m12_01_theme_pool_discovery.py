@@ -172,9 +172,11 @@ def test_campaign_config_theme_pool_and_depth_validation() -> None:
     assert high.candidate_themes_count == 30
 
     with pytest.raises(ValidationError):
-        CampaignConfig(candidate_themes_count=4)
+        # pyrefly: ignore[bad-argument-type]
+        CampaignConfig.model_validate({"candidate_themes_count": 4})
     with pytest.raises(ValidationError):
-        CampaignConfig(candidate_themes_count=31)
+        # pyrefly: ignore[bad-argument-type]
+        CampaignConfig.model_validate({"candidate_themes_count": 31})
     with pytest.raises(ValidationError):
         CampaignConfig.model_validate({"research_depth": "ultra"})
 
