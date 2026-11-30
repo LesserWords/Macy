@@ -111,6 +111,18 @@ Open **Runs** to inspect the active campaign's schedule, spend caps, run history
   - Per-run cost table and per-published-article breakdown against the **`< $5.00` pilot target**
 
 ### B. Reviewing Topics & Generating Briefs (`Weekly Report` — Gate 1)
+
+> [!TIP]
+> For a visual step-by-step walkthrough with diagrams for Web UI, CLI, and MCP, read [Interactive Visual Guide: Theme Pool & Research Depth](theme-pool-and-research-depth.md).
+
+```mermaid
+flowchart LR
+    Pool["1. Review 5-30 Themes"] --> Filter["2. Filter or Hide Covered"]
+    Filter --> Decision["3. Approve or Reject"]
+    Decision --> Depth["4. Set Brief Depth (shallow / standard / deep)"]
+    Depth --> Brief["5. Generate Brief & Draft"]
+```
+
 Once a run completes research and scoring, click **View Weekly Report** (or select **Weekly Report** in the sidebar) and pick the run:
 
 1. **Inspect the Candidate Theme Pool (`5–30` themes):**
