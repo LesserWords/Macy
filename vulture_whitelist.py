@@ -12,10 +12,6 @@ _.validate_total = contracts.ScoringWeights.validate_total
 _.goal = contracts.CampaignConfig.goal
 _.cta_intensity_limits = contracts.CampaignConfig.cta_intensity_limits
 _.pillars = contracts.CampaignConfig.pillars
-_.hydrate_primary_on_approve = contracts.RESEARCH_DEPTH_PROFILES[
-    "shallow"
-].hydrate_primary_on_approve
-_.extract_evidence_facts = contracts.RESEARCH_DEPTH_PROFILES["deep"].extract_evidence_facts
 
 _.voice = contracts.BrandProfile.voice
 _.positioning = contracts.BrandProfile.positioning

@@ -299,6 +299,209 @@ def _run_llm_research_extraction(  # noqa: PLR0913
     )
 
 
+def _mark_hydration_fallback(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    doc_row: dict[str, Any],
+    warning: str,
+) -> dict[str, Any]:
+    meta = dict(doc_row.get("meta") or {})
+    meta["hydration_fallback"] = True
+    meta["hydration_warning"] = warning
+    db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=doc_row.get("source_id"),
+        url=str(doc_row["url"]),
+        canonical_url=str(doc_row["canonical_url"]),
+        title=str(doc_row["title"]),
+        published_at=doc_row.get("published_at"),
+        date_status=str(doc_row.get("date_status") or "unverified"),
+        fetch_status=str(doc_row.get("fetch_status") or "ok"),
+        extracted_text=doc_row.get("extracted_text"),
+        meta=meta,
+    )
+    return {"hydrated": False, "hydration_fallback": True, "warning": warning}
+
+
+def _persist_hydrated_doc(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    doc_row: dict[str, Any],
+    extracted: ResearchRecord,
+) -> dict[str, Any]:
+    raw_meta = extracted.raw or {}
+    old_meta = dict(doc_row.get("meta") or {})
+    full_text = str(raw_meta.get("extracted_text") or extracted.summary or "")
+    new_meta = dict(old_meta)
+    new_meta["extraction_status"] = "hydrated"
+    new_meta["hydration_fallback"] = False
+    new_meta.pop("hydration_warning", None)
+    if full_text:
+        new_meta["summary"] = extracted.summary or new_meta.get("summary") or ""
+        new_meta["facts"] = extracted.facts or new_meta.get("facts") or []
+    http_raw = raw_meta.get("http_status")
+    return db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=doc_row.get("source_id"),
+        url=str(doc_row["url"]),
+        canonical_url=str(doc_row["canonical_url"]),
+        title=extracted.headline or str(doc_row["title"]),
+        published_at=extracted.published_at or doc_row.get("published_at"),
+        date_status=str(doc_row.get("date_status") or "verified"),
+        fetch_status="ok",
+        http_status=int(http_raw) if isinstance(http_raw, int) else None,
+        extracted_text=full_text or doc_row.get("extracted_text"),
+        meta=new_meta,
+    )
+
+
+def _enrich_hydrated_doc_with_llm(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    run_id: uuid.UUID,
+    updated_doc: dict[str, Any],
+    llm_adapter: LLMPort | None,
+) -> None:
+    final_meta = dict(updated_doc.get("meta") or {})
+    source_name = str(final_meta.get("site_name") or "Primary Source")
+    source_role = str(final_meta.get("source_role") or "news")
+    try:
+        record = _run_llm_research_extraction(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            doc_row=updated_doc,
+            source_name=source_name,
+            source_role=source_role,
+            llm_adapter=llm_adapter,
+        )
+    except Exception as exc:
+        _LOG.warning("Hydration LLM extraction skipped for %s: %s", document_id, exc)
+        return
+    final_meta["summary"] = record.summary
+    final_meta["facts"] = list(record.facts)
+    final_meta["extraction_status"] = "hydrated"
+    db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=updated_doc.get("source_id"),
+        url=str(updated_doc["url"]),
+        canonical_url=str(updated_doc["canonical_url"]),
+        title=str(updated_doc["title"]),
+        published_at=updated_doc.get("published_at"),
+        date_status=str(updated_doc.get("date_status") or "verified"),
+        fetch_status="ok",
+        extracted_text=updated_doc.get("extracted_text"),
+        meta=final_meta,
+    )
+    payload = record.model_dump(mode="json")
+    payload["extraction_status"] = "hydrated"
+    db.upsert_research_record(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        document_id=document_id,
+        status="extracted",
+        schema_version=record.schema_version,
+        payload=payload,
+    )
+
+
+def hydrate_primary_document(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    run_id: uuid.UUID,
+    extractor_adapter: ExtractorPort,
+    llm_adapter: LLMPort | None = None,
+) -> dict[str, Any]:
+    """Lazily hydrate a snippet_only primary document once with snippet fallback (ADR-035)."""
+    doc_row = db.get_document(conn, workspace_id=workspace_id, document_id=document_id)
+    if doc_row is None:
+        return {"hydrated": False, "hydration_fallback": False}
+
+    meta = dict(doc_row.get("meta") or {})
+    if meta.get("extraction_status") != "snippet_only":
+        return {"hydrated": False, "hydration_fallback": bool(meta.get("hydration_fallback"))}
+
+    target_url = str(doc_row.get("canonical_url") or doc_row["url"])
+    try:
+        extracted = extractor_adapter.extract(target_url)
+    except Exception as exc:
+        return _mark_hydration_fallback(
+            conn, workspace_id=workspace_id, doc_row=doc_row, warning=str(exc)
+        )
+
+    fetch_status = str((extracted.raw or {}).get("fetch_status", "ok"))
+    if fetch_status != "ok":
+        return _mark_hydration_fallback(
+            conn,
+            workspace_id=workspace_id,
+            doc_row=doc_row,
+            warning=f"Hydration fetch_status={fetch_status}",
+        )
+
+    updated_doc = _persist_hydrated_doc(
+        conn, workspace_id=workspace_id, doc_row=doc_row, extracted=extracted
+    )
+    _enrich_hydrated_doc_with_llm(
+        conn,
+        workspace_id=workspace_id,
+        document_id=document_id,
+        run_id=run_id,
+        updated_doc=updated_doc,
+        llm_adapter=llm_adapter,
+    )
+    return {"hydrated": True, "hydration_fallback": False}
+
+
+def extract_evidence_facts_for_document(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    doc_row: dict[str, Any],
+    llm_adapter: LLMPort | None,
+) -> list[str]:
+    """Run LLM fact extraction on an evidence document and persist extracted facts."""
+    meta = dict(doc_row.get("meta") or {})
+    source_name = str(meta.get("source_name") or "Evidence")
+    source_role = str(meta.get("source_role") or "data")
+    record = _run_llm_research_extraction(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        doc_row=doc_row,
+        source_name=source_name,
+        source_role=source_role,
+        llm_adapter=llm_adapter,
+    )
+    meta["facts"] = list(record.facts)
+    if record.summary:
+        meta["summary"] = record.summary
+    db.upsert_document(
+        conn,
+        workspace_id=workspace_id,
+        source_id=doc_row.get("source_id"),
+        url=str(doc_row["url"]),
+        canonical_url=str(doc_row["canonical_url"]),
+        title=str(doc_row["title"]),
+        published_at=doc_row.get("published_at"),
+        date_status=str(doc_row.get("date_status") or "verified"),
+        fetch_status=str(doc_row.get("fetch_status") or "ok"),
+        extracted_text=doc_row.get("extracted_text"),
+        meta=meta,
+    )
+    return list(record.facts)
+
+
 def process_feed_item(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
@@ -629,37 +832,47 @@ def _process_snippet_only_item(
     )
 
 
-def _fetch_batches_for_sources(  # noqa: PLR0913
-    *,
+def _fetch_feed_batches(
     feed_sources: list[dict[str, Any]],
-    site_search_sources: list[dict[str, Any]],
+    *,
     since: datetime | None,
-    locale: str,
-    market: str,
     feed_adapter: FeedSourcePort,
-    news_search_adapter: NewsSearchPort,
 ) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
     batches: list[tuple[dict[str, Any], list[ResearchRecord]]] = []
     failures: list[Exception] = []
-    since_date = since.date() if since is not None else None
-    active_count = 0
-
+    attempted = 0
     for src in feed_sources:
         feed_url = src.get("feed_url")
         if not feed_url:
             continue
-        active_count += 1
+        attempted += 1
         try:
             batches.append((src, feed_adapter.fetch_feed(str(feed_url), since=since)))
         except Exception as exc:
             failures.append(exc)
             _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+    if failures and len(failures) == attempted:
+        raise failures[0]
+    return batches
 
+
+def _fetch_site_search_batches(  # noqa: PLR0913
+    site_search_sources: list[dict[str, Any]],
+    *,
+    since: datetime | None,
+    locale: str,
+    market: str,
+    news_search_adapter: NewsSearchPort,
+) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
+    batches: list[tuple[dict[str, Any], list[ResearchRecord]]] = []
+    failures: list[Exception] = []
+    attempted = 0
+    since_date = since.date() if since is not None else None
     for src in site_search_sources:
         domain = str(src.get("domain") or "").strip().lower()
         if not domain:
             continue
-        active_count += 1
+        attempted += 1
         topics = [str(t).strip() for t in (src.get("topics") or []) if str(t).strip()]
         domain_query = f"site:{domain} {' '.join(topics)}".strip()
         try:
@@ -670,10 +883,31 @@ def _fetch_batches_for_sources(  # noqa: PLR0913
         except Exception as exc:
             failures.append(exc)
             _LOG.warning("research site search skipped (%s): %s", domain, exc)
-
-    if active_count > 0 and failures and len(failures) == active_count:
+    if failures and len(failures) == attempted:
         raise failures[0]
     return batches
+
+
+def _fetch_batches_for_sources(  # noqa: PLR0913
+    *,
+    feed_sources: list[dict[str, Any]],
+    site_search_sources: list[dict[str, Any]],
+    since: datetime | None,
+    locale: str,
+    market: str,
+    feed_adapter: FeedSourcePort,
+    news_search_adapter: NewsSearchPort,
+) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
+    """Fetch per-source batches; a mode whose sources all fail raises (matches v0.3.0)."""
+    feed_batches = _fetch_feed_batches(feed_sources, since=since, feed_adapter=feed_adapter)
+    search_batches = _fetch_site_search_batches(
+        site_search_sources,
+        since=since,
+        locale=locale,
+        market=market,
+        news_search_adapter=news_search_adapter,
+    )
+    return [*feed_batches, *search_batches]
 
 
 def _next_unseen_item(

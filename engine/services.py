@@ -574,13 +574,27 @@ DEFAULT_PER_ARTICLE_MONTHLY_USD = Decimal("6.00")
 DEFAULT_FIXED_RESEARCH_MONTHLY_USD = Decimal("10.00")
 
 
+_DEPTH_RESEARCH_MULTIPLIERS: dict[str, Decimal] = {
+    "shallow": Decimal("0.60"),
+    "standard": Decimal("1.00"),
+    "deep": Decimal("1.80"),
+}
+_DEPTH_PER_ARTICLE_DELTA_USD: dict[str, Decimal] = {
+    "shallow": Decimal("-0.50"),
+    "standard": Decimal("0.00"),
+    "deep": Decimal("1.50"),
+}
+
+
 def estimate_monthly_cost(
     articles_per_week: int,
     *,
     per_article_monthly_usd: Decimal = DEFAULT_PER_ARTICLE_MONTHLY_USD,
     fixed_research_monthly_usd: Decimal = DEFAULT_FIXED_RESEARCH_MONTHLY_USD,
+    candidate_themes_count: int = 10,
+    research_depth: str = "standard",
 ) -> Decimal:
-    """Estimate monthly cost in USD: volume * per_article_estimate + fixed_research (F02 AC6)."""
+    """Estimate monthly cost in USD across weekly volume, theme pool (5-30), and depth."""
     if (
         isinstance(articles_per_week, bool)
         or not isinstance(articles_per_week, int)
@@ -588,8 +602,28 @@ def estimate_monthly_cost(
     ):
         msg = "articles_per_week must be an integer between 1 and 20"
         raise ValueError(msg)
-    total = Decimal(articles_per_week) * per_article_monthly_usd + fixed_research_monthly_usd
-    return total.quantize(Decimal("0.01"))
+    if (
+        isinstance(candidate_themes_count, bool)
+        or not isinstance(candidate_themes_count, int)
+        or not (5 <= candidate_themes_count <= 30)
+    ):
+        msg = "candidate_themes_count must be an integer between 5 and 30"
+        raise ValueError(msg)
+    norm_depth = str(research_depth).strip().lower()
+    if norm_depth not in _DEPTH_RESEARCH_MULTIPLIERS:
+        msg = f"Invalid research_depth '{research_depth}': expected shallow, standard, or deep"
+        raise ValueError(msg)
+
+    effective_per_article = max(
+        Decimal("1.00"),
+        per_article_monthly_usd + _DEPTH_PER_ARTICLE_DELTA_USD[norm_depth],
+    )
+    pool_factor = Decimal(candidate_themes_count) / Decimal(10)
+    research_component = (
+        fixed_research_monthly_usd * pool_factor * _DEPTH_RESEARCH_MULTIPLIERS[norm_depth]
+    )
+    total = Decimal(articles_per_week) * effective_per_article + research_component
+    return max(Decimal("0.01"), total.quantize(Decimal("0.01")))
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:
@@ -2962,6 +2996,7 @@ def decide_topic(  # noqa: PLR0913
     note: str | None = None,
     auto_brief: bool = False,
     offline: bool = False,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Approve or reject a scored opportunity and optionally generate its brief (F10, F12)."""
 
@@ -2982,6 +3017,7 @@ def decide_topic(  # noqa: PLR0913
                     "opportunity_id": opportunity_id,
                     "user_id": user_id,
                     "offline": offline,
+                    "research_depth": research_depth,
                 },
             )
         return updated
@@ -2990,6 +3026,80 @@ def decide_topic(  # noqa: PLR0913
         return _run(conn)
     with db.get_connection() as managed_conn:
         return _run(managed_conn)
+
+
+def _execute_bulk_reject_topics(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    user_id: uuid.UUID,
+    opportunity_ids: list[uuid.UUID] | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    run_row = db.get_run(conn, workspace_id=workspace_id, run_id=run_id)
+    if not run_row:
+        msg = f"Run {run_id} not found"
+        raise ValueError(msg)
+    _validate_topic_approver(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        campaign_id=uuid.UUID(str(run_row["campaign_id"])),
+    )
+    allowed_set = {str(oid) for oid in opportunity_ids} if opportunity_ids is not None else None
+    opps = db.list_opportunities(conn, workspace_id=workspace_id, run_id=run_id)
+    rejected_ids: list[uuid.UUID] = []
+    for opp in opps:
+        if opp.get("status") != "scored":
+            continue
+        opp_id = uuid.UUID(str(opp["id"]))
+        if allowed_set is not None and str(opp_id) not in allowed_set:
+            continue
+        _execute_decide_topic(
+            conn,
+            workspace_id=workspace_id,
+            opportunity_id=opp_id,
+            decision="rejected",
+            user_id=user_id,
+            note=note,
+        )
+        rejected_ids.append(opp_id)
+    return {
+        "run_id": run_id,
+        "rejected_count": len(rejected_ids),
+        "rejected_ids": rejected_ids,
+    }
+
+
+def bulk_reject_topics(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    user_id: uuid.UUID,
+    opportunity_ids: list[uuid.UUID] | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    """Reject multiple remaining scored opportunities in a run atomically (ADR-035)."""
+    if conn is not None:
+        return _execute_bulk_reject_topics(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            user_id=user_id,
+            opportunity_ids=opportunity_ids,
+            note=note,
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_bulk_reject_topics(
+            managed_conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            user_id=user_id,
+            opportunity_ids=opportunity_ids,
+            note=note,
+        )
 
 
 def _execute_generate_brief(
@@ -3016,6 +3126,7 @@ def _execute_generate_brief(
         extractor_adapter=params.get("extractor_adapter"),
         format_slug=str(params.get("format_slug") or "blog"),
         funnel_stage=params.get("funnel_stage"),
+        research_depth=params.get("research_depth"),
     )
 
 
@@ -3032,6 +3143,7 @@ def generate_brief(  # noqa: PLR0913
     extractor_adapter: ExtractorPort | None = None,
     format_slug: str = "blog",
     funnel_stage: str | None = None,
+    research_depth: str | None = None,
 ) -> dict[str, Any]:
     """Generate a grounded, brand-pinned editorial brief for an approved topic (F12 AC1-AC3)."""
     params = {
@@ -3045,6 +3157,7 @@ def generate_brief(  # noqa: PLR0913
         "extractor_adapter": extractor_adapter,
         "format_slug": format_slug,
         "funnel_stage": funnel_stage,
+        "research_depth": research_depth,
     }
     if conn is not None:
         return _execute_generate_brief(conn, params)
