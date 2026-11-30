@@ -1,6 +1,6 @@
 # Delivery Plan: PRs, Checks and Milestone Gates
 
-The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` benchmark PRs, `M5-03`–`M5-08` MCP/compliance PRs, `M6-01`–`M6-03` SEO/GEO audit & monitoring PRs, `M7-01`–`M7-04` Pocket & modular capability PRs, `M8-01`–`M8-04` OSS public-readiness & context overlay PRs, and `M9-01`–`M9-03` unified `macy` CLI & tooling rename PRs). Each PR is one vertical slice: it is specified in OpenSpec, built test-first, verified step by step, and merged to a protected `main` (ADR-019).
+The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` benchmark PRs, `M5-03`–`M5-08` MCP/compliance PRs, `M6-01`–`M6-03` SEO/GEO audit & monitoring PRs, `M7-01`–`M7-04` Pocket & modular capability PRs, `M8-01`–`M8-04` OSS public-readiness & context overlay PRs, `M9-01`–`M9-03` unified `macy` CLI & tooling rename PRs, `M10-01`–`M10-03` multi-mode production hardening PRs, `M11-01`–`M11-03` white-label brand composition & adaptation PRs, and `M12-01`–`M12-03` configurable theme pool & research depth PRs). Each PR is one vertical slice: it is specified in OpenSpec, built test-first, verified step by step, and merged to a protected `main` (ADR-019).
 
 | Milestone | Weeks | PRs | Plan | Exit gate (all must hold) |
 |---|---|---|---|---|
@@ -16,6 +16,7 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | M9 Unified `macy` CLI & Tooling Rename | Post-M8 | 3 | [M9.md](M9.md) | Clean-break rename of Python package, CLI trigger (`macy`), `macy.*` plugin groups, scheduler crontabs, compliance agent, Compose default `APP_IMAGE=macy`, active OpenSpec specs, and docs with zero legacy `macy` references |
 | M10 Multi-Mode Production Hardening | Post-M9 | 3 | [M10.md](M10.md) | Typed `ContentDraft` (`FAQItem`/`DraftCTA`) schema under strict JSON Schema mode, accurate `evaluator_model` provenance, live LLM external draft evaluation, provenance UUID retry validation, autocomplete/research fault isolation, MCP brief `format_slug`/`funnel_stage` overrides, and CLI editorial lifecycle subcommands |
 | M11 White-Label Brand Composition & Adaptation | Post-M10 | 3 | [M11.md](M11.md) | Optional `BrandProfile` identity fields (`brand_name`/`target_persona`/`canonical_domain`), acyclic YAML `extends` fixture inheritance, canonical brand prompts, pass-by-value `adapt_brand` rewriter + anti-cannibalization gate + multi-mode CLI/MCP/UI switch (`ADR-034`) |
+| M12 Theme Pool (`5–30`) & Research Depth | Post-M11 | 3 | [M12.md](M12.md) | Configurable `candidate_themes_count` (`5..30`) + two-speed `research_depth` (`shallow \| standard \| deep`), round-robin source sampling, `7d→14d→30d` auto-widening, partial-cap shortlist preservation, lazy primary-URL hydration with snippet fallback, per-theme depth override & QOL shortlist UX (`ADR-035`) |
 | BM Claim-judge benchmark | Unscheduled | 6 | [BM.md](BM.md) | Delivered key results D1–D7 met and outcome computed from W1–W9 |
 
 ## Workflow for every PR
