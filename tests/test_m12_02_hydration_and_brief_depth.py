@@ -16,6 +16,11 @@ from engine import budget, db, research, services, strategy
 from engine.contracts import ResearchRecord
 from engine.integrations.fakes import FakeExtractor, FakeLLM, FakeNewsSearch
 from engine.strategy.brief import _truncate_evidence_for_prompt
+from tests.m12_helpers import (
+    CountingLLM,
+    create_m12_run,
+    create_m12_workspace_owner_and_brand,
+)
 
 brief_mod = importlib.import_module("engine.strategy.brief")
 
@@ -28,18 +33,12 @@ def _seed_brief_env(
     opp_status: str = "approved",
     primary_url: str = "https://news.example.com/primary-story",
 ) -> dict[str, Any]:
-    slug = f"ws-m12-02-{uuid.uuid4().hex[:8]}"
-    ws_id = db.create_workspace(conn, slug=slug, name=f"M12-02 {slug}", industry_pack="general")
-    owner = db.create_or_get_user(
-        conn, email=f"m12-02-{uuid.uuid4().hex[:8]}@example.com", name="M12-02 Owner"
-    )
-    user_id = uuid.UUID(str(owner["user_id"]))
-    db.create_membership(conn, workspace_id=ws_id, user_id=user_id, role="owner")
-    db.save_brand_profile(
+    ws_id, _slug, user_id, _email = create_m12_workspace_owner_and_brand(
         conn,
-        workspace_id=ws_id,
-        schema_version=1,
-        payload={
+        slug_prefix="ws-m12-02",
+        workspace_prefix="M12-02",
+        owner_name="M12-02 Owner",
+        brand_payload={
             "voice": "Practical editorial voice",
             "positioning": "Cloud B2B operations software",
             "capabilities": ["Workflow automation", "Real-time reporting"],
@@ -47,7 +46,6 @@ def _seed_brief_env(
             "prohibited_phrases": ["magic fix"],
             "cta_rules": ["Request an interactive demo"],
         },
-        created_by=user_id,
     )
     camp_id = db.create_campaign(
         conn,
@@ -64,18 +62,7 @@ def _seed_brief_env(
         created_by=user_id,
     )
     now = datetime.now(UTC)
-    run_id = db.create_run(
-        conn,
-        workspace_id=ws_id,
-        campaign_id=camp_id,
-        trigger="manual",
-        window_start=now - timedelta(days=7),
-        window_end=now,
-        run_cap_usd=Decimal("50.00"),
-        code_version="engine-test",
-        pack_version="pack-test",
-        created_by=user_id,
-    )
+    run_id = create_m12_run(conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
     src = db.create_source(
         conn,
         workspace_id=ws_id,
@@ -189,13 +176,6 @@ def test_hydrate_primary_document_is_idempotent(
                     "extracted_text": "Full extracted body text covering operations metrics.",
                 },
             )
-
-    class CountingLLM(FakeLLM):
-        calls = 0
-
-        def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
-            self.calls += 1
-            return super().complete(prompt, schema=schema)
 
     ext = CountingExtractor()
     llm_adapter = CountingLLM()

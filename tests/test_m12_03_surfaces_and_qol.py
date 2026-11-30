@@ -18,6 +18,7 @@ from engine.integrations.fakes import FakeFeedSource
 from engine.mcp.auth import BriefRequest, ResearchRequest
 from engine.mcp.mock_store import DEMO_APPROVED_OPP_ID, DEMO_OWNER_ID, DEMO_WS_ID, MockStore
 from engine.mcp.server import create_mcp_server
+from tests.m12_helpers import create_m12_workspace_owner_and_brand
 
 
 def _seed_m12_surface_env(
@@ -26,18 +27,12 @@ def _seed_m12_surface_env(
     candidate_themes_count: int = 15,
     research_depth: str = "shallow",
 ) -> dict[str, Any]:
-    slug = f"ws-m12-03-{uuid.uuid4().hex[:8]}"
-    ws_id = db.create_workspace(conn, slug=slug, name=f"M12-03 {slug}", industry_pack="general")
-    owner = db.create_or_get_user(
-        conn, email=f"m12-03-{uuid.uuid4().hex[:8]}@example.com", name="M12-03 Owner"
-    )
-    user_id = uuid.UUID(str(owner["user_id"]))
-    db.create_membership(conn, workspace_id=ws_id, user_id=user_id, role="owner")
-    db.save_brand_profile(
+    ws_id, slug, user_id, email = create_m12_workspace_owner_and_brand(
         conn,
-        workspace_id=ws_id,
-        schema_version=1,
-        payload={
+        slug_prefix="ws-m12-03",
+        workspace_prefix="M12-03",
+        owner_name="M12-03 Owner",
+        brand_payload={
             "voice": "Practical B2B advisory voice",
             "positioning": "Cloud ERP suite for growing operations",
             "capabilities": ["Inventory sync", "Billing workflows"],
@@ -45,7 +40,6 @@ def _seed_m12_surface_env(
             "prohibited_phrases": ["magic fix"],
             "cta_rules": ["Book an architecture walkthrough"],
         },
-        created_by=user_id,
     )
     camp = services.save_campaign(
         conn,
@@ -68,7 +62,7 @@ def _seed_m12_surface_env(
         "workspace_id": ws_id,
         "slug": slug,
         "user_id": user_id,
-        "email": owner["email"],
+        "email": email,
         "campaign_id": camp["id"],
     }
 

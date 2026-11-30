@@ -139,11 +139,11 @@ def test_journey_j3_1_report_screen_provenance_and_date_integrity(
     assert not at.exception
     assert any("Relatório Semanal de Oportunidades" in s.value for s in at.subheader)
 
-    # Check metrics: articles/week = 2, recommended = max(3, 2) = 3, total = 4
+    # Check metrics: articles/week = 2, recommended = max(3, 2) = 3, pool = 4 / 10
     metrics_text = [m.label for m in at.metric]
     assert any("Artigos / Semana" in label for label in metrics_text)
     assert any("Tópicos Recomendados" in label for label in metrics_text)
-    assert any("Total de Oportunidades" in label for label in metrics_text)
+    assert any("Encontrados / Meta de Temas" in label for label in metrics_text)
 
     # Check recommendation highlights
     md_values = [m.value for m in at.markdown]

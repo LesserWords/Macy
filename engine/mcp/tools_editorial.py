@@ -14,12 +14,33 @@ from engine.mcp.auth import (
     ImportDraftRequest,
     MCPBundleProtocol,
     PublishDraftRequest,
+    ResolvedActor,
     VerifyClaimsRequest,
     authorize_bundle_workspace,
     parse_optional_uuid,
     parse_uuid,
     run_mcp_tool,
 )
+
+
+def _authorize_draft_transfer(
+    bundle: MCPBundleProtocol,
+    *,
+    workspace_id: str,
+    file_path: str | None,
+    actor_email: str | None,
+    actor_user_id: str | None,
+) -> tuple[uuid.UUID, ResolvedActor]:
+    """Validate draft file transport rules and resolve authorized workspace actor."""
+    if file_path is not None and bundle.transport == "streamable-http":
+        msg = "file_path is not allowed over streamable-http transport; pass body_md instead."
+        raise ValueError(msg)
+    return authorize_bundle_workspace(
+        bundle,
+        workspace_id=workspace_id,
+        actor_email=actor_email,
+        actor_user_id=actor_user_id,
+    )
 
 
 def _register_brief_and_draft_tools(bundle: MCPBundleProtocol) -> None:
@@ -139,14 +160,10 @@ def _register_import_draft_tool(bundle: MCPBundleProtocol) -> None:
         """Import an external .md/.pdf or Markdown draft and run editorial compliance."""
 
         def _exec() -> dict[str, Any]:
-            if file_path is not None and bundle.transport == "streamable-http":
-                msg = (
-                    "file_path is not allowed over streamable-http transport; pass body_md instead."
-                )
-                raise ValueError(msg)
-            ws_uuid, actor = authorize_bundle_workspace(
+            ws_uuid, actor = _authorize_draft_transfer(
                 bundle,
                 workspace_id=workspace_id,
+                file_path=file_path,
                 actor_email=actor_email,
                 actor_user_id=actor_user_id,
             )
@@ -382,14 +399,10 @@ def _register_adapt_draft_tool(bundle: MCPBundleProtocol) -> None:
         """Adapt an exported Markdown draft into another brand/persona by value (ADR-034)."""
 
         def _exec() -> dict[str, Any]:
-            if file_path is not None and bundle.transport == "streamable-http":
-                msg = (
-                    "file_path is not allowed over streamable-http transport; pass body_md instead."
-                )
-                raise ValueError(msg)
-            ws_uuid, actor = authorize_bundle_workspace(
+            ws_uuid, actor = _authorize_draft_transfer(
                 bundle,
                 workspace_id=workspace_id,
+                file_path=file_path,
                 actor_email=actor_email,
                 actor_user_id=actor_user_id,
             )

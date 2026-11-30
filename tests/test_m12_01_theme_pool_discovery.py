@@ -26,6 +26,7 @@ from engine.contracts import (
 )
 from engine.integrations.fakes import FakeExtractor, FakeFeedSource, FakeLLM, FakeNewsSearch
 from engine.strategy import score
+from tests.m12_helpers import CountingLLM, create_m12_workspace_owner_and_brand
 
 
 def _seed_workspace_campaign_owner(
@@ -35,25 +36,12 @@ def _seed_workspace_campaign_owner(
     run_cap_usd: Decimal = Decimal("50.00"),
     monthly_cap_usd: Decimal = Decimal("300.00"),
 ) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
-    slug = f"ws-m12-{uuid.uuid4().hex[:8]}"
-    ws_id = db.create_workspace(
+    ws_id, _slug, user_id, _email = create_m12_workspace_owner_and_brand(
         conn,
-        name=f"M12 Workspace {slug}",
-        slug=slug,
-        industry_pack="general",
-    )
-    owner = db.create_or_get_user(
-        conn,
-        email=f"m12-owner-{uuid.uuid4().hex[:8]}@example.com",
-        name="M12 Owner",
-    )
-    user_id = uuid.UUID(str(owner["user_id"]))
-    db.create_membership(conn, workspace_id=ws_id, user_id=user_id, role="owner")
-    db.save_brand_profile(
-        conn,
-        workspace_id=ws_id,
-        schema_version=1,
-        payload={
+        slug_prefix="ws-m12",
+        workspace_prefix="M12 Workspace",
+        owner_name="M12 Owner",
+        brand_payload={
             "voice": "Direct, practical, analytical B2B voice",
             "positioning": "Cloud ERP software for growing mid-market operations",
             "capabilities": ["Automated billing", "Inventory sync", "Tax compliance"],
@@ -61,7 +49,6 @@ def _seed_workspace_campaign_owner(
             "prohibited_phrases": ["magic solution"],
             "cta_rules": ["Book a guided product walkthrough"],
         },
-        created_by=user_id,
     )
     camp_id = db.create_campaign(
         conn,
@@ -248,13 +235,6 @@ def test_shallow_discovery_skips_full_scrape_and_llm_extract(
         def extract(self, url: str, html: str | None = None) -> ResearchRecord:
             self.calls += 1
             return super().extract(url, html=html)
-
-    class CountingLLM(FakeLLM):
-        calls = 0
-
-        def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
-            self.calls += 1
-            return super().complete(prompt, schema=schema)
 
     class MultiFeed(FakeFeedSource):
         def fetch_feed(self, url: str, since: datetime | None = None) -> list[ResearchRecord]:
