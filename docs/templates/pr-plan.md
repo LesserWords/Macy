@@ -20,7 +20,8 @@
 - [ ] Migration reviewed: `db/schema.sql` diff makes sense; squawk clean (only if `db/` changed)
 - [ ] No secrets in diff; no vendor names/keys in env or Compose files
 - [ ] UI strings translated in pt-BR and en-US (only if UI changed)
-- [ ] Docs updated: feature status, ADR if a decision changed, runbook if ops changed
+- [ ] Modularity preserved: zero new bloat in `macy[core]` (`--stateless`) or `compose.pocket.yaml` (Solo Pocket)
+- [ ] Docs updated (`docs/templates/guide.md` / ~80% ASD-STE100, Mermaid diagrams, top `> **Reference:**` links): feature status, ADR if a decision changed, runbook if ops changed
 - [ ] PR ≤ ~400 changed lines excluding tests/fixtures (else split)
 
 ### Evidence

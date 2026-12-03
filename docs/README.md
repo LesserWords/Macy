@@ -22,7 +22,8 @@ PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► Open
 | [plans/](plans/README.md) | Delivery plan: PR workflow, universal checks, critical path, milestone files M0–M17 | [overview](plans/README.md) |
 | [architecture/](architecture/DATA-MODEL.md) | [DATA-MODEL.md](architecture/DATA-MODEL.md) (full schema), [TECH-RADAR.md](architecture/TECH-RADAR.md), [MVP-Product-Analysis.md](architecture/MVP-Product-Analysis.md) | [DATA-MODEL.md](architecture/DATA-MODEL.md) |
 | [../openspec/](../openspec/specs/) | Source-of-truth capability specs and archived PR change deltas | — |
-| [templates/](templates/) | [ADR](templates/adr.md), [feature](templates/feature.md), [PR](templates/pr-plan.md) templates | — |
+| [templates/](templates/) | [ADR](templates/adr.md), [feature](templates/feature.md), [PR](templates/pr-plan.md), and [~80% ASD-STE100 guide](templates/guide.md) templates | [guide.md](templates/guide.md) |
+| [../AGENTS.md](../AGENTS.md) | Agentic engineering, zero-bloat modularity, TDD, and ~80% ASD-STE100 documentation rules | [AGENTS.md](../AGENTS.md) |
 
 ## Rules for keeping docs true
 
@@ -31,6 +32,7 @@ PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► Open
 3. **Every PR** names its plan item, features, ADRs and OpenSpec change (PR template).
 4. **Milestone end** → close-out checklist in [plans/README.md](plans/README.md): statuses, trial outcomes, risks.
 5. **Implementation docs** (`runbook.md`, `guides/`) are updated alongside the behaviour they document.
+6. **~80% ASD-STE100 + Visuals** ([templates/guide.md](templates/guide.md), [AGENTS.md](AGENTS.md)): write active voice and imperative steps (`<= 20` words/step, `<= 25` words/sentence), keep code/CLI identifiers in backticks, place a `> **Reference:**` bar at the top, and include Mermaid diagrams for workflows, decisions, and topologies.
 
 ## Status (2026-12-03 — M12 Complete / `v0.4.0` Released; M13–M17 Planned)
 

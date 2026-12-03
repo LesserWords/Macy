@@ -1,38 +1,60 @@
-# ADR-038: Zero-JSON Remote MCP Onboarding via OAuth 2.1 (RFC 9728) & Per-User Tokens
+# ADR-038: Modular `remote-mcp` Capability — OAuth 2.1 (RFC 9728) & Per-User Tokens
 
 **Status:** Proposed · **Date:** 2026-12-03 · **Deciders:** Product owner
-**Related:** features `F01`, `F19`, `F21`, `ADR-013`, `ADR-027`, `ADR-037` · `docs/MCP.md`
+**Related:** features `F01`, `F19`, `F21`, `F22`, `ADR-013`, `ADR-027`, `ADR-029`, `ADR-037` · `docs/MCP.md`
+
+> **Reference:** [ADR-027](ADR-027-mcp-server.md) · [ADR-029](ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](ADR-037-team-rbac-and-magic-invites.md) · [MCP Guide](../MCP.md) · [M14 Plan](../plans/M14.md)
 
 ## Context
-[ADR-027](ADR-027-mcp-server.md) shipped a fail-closed dual-transport MCP server (`stdio` + `streamable-http`), but `streamable-http` currently uses a **single static** `MCP_AUTH_TOKEN` and **single pinned** `MCP_ACTOR_EMAIL` in `.env`, requiring manual JSON configuration in every client.
+[ADR-027](ADR-027-mcp-server.md) shipped `macy mcp` over `stdio` and HTTPS `streamable-http`. Today, `streamable-http` relies on one static `MCP_AUTH_TOKEN` and one `MCP_ACTOR_EMAIL` in `.env`.
 
-For non-technical marketers:
-1. Editing `claude_desktop_config.json` or `mcp_config.json` is an adoption dead-end.
-2. Modern AI clients (**Claude.ai / Claude Desktop Custom Connectors**, **ChatGPT**) mandate **OAuth 2.1 + PKCE + Protected Resource Metadata (RFC 9728)** and Dynamic Client Registration (RFC 7591) for remote MCP servers.
-3. A shared static token prevents per-user RBAC enforcement (`admin` vs `editor` vs `viewer`), breaks audit attribution, and forces `.env` rotation whenever a team member leaves.
+Non-technical marketers cannot edit JSON config files, and **Claude.ai / Claude Desktop Custom Connectors** require **OAuth 2.1 + PKCE + Protected Resource Metadata (RFC 9728)**. Conversely, developers running `macy[core]` `--stateless` over `stdio` or solo Pocket users who do not expose `/mcp` publicly must not carry extra OAuth server overhead or mandatory setup steps.
 
 ## Options considered
-| Option | Complexity | Cost | Fit |
+| Option | Complexity | Stateless / Pocket Impact | Fit |
 |---|---|---|---|
-| **A. OAuth 2.1 Resource Server (`mcp.server.auth`, RFC 9728 + PKCE + DCR) backed by Macy login + per-user revocable Bearer PATs (`user_mcp_tokens`)** (chosen) | Medium | \$0 | Works out-of-the-box with Claude.ai/Desktop Custom Connectors AND Cursor/Antigravity/Claude Code; full per-user RBAC & revocation |
-| B. Shared static `MCP_AUTH_TOKEN` in `.env` | Very Low | \$0 | Rejected by Claude.ai Custom Connectors; no per-user attribution or self-service revocation |
-| C. Local `stdio` MCP installed on each marketer's laptop | High (support) | \$0 | Requires Python/`uv`/DB credentials on non-technical machines; unsupportable |
+| **A. Opt-in `remote-mcp` capability adding OAuth 2.1 (`mcp.server.auth`, RFC 9728 + PKCE + DCR) + per-user `user_mcp_tokens` strictly on `streamable-http`** (chosen) | Medium | Zero impact on `stdio` / `--stateless`; opt-in (`--profile mcp`) on Pocket | Zero-JSON browser login for marketers; zero bloat for local `stdio` & Pocket users |
+| B. Keep single static `MCP_AUTH_TOKEN` | Very Low | None | Fails Claude Custom Connectors; no per-user RBAC or individual revocation |
+| C. Require external OAuth IdP (Auth0 / Okta) for all MCP users | High | Breaks self-contained deploys | Adds external cost and setup complexity |
 
 ## Decision
-Option **A**.
-- **Per-User Token Store (`user_mcp_tokens` + `oauth_clients` / `oauth_codes` tables):** Store SHA-256 hashes of personal access tokens and OAuth 2.1 refresh/access tokens bound to `(user_id, workspace_id, scopes, expires_at, revoked_at)`. Raw tokens are shown once on creation and never persisted in plaintext.
-- **OAuth 2.1 + RFC 9728 Discovery:** Expose `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, dynamic client registration (`/oauth/register`), PKCE `/oauth/authorize` (reusing Macy's web login + consent screen), and `/oauth/token`.
-- **Dual Verification in `engine/mcp/auth.py`:** Validate incoming `Authorization: Bearer <token>` against both OAuth 2.1 access tokens and per-user PATs via `TokenVerifier`, resolving the exact `user_id` and enforcing `ADR-037` RBAC on every tool call. Legacy static `MCP_AUTH_TOKEN` remains an opt-in fallback only for automated CI/smoke scripts.
-- **Guided "Connect Your AI" UI Drawer:** Provide a 1-click HTTPS URL copy for Claude/ChatGPT (zero JSON), a personal token generator with 1-click config copy for Antigravity/Cursor, and plain-language marketing starter prompts.
+Select **Option A**.
+
+```mermaid
+sequenceDiagram
+    participant User as Marketer (Claude / ChatGPT)
+    participant MCP as macy-mcp (/mcp)
+    participant Auth as Macy OAuth 2.1 (/oauth/*)
+    participant Svc as engine.services (RBAC)
+
+    User->>MCP: POST /mcp (No Token)
+    MCP-->>User: 401 + WWW-Authenticate (RFC 9728 Metadata URL)
+    User->>Auth: Dynamic Register + /oauth/authorize (PKCE S256)
+    Auth-->>User: Browser Sign-In (Google or Local Password) -> Code
+    User->>Auth: POST /oauth/token (Code + Verifier)
+    Auth-->>User: Scoped Per-User Access Token
+    User->>MCP: POST /mcp (Bearer Token)
+    MCP->>Svc: Execute Tool as Verified user_id + Role
+```
+
+1. **Preserve Lightweight `stdio` & `--stateless` Modes:** `macy mcp --transport stdio [--stateless]` bypasses HTTP OAuth endpoints completely and requires zero new dependencies in `macy[core]`.
+2. **Modular Activation (`remote-mcp` Capability & `--profile mcp`):**
+   - Enable `remote-mcp` by default in `compose.team.yaml`.
+   - Keep `remote-mcp` opt-in in `compose.pocket.yaml` (`docker compose -f infra/compose.pocket.yaml --profile mcp up -d`) so solo Pocket runs a single app container by default.
+3. **OAuth 2.1 + Per-User PATs (`user_mcp_tokens`):**
+   - Implement RFC 9728 (`/.well-known/oauth-protected-resource`), RFC 8414, RFC 7591 (`/oauth/register`), and PKCE S256 (`/oauth/authorize`, `/oauth/token`) using `mcp.server.auth`.
+   - Support SHA-256-hashed per-user Personal Access Tokens (`macy_pat_...`) for Cursor, Antigravity, and Claude Code.
+   - Enforce `ADR-037` RBAC (`admin` / `editor` / `viewer`) per user on every tool call; revoking a token or removing a member returns `401` immediately.
+4. **Guided "Connect Your AI" UI Wizard:** Provide 1-click URL copy for OAuth connectors, 1-click PAT config copy for IDE clients, and plain-language marketing starter prompts.
 
 ## Consequences
-- Easier: Marketers connect Macy to their AI assistant in ~60 seconds via standard browser login; revoking a departed employee immediately cuts off their MCP access.
-- Harder: Introduces OAuth 2.1 endpoints that must be strictly tested for PKCE verification, redirect URI safety, token expiry, and fail-closed `401` responses.
+- Easier: Marketers connect Claude or ChatGPT in 60 seconds via browser login; `stdio` and Pocket users incur zero extra setup or RAM overhead.
+- Harder: Requires strict security tests for PKCE S256, redirect URI allowlists, and token revocation.
 
 ## Revisit when
-An external enterprise IdP (Auth0/Okta/Google Identity Platform) is adopted as the central Authorization Server for both Web and MCP.
+Macy delegates all web and MCP token issuance to an external enterprise OIDC Authorization Server.
 
 ## Action items
-- [ ] `M14-01` — `user_mcp_tokens` migration, per-user PAT issuance/revocation services & `TokenVerifier` RBAC integration
-- [ ] `M14-02` — OAuth 2.1 + PKCE + RFC 9728 + RFC 7591 endpoints on `macy-mcp` / `macy-web` with fail-closed security tests
-- [ ] `M14-03` — "Connect Your AI" guided UI drawer + marketing prompt cheatsheet + remote MCP E2E & smoke verification
+- [ ] `M14-01` — Add `user_mcp_tokens`, RBAC `TokenVerifier`, `remote-mcp` capability plugin, and `stdio`/`--stateless` non-bloat tests
+- [ ] `M14-02` — Implement OAuth 2.1 + PKCE + RFC 9728 + RFC 7591 endpoints for `streamable-http`
+- [ ] `M14-03` — Add "Connect Your AI" wizard, starter prompts, and optional `--profile mcp` in `compose.pocket.yaml`

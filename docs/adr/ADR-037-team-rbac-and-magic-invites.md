@@ -1,39 +1,50 @@
-# ADR-037: Team RBAC (`admin` / `editor` / `viewer`), Delegable Approvals & Magic Invite Links
+# ADR-037: Opt-In `team-collab` Capability — Workspace RBAC, Delegable Approvals & Magic Invites
 
 **Status:** Proposed · **Date:** 2026-12-03 · **Deciders:** Product owner
-**Related:** features `F01`, `F10`, `F15`, `F17`, `F19`, `ADR-009`, `ADR-013`, `ADR-030` · PRD §6
+**Related:** features `F01`, `F10`, `F15`, `F17`, `F19`, `F22`, `ADR-009`, `ADR-013`, `ADR-029`, `ADR-030` · PRD §6
+
+> **Reference:** [ADR-013](ADR-013-auth-and-approver.md) · [ADR-029](ADR-029-capability-plugins-and-switchboard.md) · [ADR-030](ADR-030-pocket-single-container-and-local-auth.md) · [M13 Plan](../plans/M13.md)
 
 ## Context
-[ADR-013](ADR-013-auth-and-approver.md) restricted Gate 1 (`decide_topic`) and Gate 2 (`decide_draft` / `publish_draft`) approvals strictly to `campaign.created_by` and provisioned users exclusively via CLI (`macy add-owner <slug> <email>`).
+[ADR-013](ADR-013-auth-and-approver.md) locked Gate 1/Gate 2 approvals to `campaign.created_by` and required CLI `macy add-owner` to add users. That blocks an unsupervised marketing team, where an admin sets up the workspace once and marketers approve topics, review drafts, and publish daily without viewing API secrets or raising spend caps.
 
-For an unsupervised marketing team, this creates two operational blockers:
-1. If an engineer configures the initial workspace and campaign, marketing editors cannot approve ideas or publish drafts.
-2. Adding or removing a marketer requires SSH/CLI access instead of a 2-click browser invitation.
-3. Marketers should not accidentally view encrypted API keys, break webhooks, or raise monthly USD spend caps.
+At the same time, solo users running `compose.pocket.yaml` (`ADR-030`) or `--stateless` CLI (`ADR-029`) must not face multi-user invite screens, role selectors, or extra setup steps.
 
 ## Options considered
-| Option | Complexity | Cost | Fit |
+| Option | Complexity | Solo / Pocket Impact | Fit |
 |---|---|---|---|
-| **A. Three-role workspace RBAC (`admin` / `editor` / `viewer`) + DB-backed 7-day Magic Invite Links** (chosen) | Low–Medium | \$0 | Works cleanly with existing Google OIDC and Pocket PBKDF2 local auth; zero external vendor lock-in |
-| B. External Identity & Org SaaS (Clerk / Auth0) | Medium | Per-MAU SaaS fee | Polished, but adds external dependency and recurring cost for a small marketing team |
-| C. Make every marketer a workspace `owner` via CLI | Very Low | \$0 | Exposes secrets, spend caps, and webhooks; still requires CLI onboarding |
+| **A. Three-role RBAC (`admin` / `editor` / `viewer`) + 7-day Magic Invite Links gated by an opt-in `team-collab` capability plugin** (chosen) | Low–Medium | Zero ceremony (`team-collab` off by default in Solo Pocket; solo `owner` maps to `admin`) | Unlocks self-service teams while keeping Solo Pocket 100% friction-free |
+| B. External Identity & Org SaaS (Clerk / Auth0) | Medium | Breaks offline/self-contained Pocket auth | Adds external vendor lock-in and per-MAU fees |
+| C. Always-on multi-user org screens for every install | Low | Clutters solo Pocket UI with unused invite/role menus | Violates modular Pocket design (`ADR-029`) |
 
 ## Decision
-Option **A**.
-- **Roles (`memberships.role`):** Support `admin` (alias/upgrade of legacy `owner`), `editor`, and `viewer`:
-  - **`admin`:** Full workspace control (Integrations, Spend Caps, Webhooks, Team Invites/Removal, Brand Rules, Campaigns, Approvals, Publish).
-  - **`editor`:** Daily marketing operations (Run research, Gate 1 topic decisions, Brief/Draft creation & edits, Gate 2 draft decisions, Publish, SEO/GEO audits, personal MCP tokens). Denied access to integration secrets, webhook secrets, spend cap mutations, and team management.
-  - **`viewer`:** Read-only access to Dashboard/Home, Weekly Report, Drafts, and SEO/GEO Audits.
-- **Delegable Approvals:** Any workspace `admin` or `editor` may execute Gate 1 (`decide_topic`), Gate 2 (`decide_draft`), and `publish_draft`; `decided_by` remains recorded in the database and `events` audit trail.
-- **Magic Invite Links (`workspace_invites` table):** `admin` generates a single-use, 7-day expiring SHA-256-hashed invite token bound to `(workspace_id, email, role)`. Accepting the link authenticates via Google OIDC or sets a local PBKDF2 password and creates the membership atomically.
+Select **Option A**.
+
+```mermaid
+flowchart LR
+    Boot{"Workspace Preset"}
+    Boot -- "pocket_free / local_ollama\n(Solo Pocket Default)" --> Solo["team-collab = disabled\nSingle owner/admin, 0 Invite UI Clutter"]
+    Boot -- "Team Stack / Capability Enabled" --> Team["team-collab = enabled\nAdmin | Editor | Viewer + Magic Invites"]
+```
+
+1. **Roles (`memberships.role`):** Support `admin` (backward-compatible alias for `owner`), `editor`, and `viewer`:
+   - **`admin`:** Full workspace control (Integrations, Spend Caps, Webhooks, Team & Invites, Brand Rules, Campaigns, Approvals, Publish).
+   - **`editor`:** Daily marketing operations (Research, Gate 1 decisions, Brief/Draft edits, Gate 2 decisions, Publish, SEO/GEO audits, personal MCP tokens). Blocked from secrets, webhooks, spend cap increases, and member removal.
+   - **`viewer`:** Read-only access to reports, drafts, and audits.
+2. **Delegable Approvals:** Allow any workspace `admin` or `editor` to execute `decide_topic`, `decide_draft`, and `publish_draft` while recording `decided_by` in Postgres and `events`.
+3. **Modular `team-collab` Capability (`macy.capabilities`):**
+   - Register `team-collab` in `pyproject.toml` (`macy.capabilities`).
+   - Default `team-collab` to **disabled** in Solo Pocket presets (`POCKET_MODE=true`) so solo users never see Team Invite tabs or role badges unless they enable `team-collab` in Capabilities.
+   - Default `team-collab` to **enabled** in `compose.team.yaml`.
+4. **Magic Invite Links (`workspace_invites`):** Store SHA-256-hashed, single-use, 7-day tokens redeemable via Google OIDC or local PBKDF2 password.
 
 ## Consequences
-- Easier: Tech lead deploys once, invites the marketing lead as `admin` (or marketers as `editor`), and steps back completely.
-- Harder: Requires a backward-compatible DB migration (`owner` treated as `admin`, new `workspace_invites` table) and updated RBAC assertions in `tests/test_tenant_scoping.py`.
+- Easier: Marketing teams self-manage members and approvals in the browser; solo Pocket users keep a clean single-user experience.
+- Harder: Adds one backward-compatible SQL migration and capability-visibility tests across UI, CLI, and MCP.
 
 ## Revisit when
-The organization requires SAML SSO, SCIM directory sync, or per-campaign fine-grained approval chains.
+Enterprise customers require SAML/OIDC group sync (SCIM) or custom per-campaign approval chains.
 
 ## Action items
-- [ ] `M13-01` — Migration + `engine/services.py` RBAC (`admin`/`editor`/`viewer`), delegable Gate 1/2 approvals, and tenant-scoping tests
-- [ ] `M13-02` — `workspace_invites` migration, Magic Invite Link creation/redemption/revocation services & UI/CLI flows
+- [ ] `M13-01` — Add RBAC roles (`admin`/`editor`/`viewer`), delegable Gate 1/2 approvals, and `team-collab` capability plugin (off by default in Solo Pocket)
+- [ ] `M13-02` — Add `workspace_invites` migration, Magic Invite Link services, CLI `macy invite`, and capability-gated Team UI

@@ -1,36 +1,52 @@
-# ADR-039: Turnkey Team Deployment (`infra/compose.team.yaml` for Coolify/Dokploy VPS or Railway)
+# ADR-039: Four-Tier Modular Deployment Matrix (`compose.pocket.yaml` Preserved + `compose.team.yaml`)
 
 **Status:** Proposed · **Date:** 2026-12-03 · **Deciders:** Product owner
-**Related:** features `F20`, `F21`, `F22`, `ADR-012`, `ADR-030`, `ADR-036`, `ADR-038` · `docs/runbook.md`
+**Related:** features `F20`, `F21`, `F22`, `ADR-012`, `ADR-029`, `ADR-030`, `ADR-036`, `ADR-038` · `docs/runbook.md`
+
+> **Reference:** [ADR-012](ADR-012-docker-compose-and-hosting.md) · [ADR-030](ADR-030-pocket-single-container-and-local-auth.md) · [Operations Runbook](../runbook.md) · [M13 Plan](../plans/M13.md) · [M17 Plan](../plans/M17.md)
 
 ## Context
-Macy currently has two deployment extremes:
-- [infra/compose.pocket.yaml](../../infra/compose.pocket.yaml) (`ADR-030`): zero-`.env` local stack, but localhost-only, no HTTPS, no remote MCP endpoint, and no automated offsite backups.
-- [infra/compose.prod.yaml](../../infra/compose.prod.yaml) (`ADR-012`): production-hardened VPS stack, but requires manual SSH setup, hand-crafted `.env` secrets, and manual `deploy.sh` orchestration.
+Macy users span four distinct operational profiles:
+- Developers/agents wanting a zero-Docker CLI or `stdio` MCP (`macy[core] --stateless`).
+- Solo creators wanting a zero-`.env` local stack (`infra/compose.pocket.yaml`).
+- Non-technical marketing teams needing one shared HTTPS bookmark, remote OAuth MCP, and automatic backups without SSH maintenance.
+- Operators running custom staging/production split stacks (`infra/compose.prod.yaml`).
 
-For an unsupervised marketing team, Macy must be deployed **once** to a shared HTTPS URL (`https://macy.<domain>`) with automatic TLS, remote `/mcp` routing, automated PostgreSQL backups, and one-click/Git-push updates so the marketing team never touches Docker or terminals and the engineer spends near-zero time on ops.
+Adding team HTTPS, remote MCP, and backup containers directly into `compose.pocket.yaml` would bloat solo users. Conversely, forcing a small marketing team through raw `compose.prod.yaml` manual secret ceremony increases operational friction.
 
 ## Options considered
-| Option | Complexity | Cost | Fit |
+| Option | Complexity | Pocket Impact | Fit |
 |---|---|---|---|
-| **A. Unified `infra/compose.team.yaml` supporting Coolify/Dokploy on a single 4 GB VPS (primary) + optional `railway.toml` managed template (secondary)** (chosen) | Low | ~\$10–\$20/mo (VPS) or ~\$15–\$35/mo (Railway) | Best balance of fixed cost, automatic HTTPS, Git-push deploys, S3 backups, and zero-ops optionality |
-| B. Package Macy as a local Desktop App (Electron/Tauri) | High | \$0 | Splits Postgres across laptops; breaks shared approval queues and remote MCP |
-| C. Raw SSH + manual `deploy.sh` only | Medium | ~\$10/mo | Higher ongoing engineering babysitting for upgrades and secret rotation |
+| **A. Keep `compose.pocket.yaml` lean (Tier 1) and add a dedicated `infra/compose.team.yaml` (Tier 2: Coolify/Dokploy VPS primary + optional `railway.toml` in `M17`)** (chosen) | Low | Zero extra containers in Pocket; optional `--profile mcp` only if requested | Every user deploys only the exact tier they need |
+| B. Merge Caddy, `mcp`, `worker`, and `backup` into `compose.pocket.yaml` | Low | Bloats solo local installs from 2 to 6 containers | Violates `ADR-030` Pocket simplicity |
+| C. Ship a local Desktop App (Electron/Tauri) for teams | High | Splits DB per laptop | Breaks shared approvals and remote team MCP |
 
 ## Decision
-Option **A**.
-- **Unified Team Stack (`infra/compose.team.yaml`):** Combine Pocket's automatic migrations (`AUTO_MIGRATE=true`) and auto-generated Fernet/cookie secrets (when not explicitly supplied) with Production's Caddy HTTPS ingress, internal-only Postgres, remote `macy-mcp` (`/mcp` + `/.well-known/*`), `macy-worker`, and daily `backup` service.
-- **Primary Self-Hosted Path (Coolify / Dokploy):** Document a 10-minute deploy flow on a 4 GB VPS using Coolify or Dokploy with Git-push auto-deploys and S3/R2 Postgres backups.
-- **Secondary Zero-Ops Path (Railway):** Provide a post-rollout Railway verification plan (`M17`) with `railway.toml` for teams preferring managed PostgreSQL, S3 Buckets, and zero VPS patching.
-- **Production Safety Guardrails:** Retain fail-closed checks (`APP_ENV=production` refuses `MACY_TEST_USER_EMAIL` and `--mock`; Postgres port never published publicly).
+Select **Option A** and standardize Macy's **4-Tier Modular Deployment Matrix**:
+
+```mermaid
+flowchart TD
+    Pick{"Who Uses Macy?"}
+    Pick -- "Agent / CLI Only" --> T0["Tier 0: Stateless\nuvx macy[core] --stateless\n0 Containers"]
+    Pick -- "Solo Local Creator" --> T1["Tier 1: Pocket\ninfra/compose.pocket.yaml\ndb + macy (Embedded Worker)"]
+    Pick -- "Marketing Team\n(No Tech Supervision)" --> T2["Tier 2: Turnkey Team\ninfra/compose.team.yaml (Coolify/Dokploy)\nor railway.toml (Managed PaaS)"]
+    Pick -- "Custom Enterprise Ops" --> T3["Tier 3: Split Prod\ncompose.yaml + compose.prod.yaml"]
+```
+
+| Tier | Entrypoint | Containers | Enabled Capabilities Default | Target RAM |
+|---|---|---|---|---|
+| **Tier 0 — Stateless** | `macy[core] --stateless` | `0` | `core-compliance`, `seo-audit` | `< 150 MB` |
+| **Tier 1 — Solo Pocket** | `infra/compose.pocket.yaml` | `2` (`db`, `macy`; optional `--profile local-llm`, `--profile mcp`) | Solo presets (`team-collab` & `remote-mcp` off) | `~1–2 GB` |
+| **Tier 2 — Turnkey Team** | `infra/compose.team.yaml` or `railway.toml` | `5` (`db`, `macy-web`, `macy-mcp`, `macy-worker`, `caddy`/`backup`) | Full + `team-collab` + `remote-mcp` | `2–4 GB` |
+| **Tier 3 — Custom Prod** | `compose.yaml` + `compose.prod.yaml` | `6` (explicit `.env` + external secrets) | Operator-defined | `4 GB+` |
 
 ## Consequences
-- Easier: One HTTPS bookmark for the entire marketing team; single-click upgrades and automated backups.
-- Harder: Must validate `infra/compose.team.yaml` alongside existing compose files in CI (`compose-config`) and maintain `docs/runbook.md` for both VPS and PaaS paths.
+- Easier: Solo Pocket stays fast and zero-config; marketing teams get a 10-minute Coolify/Dokploy (or Railway) deploy with HTTPS, OAuth MCP, and daily backups.
+- Harder: CI `compose-config` validates one additional Compose file (`infra/compose.team.yaml`).
 
 ## Revisit when
-Team volume exceeds a single 4 GB host (e.g., > 50 concurrent editors or heavy Playwright browser audits requiring dedicated worker autoscaling).
+Team workloads exceed a single 4 GB host and require horizontal worker autoscaling.
 
 ## Action items
-- [ ] `M13-03` — `infra/compose.team.yaml`, Caddy routing (`/`, `/api/*`, `/mcp*`, `/.well-known/*`), CI `compose-config` + `post_deploy_smoke.py` checks, and `docs/runbook.md` Coolify/Dokploy guide
-- [ ] `M17-02` — Post-rollout Railway template (`railway.toml`), managed Postgres/Bucket verification, and production readiness smoke check
+- [ ] `M13-03` — Add `infra/compose.team.yaml`, preserve `compose.pocket.yaml` 2-container default (with optional `--profile mcp`), validate in CI, and document Coolify/Dokploy in `docs/runbook.md`
+- [ ] `M17-02` — Add `railway.toml` and verify managed `staging`/`production` deployment readiness

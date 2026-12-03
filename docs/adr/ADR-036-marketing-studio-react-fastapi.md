@@ -1,40 +1,62 @@
-# ADR-036: Marketing Studio Web UI — React SPA (Vite + TypeScript + shadcn/ui) + FastAPI over `engine.services`
+# ADR-036: Modular Marketing Studio Web UI — React SPA + FastAPI (`macy[ui]`) over `engine.services`
 
 **Status:** Proposed · **Date:** 2026-12-03 · **Deciders:** Product owner
-**Related:** features `F01`–`F06`, `F09`, `F10`, `F15`, `F17`, `F19`, `ADR-014`, `ADR-037`, `ADR-038` · PRD §6
+**Related:** features `F01`–`F06`, `F09`, `F10`, `F15`, `F17`, `F19`, `F22`, `ADR-005`, `ADR-014`, `ADR-029`, `ADR-030`, `ADR-037`, `ADR-038` · PRD §6
+
+> **Reference:** [ADR-014](ADR-014-admin-ui-and-services.md) · [ADR-029](ADR-029-capability-plugins-and-switchboard.md) · [ADR-030](ADR-030-pocket-single-container-and-local-auth.md) · [M15 Plan](../plans/M15.md) · [M16 Plan](../plans/M16.md)
 
 ## Context
-[ADR-014](ADR-014-admin-ui-and-services.md) chose Streamlit for 1–2 internal technical users and explicitly set the revisit trigger: *"The first external customer logs in, or design matters for sales. Then build FastAPI + a front end over `services`."*
+[ADR-014](ADR-014-admin-ui-and-services.md) selected Streamlit for 1–2 internal operators and defined the revisit trigger: replace Streamlit with FastAPI + a frontend over `engine.services` when non-technical users or external teams log in.
 
-Macy is now being opened to a **non-technical marketing team** operating without daily engineering supervision. The current 93 KB Streamlit app (`app.py`) exposes 10 developer-oriented screens (cron syntax, scoring weights summing to 100, raw YAML fixtures, port plugins, Standard Webhooks, Fernet secrets) and suffers from Streamlit's full-script rerun model, which prevents responsive inline draft editing, slide-over drawers, diff views, and progressive disclosure.
+Two constraints apply simultaneously:
+1. **Non-technical marketing usability:** Marketers need jargon-free cards, inline draft editing, slide-over drawers, and progressive disclosure that Streamlit's full-script rerun model cannot provide cleanly.
+2. **Zero bloat for stateless and Pocket users:** `macy[core]` (`--stateless` CLI / `stdio` MCP) must pull zero web dependencies, and `compose.pocket.yaml` (Solo Pocket) must stay a lightweight single-app-container stack with no Node.js runtime or multi-user UI clutter.
 
 ## Options considered
-| Option | Complexity | Cost | Fit |
+| Option | Complexity | Runtime Footprint | Fit |
 |---|---|---|---|
-| **A. FastAPI thin API (`engine/api/`) + compiled React SPA (`web/`: Vite, TypeScript, Tailwind, `shadcn/ui`, `react-i18next`) served from a single container** (chosen) | Medium | \$0 extra infra (fits 4 GB VPS) | Consumer-grade marketing UX; zero Node.js runtime in production; reuses `engine.services` 100% |
-| B. Restyle Streamlit with custom CSS/components | Low | \$0 | Cannot remove rerun flicker, clunky form state, or poor inline editing; high UX ceiling |
-| C. Next.js SSR + FastAPI | High | Extra container RAM | Unnecessary Node SSR server for an authenticated team app (no public SEO needed on app shell) |
-| D. NiceGUI / Reflex | Medium | \$0 | Smaller component ecosystem and lower editorial polish than `shadcn/ui` |
+| **A. FastAPI (`engine/api/`) + prebuilt static React SPA (`web/dist`, Vite + TypeScript + `shadcn/ui`) packaged solely under `macy[ui]` and capability-gated** (chosen) | Medium | Lighter than Streamlit (~400 KB static bundle, 0 Node runtime, 0 `macy[core]` deps) | Best UX for marketers AND smaller RAM/image footprint for Pocket users |
+| B. Restyle Streamlit (`app.py`) | Low | High per-session Python state (~150+ MB deps) | Cannot eliminate full-page reruns or awkward inline editing |
+| C. Next.js SSR + FastAPI | High | Requires separate Node.js server in prod | Bloats Solo Pocket and 4 GB VPS memory without adding value |
+| D. NiceGUI / Reflex | Medium | Python web runtime | Smaller component ecosystem than `shadcn/ui` |
 
 ## Decision
-Option **A**.
-- **Strict Services Boundary:** Create `engine/api/` (FastAPI) importing **only** `engine.services` and `engine.contracts`, enforced by a new `import-linter` contract in `pyproject.toml` (mirroring `engine.cli` and `engine.mcp`).
-- **Frontend Stack:** Create `web/` using Vite, React, TypeScript (strict), Tailwind CSS, `shadcn/ui`, and `react-i18next` (`pt-BR` and `en-US` catalogs, CI translation completeness check).
-- **Single-Container Serving:** `infra/Dockerfile` builds `web/dist` in a multi-stage Node build step and serves static assets directly from FastAPI (`macy-web`) — no Node.js runtime in production.
-- **Progressive Disclosure UX:** Consolidate the 10 technical screens into **4 daily marketing views** (*Home*, *Content Ideas*, *Draft Studio*, *Site & SEO Health*), a **Connect AI (MCP)** drawer, and an Admin-only **Workspace Settings** area.
-- **Phased Migration:** Keep `app.py` (Streamlit) available as a fallback during `M13`–`M15`; retire it in `M16` once feature parity and E2E journeys pass.
+Select **Option A**.
+
+```mermaid
+flowchart TD
+    Core["macy[core]\nStateless CLI & stdio MCP\n(0 Web Deps)"]
+    UI["macy[ui]\nFastAPI (engine/api/) + Static SPA (web/dist)\n(0 Node Runtime in Prod)"]
+    Services["engine.services & engine.contracts\n(Single Business Logic Boundary)"]
+    Cap{"Enabled Capabilities\n(workspaces.config)"}
+
+    UI --> Services
+    Core --> Services
+    UI --> Cap
+    Cap -- "Solo Pocket Default" --> SoloUI["4 Daily Views + Solo Settings\n(Hides Team Invites & Remote OAuth)"]
+    Cap -- "team-collab / remote-mcp On" --> TeamUI["+ Team & Invites + Connect AI OAuth Wizard"]
+```
+
+1. **Strict Package Modularity (`pyproject.toml`):**
+   - Keep `macy[core]` untouched (zero `fastapi` or `uvicorn` dependencies).
+   - Place `fastapi` and `uvicorn` strictly inside `macy[ui]`.
+   - Build `web/dist` in a multi-stage `infra/Dockerfile` stage so runtime containers and Python installs never require Node.js.
+2. **Strict Services Boundary:** `engine/api/` imports **only** `engine.services` and `engine.contracts`, enforced by `import-linter`.
+3. **Capability-Driven Progressive Disclosure (`ADR-029`):**
+   - Consolidate 10 technical screens into **4 daily views** (*Home*, *Content Ideas*, *Draft Studio*, *Site & SEO Health*) plus an Admin-only **Workspace Settings** area.
+   - Render Team Invite controls and Remote OAuth MCP wizards **only** when the workspace enables `team-collab` or `remote-mcp` capabilities (off by default in Solo Pocket, on by default in Team stack).
+4. **Bilingual Parity & Clean Cutover:** Support `pt-BR` and `en-US` via `react-i18next` (CI key-parity check). Keep `app.py` during `M13`–`M15`, then remove `app.py` and `streamlit[auth]` in `M16-03`.
 
 ## Consequences
-- Easier: Non-technical marketers get a fast, intuitive, jargon-free editorial studio; REST API contracts are OpenAPI-typed and independently testable.
-- Harder: Adds a TypeScript/Vite build + lint/test step (`vitest`, `tsc`, Playwright E2E) to CI and `infra/Dockerfile`.
+- Easier: Non-technical marketers get a consumer-grade studio; Solo Pocket drops Streamlit's memory overhead while keeping single-container simplicity.
+- Harder: Adds a TypeScript/Vite build and test step (`tsc`, `vitest`, Playwright) to CI.
 
 ## Revisit when
-Macy requires public SEO-indexed pages served by the same frontend (which would justify SSR), or the frontend team splits into an independent deployment lifecycle.
+Macy serves public, unauthenticated SEO-indexed pages from the same web app (requiring SSR).
 
 ## Action items
-- [ ] `M15-01` — FastAPI shell, session/OIDC auth endpoints, OpenAPI schema & `import-linter` boundary contract
-- [ ] `M15-02` — `web/` React + `shadcn/ui` scaffold, bilingual `i18n` (`pt-BR`/`en-US`), Home & Content Ideas views
-- [ ] `M15-03` — Draft Studio (inline preview/edit, Fact Check sources, Quality Checklist, Publish modal)
-- [ ] `M15-04` — Site & SEO Health view + Connect AI (MCP) drawer + Playwright E2E parity
-- [ ] `M16-01` — Admin Workspace Settings (Brand Voice, Sources, Connected Apps, Friendly Scheduler, Team)
-- [ ] `M16-03` — Retire legacy `app.py` (Streamlit) and clean up unused UI dependencies
+- [ ] `M15-01` — Create `engine/api/` under `macy[ui]`, enforce `import-linter`, and verify `macy[core]` zero-web-import isolation
+- [ ] `M15-02` — Scaffold `web/` (`shadcn/ui`, `pt-BR`/`en-US`), **Home**, **Content Ideas**, and capability-aware navigation
+- [ ] `M15-03` — Build **Draft Studio** (inline edit, Fact Check sources, Quality Checklist, Publish modal)
+- [ ] `M15-04` — Build **Site & SEO Health**, **Connect AI** drawer, and Playwright E2E (`J-STUDIO`)
+- [ ] `M16-01`–`M16-03` — Migrate Admin Settings, add 3-step Guided Onboarding, and remove `app.py` / `streamlit`
