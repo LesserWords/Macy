@@ -1,6 +1,6 @@
 # Delivery Plan: PRs, Checks and Milestone Gates
 
-The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` benchmark PRs, `M5-03`–`M5-08` MCP/compliance PRs, `M6-01`–`M6-03` SEO/GEO audit & monitoring PRs, `M7-01`–`M7-04` Pocket & modular capability PRs, `M8-01`–`M8-04` OSS public-readiness & context overlay PRs, `M9-01`–`M9-03` unified `macy` CLI & tooling rename PRs, `M10-01`–`M10-03` multi-mode production hardening PRs, `M11-01`–`M11-03` white-label brand composition & adaptation PRs, and `M12-01`–`M12-03` configurable theme pool & research depth PRs). Each PR is one vertical slice: it is specified in OpenSpec, built test-first, verified step by step, and merged to a protected `main` (ADR-019).
+The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` benchmark PRs, `M5-03`–`M5-08` MCP/compliance PRs, `M6-01`–`M6-03` SEO/GEO audit & monitoring PRs, `M7-01`–`M7-04` Pocket & modular capability PRs, `M8-01`–`M8-04` OSS public-readiness & context overlay PRs, `M9-01`–`M9-03` unified `macy` CLI & tooling rename PRs, `M10-01`–`M10-03` multi-mode production hardening PRs, `M11-01`–`M11-03` white-label brand composition & adaptation PRs, `M12-01`–`M12-03` configurable theme pool & research depth PRs, **`M13`–`M16`** marketing team self-service rollout PRs, and **`M17`** post-rollout Mobbin UX polish & Railway deployment verification PRs). Each PR is one vertical slice: it is specified in OpenSpec, built test-first, verified step by step, and merged to a protected `main` (ADR-019).
 
 | Milestone | Weeks | PRs | Plan | Exit gate (all must hold) |
 |---|---|---|---|---|
@@ -17,6 +17,11 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | M10 Multi-Mode Production Hardening | Post-M9 | 3 | [M10.md](M10.md) | Typed `ContentDraft` (`FAQItem`/`DraftCTA`) schema under strict JSON Schema mode, accurate `evaluator_model` provenance, live LLM external draft evaluation, provenance UUID retry validation, autocomplete/research fault isolation, MCP brief `format_slug`/`funnel_stage` overrides, and CLI editorial lifecycle subcommands |
 | M11 White-Label Brand Composition & Adaptation | Post-M10 | 3 | [M11.md](M11.md) | Optional `BrandProfile` identity fields (`brand_name`/`target_persona`/`canonical_domain`), acyclic YAML `extends` fixture inheritance, canonical brand prompts, pass-by-value `adapt_brand` rewriter + anti-cannibalization gate + multi-mode CLI/MCP/UI switch (`ADR-034`) |
 | M12 Theme Pool (`5–30`) & Research Depth | Post-M11 | 3 | [M12.md](M12.md) | Configurable `candidate_themes_count` (`5..30`) + two-speed `research_depth` (`shallow \| standard \| deep`), round-robin source sampling, `7d→14d→30d` auto-widening, partial-cap shortlist preservation, lazy primary-URL hydration with snippet fallback, per-theme depth override & QOL shortlist UX (`ADR-035`) |
+| M13 Team RBAC, Magic Invites & Turnkey Deploy *(Planned)* | Post-M12 (Phase 1) | 3 | [M13.md](M13.md) | Three-role workspace RBAC (`admin`/`editor`/`viewer`), delegable Gate 1/2 approvals, 7-day single-use Magic Invite Links, and `infra/compose.team.yaml` with auto-HTTPS, internal DB, `/mcp`, and daily backups (`ADR-037`, `ADR-039`) |
+| M14 Zero-JSON Remote MCP (OAuth 2.1 + PATs) *(Planned)* | Post-M13 (Phase 2) | 3 | [M14.md](M14.md) | Per-user `user_mcp_tokens` with RBAC `TokenVerifier`, OAuth 2.1 + PKCE + RFC 9728 + RFC 7591 endpoints, and guided bilingual "Connect Your AI" wizard (`ADR-038`) |
+| M15 FastAPI + Marketing Studio UI (Core 4 Views) *(Planned)* | Post-M14 (Phase 3) | 4 | [M15.md](M15.md) | Thin FastAPI API (`engine/api/`, `import-linter` bounded to `engine.services`) + compiled React/`shadcn/ui` SPA serving Home, Content Ideas, Draft Studio, Site & SEO Health, and Connect AI in `pt-BR`/`en-US` with Playwright E2E (`ADR-036`) |
+| M16 Admin Settings, Onboarding & Streamlit Sunset *(Planned)* | Post-M15 (Phase 4) | 3 | [M16.md](M16.md) | Friendly Admin Settings (scheduler, brand chips, connected apps, webhooks, team), guided 3-step onboarding wizard, and complete retirement of legacy `app.py` / `streamlit` (`ADR-036`) |
+| M17 Post-Rollout: Mobbin UX Polish & Railway Check *(Planned — Separate)* | Post-M16 | 3 | [M17.md](M17.md) | 5 screen-by-screen Mobbin UX polish passes (`A1`–`A5`, Lighthouse a11y `>= 95`), Railway `railway.toml` + `staging`/`production` managed Postgres/Bucket deployment verification, and unsupervised marketing handoff sign-off (`ADR-036`, `ADR-038`, `ADR-039`) |
 | BM Claim-judge benchmark | Unscheduled | 6 | [BM.md](BM.md) | Delivered key results D1–D7 met and outcome computed from W1–W9 |
 
 ## Workflow for every PR
@@ -69,6 +74,9 @@ M0-01 → M0-03 → M0-04 → M0-05 → M0-06 → M0-07 ─┐
                                                ├→ M1-01 → M1-03 → M1-07 → M1-10 → M2-01 → M2-03 → M3-02 → M4-01 → M4-03 → M4-04 → M4-05 → M5-01
 M0-02, M0-08, M0-09 (parallel)                 ┘
 Off the critical path: M1-02, M1-04–06, M1-08/09/11/12, M2-02, M2-04–07, M3-01/03, M4-02, M4-06/07
+
+Self-Service Marketing Rollout & Post-Rollout Critical Path:
+M13-01 → M13-02 → M13-03 → M14-01 → M14-02 → M14-03 → M15-01 → M15-02 → M15-03 → M15-04 → M16-01 → M16-02 → M16-03 → M17-01 → M17-02 → M17-03
 ```
 
 Estimates assume about 1 PR per 1–2 days. A slip of more than 2 days on a critical-path PR triggers a re-plan, recorded in the milestone file.
