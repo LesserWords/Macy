@@ -1001,6 +1001,232 @@ def accept_workspace_invite(
         return _execute_accept_workspace_invite(managed_conn, payload)
 
 
+def _execute_create_user_mcp_token(
+    conn: psycopg.Connection[Any],
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    user_id: uuid.UUID = params["user_id"]
+    actor_user_id: uuid.UUID = params["actor_user_id"] or user_id
+    clean_name = str(params["name"]).strip()
+    expires_in_days: int | None = params["expires_in_days"]
+
+    if not clean_name:
+        msg = "Token name must not be empty"
+        raise ValueError(msg)
+    if actor_user_id != user_id:
+        _execute_require_role(
+            conn,
+            workspace_id=workspace_id,
+            user_id=actor_user_id,
+            allowed_roles=("admin",),
+            action="creating MCP tokens for another user",
+        )
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin", "editor", "viewer"),
+        action="creating MCP tokens",
+    )
+    if expires_in_days is not None and (expires_in_days < 1 or expires_in_days > 365):
+        msg = "expires_in_days must be between 1 and 365"
+        raise ValueError(msg)
+
+    raw_token = f"macy_pat_{secrets.token_urlsafe(32)}"
+    token_prefix = raw_token[:14]
+    token_hash = _hash_invite_token(raw_token)
+    expires_at = (
+        datetime.now(UTC) + timedelta(days=expires_in_days) if expires_in_days is not None else None
+    )
+
+    with conn.transaction():
+        saved = db.create_user_mcp_token(
+            conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            name=clean_name,
+            token_prefix=token_prefix,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="mcp_token.created",
+            entity_type="user_mcp_token",
+            entity_id=uuid.UUID(str(saved["id"])),
+            payload={
+                "token_id": str(saved["id"]),
+                "user_id": str(user_id),
+                "name": clean_name,
+                "token_prefix": token_prefix,
+            },
+            actor_user_id=actor_user_id,
+        )
+    return {**saved, "token": raw_token}
+
+
+def create_user_mcp_token(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    name: str,
+    actor_user_id: uuid.UUID | None = None,
+    expires_in_days: int | None = None,
+) -> dict[str, Any]:
+    """Issue a per-user macy_pat_... token returning the raw secret once (ADR-038)."""
+    payload = {
+        "workspace_id": workspace_id,
+        "user_id": user_id,
+        "name": name,
+        "actor_user_id": actor_user_id,
+        "expires_in_days": expires_in_days,
+    }
+    if conn is not None:
+        return _execute_create_user_mcp_token(conn, payload)
+    with db.get_connection() as managed_conn:
+        return _execute_create_user_mcp_token(managed_conn, payload)
+
+
+def _execute_list_user_mcp_tokens(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin", "editor", "viewer"),
+        action="listing MCP tokens",
+    )
+    return db.list_user_mcp_tokens(conn, workspace_id=workspace_id, user_id=user_id)
+
+
+def list_user_mcp_tokens(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List a member's MCP tokens in a workspace without exposing hashes (ADR-038)."""
+    if conn is not None:
+        return _execute_list_user_mcp_tokens(conn, workspace_id=workspace_id, user_id=user_id)
+    with db.get_connection() as managed_conn:
+        return _execute_list_user_mcp_tokens(
+            managed_conn, workspace_id=workspace_id, user_id=user_id
+        )
+
+
+def _execute_revoke_user_mcp_token(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    token_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> dict[str, Any]:
+    role = _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin", "editor", "viewer"),
+        action="revoking MCP tokens",
+    )
+    target_user_id = None if role == "admin" else actor_user_id
+    with conn.transaction():
+        revoked = db.revoke_user_mcp_token(
+            conn,
+            workspace_id=workspace_id,
+            token_id=token_id,
+            user_id=target_user_id,
+            revoked_at=datetime.now(UTC),
+        )
+        if revoked is None:
+            msg = f"MCP token {token_id} not found or already revoked"
+            raise ValueError(msg)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="mcp_token.revoked",
+            entity_type="user_mcp_token",
+            entity_id=token_id,
+            payload={"token_id": str(token_id), "user_id": str(revoked["user_id"])},
+            actor_user_id=actor_user_id,
+        )
+    return revoked
+
+
+def revoke_user_mcp_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    token_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Revoke a per-user MCP token immediately (ADR-038)."""
+    if conn is not None:
+        return _execute_revoke_user_mcp_token(
+            conn, workspace_id=workspace_id, token_id=token_id, actor_user_id=actor_user_id
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_revoke_user_mcp_token(
+            managed_conn,
+            workspace_id=workspace_id,
+            token_id=token_id,
+            actor_user_id=actor_user_id,
+        )
+
+
+def _execute_verify_user_mcp_token(
+    conn: psycopg.Connection[Any],
+    *,
+    raw_token: str,
+) -> dict[str, Any] | None:
+    clean = raw_token.strip()
+    if not clean.startswith("macy_pat_"):
+        return None
+    now = datetime.now(UTC)
+    row = db.get_active_user_mcp_token_by_hash(conn, token_hash=_hash_invite_token(clean), now=now)
+    if row is None:
+        return None
+    ws_config = row.get("workspace_config")
+    raw_caps = ws_config.get("enabled_capabilities") if isinstance(ws_config, dict) else None
+    enabled = capabilities.normalize_enabled_capabilities(
+        raw_caps if isinstance(raw_caps, list) else None
+    )
+    if "remote-mcp" not in enabled:
+        return None
+    ws_id = uuid.UUID(str(row["workspace_id"]))
+    db.touch_user_mcp_token_last_used(
+        conn, workspace_id=ws_id, token_id=uuid.UUID(str(row["token_id"])), last_used_at=now
+    )
+    return {
+        "token_id": uuid.UUID(str(row["token_id"])),
+        "workspace_id": uuid.UUID(str(row["workspace_id"])),
+        "user_id": uuid.UUID(str(row["user_id"])),
+        "email": str(row["email"]).strip().lower(),
+        "role": normalize_workspace_role(str(row["role"])),
+    }
+
+
+def verify_user_mcp_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    raw_token: str,
+) -> dict[str, Any] | None:
+    """Verify a macy_pat_... token and return workspace/member identity if active (ADR-038)."""
+    if conn is not None:
+        return _execute_verify_user_mcp_token(conn, raw_token=raw_token)
+    with db.get_connection() as managed_conn:
+        res = _execute_verify_user_mcp_token(managed_conn, raw_token=raw_token)
+        if res is not None:
+            managed_conn.commit()
+        return res
+
+
 def get_workspace_for_member(
     conn: psycopg.Connection[Any] | None = None,
     *,

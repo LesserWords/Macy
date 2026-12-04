@@ -116,6 +116,7 @@ seo-audit = "engine.capabilities.builtins:SeoAuditCapability"
 editorial-pipeline = "engine.capabilities.builtins:EditorialPipelineCapability"
 route-monitors = "engine.capabilities.builtins:RouteMonitorsCapability"
 team-collab = "engine.capabilities.builtins:TeamCollabCapability"
+remote-mcp = "engine.capabilities.builtins:RemoteMcpCapability"
 
 [tool.hatch.build.targets.wheel]
 packages = ["engine"]

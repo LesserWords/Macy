@@ -1867,6 +1867,30 @@ GRANT SELECT ON TABLE public.workspace_invites TO readonly;
 
 
 --
+-- Name: user_mcp_tokens; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.user_mcp_tokens (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES public.users(id),
+    name text NOT NULL,
+    token_prefix text NOT NULL,
+    token_hash text NOT NULL UNIQUE,
+    last_used_at timestamp with time zone,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    UNIQUE (workspace_id, id)
+);
+
+ALTER TABLE public.user_mcp_tokens OWNER TO owner;
+CREATE INDEX user_mcp_tokens_ws_user_idx ON public.user_mcp_tokens USING btree (workspace_id, user_id, created_at DESC);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.user_mcp_tokens TO app;
+GRANT SELECT ON TABLE public.user_mcp_tokens TO readonly;
+
+
+--
 -- Name: TABLE workspaces; Type: ACL; Schema: public; Owner: owner
 --
 

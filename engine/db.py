@@ -1380,6 +1380,163 @@ def mark_workspace_invite_accepted(
         return cur.fetchone()
 
 
+def create_user_mcp_token(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    name: str,
+    token_prefix: str,
+    token_hash: str,
+    expires_at: datetime | None,
+) -> dict[str, Any]:
+    """Persist a SHA-256-hashed per-user MCP personal access token row."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO user_mcp_tokens (
+                workspace_id, user_id, name, token_prefix, token_hash, expires_at
+            )
+            VALUES (
+                %(workspace_id)s, %(user_id)s, %(name)s,
+                %(token_prefix)s, %(token_hash)s, %(expires_at)s
+            )
+            RETURNING workspace_id, id, user_id, name, token_prefix,
+                      last_used_at, expires_at, revoked_at, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "user_id": user_id,
+                "name": name,
+                "token_prefix": token_prefix,
+                "token_hash": token_hash,
+                "expires_at": expires_at,
+            },
+        )
+        row = cur.fetchone()
+        assert row is not None  # noqa: S101
+        return row
+
+
+def list_user_mcp_tokens(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List per-user MCP tokens in a workspace without exposing token_hash."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, id, user_id, name, token_prefix,
+                   last_used_at, expires_at, revoked_at, created_at
+            FROM user_mcp_tokens
+            WHERE workspace_id = %(workspace_id)s
+              AND user_id = %(user_id)s
+            ORDER BY created_at DESC
+            """,
+            {"workspace_id": workspace_id, "user_id": user_id},
+        )
+        return list(cur.fetchall())
+
+
+def revoke_user_mcp_token(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    token_id: uuid.UUID,
+    revoked_at: datetime,
+    user_id: uuid.UUID | None = None,
+) -> dict[str, Any] | None:
+    """Revoke a per-user MCP token scoped to workspace (and optional user_id)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        if user_id is None:
+            cur.execute(
+                """
+                UPDATE user_mcp_tokens
+                SET revoked_at = %(revoked_at)s
+                WHERE workspace_id = %(workspace_id)s
+                  AND id = %(token_id)s
+                  AND revoked_at IS NULL
+                RETURNING workspace_id, id, user_id, name, token_prefix,
+                          last_used_at, expires_at, revoked_at, created_at
+                """,
+                {
+                    "workspace_id": workspace_id,
+                    "token_id": token_id,
+                    "revoked_at": revoked_at,
+                },
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE user_mcp_tokens
+                SET revoked_at = %(revoked_at)s
+                WHERE workspace_id = %(workspace_id)s
+                  AND id = %(token_id)s
+                  AND user_id = %(user_id)s
+                  AND revoked_at IS NULL
+                RETURNING workspace_id, id, user_id, name, token_prefix,
+                          last_used_at, expires_at, revoked_at, created_at
+                """,
+                {
+                    "workspace_id": workspace_id,
+                    "token_id": token_id,
+                    "user_id": user_id,
+                    "revoked_at": revoked_at,
+                },
+            )
+        return cur.fetchone()
+
+
+def get_active_user_mcp_token_by_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    token_hash: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Look up an active, non-revoked PAT joined with user, membership, and workspace."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT t.id AS token_id, t.workspace_id, t.user_id,
+                   u.email, m.role, w.config AS workspace_config
+            FROM user_mcp_tokens t
+            JOIN users u ON u.id = t.user_id
+            JOIN memberships m ON m.workspace_id = t.workspace_id AND m.user_id = t.user_id
+            JOIN workspaces w ON w.id = t.workspace_id
+            WHERE t.token_hash = %(token_hash)s
+              AND t.revoked_at IS NULL
+              AND (t.expires_at IS NULL OR t.expires_at > %(now)s)
+            """,
+            {"token_hash": token_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def touch_user_mcp_token_last_used(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    token_id: uuid.UUID,
+    last_used_at: datetime,
+) -> None:
+    """Update last_used_at timestamp for a workspace_id-scoped user MCP token."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE user_mcp_tokens
+            SET last_used_at = %(last_used_at)s
+            WHERE workspace_id = %(workspace_id)s AND id = %(token_id)s
+            """,
+            {
+                "workspace_id": workspace_id,
+                "token_id": token_id,
+                "last_used_at": last_used_at,
+            },
+        )
+
+
 def create_source(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,

@@ -20,6 +20,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from engine import __version__, capabilities, services
 from engine.contracts import CrawlConfig
 from engine.mcp.auth import (
+    _HTTP_PAT_ACTOR,
     AdaptDraftRequest,
     BriefRequest,
     DraftDecisionRequest,
@@ -31,7 +32,9 @@ from engine.mcp.auth import (
     MCPStoreProtocol,
     PublishDraftRequest,
     ResearchRequest,
+    ResolvedActor,
     VerifyClaimsRequest,
+    extract_bearer_token,
     is_staging_environment,
     validate_http_startup_config,
     verify_bearer_token,
@@ -122,8 +125,8 @@ class ServiceStoreAdapter:
         *,
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
-        run_id: uuid.UUID | None = None,
         limit: int | None = None,
+        run_id: uuid.UUID | None = None,
     ) -> list[dict[str, Any]]:
         return services.list_topics_for_approval(
             workspace_id=workspace_id,
@@ -301,8 +304,8 @@ class ServiceStoreAdapter:
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
         start_url: str,
-        max_pages: int | None = None,
         plan: Literal["free", "paid"] = "free",
+        max_pages: int | None = None,
     ) -> dict[str, Any]:
         cfg = CrawlConfig(plan=plan, max_pages=max_pages)
         return services.run_site_crawl(
@@ -316,6 +319,10 @@ class ServiceStoreAdapter:
         """Return enabled capability slugs for a workspace via services."""
         return services.get_enabled_capabilities(workspace_id=workspace_id)
 
+    def verify_user_mcp_token(self, raw_token: str) -> dict[str, Any] | None:
+        """Verify a per-user macy_pat_... token via services."""
+        return services.verify_user_mcp_token(raw_token=raw_token)
+
 
 def _extract_header(headers: Iterable[tuple[bytes, bytes]], name: bytes) -> str | None:
     target = name.lower()
@@ -328,9 +335,30 @@ def _extract_header(headers: Iterable[tuple[bytes, bytes]], name: bytes) -> str 
 class BearerAuthASGIMiddleware:
     """Fail-closed Bearer verifier guarding HTTP MCP routes while keeping /healthz public."""
 
-    def __init__(self, app: ASGIApp, *, expected_token: str) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        expected_token: str,
+        token_verifier: Any = None,
+    ) -> None:
         self.app = app
         self.expected_token = expected_token
+        self.token_verifier = token_verifier
+
+    def _resolve_pat_actor(self, auth_header: str | None) -> ResolvedActor | None:
+        raw_token = extract_bearer_token(auth_header)
+        if not raw_token or self.token_verifier is None:
+            return None
+        verified = self.token_verifier(raw_token)
+        if verified is None:
+            return None
+        return ResolvedActor(
+            user_id=uuid.UUID(str(verified["user_id"])),
+            email=str(verified["email"]),
+            source="user_pat",
+            workspace_id=uuid.UUID(str(verified["workspace_id"])),
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http":
@@ -344,16 +372,25 @@ class BearerAuthASGIMiddleware:
             return
 
         auth_header = _extract_header(scope.get("headers") or (), b"authorization")
-        if not verify_bearer_token(auth_header, self.expected_token):
-            resp = JSONResponse(
-                {"error": "unauthorized", "detail": "Valid Bearer token required"},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-            await resp(scope, receive, send)
+        if verify_bearer_token(auth_header, self.expected_token):
+            await self.app(scope, receive, send)
             return
 
-        await self.app(scope, receive, send)
+        pat_actor = self._resolve_pat_actor(auth_header)
+        if pat_actor is not None:
+            ctx_token = _HTTP_PAT_ACTOR.set(pat_actor)
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                _HTTP_PAT_ACTOR.reset(ctx_token)
+            return
+
+        resp = JSONResponse(
+            {"error": "unauthorized", "detail": "Valid Bearer token required"},
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+        await resp(scope, receive, send)
 
 
 @dataclass
@@ -375,6 +412,7 @@ class MacyMCPBundle:
         return BearerAuthASGIMiddleware(
             starlette_app,
             expected_token=self.auth_config.auth_token,
+            token_verifier=getattr(self.store, "verify_user_mcp_token", None),
         )
 
 
