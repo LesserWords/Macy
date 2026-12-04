@@ -170,6 +170,7 @@ _.SeoAuditCapability = cap_builtins.SeoAuditCapability
 _.EditorialPipelineCapability = cap_builtins.EditorialPipelineCapability
 _.RouteMonitorsCapability = cap_builtins.RouteMonitorsCapability
 _.TeamCollabCapability = cap_builtins.TeamCollabCapability
+_.RemoteMcpCapability = cap_builtins.RemoteMcpCapability
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit

@@ -126,3 +126,20 @@ class TeamCollabCapability:
             cli_commands=("invite",),
             mcp_tools=(),
         )
+
+
+class RemoteMcpCapability:
+    """Opt-in remote HTTP MCP with per-user tokens and OAuth 2.1 onboarding."""
+
+    def manifest(self) -> CapabilityManifest:
+        return CapabilityManifest(
+            slug="remote-mcp",
+            title_msgid="Remote MCP & AI Connectors",
+            always_enabled=False,
+            default_enabled=False,
+            required_ports=(),
+            optional_ports=(),
+            ui_screens=(),
+            cli_commands=(),
+            mcp_tools=(),
+        )

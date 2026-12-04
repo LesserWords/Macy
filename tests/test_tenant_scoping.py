@@ -961,3 +961,58 @@ def test_workspace_invites_cross_tenant_isolation(db_conn: psycopg.Connection[An
         services.remove_workspace_member(
             db_conn, workspace_id=ws_b, actor_user_id=admin_a, target_user_id=admin_b
         )
+
+
+def test_user_mcp_tokens_are_tenant_scoped(db_conn: psycopg.Connection[Any]) -> None:
+    """M14-01: User A cannot list, revoke, or authenticate across Workspace B with WS A token."""
+    import pytest
+
+    from engine import services
+
+    slug_a = f"ws-pat-iso-a-{uuid.uuid4().hex[:8]}"
+    slug_b = f"ws-pat-iso-b-{uuid.uuid4().hex[:8]}"
+    ws_a = services.create_workspace(db_conn, slug=slug_a, name="PAT Iso A")["workspace_id"]
+    ws_b = services.create_workspace(db_conn, slug=slug_b, name="PAT Iso B")["workspace_id"]
+
+    admin_a = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_a, email=f"pat-a-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+    admin_b = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_b, email=f"pat-b-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_a,
+        user_id=admin_a,
+        enabled_capabilities=["core-compliance", "remote-mcp"],
+    )
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_b,
+        user_id=admin_b,
+        enabled_capabilities=["core-compliance", "remote-mcp"],
+    )
+
+    tok_a = services.create_user_mcp_token(
+        db_conn, workspace_id=ws_a, user_id=admin_a, name="WS A Token", actor_user_id=admin_a
+    )
+    tok_b = services.create_user_mcp_token(
+        db_conn, workspace_id=ws_b, user_id=admin_b, name="WS B Token", actor_user_id=admin_b
+    )
+
+    with pytest.raises(PermissionError, match="not a member"):
+        services.list_user_mcp_tokens(db_conn, workspace_id=ws_b, user_id=admin_a)
+    with pytest.raises(PermissionError, match="not a member"):
+        services.revoke_user_mcp_token(
+            db_conn, workspace_id=ws_b, token_id=tok_b["id"], actor_user_id=admin_a
+        )
+    with pytest.raises(ValueError, match="not found"):
+        services.revoke_user_mcp_token(
+            db_conn, workspace_id=ws_a, token_id=tok_b["id"], actor_user_id=admin_a
+        )
+
+    verified_a = services.verify_user_mcp_token(db_conn, raw_token=str(tok_a["token"]))
+    assert verified_a is not None
+    assert verified_a["workspace_id"] == ws_a
+    assert verified_a["workspace_id"] != ws_b
