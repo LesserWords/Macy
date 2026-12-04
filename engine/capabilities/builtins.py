@@ -109,3 +109,20 @@ class RouteMonitorsCapability:
             cli_commands=(),
             mcp_tools=(),
         )
+
+
+class TeamCollabCapability:
+    """Opt-in multi-user RBAC (admin/editor/viewer), delegable approvals, and team invites."""
+
+    def manifest(self) -> CapabilityManifest:
+        return CapabilityManifest(
+            slug="team-collab",
+            title_msgid="Team Collaboration & RBAC",
+            always_enabled=False,
+            default_enabled=False,
+            required_ports=(),
+            optional_ports=(),
+            ui_screens=(),
+            cli_commands=(),
+            mcp_tools=(),
+        )

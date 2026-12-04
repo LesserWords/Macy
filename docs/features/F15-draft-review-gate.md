@@ -1,6 +1,8 @@
 # F15 — Draft review and approval (gate 2)
 
-**Status:** Done (M4-04 AC1–AC5 delivered) · **Milestone:** M4 · **Plan items:** M4-04 · **ADRs:** 013, 014 · **OpenSpec capability:** `approvals`
+**Status:** Done (M4-04 AC1–AC5 & M13-01 `team-collab` delegable approval delivered) · **Milestone:** M4, M13 · **Plan items:** M4-04, M13-01 · **ADRs:** 013, 014, 029, 037 · **OpenSpec capability:** `approvals`
+
+> **Reference:** [ADR-013](../adr/ADR-013-auth-and-approver.md) · [ADR-014](../adr/ADR-014-admin-ui-and-services.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../plans/M13.md)
 
 ## User story
 As the campaign creator, I review each draft next to its sources and the evaluator's findings, then approve or decline it.
@@ -18,6 +20,7 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 - **AC3** WHEN the campaign creator approves, THEN the status becomes `approved`, a `draft.decided` event is emitted, and publishing is queued.
 - **AC4** WHEN the owner declines, THEN the status becomes `declined` with a note, and the topic is not re-recommended.
 - **AC5** WHEN a non-approver tries to decide, THEN it is refused.
+- **AC6 (`M13-01`, `ADR-037`)** WHEN a workspace enables `team-collab`, THEN any workspace `admin` or `editor` can approve/decline Gate 2 drafts and trigger publishing, while `viewer` callers are refused.
 
 ## Data
 `drafts.status`, `decided_by`, `decided_at`, `decision_note`, `events` (`draft.awaiting_approval`, `draft.decided`)

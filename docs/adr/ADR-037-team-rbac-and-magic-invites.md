@@ -46,5 +46,5 @@ flowchart LR
 Enterprise customers require SAML/OIDC group sync (SCIM) or custom per-campaign approval chains.
 
 ## Action items
-- [ ] `M13-01` — Add RBAC roles (`admin`/`editor`/`viewer`), delegable Gate 1/2 approvals, and `team-collab` capability plugin (off by default in Solo Pocket)
+- [x] `M13-01` — Add RBAC roles (`admin`/`editor`/`viewer`), delegable Gate 1/2 approvals, and `team-collab` capability plugin (off by default in Solo Pocket)
 - [ ] `M13-02` — Add `workspace_invites` migration, Magic Invite Link services, CLI `macy invite`, and capability-gated Team UI

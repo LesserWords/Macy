@@ -1163,19 +1163,38 @@ def get_workspace_owner(
     *,
     workspace_id: uuid.UUID,
 ) -> dict[str, Any] | None:
-    """Retrieve the primary owner membership for a workspace."""
+    """Retrieve the primary owner/admin membership for a workspace."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
             SELECT workspace_id, user_id, role, created_at
             FROM memberships
-            WHERE workspace_id = %(workspace_id)s AND role = 'owner'
+            WHERE workspace_id = %(workspace_id)s AND role IN ('owner', 'admin')
             ORDER BY created_at ASC
             LIMIT 1
             """,
             {"workspace_id": workspace_id},
         )
         return cur.fetchone()
+
+
+def count_workspace_admins(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> int:
+    """Count members holding 'owner' or 'admin' role in a workspace."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM memberships
+            WHERE workspace_id = %(workspace_id)s AND role IN ('owner', 'admin')
+            """,
+            {"workspace_id": workspace_id},
+        )
+        row = cur.fetchone()
+        return int(row[0]) if row is not None else 0
 
 
 def create_source(  # noqa: PLR0913

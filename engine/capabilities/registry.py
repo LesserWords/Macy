@@ -55,7 +55,11 @@ def normalize_enabled_capabilities(
     """Validate and normalize capability slugs, always retaining always-enabled core plugins."""
     available = discover_capabilities()
     if requested is None:
-        return list(available.keys())
+        return [
+            slug
+            for slug, manifest in available.items()
+            if manifest.always_enabled or manifest.default_enabled
+        ]
 
     ordered: list[str] = [slug for slug, manifest in available.items() if manifest.always_enabled]
     for raw in requested:
