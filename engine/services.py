@@ -7,6 +7,7 @@ and emits audit events.
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 import secrets
@@ -603,6 +604,401 @@ def set_workspace_member_role(
             target_user_id=target_user_id,
             role=role,
         )
+
+
+def _execute_list_workspace_members(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    rows = db.list_workspace_members(conn, workspace_id=workspace_id)
+    return [{**row, "normalized_role": normalize_workspace_role(str(row["role"]))} for row in rows]
+
+
+def list_workspace_members(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List workspace members enriched with normalized RBAC role (ADR-037)."""
+    if conn is not None:
+        return _execute_list_workspace_members(conn, workspace_id=workspace_id, user_id=user_id)
+    with db.get_connection() as managed_conn:
+        return _execute_list_workspace_members(
+            managed_conn, workspace_id=workspace_id, user_id=user_id
+        )
+
+
+def _execute_remove_workspace_member(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+) -> bool:
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin",),
+        action="removing workspace members",
+    )
+    with conn.transaction():
+        existing = db.get_membership(conn, workspace_id=workspace_id, user_id=target_user_id)
+        if existing is None:
+            return False
+        if (
+            normalize_workspace_role(str(existing["role"])) == "admin"
+            and db.count_workspace_admins(conn, workspace_id=workspace_id) <= 1
+        ):
+            msg = f"Cannot remove the last admin of workspace {workspace_id}"
+            raise ValueError(msg)
+
+        deleted = db.delete_workspace_member(
+            conn, workspace_id=workspace_id, user_id=target_user_id
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="membership.removed",
+            entity_type="membership",
+            entity_id=target_user_id,
+            payload={"user_id": str(target_user_id), "previous_role": existing["role"]},
+            actor_user_id=actor_user_id,
+        )
+    return deleted
+
+
+def remove_workspace_member(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+) -> bool:
+    """Remove a member from a workspace while protecting the last admin (ADR-037)."""
+    if conn is not None:
+        return _execute_remove_workspace_member(
+            conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_remove_workspace_member(
+            managed_conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+        )
+
+
+def _hash_invite_token(raw_token: str) -> str:
+    cleaned = raw_token.strip()
+    if not cleaned:
+        msg = "Invalid or unknown invite token"
+        raise ValueError(msg)
+    return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
+
+
+def _validate_pending_invite_row(invite: dict[str, Any] | None) -> dict[str, Any]:
+    if invite is None:
+        msg = "Invalid or unknown invite token"
+        raise ValueError(msg)
+    if invite.get("accepted_at") is not None:
+        msg = "This invitation has already been accepted"
+        raise ValueError(msg)
+    if invite.get("revoked_at") is not None:
+        msg = "This invitation has been revoked"
+        raise ValueError(msg)
+    expires_at = invite["expires_at"]
+    if expires_at <= datetime.now(UTC):
+        msg = "This invitation has expired"
+        raise ValueError(msg)
+    return invite
+
+
+def _execute_create_workspace_invite(
+    conn: psycopg.Connection[Any],
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    actor_user_id: uuid.UUID = params["actor_user_id"]
+    clean_email = str(params["email"]).strip().lower()
+    target_role = normalize_workspace_role(str(params["role"]))
+    expires_in_days = int(params["expires_in_days"])
+
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin",),
+        action="creating workspace invites",
+    )
+    if "@" not in clean_email or clean_email.startswith("@") or clean_email.endswith("@"):
+        msg = f"Invalid email: '{clean_email}'. Provide a valid email address."
+        raise ValueError(msg)
+    if expires_in_days < 1 or expires_in_days > 30:
+        msg = "expires_in_days must be between 1 and 30"
+        raise ValueError(msg)
+
+    raw_token = f"macy_inv_{secrets.token_urlsafe(32)}"
+    token_hash = _hash_invite_token(raw_token)
+    expires_at = datetime.now(UTC) + timedelta(days=expires_in_days)
+
+    with conn.transaction():
+        saved = db.create_workspace_invite(
+            conn,
+            workspace_id=workspace_id,
+            email=clean_email,
+            role=target_role,
+            token_hash=token_hash,
+            invited_by=actor_user_id,
+            expires_at=expires_at,
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="workspace.invite_created",
+            entity_type="workspace_invite",
+            entity_id=uuid.UUID(str(saved["id"])),
+            payload={
+                "invite_id": str(saved["id"]),
+                "email": clean_email,
+                "role": target_role,
+                "expires_at": expires_at.isoformat(),
+            },
+            actor_user_id=actor_user_id,
+        )
+    return {**saved, "token": raw_token}
+
+
+def create_workspace_invite(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    email: str,
+    role: str = "editor",
+    expires_in_days: int = 7,
+) -> dict[str, Any]:
+    """Create a 7-day single-use Magic Invite Link returning the raw token once (ADR-037)."""
+    payload = {
+        "workspace_id": workspace_id,
+        "actor_user_id": actor_user_id,
+        "email": email,
+        "role": role,
+        "expires_in_days": expires_in_days,
+    }
+    if conn is not None:
+        return _execute_create_workspace_invite(conn, payload)
+    with db.get_connection() as managed_conn:
+        return _execute_create_workspace_invite(managed_conn, payload)
+
+
+def _execute_list_workspace_invites(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="listing workspace invites",
+    )
+    return db.list_workspace_invites(conn, workspace_id=workspace_id)
+
+
+def list_workspace_invites(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List workspace invitations (without raw tokens or hashes) for admins (ADR-037)."""
+    if conn is not None:
+        return _execute_list_workspace_invites(conn, workspace_id=workspace_id, user_id=user_id)
+    with db.get_connection() as managed_conn:
+        return _execute_list_workspace_invites(
+            managed_conn, workspace_id=workspace_id, user_id=user_id
+        )
+
+
+def _execute_revoke_workspace_invite(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    invite_id: uuid.UUID,
+) -> dict[str, Any]:
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin",),
+        action="revoking workspace invites",
+    )
+    with conn.transaction():
+        revoked = db.revoke_workspace_invite(
+            conn,
+            workspace_id=workspace_id,
+            invite_id=invite_id,
+            revoked_at=datetime.now(UTC),
+        )
+        if revoked is None:
+            msg = f"Invitation {invite_id} not found or no longer pending"
+            raise ValueError(msg)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="workspace.invite_revoked",
+            entity_type="workspace_invite",
+            entity_id=invite_id,
+            payload={"invite_id": str(invite_id), "email": revoked["email"]},
+            actor_user_id=actor_user_id,
+        )
+    return revoked
+
+
+def revoke_workspace_invite(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    invite_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Revoke a pending workspace invitation immediately (ADR-037)."""
+    if conn is not None:
+        return _execute_revoke_workspace_invite(
+            conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            invite_id=invite_id,
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_revoke_workspace_invite(
+            managed_conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            invite_id=invite_id,
+        )
+
+
+def _execute_inspect_workspace_invite(
+    conn: psycopg.Connection[Any],
+    *,
+    token: str,
+) -> dict[str, Any]:
+    token_hash = _hash_invite_token(token)
+    row = _validate_pending_invite_row(
+        db.get_workspace_invite_by_token_hash(conn, token_hash=token_hash)
+    )
+    return {
+        "invite_id": row["id"],
+        "workspace_id": row["workspace_id"],
+        "workspace_slug": row["workspace_slug"],
+        "workspace_name": row["workspace_name"],
+        "email": row["email"],
+        "role": row["role"],
+        "expires_at": row["expires_at"],
+    }
+
+
+def inspect_workspace_invite(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    token: str,
+) -> dict[str, Any]:
+    """Validate a pending Magic Invite token and return public workspace summary (ADR-037)."""
+    if conn is not None:
+        return _execute_inspect_workspace_invite(conn, token=token)
+    with db.get_connection() as managed_conn:
+        return _execute_inspect_workspace_invite(managed_conn, token=token)
+
+
+def _execute_accept_workspace_invite(
+    conn: psycopg.Connection[Any],
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    token_hash = _hash_invite_token(str(params["token"]))
+    clean_email = str(params["email"]).strip().lower()
+    password: str | None = params.get("password")
+    name: str | None = params.get("name")
+
+    with conn.transaction():
+        invite = _validate_pending_invite_row(
+            db.get_workspace_invite_by_token_hash(conn, token_hash=token_hash, for_update=True)
+        )
+        if clean_email != str(invite["email"]).strip().lower():
+            msg = "Authenticated email does not match invited email address"
+            raise PermissionError(msg)
+
+        ws_id = uuid.UUID(str(invite["workspace_id"]))
+        invite_id = uuid.UUID(str(invite["id"]))
+        user = db.create_or_get_user(conn, email=clean_email, name=name)
+        user_id = uuid.UUID(str(user["user_id"]))
+
+        if password is not None:
+            set_local_password(conn, user_id=user_id, password=password)
+
+        existing = db.get_membership(conn, workspace_id=ws_id, user_id=user_id)
+        effective_role = str(invite["role"])
+        if (
+            existing is not None
+            and normalize_workspace_role(str(existing["role"])) == "admin"
+            and db.count_workspace_admins(conn, workspace_id=ws_id) <= 1
+        ):
+            effective_role = "admin"
+
+        membership = db.create_membership(
+            conn, workspace_id=ws_id, user_id=user_id, role=effective_role
+        )
+        accepted = db.mark_workspace_invite_accepted(
+            conn, workspace_id=ws_id, invite_id=invite_id, accepted_at=datetime.now(UTC)
+        )
+        assert accepted is not None  # noqa: S101
+        events.emit(
+            conn,
+            workspace_id=ws_id,
+            event_type="workspace.invite_accepted",
+            entity_type="workspace_invite",
+            entity_id=invite_id,
+            payload={
+                "invite_id": str(invite_id),
+                "user_id": str(user_id),
+                "email": clean_email,
+                "role": effective_role,
+            },
+            actor_user_id=user_id,
+        )
+    return {
+        "workspace_id": ws_id,
+        "user": user,
+        "membership": membership,
+        "invite": accepted,
+    }
+
+
+def accept_workspace_invite(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    token: str,
+    email: str,
+    password: str | None = None,
+    name: str | None = None,
+) -> dict[str, Any]:
+    """Redeem a single-use Magic Invite Link atomically into workspace membership (ADR-037)."""
+    payload = {"token": token, "email": email, "password": password, "name": name}
+    if conn is not None:
+        return _execute_accept_workspace_invite(conn, payload)
+    with db.get_connection() as managed_conn:
+        return _execute_accept_workspace_invite(managed_conn, payload)
 
 
 def get_workspace_for_member(

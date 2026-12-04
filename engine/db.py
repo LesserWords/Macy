@@ -1197,6 +1197,189 @@ def count_workspace_admins(
         return int(row[0]) if row is not None else 0
 
 
+def list_workspace_members(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List members of a workspace joined with user identity details."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT m.workspace_id, m.user_id, m.role, m.created_at,
+                   u.email, u.name
+            FROM memberships m
+            JOIN users u ON u.id = m.user_id
+            WHERE m.workspace_id = %(workspace_id)s
+            ORDER BY m.created_at ASC
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return list(cur.fetchall())
+
+
+def delete_workspace_member(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> bool:
+    """Remove a membership row for a user in a workspace."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM memberships
+            WHERE workspace_id = %(workspace_id)s AND user_id = %(user_id)s
+            """,
+            {"workspace_id": workspace_id, "user_id": user_id},
+        )
+        return cur.rowcount > 0
+
+
+def create_workspace_invite(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    email: str,
+    role: str,
+    token_hash: str,
+    invited_by: uuid.UUID,
+    expires_at: datetime,
+) -> dict[str, Any]:
+    """Persist a SHA-256-hashed workspace invitation row."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO workspace_invites (
+                workspace_id, email, role, token_hash, invited_by, expires_at
+            )
+            VALUES (
+                %(workspace_id)s, %(email)s, %(role)s, %(token_hash)s,
+                %(invited_by)s, %(expires_at)s
+            )
+            RETURNING workspace_id, id, email, role, invited_by,
+                      expires_at, accepted_at, revoked_at, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "email": email,
+                "role": role,
+                "token_hash": token_hash,
+                "invited_by": invited_by,
+                "expires_at": expires_at,
+            },
+        )
+        row = cur.fetchone()
+        assert row is not None  # noqa: S101
+        return row
+
+
+def list_workspace_invites(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List invitations for a workspace without exposing token_hash."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, id, email, role, invited_by,
+                   expires_at, accepted_at, revoked_at, created_at
+            FROM workspace_invites
+            WHERE workspace_id = %(workspace_id)s
+            ORDER BY created_at DESC
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return list(cur.fetchall())
+
+
+def get_workspace_invite_by_token_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    token_hash: str,
+    for_update: bool = False,
+) -> dict[str, Any] | None:
+    """Look up an invitation by SHA-256 token_hash joined with workspace metadata."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        if for_update:
+            cur.execute(
+                """
+                SELECT i.workspace_id, i.id, i.email, i.role, i.token_hash,
+                       i.invited_by, i.expires_at, i.accepted_at, i.revoked_at, i.created_at,
+                       w.slug AS workspace_slug, w.name AS workspace_name
+                FROM workspace_invites i
+                JOIN workspaces w ON w.id = i.workspace_id
+                WHERE i.token_hash = %(token_hash)s
+                FOR UPDATE OF i
+                """,
+                {"token_hash": token_hash},
+            )
+        else:
+            cur.execute(
+                """
+                SELECT i.workspace_id, i.id, i.email, i.role, i.token_hash,
+                       i.invited_by, i.expires_at, i.accepted_at, i.revoked_at, i.created_at,
+                       w.slug AS workspace_slug, w.name AS workspace_name
+                FROM workspace_invites i
+                JOIN workspaces w ON w.id = i.workspace_id
+                WHERE i.token_hash = %(token_hash)s
+                """,
+                {"token_hash": token_hash},
+            )
+        return cur.fetchone()
+
+
+def revoke_workspace_invite(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    revoked_at: datetime,
+) -> dict[str, Any] | None:
+    """Mark a pending workspace invitation as revoked."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE workspace_invites
+            SET revoked_at = %(revoked_at)s
+            WHERE workspace_id = %(workspace_id)s
+              AND id = %(invite_id)s
+              AND accepted_at IS NULL
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, email, role, invited_by,
+                      expires_at, accepted_at, revoked_at, created_at
+            """,
+            {"workspace_id": workspace_id, "invite_id": invite_id, "revoked_at": revoked_at},
+        )
+        return cur.fetchone()
+
+
+def mark_workspace_invite_accepted(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    accepted_at: datetime,
+) -> dict[str, Any] | None:
+    """Stamp accepted_at on a pending workspace invitation atomically."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE workspace_invites
+            SET accepted_at = %(accepted_at)s
+            WHERE workspace_id = %(workspace_id)s
+              AND id = %(invite_id)s
+              AND accepted_at IS NULL
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, email, role, invited_by,
+                      expires_at, accepted_at, revoked_at, created_at
+            """,
+            {"workspace_id": workspace_id, "invite_id": invite_id, "accepted_at": accepted_at},
+        )
+        return cur.fetchone()
+
+
 def create_source(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,

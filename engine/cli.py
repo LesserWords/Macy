@@ -170,6 +170,72 @@ def _handle_add_owner(args: argparse.Namespace) -> int:
         return 1
 
 
+def _resolve_cli_actor_and_ws(args: argparse.Namespace) -> tuple[uuid.UUID, uuid.UUID]:
+    ws = services.resolve_workspace(workspace_identifier=args.workspace)
+    ws_id = uuid.UUID(str(ws["workspace_id"]))
+    actor_id = (
+        uuid.UUID(str(args.user_id))
+        if getattr(args, "user_id", None)
+        else _resolve_workspace_owner_id(ws)
+    )
+    return ws_id, actor_id
+
+
+def _handle_invite_create(args: argparse.Namespace) -> int:
+    try:
+        ws_id, actor_id = _resolve_cli_actor_and_ws(args)
+        created = services.create_workspace_invite(
+            workspace_id=ws_id,
+            actor_user_id=actor_id,
+            email=args.email,
+            role=args.role,
+            expires_in_days=args.days,
+        )
+        if getattr(args, "json_output", False):
+            print(json.dumps(created, default=str))
+        else:
+            print(f"Invite created ({created['role']}): ?invite={created['token']}")
+        return 0
+    except (ValueError, PermissionError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+
+
+def _handle_invite_list(args: argparse.Namespace) -> int:
+    try:
+        ws_id, actor_id = _resolve_cli_actor_and_ws(args)
+        rows = services.list_workspace_invites(workspace_id=ws_id, user_id=actor_id)
+        if getattr(args, "json_output", False):
+            print(json.dumps(rows, default=str))
+        else:
+            for item in rows:
+                state = (
+                    "accepted"
+                    if item.get("accepted_at")
+                    else ("revoked" if item.get("revoked_at") else "pending")
+                )
+                print(f"{item['id']}  {item['email']:<28} {item['role']:<8} {state}")
+        return 0
+    except (ValueError, PermissionError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+
+
+def _handle_invite_revoke(args: argparse.Namespace) -> int:
+    try:
+        ws_id, actor_id = _resolve_cli_actor_and_ws(args)
+        revoked = services.revoke_workspace_invite(
+            workspace_id=ws_id,
+            actor_user_id=actor_id,
+            invite_id=uuid.UUID(str(args.invite_id)),
+        )
+        print(f"Revoked invite {revoked['id']} ({revoked['email']})")
+        return 0
+    except (ValueError, PermissionError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+
+
 def _handle_init(args: argparse.Namespace) -> int:
     email = args.email or ("admin@localhost" if args.non_interactive else input("Admin email: "))
     slug = args.slug or ("pocket-ws" if args.non_interactive else input("Workspace slug: "))
@@ -819,6 +885,30 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     add_owner_parser.add_argument("workspace", help="Workspace slug")
     add_owner_parser.add_argument("email", help="Owner email address")
     add_owner_parser.set_defaults(func=_handle_add_owner)
+
+    # invite create|list|revoke (ADR-037)
+    invite_parser = subparsers.add_parser("invite", help="Manage workspace Magic Invite Links")
+    invite_sub = invite_parser.add_subparsers(dest="invite_action")
+    inv_create = invite_sub.add_parser("create")
+    inv_create.add_argument("--workspace", required=True, help="Workspace slug or UUID")
+    inv_create.add_argument("--email", required=True, help="Invited user email")
+    inv_create.add_argument("--role", default="editor", choices=["admin", "editor", "viewer"])
+    inv_create.add_argument("--days", type=int, default=7, help="Expiry days (1..30)")
+    inv_create.add_argument("--user-id", default=None, help="Acting admin UUID")
+    inv_create.add_argument("--json", dest="json_output", action="store_true")
+    inv_create.set_defaults(func=_handle_invite_create)
+
+    inv_list = invite_sub.add_parser("list")
+    inv_list.add_argument("--workspace", required=True, help="Workspace slug or UUID")
+    inv_list.add_argument("--user-id", default=None, help="Acting admin UUID")
+    inv_list.add_argument("--json", dest="json_output", action="store_true")
+    inv_list.set_defaults(func=_handle_invite_list)
+
+    inv_revoke = invite_sub.add_parser("revoke")
+    inv_revoke.add_argument("invite_id", help="Invite UUID to revoke")
+    inv_revoke.add_argument("--workspace", required=True, help="Workspace slug or UUID")
+    inv_revoke.add_argument("--user-id", default=None, help="Acting admin UUID")
+    inv_revoke.set_defaults(func=_handle_invite_revoke)
 
     # seed-brand
     seed_brand_parser = subparsers.add_parser("seed-brand")

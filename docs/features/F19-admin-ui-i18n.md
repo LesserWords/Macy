@@ -1,6 +1,8 @@
 # F19 — Admin UI shell and bilingual interface (pt-BR / en-US)
 
-**Status:** Done (M1-02 delivered) · **Milestone:** M1 · **Plan items:** M1-02 · **ADRs:** 014 · **OpenSpec capability:** `admin-ui`
+**Status:** Done (M1-02 & M13-02 capability-gated Team & Invites delivered) · **Milestone:** M1, M13 · **Plan items:** M1-02, M13-02 · **ADRs:** 014, 029, 037 · **OpenSpec capability:** `admin-ui`
+
+> **Reference:** [ADR-014](../adr/ADR-014-admin-ui-and-services.md) · [ADR-029](../adr/ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../plans/M13.md)
 
 ## User story
 As a user, I use the admin interface in Portuguese (Brazil) or English, and my choice is remembered.
@@ -22,6 +24,7 @@ As a user, I use the admin interface in Portuguese (Brazil) or English, and my c
 - **AC3** WHEN a PR adds a UI string without translations in both catalogues, or leaves fuzzy entries, THEN CI fails.
 - **AC4** WHEN dates and money are shown, THEN they are formatted for the UI locale (e.g. `03/11/2026` and `R$`-style separators for pt-BR, while amounts stay in USD).
 - **AC5** WHEN the UI language differs from the campaign locale, THEN generated content stays in the campaign locale.
+- **AC6 (`M13-02`, `ADR-037`)** WHEN `team-collab` is enabled, THEN **Team & Invites** (`pt-BR` / `en-US`) appears in the sidebar and `?invite=<token>` renders the Magic Invite redemption view; WHEN `team-collab` is disabled (Solo Pocket default), THEN **Team & Invites** stays hidden.
 
 ## Data
 `users.ui_locale`

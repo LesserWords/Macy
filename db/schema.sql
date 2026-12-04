@@ -1842,6 +1842,31 @@ GRANT SELECT ON TABLE public.workspace_integrations TO readonly;
 
 
 --
+-- Name: workspace_invites; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.workspace_invites (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    email text NOT NULL,
+    role text NOT NULL,
+    token_hash text NOT NULL UNIQUE,
+    invited_by uuid NOT NULL REFERENCES public.users(id),
+    expires_at timestamp with time zone NOT NULL,
+    accepted_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT workspace_invites_role_check CHECK ((role = ANY (ARRAY['admin'::text, 'editor'::text, 'viewer'::text]))),
+    UNIQUE (workspace_id, id)
+);
+
+ALTER TABLE public.workspace_invites OWNER TO owner;
+CREATE INDEX workspace_invites_ws_created_idx ON public.workspace_invites USING btree (workspace_id, created_at DESC);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workspace_invites TO app;
+GRANT SELECT ON TABLE public.workspace_invites TO readonly;
+
+
+--
 -- Name: TABLE workspaces; Type: ACL; Schema: public; Owner: owner
 --
 

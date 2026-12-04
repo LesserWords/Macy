@@ -919,3 +919,45 @@ def test_team_rbac_cross_tenant_isolation(db_conn: psycopg.Connection[Any]) -> N
             decision="approved",
             user_id=editor_a,
         )
+
+
+def test_workspace_invites_cross_tenant_isolation(db_conn: psycopg.Connection[Any]) -> None:
+    """M13-02 / ADR-009 / ADR-037: Invites and member removal strictly isolate workspaces."""
+    import pytest
+
+    from engine import services
+
+    slug_a = f"ws-inv-iso-a-{uuid.uuid4().hex[:8]}"
+    slug_b = f"ws-inv-iso-b-{uuid.uuid4().hex[:8]}"
+    ws_a = services.create_workspace(db_conn, slug=slug_a, name="Inv Iso A")["workspace_id"]
+    ws_b = services.create_workspace(db_conn, slug=slug_b, name="Inv Iso B")["workspace_id"]
+
+    admin_a = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_a, email=f"inv-a-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+    admin_b = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_b, email=f"inv-b-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+
+    inv_b = services.create_workspace_invite(
+        db_conn,
+        workspace_id=ws_b,
+        actor_user_id=admin_b,
+        email=f"target-b-{uuid.uuid4().hex[:6]}@example.com",
+        role="editor",
+    )
+
+    with pytest.raises(PermissionError, match="not a member"):
+        services.list_workspace_invites(db_conn, workspace_id=ws_b, user_id=admin_a)
+    with pytest.raises(PermissionError, match="not a member"):
+        services.revoke_workspace_invite(
+            db_conn, workspace_id=ws_b, actor_user_id=admin_a, invite_id=inv_b["id"]
+        )
+    with pytest.raises(ValueError, match="not found"):
+        services.revoke_workspace_invite(
+            db_conn, workspace_id=ws_a, actor_user_id=admin_a, invite_id=inv_b["id"]
+        )
+    with pytest.raises(PermissionError, match="not a member"):
+        services.remove_workspace_member(
+            db_conn, workspace_id=ws_b, actor_user_id=admin_a, target_user_id=admin_b
+        )

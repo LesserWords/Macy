@@ -106,6 +106,7 @@ def _render_sidebar(
         "webhooks": _("Webhooks"),
         "runs": _("Runs"),
         "audit": "SEO & GEO Audit",
+        "team": _("Team & Invites"),
     }
     raw_caps = (workspace.get("config") or {}).get("enabled_capabilities")
     enabled_caps = raw_caps if isinstance(raw_caps, list) else None
@@ -2246,6 +2247,128 @@ def _render_audit(
         st.json(crawl_res)
 
 
+def _render_team_admin_controls(user: dict[str, Any], workspace: dict[str, Any]) -> None:
+    ws_id = workspace["workspace_id"]
+    user_id = user["user_id"]
+    st.subheader(_("Invite Teammate"))
+    with st.form("team_invite_form"):
+        inv_email = st.text_input(_("Teammate Email"), key="team_invite_email")
+        inv_role = st.selectbox(
+            _("Role"),
+            options=["editor", "viewer", "admin"],
+            key="team_invite_role",
+        )
+        submitted = st.form_submit_button(_("Generate Invite Link"))
+
+    if submitted:
+        try:
+            created = services.create_workspace_invite(
+                workspace_id=ws_id,
+                actor_user_id=user_id,
+                email=inv_email,
+                role=str(inv_role),
+            )
+            st.success(_("Invite link generated (valid for 7 days):"))
+            st.code(f"?invite={created['token']}")
+        except (ValueError, PermissionError) as exc:
+            st.error(str(exc))
+
+    invites = services.list_workspace_invites(workspace_id=ws_id, user_id=user_id)
+    pending = [i for i in invites if not i.get("accepted_at") and not i.get("revoked_at")]
+    if pending:
+        st.subheader(_("Pending Invitations"))
+        for inv in pending:
+            cols = st.columns([3, 2, 1])
+            cols[0].write(f"**{inv['email']}** (`{inv['role']}`)")
+            cols[1].caption(str(inv["expires_at"])[:19])
+            if cols[2].button(_("Revoke"), key=f"revoke_inv_{inv['id']}"):
+                services.revoke_workspace_invite(
+                    workspace_id=ws_id,
+                    actor_user_id=user_id,
+                    invite_id=inv["id"],
+                )
+                st.rerun()
+
+
+def _render_team(user: dict[str, Any], workspace: dict[str, Any]) -> None:
+    """Render capability-gated Team & Invites workspace screen (ADR-037)."""
+    st.header(_("Team & Invites"))
+    ws_id = workspace["workspace_id"]
+    user_id = user["user_id"]
+    members = services.list_workspace_members(workspace_id=ws_id, user_id=user_id)
+    caller_role = next(
+        (str(m["normalized_role"]) for m in members if m["user_id"] == user_id),
+        "viewer",
+    )
+
+    st.subheader(_("Workspace Members"))
+    for mem in members:
+        cols = st.columns([3, 2, 1])
+        cols[0].write(f"**{mem['email']}**")
+        cols[1].write(f"`{mem['normalized_role']}`")
+        if (
+            caller_role == "admin"
+            and mem["user_id"] != user_id
+            and cols[2].button(_("Remove"), key=f"rm_mem_{mem['user_id']}")
+        ):
+            try:
+                services.remove_workspace_member(
+                    workspace_id=ws_id,
+                    actor_user_id=user_id,
+                    target_user_id=mem["user_id"],
+                )
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
+    if caller_role == "admin":
+        st.divider()
+        _render_team_admin_controls(user, workspace)
+
+
+def _render_invite_acceptance(token: str) -> None:
+    """Render Magic Invite Link redemption view for invited teammates (ADR-037)."""
+    st.title(_("Join Workspace"))
+    try:
+        info = services.inspect_workspace_invite(token=token)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+
+    st.info(
+        _("You were invited to join {workspace} as {role} ({email}).").format(
+            workspace=info["workspace_name"],
+            role=info["role"],
+            email=info["email"],
+        )
+    )
+    with st.form("accept_invite_form"):
+        name = st.text_input(_("Your Name"), key="accept_inv_name")
+        password = st.text_input(
+            _("Choose Password"),
+            type="password",
+            key="accept_inv_password",
+        )
+        submitted = st.form_submit_button(_("Accept Invitation"))
+
+    if submitted:
+        try:
+            services.accept_workspace_invite(
+                token=token,
+                email=str(info["email"]),
+                password=password or None,
+                name=name or None,
+            )
+            if hasattr(st, "session_state"):
+                st.session_state["local_auth_email"] = str(info["email"])
+                st.session_state["active_workspace_id"] = str(info["workspace_id"])
+            if hasattr(st, "query_params"):
+                st.query_params.clear()
+            st.rerun()
+        except (ValueError, PermissionError) as exc:
+            st.error(str(exc))
+
+
 def _render_selected_page(
     selected_page: str,
     user: dict[str, Any],
@@ -2261,6 +2384,7 @@ def _render_selected_page(
         "webhooks": _render_webhooks,
         "runs": _render_runs,
         "audit": _render_audit,
+        "team": _render_team,
     }
     renderer = page_renderers.get(selected_page)
     if renderer is not None:
@@ -2472,6 +2596,11 @@ def main() -> None:
     observability.ensure_sentry_initialized()
     if services.needs_first_boot_wizard():
         _render_setup_wizard()
+        return
+    raw_invite = getattr(st, "query_params", {}).get("invite", "")
+    invite_token = str(raw_invite).strip() if raw_invite else ""
+    if invite_token:
+        _render_invite_acceptance(invite_token)
         return
     identity = auth.get_current_identity()
     if identity is None:
