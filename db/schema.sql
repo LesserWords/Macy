@@ -1891,6 +1891,62 @@ GRANT SELECT ON TABLE public.user_mcp_tokens TO readonly;
 
 
 --
+-- Name: mcp_oauth_clients; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.mcp_oauth_clients (
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    client_id text NOT NULL UNIQUE,
+    client_secret_hash text,
+    client_name text NOT NULL,
+    redirect_uris jsonb DEFAULT '[]'::jsonb NOT NULL,
+    grant_types jsonb DEFAULT '["authorization_code", "refresh_token"]'::jsonb NOT NULL,
+    response_types jsonb DEFAULT '["code"]'::jsonb NOT NULL,
+    token_endpoint_auth_method text DEFAULT 'none'::text NOT NULL,
+    scope text,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE public.mcp_oauth_clients OWNER TO owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.mcp_oauth_clients TO app;
+GRANT SELECT ON TABLE public.mcp_oauth_clients TO readonly;
+
+
+--
+-- Name: mcp_oauth_grants; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.mcp_oauth_grants (
+    workspace_id uuid REFERENCES public.workspaces(id),
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    client_id text NOT NULL REFERENCES public.mcp_oauth_clients(client_id),
+    user_id uuid REFERENCES public.users(id),
+    pending_request_id text UNIQUE,
+    redirect_uri text NOT NULL,
+    code_challenge text NOT NULL,
+    state text,
+    scopes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    resource text,
+    auth_code_hash text UNIQUE,
+    code_expires_at timestamp with time zone,
+    code_used_at timestamp with time zone,
+    access_token_hash text UNIQUE,
+    access_expires_at timestamp with time zone,
+    refresh_token_hash text UNIQUE,
+    refresh_expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    UNIQUE (workspace_id, id)
+);
+
+ALTER TABLE public.mcp_oauth_grants OWNER TO owner;
+CREATE INDEX mcp_oauth_grants_ws_user_idx ON public.mcp_oauth_grants USING btree (workspace_id, user_id, created_at DESC);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.mcp_oauth_grants TO app;
+GRANT SELECT ON TABLE public.mcp_oauth_grants TO readonly;
+
+
+--
 -- Name: TABLE workspaces; Type: ACL; Schema: public; Owner: owner
 --
 

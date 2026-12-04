@@ -1,0 +1,6 @@
+# M14-02 Design
+
+- **RFC 9728 Discovery:** Unauthenticated `/mcp` requests return HTTP `401` with `WWW-Authenticate: Bearer resource_metadata="<issuer>/.well-known/oauth-protected-resource"`.
+- **Safe Dynamic Client Registration (RFC 7591):** `register_client` validates every `redirect_uri`: only `https://` public hosts or `http://localhost` / `http://127.0.0.1` / `http://[::1]` loopback URIs are accepted; private LAN IPs, link-local, plain `http://` non-loopback, and `javascript:`/`data:` schemes raise `RegistrationError("invalid_redirect_uri")`.
+- **Mandatory PKCE `S256` & Replay Defense:** `authorize` rejects missing or non-`S256` `code_challenge_method`. Authorization codes, access tokens (`macy_oauth_...`), and refresh tokens (`macy_ref_...`) are stored only as SHA-256 hashes in `mcp_oauth_grants`. Authorization codes are single-use (`code_used_at` stamped atomically), refresh tokens rotate on exchange, and `/revoke` marks the grant `revoked_at` immediately.
+- **Consent & Workspace Binding:** `GET /authorize` creates a short-lived pending request and redirects to `/oauth/consent`, where the user authenticates and selects a workspace with `remote-mcp` enabled. Access tokens bind `(user_id, workspace_id, role)` to `_HTTP_PAT_ACTOR` per request.

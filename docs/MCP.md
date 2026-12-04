@@ -306,3 +306,53 @@ macy mcp --transport stdio --stateless
 ```
 
 Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft`, `macy_import_draft`, and `macy_adapt_draft` backed by `StatelessStoreAdapter`. Capability-disabled workspace tools automatically return `-32004 CAPABILITY_DISABLED`.
+
+---
+
+## 10. Remote OAuth 2.1 Connectors & Per-User PATs (`remote-mcp`, `ADR-038`)
+
+Enable `remote-mcp` in your workspace switchboard so marketers can connect Claude, ChatGPT, Antigravity, or Cursor over HTTPS `streamable-http` without editing shared `.env` tokens. Set `MCP_PUBLIC_URL` to your HTTPS origin (for example `https://mcp.example.com`).
+
+```mermaid
+sequenceDiagram
+    participant Client as Marketer AI Client
+    participant MCP as Macy HTTP (/mcp)
+    participant Auth as OAuth 2.1 (/authorize, /token)
+    Client->>MCP: POST /mcp (No token)
+    MCP-->>Client: 401 + WWW-Authenticate (RFC 9728 URL)
+    Client->>Auth: GET /.well-known/oauth-protected-resource
+    Client->>Auth: POST /register (HTTPS or loopback URI)
+    Client->>Auth: GET /authorize (PKCE S256)
+    Auth-->>Client: Redirect to /oauth/consent
+    Client->>Auth: Sign in and select workspace
+    Auth-->>Client: Single-use code
+    Client->>Auth: POST /token (code + code_verifier)
+    Auth-->>Client: Scoped macy_oauth_... + refresh token
+    Client->>MCP: POST /mcp (Bearer macy_oauth_...)
+```
+
+<details>
+<summary>Walkthrough: Connect Claude.ai or ChatGPT (Zero JSON)</summary>
+
+1. Open your AI client's **Custom Connectors** settings.
+2. Paste `https://your-domain/mcp` as the remote server URL.
+3. Click **Connect**.
+4. Sign in with your Macy email, password, and workspace slug on `/oauth/consent`.
+5. Click **Approve & Connect** to issue a workspace-scoped token.
+
+</details>
+
+<details>
+<summary>Walkthrough: Connect Antigravity or Cursor with a Personal Access Token (`macy_pat_...`)</summary>
+
+1. Create a per-user `macy_pat_...` token in your workspace.
+2. Add `Authorization: Bearer macy_pat_...` to your remote HTTP MCP client config.
+3. Revoke the token anytime to block further `/mcp` calls with HTTP `401`.
+
+</details>
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `401 Unauthorized` on `/mcp` | Token revoked, expired, or `remote-mcp` disabled | Enable `remote-mcp` and issue a fresh token or re-authorize via OAuth |
+| `400 invalid_redirect_uri` on `/register` | Callback uses plain `http://` non-loopback or private IP | Use `https://` public URLs or `http://localhost` / `http://127.0.0.1` |
+| `PERMISSION_DENIED` on tool call | Caller role is `viewer` or workspace differs from token | Grant `editor` / `admin` role or connect to the matching workspace |

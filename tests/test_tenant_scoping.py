@@ -58,6 +58,9 @@ GLOBAL_EXEMPT_FUNCTIONS = {
     "set_user_password_hash",
     "update_user_ui_locale",
     "anonymise_user_record",
+    # Global OAuth 2.1 dynamic client registry (RFC 7591)
+    "create_oauth_client",
+    "get_oauth_client",
     "get_current_db_role",
     # Functions operating on the global cross-workspace keyword cache (ADR-015, F11)
     "get_fresh_keywords_from_cache",
