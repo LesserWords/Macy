@@ -107,6 +107,7 @@ def _render_sidebar(
         "runs": _("Runs"),
         "audit": "SEO & GEO Audit",
         "team": _("Team & Invites"),
+        "connect_ai": _("Connect Your AI"),
     }
     raw_caps = (workspace.get("config") or {}).get("enabled_capabilities")
     enabled_caps = raw_caps if isinstance(raw_caps, list) else None
@@ -2369,6 +2370,125 @@ def _render_invite_acceptance(token: str) -> None:
             st.error(str(exc))
 
 
+def build_connect_ai_view_model(
+    *,
+    enabled_capabilities: list[str] | None,
+    mcp_public_url: str,
+    workspace_slug: str,
+) -> dict[str, Any]:
+    """Build capability-aware Connect Your AI view state (ADR-038)."""
+    active = set(capabilities.normalize_enabled_capabilities(enabled_capabilities))
+    starter_prompts = [
+        {
+            "title": _("Audit a webpage"),
+            "prompt": (
+                f"Audit https://example.com in workspace '{workspace_slug}' and list top fixes."
+            ),
+        },
+        {
+            "title": _("Review topics awaiting approval"),
+            "prompt": (
+                f"List scored topics awaiting Gate 1 approval in workspace '{workspace_slug}'."
+            ),
+        },
+        {
+            "title": _("Evaluate a draft"),
+            "prompt": (
+                f"Evaluate my latest draft in workspace '{workspace_slug}' against brand rules."
+            ),
+        },
+    ]
+    if "remote-mcp" not in active:
+        return {
+            "mode": "stdio",
+            "stdio_command": "macy mcp --transport stdio",
+            "tabs": [],
+            "starter_prompts": starter_prompts,
+        }
+    base = mcp_public_url.strip().rstrip("/") or "https://mcp.example.com"
+    return {
+        "mode": "remote",
+        "mcp_url": f"{base}/mcp",
+        "tabs": [
+            {"key": "claude_chatgpt", "title": _("Claude / ChatGPT URL")},
+            {"key": "ide_token", "title": _("Antigravity / Cursor Token")},
+            {"key": "starter_prompts", "title": _("Starter Prompts")},
+        ],
+        "starter_prompts": starter_prompts,
+    }
+
+
+def _render_connect_ai_tokens(
+    user: dict[str, Any], workspace: dict[str, Any], mcp_url: str
+) -> None:
+    ws_id = workspace["workspace_id"]
+    user_id = user["user_id"]
+    with st.form("create_mcp_pat_form"):
+        tok_name = st.text_input(_("Token Name"), value="Cursor / Antigravity")
+        if st.form_submit_button(_("Create Personal Token"), type="primary"):
+            try:
+                created = services.create_user_mcp_token(
+                    workspace_id=ws_id,
+                    user_id=user_id,
+                    name=tok_name,
+                    actor_user_id=user_id,
+                )
+                st.success(_("Copy this token now. It will not be shown again."))
+                st.code(str(created["token"]), language="text")
+                st.code(
+                    json.dumps(
+                        {
+                            "mcpServers": {
+                                "macy": {
+                                    "serverUrl": mcp_url,
+                                    "headers": {"Authorization": f"Bearer {created['token']}"},
+                                }
+                            }
+                        },
+                        indent=2,
+                    ),
+                    language="json",
+                )
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
+    for tok in services.list_user_mcp_tokens(workspace_id=ws_id, user_id=user_id):
+        cols = st.columns([3, 2, 1])
+        cols[0].write(f"**{tok['name']}** (`{tok['token_prefix']}...`)")
+        cols[1].write(_("Revoked") if tok.get("revoked_at") else _("Active"))
+        if not tok.get("revoked_at") and cols[2].button(_("Revoke"), key=f"rev_{tok['id']}"):
+            services.revoke_user_mcp_token(
+                workspace_id=ws_id, token_id=tok["id"], actor_user_id=user_id
+            )
+            st.rerun()
+
+
+def _render_connect_ai(user: dict[str, Any], workspace: dict[str, Any]) -> None:
+    st.title(_("Connect Your AI"))
+    raw_caps = (workspace.get("config") or {}).get("enabled_capabilities")
+    enabled_caps = raw_caps if isinstance(raw_caps, list) else None
+    vm = build_connect_ai_view_model(
+        enabled_capabilities=enabled_caps,
+        mcp_public_url=os.environ.get("MCP_PUBLIC_URL", "https://mcp.example.com"),
+        workspace_slug=str(workspace["slug"]),
+    )
+    if vm["mode"] == "stdio":
+        st.info(_("Remote MCP is disabled. Use local stdio mode or enable remote-mcp in Settings."))
+        st.code(str(vm["stdio_command"]), language="bash")
+        return
+
+    tab_claude, tab_ide, tab_prompts = st.tabs([t["title"] for t in vm["tabs"]])
+    with tab_claude:
+        st.write(_("Paste this URL into Claude.ai, Claude Desktop, or ChatGPT Custom Connectors:"))
+        st.code(str(vm["mcp_url"]), language="text")
+    with tab_ide:
+        _render_connect_ai_tokens(user, workspace, str(vm["mcp_url"]))
+    with tab_prompts:
+        for item in vm["starter_prompts"]:
+            st.markdown(f"**{item['title']}**")
+            st.code(str(item["prompt"]), language="text")
+
+
 def _render_selected_page(
     selected_page: str,
     user: dict[str, Any],
@@ -2385,6 +2505,7 @@ def _render_selected_page(
         "runs": _render_runs,
         "audit": _render_audit,
         "team": _render_team,
+        "connect_ai": _render_connect_ai,
     }
     renderer = page_renderers.get(selected_page)
     if renderer is not None:

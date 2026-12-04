@@ -1182,5 +1182,47 @@ msgstr "Choose Password"
 msgid "Accept Invitation"
 msgstr "Accept Invitation"
 
+msgid "Connect Your AI"
+msgstr "Connect Your AI"
+
+msgid "Audit a webpage"
+msgstr "Audit a webpage"
+
+msgid "Review topics awaiting approval"
+msgstr "Review topics awaiting approval"
+
+msgid "Evaluate a draft"
+msgstr "Evaluate a draft"
+
+msgid "Claude / ChatGPT URL"
+msgstr "Claude / ChatGPT URL"
+
+msgid "Antigravity / Cursor Token"
+msgstr "Antigravity / Cursor Token"
+
+msgid "Starter Prompts"
+msgstr "Starter Prompts"
+
+msgid "Token Name"
+msgstr "Token Name"
+
+msgid "Create Personal Token"
+msgstr "Create Personal Token"
+
+msgid "Copy this token now. It will not be shown again."
+msgstr "Copy this token now. It will not be shown again."
+
+msgid "Active"
+msgstr "Active"
+
+msgid "Revoked"
+msgstr "Revoked"
+
+msgid "Remote MCP is disabled. Use local stdio mode or enable remote-mcp in Settings."
+msgstr "Remote MCP is disabled. Use local stdio mode or enable remote-mcp in Settings."
+
+msgid "Paste this URL into Claude.ai, Claude Desktop, or ChatGPT Custom Connectors:"
+msgstr "Paste this URL into Claude.ai, Claude Desktop, or ChatGPT Custom Connectors:"
+
 #~ msgid "Add New Source"
 #~ msgstr "Add New Source"
