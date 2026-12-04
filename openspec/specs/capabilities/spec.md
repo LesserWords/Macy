@@ -57,3 +57,10 @@ The system SHALL provide `services.bootstrap_onboarding` and `macy init` to atom
 #### Scenario: team-collab capability stays disabled by default until explicitly enabled
 - **WHEN** `discover_capabilities()` runs or `get_enabled_capabilities()` evaluates a workspace where `enabled_capabilities` is unset (or bootstrapped via Solo Pocket defaults)
 - **THEN** `team-collab` is present in `discover_capabilities()` with `default_enabled = False`, omitted from default active capabilities, and activated only when explicitly included in `set_enabled_capabilities`
+
+### Requirement: Surface bindings for team-collab capability
+`TeamCollabCapability` (`team-collab`) SHALL declare `ui_screens = ("team",)` and `cli_commands = ("invite",)` so workspaces with `team-collab` disabled omit the **Team & Invites** UI navigation item (`ADR-029`, `ADR-037`, `F22`).
+
+#### Scenario: Disabling team-collab hides Team & Invites from Admin UI navigation
+- **WHEN** `allowed_ui_screens()` or `filter_nav_labels()` evaluates a workspace without `team-collab` enabled
+- **THEN** `"team"` is excluded from visible sidebar navigation and included once `team-collab` is enabled

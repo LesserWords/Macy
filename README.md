@@ -91,9 +91,12 @@ Start Macy with auto-generated `/data/.macy_secrets.json`, Python startup migrat
 
 ```sh
 docker compose -f infra/compose.pocket.yaml up -d
-# Optional local Ollama service:
+# Optional local Ollama or remote MCP service:
 docker compose -f infra/compose.pocket.yaml --profile local-llm up -d
+docker compose -f infra/compose.pocket.yaml --profile mcp up -d
 ```
+
+For multi-user marketing teams on a VPS (Coolify / Dokploy) with automatic Caddy HTTPS, `team-collab` RBAC, remote `/mcp`, and daily backups, deploy `infra/compose.team.yaml` (see [Operations Runbook](docs/runbook.md)).
 
 Open [http://localhost:8501](http://localhost:8501) to walk through the 3-step Setup Wizard (owner account, capability switchboard, integration preset `pocket_free`/`local_ollama`/`pro_cloud`, and website URL auto-seed), or initialize unattended:
 

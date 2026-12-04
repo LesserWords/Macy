@@ -95,3 +95,10 @@ The repository SHALL provide a live E2E test suite executing journeys J0 through
 #### Scenario: CLI adapts draft deterministically in stateless mode and writes Markdown output
 - **WHEN** `macy adapt-draft --file <draft.md> --stateless --brand-fixture <yaml> --industry-pack <slug> --offline --output <out.md> --json` runs
 - **THEN** it SHALL adapt the draft cleanly with zero database queries, write `adapted_markdown` to `<out.md>`, and emit structured JSON exiting `0`
+
+### Requirement: CLI workspace invite management subcommands
+The `macy` CLI SHALL provide `macy invite create`, `macy invite list`, and `macy invite revoke` subcommands delegating to `engine.services` (`ADR-037`).
+
+#### Scenario: CLI creates, lists, and revokes workspace invites
+- **WHEN** an operator runs `macy invite create --workspace <slug> --email <email> --role editor`, `macy invite list --workspace <slug>`, and `macy invite revoke <id> --workspace <slug>`
+- **THEN** the invite is created (returning the one-time token), listed without raw token secrets, and marked revoked with exit code `0`

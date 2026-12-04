@@ -239,7 +239,9 @@ def test_compose_pocket_zero_env_stack() -> None:
     assert pocket_path.is_file(), "compose.pocket.yaml must exist"
     doc = yaml.safe_load(pocket_path.read_text(encoding="utf-8"))
     svcs = doc["services"]
-    assert set(svcs.keys()) == {"db", "macy"}
+    default_svcs = {name for name, cfg in svcs.items() if not cfg.get("profiles")}
+    assert default_svcs == {"db", "macy"}
+    assert svcs["mcp"]["profiles"] == ["mcp"]
 
     macy_svc = svcs["macy"]
     env = macy_svc["environment"]

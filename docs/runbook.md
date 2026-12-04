@@ -1,6 +1,32 @@
-# Runbook: staging and prod on the VPS (and local Docker Compose parity)
+# Runbook: Turnkey Team, Staging, and Production Operations
 
-Scope: deploy, rollback, logs, restart, backups, restore, retention, opt-in MCP service (`ADR-027`), and first-time VPS preparation. ADR-012, ADR-019, ADR-024, and ADR-027 explain the design; F20 and F21 hold the acceptance criteria. For day-to-day UI operations see [guides/user-guide.md](guides/user-guide.md); for CLI commands see [guides/developer-guide.md](guides/developer-guide.md); for AI client setup (`stdio` and HTTPS `streamable-http`) see [MCP.md](MCP.md); for where to obtain every env variable and external key see [guides/environment-and-credentials.md](guides/environment-and-credentials.md).
+Use this runbook to deploy, monitor, back up, and restore Macy across solo, team, staging, and production hosts.
+
+> **Reference:** [ADR-012](adr/ADR-012-docker-compose-and-hosting.md) · [ADR-030](adr/ADR-030-pocket-single-container-and-local-auth.md) · [ADR-039](adr/ADR-039-turnkey-team-deployment.md) · [F20](features/F20-operations.md) · [MCP Guide](MCP.md) · [M13 Plan](plans/M13.md)
+
+## Four-Tier Modular Deployment Matrix
+
+Pick the smallest tier that matches your team.
+
+```mermaid
+flowchart LR
+    T0["Tier 0: macy[core] --stateless\n0 Containers, 0 DB"] --> T1["Tier 1: compose.pocket.yaml\n2 Containers (db + macy)\nOptional: --profile mcp"]
+    T1 --> T2["Tier 2: compose.team.yaml\nCoolify / Dokploy VPS\nHTTPS + RBAC + MCP + Backups"]
+    T2 --> T3["Tier 3: compose.prod.yaml\nSplit Staging / Prod + CI Deploy"]
+```
+
+## Turnkey Team Deploy (Coolify or Dokploy on One 4 GB VPS)
+
+Deploy [infra/compose.team.yaml](../infra/compose.team.yaml) once so marketers use a single HTTPS bookmark with zero CLI or SSH work.
+
+1. Provision a 2 vCPU, 4 GB RAM Ubuntu VPS and install **Coolify** or **Dokploy**.
+2. Point your DNS `A` record (`macy.yourdomain.com`) to the VPS IP address.
+3. Create a **Docker Compose** resource in Coolify or Dokploy pointing to `infra/compose.team.yaml`.
+4. Set `DOMAIN=macy.yourdomain.com` (and optional `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) in the dashboard environment form.
+5. Click **Deploy** to start Caddy auto-HTTPS, PostgreSQL 18, auto-migrations, `team-collab`, `/mcp`, and daily backups.
+6. Open `https://macy.yourdomain.com`, complete the 3-step Setup Wizard, and invite teammates from **Team & Invites**.
+
+---
 
 ## Layout on the VPS (and local Compose parity)
 

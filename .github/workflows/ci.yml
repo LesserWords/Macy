@@ -91,6 +91,8 @@ jobs:
           docker compose -f infra/compose.yaml config -q
           docker compose -f infra/compose.yaml --profile mcp config -q
           docker compose -f infra/compose.pocket.yaml config -q
+          docker compose -f infra/compose.pocket.yaml --profile mcp config -q
+          docker compose -f infra/compose.team.yaml config -q
       - name: Validate compose.override.yaml (dev)
         run: |
           docker compose -f infra/compose.yaml -f infra/compose.override.yaml config -q
