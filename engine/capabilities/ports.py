@@ -13,6 +13,7 @@ class CapabilityManifest:
     slug: str
     title_msgid: str
     always_enabled: bool = False
+    default_enabled: bool = True
     required_ports: tuple[str, ...] = ()
     optional_ports: tuple[str, ...] = ()
     ui_screens: tuple[str, ...] = ()

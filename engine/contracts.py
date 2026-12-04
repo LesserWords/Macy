@@ -611,3 +611,18 @@ class SiteAuditReport(BaseModel):
     duplicate_meta_descriptions: dict[str, list[str]] = Field(default_factory=dict)
     orphan_pages: list[str] = Field(default_factory=list)
     crawled_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+WorkspaceRole = Literal["admin", "editor", "viewer"]
+VALID_WORKSPACE_ROLES: frozenset[str] = frozenset({"admin", "editor", "viewer"})
+
+
+def normalize_workspace_role(role: str) -> WorkspaceRole:
+    """Normalize raw membership role ('owner' -> 'admin') and validate against RBAC roles."""
+    cleaned = role.strip().lower()
+    if cleaned == "owner":
+        return "admin"
+    if cleaned in VALID_WORKSPACE_ROLES:
+        return cleaned  # type: ignore[return-value]
+    msg = f"Invalid workspace role: '{role}'. Expected one of: admin, editor, viewer."
+    raise ValueError(msg)

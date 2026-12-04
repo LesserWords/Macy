@@ -790,3 +790,132 @@ def test_mcp_gate1_cross_tenant_refused(db_conn: psycopg.Connection[Any]) -> Non
     loaded = db.get_opportunity(db_conn, workspace_id=ws_b, opportunity_id=opp_b_scored["id"])
     assert loaded is not None
     assert loaded["status"] == "scored"
+
+
+def test_team_rbac_cross_tenant_isolation(db_conn: psycopg.Connection[Any]) -> None:
+    """M13-01 / ADR-009 / ADR-037: RBAC & delegable approvals never cross workspace boundaries."""
+    import pytest
+
+    from engine import db, services
+
+    slug_a = f"ws-rbac-iso-a-{uuid.uuid4().hex[:8]}"
+    slug_b = f"ws-rbac-iso-b-{uuid.uuid4().hex[:8]}"
+    ws_a = services.create_workspace(db_conn, slug=slug_a, name="RBAC Iso A")["workspace_id"]
+    ws_b = services.create_workspace(db_conn, slug=slug_b, name="RBAC Iso B")["workspace_id"]
+
+    admin_a = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_a, email=f"admin-a-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+    admin_b = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_b, email=f"admin-b-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+    editor_a = db.create_or_get_user(db_conn, email=f"editor-a-{uuid.uuid4().hex[:6]}@example.com")[
+        "user_id"
+    ]
+
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_a,
+        user_id=admin_a,
+        enabled_capabilities=["core-compliance", "editorial-pipeline", "team-collab"],
+    )
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_b,
+        user_id=admin_b,
+        enabled_capabilities=["core-compliance", "editorial-pipeline", "team-collab"],
+    )
+    services.set_workspace_member_role(
+        db_conn, workspace_id=ws_a, actor_user_id=admin_a, target_user_id=editor_a, role="editor"
+    )
+
+    # Admin A cannot assign roles in Workspace B
+    with pytest.raises(PermissionError, match="not a member"):
+        services.set_workspace_member_role(
+            db_conn,
+            workspace_id=ws_b,
+            actor_user_id=admin_a,
+            target_user_id=editor_a,
+            role="editor",
+        )
+
+    # Seed scored opportunity in Workspace B
+    camp_b = services.save_campaign(
+        db_conn,
+        workspace_id=ws_b,
+        user_id=admin_b,
+        name="Camp B",
+        locale="en-US",
+        market="US",
+        articles_per_week=1,
+        schedule_cron="0 9 * * 1",
+        monthly_cap_usd=Decimal("50.00"),
+        run_cap_usd=Decimal("10.00"),
+    )
+    from datetime import timedelta
+
+    now = datetime.now(UTC)
+    run_b = db.create_run(
+        db_conn,
+        workspace_id=ws_b,
+        campaign_id=camp_b["id"],
+        trigger="manual",
+        status="completed",
+        window_start=now - timedelta(days=7),
+        window_end=now,
+        run_cap_usd=Decimal("10.00"),
+        code_version="v0.4.0",
+        pack_version="general-v1",
+        created_by=admin_b,
+    )
+    bundle_b = _seed_tenant_brief_bundle(
+        db_conn, ws_id=ws_b, run_id=run_b, user_id=admin_b, tag=f"rbac-b-{uuid.uuid4().hex[:6]}"
+    )
+    opp_b_scored = db.upsert_opportunity(
+        db_conn,
+        workspace_id=ws_b,
+        run_id=run_b,
+        record_id=db.upsert_research_record(
+            db_conn,
+            workspace_id=ws_b,
+            run_id=run_b,
+            document_id=db.upsert_document(
+                db_conn,
+                workspace_id=ws_b,
+                source_id=bundle_b["doc"]["source_id"],
+                url="https://rbac-b.example.com/scored",
+                canonical_url="https://rbac-b.example.com/scored",
+                title="Scored B",
+                date_status="verified",
+                fetch_status="ok",
+                meta={"source_role": "data"},
+            )["id"],
+            status="verified",
+            schema_version=1,
+            payload={"headline": "Scored B"},
+        )["id"],
+        scores={},
+        total=Decimal("80.00"),
+        funnel_stage="mofu",
+        confidence="high",
+        angle="Angle B",
+        status="scored",
+    )
+
+    # Editor A cannot approve Workspace B opportunities directly or via WS A spoofing
+    with pytest.raises(PermissionError, match="not a member"):
+        services.decide_topic(
+            db_conn,
+            workspace_id=ws_b,
+            opportunity_id=opp_b_scored["id"],
+            decision="approved",
+            user_id=editor_a,
+        )
+    with pytest.raises(ValueError, match="not found"):
+        services.decide_topic(
+            db_conn,
+            workspace_id=ws_a,
+            opportunity_id=opp_b_scored["id"],
+            decision="approved",
+            user_id=editor_a,
+        )

@@ -35,6 +35,8 @@ from engine.contracts import (
     PublishError,
     PublishRequest,
     ResearchRecord,
+    WorkspaceRole,
+    normalize_workspace_role,
 )
 from engine.crawl import crawl_site as _run_site_crawl_core
 from engine.integrations.config import (
@@ -90,6 +92,43 @@ def require_member(
         return _execute_require_member(conn, workspace_id=workspace_id, user_id=user_id)
     with db.get_connection() as managed_conn:
         return _execute_require_member(managed_conn, workspace_id=workspace_id, user_id=user_id)
+
+
+def _execute_require_role(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    allowed_roles: Sequence[str],
+    action: str = "performing this action",
+) -> WorkspaceRole:
+    raw_role = _execute_require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    norm_role = normalize_workspace_role(raw_role)
+    if norm_role not in allowed_roles:
+        msg = f"User {user_id} with role '{raw_role}' is forbidden from {action}"
+        raise PermissionError(msg)
+    return norm_role
+
+
+def require_role(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    allowed_roles: Sequence[str] = ("admin",),
+) -> WorkspaceRole:
+    """Verify workspace membership and ensure normalized role is in allowed_roles (ADR-037)."""
+    if conn is not None:
+        return _execute_require_role(
+            conn, workspace_id=workspace_id, user_id=user_id, allowed_roles=allowed_roles
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_require_role(
+            managed_conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            allowed_roles=allowed_roles,
+        )
 
 
 def get_user_by_email(
@@ -485,6 +524,87 @@ def _execute_add_workspace_owner(
     }
 
 
+def _execute_set_workspace_member_role(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+    role: str,
+) -> dict[str, Any]:
+    target_role = normalize_workspace_role(role)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin",),
+        action="managing workspace roles",
+    )
+    target_user = db.get_user_by_id(conn, user_id=target_user_id)
+    if target_user is None:
+        msg = f"User {target_user_id} not found"
+        raise ValueError(msg)
+
+    with conn.transaction():
+        existing = db.get_membership(conn, workspace_id=workspace_id, user_id=target_user_id)
+        if (
+            existing is not None
+            and normalize_workspace_role(str(existing["role"])) == "admin"
+            and target_role != "admin"
+            and db.count_workspace_admins(conn, workspace_id=workspace_id) <= 1
+        ):
+            msg = f"Cannot demote the last admin of workspace {workspace_id}"
+            raise ValueError(msg)
+
+        saved = db.create_membership(
+            conn,
+            workspace_id=workspace_id,
+            user_id=target_user_id,
+            role=target_role,
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="membership.role_updated",
+            entity_type="membership",
+            entity_id=target_user_id,
+            payload={
+                "user_id": str(target_user_id),
+                "previous_role": existing["role"] if existing is not None else None,
+                "role": target_role,
+            },
+            actor_user_id=actor_user_id,
+        )
+    return saved
+
+
+def set_workspace_member_role(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+    role: str,
+) -> dict[str, Any]:
+    """Assign or update a workspace member's RBAC role with last-admin protection (ADR-037)."""
+    if conn is not None:
+        return _execute_set_workspace_member_role(
+            conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+            role=role,
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_set_workspace_member_role(
+            managed_conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+            role=role,
+        )
+
+
 def get_workspace_for_member(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -830,7 +950,13 @@ def _execute_save_campaign(
     config = params["config"]
     campaign_id: uuid.UUID | None = params["campaign_id"]
 
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="saving campaigns",
+    )
 
     clean_name = str(params["name"]).strip()
     if not clean_name:
@@ -976,7 +1102,13 @@ def _execute_save_brand(
     user_id: uuid.UUID,
     profile: BrandProfile | dict[str, Any],
 ) -> dict[str, Any]:
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="updating brand profile",
+    )
     validated = (
         profile if isinstance(profile, BrandProfile) else BrandProfile.model_validate(profile)
     )
@@ -1336,6 +1468,13 @@ def _execute_save_source(
     source_id: uuid.UUID | None = params["source_id"]
 
     workspace = _execute_get_workspace_for_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="saving sources",
+    )
     validated = _validate_source_fields(params)
 
     existing: dict[str, Any] | None = None
@@ -1421,7 +1560,13 @@ def _execute_set_source_enabled(
     source_id: uuid.UUID,
     enabled: bool,
 ) -> dict[str, Any]:
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="updating sources",
+    )
     existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
     if existing is None:
         msg = f"Source {source_id} not found in workspace {workspace_id}"
@@ -1987,7 +2132,13 @@ def _execute_save_integration(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
 ) -> dict[str, Any]:
-    require_member(conn, workspace_id=params["workspace_id"], user_id=params["user_id"])
+    _execute_require_role(
+        conn,
+        workspace_id=params["workspace_id"],
+        user_id=params["user_id"],
+        allowed_roles=("admin",),
+        action="managing integrations",
+    )
     with conn.transaction():
         return _upsert_integration_inside_tx(conn, params)
 
@@ -2030,7 +2181,13 @@ def _execute_apply_integration_preset(
 
     workspace_id: uuid.UUID = params["workspace_id"]
     user_id: uuid.UUID = params["user_id"]
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="applying integration presets",
+    )
     preset = get_preset(str(params["preset_name"]))
     overrides: dict[str, dict[str, Any]] = params["port_overrides"]
 
@@ -2099,7 +2256,13 @@ def _execute_test_integration(
     port: str,
     encryption_key: str | list[str] | None,
 ) -> dict[str, Any]:
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="testing integrations",
+    )
     plugin_cls, settings_instance = plugin_config(
         conn,
         workspace_id=workspace_id,
@@ -2151,7 +2314,13 @@ def run_now(
     from engine import scheduler
 
     if conn is not None:
-        require_member(conn, workspace_id=workspace_id, user_id=user_id)
+        _execute_require_role(
+            conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            allowed_roles=("admin", "editor"),
+            action="triggering campaign runs",
+        )
         return scheduler.trigger_campaign_run(
             conn,
             workspace_id=workspace_id,
@@ -2161,7 +2330,13 @@ def run_now(
         )
 
     with db.get_connection() as new_conn:
-        require_member(new_conn, workspace_id=workspace_id, user_id=user_id)
+        _execute_require_role(
+            new_conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            allowed_roles=("admin", "editor"),
+            action="triggering campaign runs",
+        )
         return scheduler.trigger_campaign_run(
             new_conn,
             workspace_id=workspace_id,
@@ -2870,16 +3045,27 @@ def _validate_topic_approver(  # noqa: PLR0913
     user_id: uuid.UUID,
     campaign_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Verify user is an owner and matches campaign creator (ADR-013, F10 AC1, AC2)."""
-    role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
-        msg = f"User {user_id} with role '{role}' is forbidden from deciding topics"
-        raise PermissionError(msg)
+    """Verify approver role and creator lock unless team-collab is enabled (ADR-013, ADR-037)."""
+    raw_role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    norm_role = normalize_workspace_role(raw_role)
 
     campaign = db.get_campaign(conn, workspace_id=workspace_id, campaign_id=campaign_id)
     if not campaign:
         msg = f"Campaign {campaign_id} not found"
         raise ValueError(msg)
+
+    team_collab_enabled = "team-collab" in _execute_get_enabled_capabilities(
+        conn, workspace_id=workspace_id
+    )
+    if team_collab_enabled:
+        if norm_role not in ("admin", "editor"):
+            msg = f"User {user_id} with role '{raw_role}' is forbidden from deciding topics"
+            raise PermissionError(msg)
+        return campaign
+
+    if norm_role != "admin":
+        msg = f"User {user_id} with role '{raw_role}' is forbidden from deciding topics"
+        raise PermissionError(msg)
 
     creator_id = campaign.get("created_by")
     if str(user_id) != str(creator_id):
@@ -3111,7 +3297,13 @@ def _execute_generate_brief(
     workspace_id: uuid.UUID = params["workspace_id"]
     opportunity_id: uuid.UUID = params["opportunity_id"]
     user_id: uuid.UUID = params["user_id"]
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin", "editor"),
+        action="generating briefs",
+    )
 
     return strategy.brief(
         opportunity_id,
@@ -3268,7 +3460,13 @@ def _execute_write_draft(
     workspace_id: uuid.UUID = params["workspace_id"]
     brief_id: uuid.UUID = params["brief_id"]
     user_id: uuid.UUID = params["user_id"]
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin", "editor"),
+        action="writing drafts",
+    )
 
     return writer_module.write(
         brief_id,
@@ -4270,7 +4468,7 @@ def _execute_save_subscription(
     is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
+    if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to manage webhooks"
         raise PermissionError(msg)
 
@@ -4342,7 +4540,7 @@ def delete_subscription(
     """Delete a webhook subscription and its delivery history."""
     if conn is not None:
         role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-        if role != "owner":
+        if normalize_workspace_role(role) != "admin":
             msg = f"User {user_id} must have owner role to delete webhooks"
             raise PermissionError(msg)
         return db.delete_webhook_subscription(
@@ -4350,7 +4548,7 @@ def delete_subscription(
         )
     with db.get_connection() as managed_conn:
         role = require_member(managed_conn, workspace_id=workspace_id, user_id=user_id)
-        if role != "owner":
+        if normalize_workspace_role(role) != "admin":
             msg = f"User {user_id} must have owner role to delete webhooks"
             raise PermissionError(msg)
         return db.delete_webhook_subscription(
@@ -4422,7 +4620,7 @@ def _execute_resend(
     is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
+    if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to re-send webhooks"
         raise PermissionError(msg)
 
@@ -4514,7 +4712,7 @@ def _execute_import_sitemap(
     is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
+    if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to import sitemaps"
         raise PermissionError(msg)
 
@@ -6434,7 +6632,7 @@ def _execute_set_enabled_capabilities(
     enabled_capabilities: Sequence[str],
 ) -> list[str]:
     role = _execute_require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
+    if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} with role '{role}' is forbidden from updating capabilities"
         raise PermissionError(msg)
     normalized = capabilities.normalize_enabled_capabilities(enabled_capabilities)

@@ -1,6 +1,8 @@
-# F01 — Access, workspaces and Google sign-in
+# F01 — Access, workspaces, Google sign-in & workspace RBAC
 
-**Status:** Done (`M0-04`, `M0-05`, `M1-01`, `M4-07` `.env`-driven OIDC, `M7-02` local PBKDF2 auth & `M7-01` switchboard delivered) · **Milestone:** M0, M1, M7 · **Plan items:** M0-04, M0-05, M1-01, M7-01, M7-02 · **ADRs:** 009, 013, 014, 029, 030 · **OpenSpec capability:** `access`
+**Status:** Done (`M0-04`, `M0-05`, `M1-01`, `M4-07` `.env`-driven OIDC, `M7-02` local PBKDF2 auth, `M7-01` switchboard & `M13-01` 3-role RBAC delivered) · **Milestone:** M0, M1, M7, M13 · **Plan items:** M0-04, M0-05, M1-01, M7-01, M7-02, M13-01 · **ADRs:** 009, 013, 014, 029, 030, 037 · **OpenSpec capability:** `access`
+
+> **Reference:** [ADR-009](../adr/ADR-009-multi-workspace-foundations.md) · [ADR-013](../adr/ADR-013-auth-and-approver.md) · [ADR-030](../adr/ADR-030-pocket-single-container-and-local-auth.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../plans/M13.md)
 
 ## User story
 As a workspace owner, I sign in with Google and only see and act on my workspace's data.
@@ -20,6 +22,7 @@ As a workspace owner, I sign in with Google and only see and act on my workspace
 - **AC4** WHEN two workspaces exist, THEN no query run on behalf of workspace A returns rows from workspace B.
 - **AC5** WHEN `cli.py add-owner <workspace> <email>` runs, THEN the user and the membership exist, and a `membership.created` event is logged.
 - **AC6** WHEN `ENV=prod`, THEN the fake-identity test login is refused.
+- **AC7 (`M13-01`, `ADR-037`)** WHEN a workspace `admin` (`owner`) assigns `admin`, `editor`, or `viewer` roles via `services.set_workspace_member_role`, THEN the role persists with a `membership.role_updated` event, demoting the last `admin` is refused, `editor` is blocked from secrets/caps/webhooks, and `viewer` is restricted to read-only access.
 
 ## Data
 `workspaces`, `users` (incl. `ui_locale`), `memberships`, `events`
