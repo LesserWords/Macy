@@ -1,0 +1,147 @@
+# Macy Turnkey Team Stack (ADR-037, ADR-039)
+# Designed for Coolify / Dokploy single-VPS deployment with auto-HTTPS, auto-migrations,
+# auto-generated internal secrets, team-collab RBAC, remote MCP, and daily DB backups.
+name: macy-team
+
+x-team-env: &team-env
+  APP_ENV: ${APP_ENV:-production}
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  POCKET_MODE: "true"
+  AUTO_MIGRATE: "true"
+  EMBEDDED_WORKER: "false"
+  AUTH_MODE: ${AUTH_MODE:-auto}
+  MACY_DATA_DIR: /data
+  MACY_CONTEXT_DIR: /data/context
+  MACY_DEFAULT_PACK: ${MACY_DEFAULT_PACK:-general}
+  MACY_DEFAULT_CAPABILITIES: ${MACY_DEFAULT_CAPABILITIES:-core-compliance,seo-audit,editorial-pipeline,route-monitors,team-collab}
+  MACY_USER_AGENT: ${MACY_USER_AGENT:-MacyContentEngine/1.0}
+  MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-owner}:${POSTGRES_PASSWORD:-macy_team_secret}@db:5432/${POSTGRES_DB:-macy}?sslmode=disable
+  DATABASE_URL: postgres://app:${APP_DB_PASSWORD:-app_secret}@db:5432/${POSTGRES_DB:-macy}?sslmode=disable
+  RETENTION_DATABASE_URL: postgres://retention:${RETENTION_DB_PASSWORD:-retention_secret}@db:5432/${POSTGRES_DB:-macy}?sslmode=disable
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  HEARTBEAT_URL: ${HEARTBEAT_URL:-}
+
+x-team-service: &team-service
+  image: ${APP_IMAGE:-macy}:${APP_TAG:-latest}
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile
+  restart: unless-stopped
+  volumes:
+    - team_data:/data
+    - ${MACY_HOST_CONTEXT_DIR:-../context}:/data/context:ro
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    volumes: ["team_db_data:/var/lib/postgresql"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-macy}
+      POSTGRES_USER: ${POSTGRES_USER:-owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-macy_team_secret}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-owner} -d $${POSTGRES_DB:-macy}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 2s
+
+  app:
+    <<: *team-service
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *team-env
+      DOMAIN: ${DOMAIN:-localhost}
+      CADDY_HTTPS_PORT: ${CADDY_HTTPS_PORT:-443}
+      AUTH_COOKIE_SECRET: ${AUTH_COOKIE_SECRET:-}
+      AUTH_REDIRECT_URI: ${AUTH_REDIRECT_URI:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-https://accounts.google.com/.well-known/openid-configuration}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    command: ["sh", "-c", "python -m engine.auth --output /tmp/macy/secrets.toml && exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  worker:
+    <<: *team-service
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      <<: *team-env
+    command: ["python", "-m", "engine"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import engine"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  mcp:
+    <<: *team-service
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      <<: *team-env
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
+      MCP_ACTOR_EMAIL: ${MCP_ACTOR_EMAIL:-}
+    command: ["python", "-m", "engine.cli", "mcp", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8765"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports: ["${CADDY_HTTP_PORT:-80}:80", "${CADDY_HTTPS_PORT:-443}:443"]
+    environment: { DOMAIN: "${DOMAIN:-localhost}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "team_caddy_data:/data", "team_caddy_config:/config"]
+    healthcheck: { test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"], interval: 30s, timeout: 10s, retries: 3, start_period: 5s }
+
+  backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes: ["../scripts/backup.sh:/usr/local/bin/backup.sh:ro", "team_backup_data:/backups", "${OFFSITE_BACKUP_PATH:-../backups/offsite}:/offsite"]
+    entrypoint: ["sh", "/usr/local/bin/backup.sh"]
+    environment:
+      BACKUP_DIR: /backups
+      OFFSITE_BACKUP_DIR: /offsite
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      OFFSITE_SYNC_CMD: ${OFFSITE_SYNC_CMD:-}
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-macy}
+      POSTGRES_USER: ${POSTGRES_USER:-owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-macy_team_secret}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-macy_team_secret}
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /backups/.last_backup_ok"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  team_db_data:
+  team_data:
+  team_caddy_data:
+  team_caddy_config:
+  team_backup_data:

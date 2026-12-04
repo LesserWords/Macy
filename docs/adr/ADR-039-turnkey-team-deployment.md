@@ -1,6 +1,6 @@
 # ADR-039: Four-Tier Modular Deployment Matrix (`compose.pocket.yaml` Preserved + `compose.team.yaml`)
 
-**Status:** Proposed · **Date:** 2026-12-03 · **Deciders:** Product owner
+**Status:** Accepted · **Date:** 2026-12-03 · **Deciders:** Product owner
 **Related:** features `F20`, `F21`, `F22`, `ADR-012`, `ADR-029`, `ADR-030`, `ADR-036`, `ADR-038` · `docs/runbook.md`
 
 > **Reference:** [ADR-012](ADR-012-docker-compose-and-hosting.md) · [ADR-030](ADR-030-pocket-single-container-and-local-auth.md) · [Operations Runbook](../runbook.md) · [M13 Plan](../plans/M13.md) · [M17 Plan](../plans/M17.md)
@@ -48,5 +48,5 @@ flowchart TD
 Team workloads exceed a single 4 GB host and require horizontal worker autoscaling.
 
 ## Action items
-- [ ] `M13-03` — Add `infra/compose.team.yaml`, preserve `compose.pocket.yaml` 2-container default (with optional `--profile mcp`), validate in CI, and document Coolify/Dokploy in `docs/runbook.md`
+- [x] `M13-03` — Add `infra/compose.team.yaml`, preserve `compose.pocket.yaml` 2-container default (with optional `--profile mcp`), validate in CI, and document Coolify/Dokploy in `docs/runbook.md`
 - [ ] `M17-02` — Add `railway.toml` and verify managed `staging`/`production` deployment readiness
