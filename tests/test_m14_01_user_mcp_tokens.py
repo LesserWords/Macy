@@ -272,6 +272,20 @@ def test_http_per_user_pat_rbac_and_instant_revocation(
     viewer_tok = str(viewer_pat["token"])
     db_conn.commit()
 
+    # Exercise conn=None managed-connection branches end-to-end
+    standalone_tok = services.create_user_mcp_token(
+        workspace_id=ws_id,
+        user_id=editor_id,
+        name="Standalone",
+        actor_user_id=editor_id,
+    )
+    assert len(services.list_user_mcp_tokens(workspace_id=ws_id, user_id=editor_id)) >= 2
+    services.revoke_user_mcp_token(
+        workspace_id=ws_id,
+        token_id=standalone_tok["id"],
+        actor_user_id=editor_id,
+    )
+
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("MCP_ACTOR_EMAIL", raising=False)
@@ -484,12 +498,6 @@ def test_user_mcp_token_validation_and_capability_gate(
     assert delegated["expires_at"] is not None
     assert services.verify_user_mcp_token(db_conn, raw_token="not_a_pat") is None  # noqa: S106
 
-    # Non-admin cannot revoke another member's token
-    with pytest.raises(ValueError, match="not found"):
-        services.revoke_user_mcp_token(
-            db_conn, workspace_id=ws_id, token_id=delegated["id"], actor_user_id=editor_id
-        )
-
     # Disabling remote-mcp immediately disables PAT verification
     services.set_enabled_capabilities(
         db_conn,
@@ -498,6 +506,16 @@ def test_user_mcp_token_validation_and_capability_gate(
         enabled_capabilities=["core-compliance"],
     )
     assert services.verify_user_mcp_token(db_conn, raw_token=str(delegated["token"])) is None
+
+    # Non-admin cannot revoke another member's token; admin can revoke any member's token
+    with pytest.raises(ValueError, match="not found"):
+        services.revoke_user_mcp_token(
+            db_conn, workspace_id=ws_id, token_id=delegated["id"], actor_user_id=editor_id
+        )
+    revoked_by_admin = services.revoke_user_mcp_token(
+        db_conn, workspace_id=ws_id, token_id=delegated["id"], actor_user_id=admin_id
+    )
+    assert revoked_by_admin["revoked_at"] is not None
 
     # Cross-workspace PAT rejection in authorize_bundle_workspace
     other_ws = uuid.uuid4()

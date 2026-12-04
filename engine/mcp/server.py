@@ -125,8 +125,8 @@ class ServiceStoreAdapter:
         *,
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
-        run_id: uuid.UUID | None = None,
         limit: int | None = None,
+        run_id: uuid.UUID | None = None,
     ) -> list[dict[str, Any]]:
         return services.list_topics_for_approval(
             workspace_id=workspace_id,
@@ -304,8 +304,8 @@ class ServiceStoreAdapter:
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
         start_url: str,
-        max_pages: int | None = None,
         plan: Literal["free", "paid"] = "free",
+        max_pages: int | None = None,
     ) -> dict[str, Any]:
         cfg = CrawlConfig(plan=plan, max_pages=max_pages)
         return services.run_site_crawl(
