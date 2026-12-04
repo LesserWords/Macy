@@ -122,7 +122,7 @@ class TeamCollabCapability:
             default_enabled=False,
             required_ports=(),
             optional_ports=(),
-            ui_screens=(),
-            cli_commands=(),
+            ui_screens=("team",),
+            cli_commands=("invite",),
             mcp_tools=(),
         )

@@ -1,6 +1,6 @@
 # ADR-037: Opt-In `team-collab` Capability — Workspace RBAC, Delegable Approvals & Magic Invites
 
-**Status:** Proposed · **Date:** 2026-12-03 · **Deciders:** Product owner
+**Status:** Accepted · **Date:** 2026-12-03 · **Deciders:** Product owner
 **Related:** features `F01`, `F10`, `F15`, `F17`, `F19`, `F22`, `ADR-009`, `ADR-013`, `ADR-029`, `ADR-030` · PRD §6
 
 > **Reference:** [ADR-013](ADR-013-auth-and-approver.md) · [ADR-029](ADR-029-capability-plugins-and-switchboard.md) · [ADR-030](ADR-030-pocket-single-container-and-local-auth.md) · [M13 Plan](../plans/M13.md)
@@ -47,4 +47,4 @@ Enterprise customers require SAML/OIDC group sync (SCIM) or custom per-campaign 
 
 ## Action items
 - [x] `M13-01` — Add RBAC roles (`admin`/`editor`/`viewer`), delegable Gate 1/2 approvals, and `team-collab` capability plugin (off by default in Solo Pocket)
-- [ ] `M13-02` — Add `workspace_invites` migration, Magic Invite Link services, CLI `macy invite`, and capability-gated Team UI
+- [x] `M13-02` — Add `workspace_invites` migration, Magic Invite Link services, CLI `macy invite`, and capability-gated Team UI

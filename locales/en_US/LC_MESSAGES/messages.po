@@ -1137,5 +1137,50 @@ msgstr "Found / Target Themes"
 msgid "Research Depth"
 msgstr "Research Depth"
 
+msgid "Team & Invites"
+msgstr "Team & Invites"
+
+msgid "Invite Teammate"
+msgstr "Invite Teammate"
+
+msgid "Teammate Email"
+msgstr "Teammate Email"
+
+msgid "Role"
+msgstr "Role"
+
+msgid "Generate Invite Link"
+msgstr "Generate Invite Link"
+
+msgid "Invite link generated (valid for 7 days):"
+msgstr "Invite link generated (valid for 7 days):"
+
+msgid "Pending Invitations"
+msgstr "Pending Invitations"
+
+msgid "Revoke"
+msgstr "Revoke"
+
+msgid "Workspace Members"
+msgstr "Workspace Members"
+
+msgid "Remove"
+msgstr "Remove"
+
+msgid "Join Workspace"
+msgstr "Join Workspace"
+
+msgid "You were invited to join {workspace} as {role} ({email})."
+msgstr "You were invited to join {workspace} as {role} ({email})."
+
+msgid "Your Name"
+msgstr "Your Name"
+
+msgid "Choose Password"
+msgstr "Choose Password"
+
+msgid "Accept Invitation"
+msgstr "Accept Invitation"
+
 #~ msgid "Add New Source"
 #~ msgstr "Add New Source"
