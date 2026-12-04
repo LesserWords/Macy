@@ -4,6 +4,7 @@
 from typing import Any
 
 from engine import config, contracts, db, services
+from engine.mcp import oauth as mcp_oauth
 
 _: Any = None
 
@@ -171,6 +172,11 @@ _.EditorialPipelineCapability = cap_builtins.EditorialPipelineCapability
 _.RouteMonitorsCapability = cap_builtins.RouteMonitorsCapability
 _.TeamCollabCapability = cap_builtins.TeamCollabCapability
 _.RemoteMcpCapability = cap_builtins.RemoteMcpCapability
+
+# M14-02 OAuthAuthorizationServerProvider protocol hooks
+_.get_client = mcp_oauth.MacyOAuthProvider.get_client
+_.authorize = mcp_oauth.MacyOAuthProvider.authorize
+_.revoke_token = mcp_oauth.MacyOAuthProvider.revoke_token
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit

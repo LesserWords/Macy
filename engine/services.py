@@ -1227,6 +1227,342 @@ def verify_user_mcp_token(
         return res
 
 
+def _is_remote_mcp_enabled(ws_config: Any) -> bool:
+    raw_caps = ws_config.get("enabled_capabilities") if isinstance(ws_config, dict) else None
+    enabled = capabilities.normalize_enabled_capabilities(
+        raw_caps if isinstance(raw_caps, list) else None
+    )
+    return "remote-mcp" in enabled
+
+
+def register_oauth_client(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+    client_secret: str | None,
+    client_name: str,
+    redirect_uris: list[str],
+    grant_types: list[str],
+    response_types: list[str],
+    token_endpoint_auth_method: str,
+    scope: str | None,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist an RFC 7591 dynamically registered OAuth 2.1 client (ADR-038)."""
+    secret_hash = _hash_invite_token(client_secret) if client_secret else None
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        with c.transaction():
+            return db.create_oauth_client(
+                c,
+                client_id=client_id,
+                client_secret_hash=secret_hash,
+                client_name=client_name,
+                redirect_uris=redirect_uris,
+                grant_types=grant_types,
+                response_types=response_types,
+                token_endpoint_auth_method=token_endpoint_auth_method,
+                scope=scope,
+                metadata=metadata,
+            )
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def get_oauth_client(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+) -> dict[str, Any] | None:
+    """Look up a registered OAuth 2.1 client by client_id."""
+    if conn is not None:
+        return db.get_oauth_client(conn, client_id=client_id)
+    with db.get_connection() as managed_conn:
+        return db.get_oauth_client(managed_conn, client_id=client_id)
+
+
+def create_oauth_pending_request(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+    redirect_uri: str,
+    code_challenge: str,
+    state: str | None,
+    scopes: list[str],
+    resource: str | None = None,
+) -> str:
+    """Create a 10-minute pending OAuth authorization request for /oauth/consent."""
+    pending_id = f"req_{secrets.token_urlsafe(24)}"
+    expires_at = datetime.now(UTC) + timedelta(minutes=10)
+
+    def _run(c: psycopg.Connection[Any]) -> str:
+        with c.transaction():
+            db.create_pending_oauth_grant(
+                c,
+                pending_request_id=pending_id,
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                code_challenge=code_challenge,
+                state=state,
+                scopes=scopes,
+                resource=resource,
+                expires_at=expires_at,
+            )
+        return pending_id
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def approve_oauth_consent(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    pending_request_id: str,
+    email: str,
+    password: str,
+    workspace_slug: str,
+) -> dict[str, Any]:
+    """Authenticate user, check remote-mcp & membership, and mint single-use OAuth code."""
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        user = authenticate_local_user(c, email=email, password=password)
+        user_id = uuid.UUID(str(user["user_id"]))
+        ws = db.get_workspace_by_slug(c, slug=workspace_slug.strip().lower())
+        if ws is None:
+            msg = f"Workspace '{workspace_slug}' not found"
+            raise ValueError(msg)
+        ws_id = uuid.UUID(str(ws["workspace_id"]))
+        require_member(c, workspace_id=ws_id, user_id=user_id)
+        if "remote-mcp" not in _execute_get_enabled_capabilities(c, workspace_id=ws_id):
+            msg = f"Capability 'remote-mcp' is disabled for workspace '{workspace_slug}'"
+            raise PermissionError(msg)
+
+        raw_code = f"macy_code_{secrets.token_urlsafe(32)}"
+        now = datetime.now(UTC)
+        with c.transaction():
+            approved = db.approve_pending_oauth_grant(
+                c,
+                pending_request_id=pending_request_id,
+                workspace_id=ws_id,
+                user_id=user_id,
+                auth_code_hash=_hash_invite_token(raw_code),
+                code_expires_at=now + timedelta(minutes=5),
+                now=now,
+            )
+            if approved is None:
+                msg = "OAuth authorization request not found or expired"
+                raise ValueError(msg)
+            events.emit(
+                c,
+                workspace_id=ws_id,
+                event_type="mcp_oauth.authorized",
+                entity_type="mcp_oauth_grant",
+                entity_id=uuid.UUID(str(approved["id"])),
+                payload={"client_id": approved["client_id"], "user_id": str(user_id)},
+                actor_user_id=user_id,
+            )
+        return {
+            "redirect_uri": str(approved["redirect_uri"]),
+            "code": raw_code,
+            "state": approved.get("state"),
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def load_oauth_authorization_code(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+    code: str,
+) -> dict[str, Any] | None:
+    """Load an unused, unexpired OAuth authorization code grant."""
+    now = datetime.now(UTC)
+    code_hash = _hash_invite_token(code)
+    if conn is not None:
+        return db.get_oauth_grant_by_code_hash(
+            conn, client_id=client_id, auth_code_hash=code_hash, now=now
+        )
+    with db.get_connection() as managed_conn:
+        return db.get_oauth_grant_by_code_hash(
+            managed_conn, client_id=client_id, auth_code_hash=code_hash, now=now
+        )
+
+
+def _mint_oauth_token_pair(
+    *,
+    scopes: list[str],
+) -> tuple[str, str, datetime, datetime]:
+    now = datetime.now(UTC)
+    access_token = f"macy_oauth_{secrets.token_urlsafe(32)}"
+    refresh_token = f"macy_ref_{secrets.token_urlsafe(32)}"
+    return (
+        access_token,
+        refresh_token,
+        now + timedelta(hours=1),
+        now + timedelta(days=30),
+    )
+
+
+def exchange_oauth_authorization_code(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    scopes: list[str],
+) -> dict[str, Any]:
+    """Exchange a single-use authorization code for OAuth access + refresh tokens."""
+    access_tok, refresh_tok, access_exp, refresh_exp = _mint_oauth_token_pair(scopes=scopes)
+    now = datetime.now(UTC)
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        with c.transaction():
+            exchanged = db.exchange_oauth_code_for_tokens(
+                c,
+                workspace_id=workspace_id,
+                grant_id=grant_id,
+                access_token_hash=_hash_invite_token(access_tok),
+                access_expires_at=access_exp,
+                refresh_token_hash=_hash_invite_token(refresh_tok),
+                refresh_expires_at=refresh_exp,
+                now=now,
+            )
+            if exchanged is None:
+                msg = "Authorization code already used or revoked"
+                raise ValueError(msg)
+        return {
+            "access_token": access_tok,
+            "refresh_token": refresh_tok,
+            "expires_in": 3600,
+            "scopes": scopes,
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def load_oauth_refresh_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+    refresh_token: str,
+) -> dict[str, Any] | None:
+    """Load an active OAuth grant matching a refresh token."""
+    now = datetime.now(UTC)
+    ref_hash = _hash_invite_token(refresh_token)
+    if conn is not None:
+        return db.get_oauth_grant_by_refresh_hash(
+            conn, client_id=client_id, refresh_token_hash=ref_hash, now=now
+        )
+    with db.get_connection() as managed_conn:
+        return db.get_oauth_grant_by_refresh_hash(
+            managed_conn, client_id=client_id, refresh_token_hash=ref_hash, now=now
+        )
+
+
+def exchange_oauth_refresh_token(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    old_refresh_token: str,
+    scopes: list[str],
+) -> dict[str, Any]:
+    """Rotate OAuth access and refresh tokens atomically."""
+    access_tok, refresh_tok, access_exp, refresh_exp = _mint_oauth_token_pair(scopes=scopes)
+    old_hash = _hash_invite_token(old_refresh_token)
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        with c.transaction():
+            rotated = db.rotate_oauth_tokens(
+                c,
+                workspace_id=workspace_id,
+                grant_id=grant_id,
+                old_refresh_hash=old_hash,
+                access_token_hash=_hash_invite_token(access_tok),
+                access_expires_at=access_exp,
+                refresh_token_hash=_hash_invite_token(refresh_tok),
+                refresh_expires_at=refresh_exp,
+            )
+            if rotated is None:
+                msg = "Refresh token already rotated or revoked"
+                raise ValueError(msg)
+        return {
+            "access_token": access_tok,
+            "refresh_token": refresh_tok,
+            "expires_in": 3600,
+            "scopes": scopes,
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def verify_oauth_access_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    raw_token: str,
+) -> dict[str, Any] | None:
+    """Verify a macy_oauth_... Bearer token and return user/workspace/role if active."""
+    clean = raw_token.strip()
+    if not clean.startswith("macy_oauth_"):
+        return None
+    now = datetime.now(UTC)
+    tok_hash = _hash_invite_token(clean)
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any] | None:
+        row = db.get_active_oauth_access_token(c, access_token_hash=tok_hash, now=now)
+        if row is None or not _is_remote_mcp_enabled(row.get("workspace_config")):
+            return None
+        return {
+            "token_id": uuid.UUID(str(row["grant_id"])),
+            "client_id": str(row["client_id"]),
+            "workspace_id": uuid.UUID(str(row["workspace_id"])),
+            "user_id": uuid.UUID(str(row["user_id"])),
+            "email": str(row["email"]).strip().lower(),
+            "role": normalize_workspace_role(str(row["role"])),
+            "scopes": list(row.get("scopes") or []),
+            "expires_at": int(row["access_expires_at"].timestamp()),
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def revoke_oauth_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    raw_token: str,
+) -> None:
+    """Revoke an OAuth grant by access or refresh token."""
+    tok_hash = _hash_invite_token(raw_token.strip())
+    now = datetime.now(UTC)
+
+    def _run(c: psycopg.Connection[Any]) -> None:
+        with c.transaction():
+            db.revoke_oauth_grant_by_token_hash(c, token_hash=tok_hash, revoked_at=now)
+
+    if conn is not None:
+        _run(conn)
+        return
+    with db.get_connection() as managed_conn:
+        _run(managed_conn)
+
+
 def get_workspace_for_member(
     conn: psycopg.Connection[Any] | None = None,
     *,

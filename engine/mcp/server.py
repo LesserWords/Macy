@@ -323,6 +323,10 @@ class ServiceStoreAdapter:
         """Verify a per-user macy_pat_... token via services."""
         return services.verify_user_mcp_token(raw_token=raw_token)
 
+    def verify_oauth_access_token(self, raw_token: str) -> dict[str, Any] | None:
+        """Verify a macy_oauth_... access token via services."""
+        return services.verify_oauth_access_token(raw_token=raw_token)
+
 
 def _extract_header(headers: Iterable[tuple[bytes, bytes]], name: bytes) -> str | None:
     target = name.lower()
@@ -332,8 +336,27 @@ def _extract_header(headers: Iterable[tuple[bytes, bytes]], name: bytes) -> str 
     return None
 
 
+_OAUTH_PUBLIC_PATHS = frozenset(
+    {
+        "/register",
+        "/authorize",
+        "/token",
+        "/revoke",
+        "/oauth/consent",
+    }
+)
+
+
+def _is_public_http_route(path: str, method: str) -> bool:
+    if path == "/healthz" and method in ("GET", "HEAD"):
+        return True
+    if path.startswith("/.well-known/oauth-") and method in ("GET", "HEAD", "OPTIONS"):
+        return True
+    return path in _OAUTH_PUBLIC_PATHS
+
+
 class BearerAuthASGIMiddleware:
-    """Fail-closed Bearer verifier guarding HTTP MCP routes while keeping /healthz public."""
+    """Fail-closed Bearer verifier guarding HTTP MCP routes; /healthz & OAuth stay public."""
 
     def __init__(
         self,
@@ -341,23 +364,45 @@ class BearerAuthASGIMiddleware:
         *,
         expected_token: str,
         token_verifier: Any = None,
+        oauth_verifier: Any = None,
+        resource_metadata_url: str | None = None,
     ) -> None:
         self.app = app
         self.expected_token = expected_token
         self.token_verifier = token_verifier
+        self.oauth_verifier = oauth_verifier
+        self.resource_metadata_url = resource_metadata_url
 
     def _resolve_pat_actor(self, auth_header: str | None) -> ResolvedActor | None:
         raw_token = extract_bearer_token(auth_header)
-        if not raw_token or self.token_verifier is None:
+        if not raw_token:
             return None
-        verified = self.token_verifier(raw_token)
-        if verified is None:
-            return None
-        return ResolvedActor(
-            user_id=uuid.UUID(str(verified["user_id"])),
-            email=str(verified["email"]),
-            source="user_pat",
-            workspace_id=uuid.UUID(str(verified["workspace_id"])),
+        for source_name, verifier in (
+            ("user_pat", self.token_verifier),
+            ("oauth2", self.oauth_verifier),
+        ):
+            if verifier is None:
+                continue
+            verified = verifier(raw_token)
+            if verified is not None:
+                return ResolvedActor(
+                    user_id=uuid.UUID(str(verified["user_id"])),
+                    email=str(verified["email"]),
+                    source=source_name,
+                    workspace_id=uuid.UUID(str(verified["workspace_id"])),
+                )
+        return None
+
+    def _unauthorized_response(self) -> JSONResponse:
+        challenge = (
+            f'Bearer resource_metadata="{self.resource_metadata_url}"'
+            if self.resource_metadata_url
+            else "Bearer"
+        )
+        return JSONResponse(
+            {"error": "unauthorized", "detail": "Valid Bearer token required"},
+            status_code=401,
+            headers={"WWW-Authenticate": challenge},
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -367,7 +412,7 @@ class BearerAuthASGIMiddleware:
 
         path = str(scope.get("path") or "")
         method = str(scope.get("method") or "GET").upper()
-        if path == "/healthz" and method in ("GET", "HEAD"):
+        if _is_public_http_route(path, method):
             await self.app(scope, receive, send)
             return
 
@@ -385,12 +430,7 @@ class BearerAuthASGIMiddleware:
                 _HTTP_PAT_ACTOR.reset(ctx_token)
             return
 
-        resp = JSONResponse(
-            {"error": "unauthorized", "detail": "Valid Bearer token required"},
-            status_code=401,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-        await resp(scope, receive, send)
+        await self._unauthorized_response()(scope, receive, send)
 
 
 @dataclass
@@ -407,12 +447,20 @@ class MacyMCPBundle:
     stateless: bool = False
 
     def create_http_app(self, *, host: str = "127.0.0.1") -> ASGIApp:
-        """Build the Starlette Streamable HTTP ASGI app wrapped in fail-closed Bearer auth."""
+        """Build the Starlette Streamable HTTP ASGI app with OAuth 2.1 + Bearer auth."""
+        from engine.mcp.oauth import build_oauth_routes
+
+        source_env = os.environ if self.env is None else self.env
+        public_url = (source_env.get("MCP_PUBLIC_URL") or f"http://{host}:8765").strip()
+        oauth_routes, resource_metadata_url = build_oauth_routes(public_url)
         starlette_app = self.mcp.streamable_http_app(host=host)
+        starlette_app.router.routes[:0] = oauth_routes
         return BearerAuthASGIMiddleware(
             starlette_app,
             expected_token=self.auth_config.auth_token,
             token_verifier=getattr(self.store, "verify_user_mcp_token", None),
+            oauth_verifier=getattr(self.store, "verify_oauth_access_token", None),
+            resource_metadata_url=resource_metadata_url,
         )
 
 

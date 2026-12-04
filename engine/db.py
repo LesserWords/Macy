@@ -1,5 +1,6 @@
 """Database access layer for Schema v1 with strict tenant isolation (ADR-009, ADR-010)."""
 
+import json
 import os
 import uuid
 from datetime import datetime, timedelta
@@ -1535,6 +1536,326 @@ def touch_user_mcp_token_last_used(
                 "last_used_at": last_used_at,
             },
         )
+
+
+def create_oauth_client(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    client_id: str,
+    client_secret_hash: str | None,
+    client_name: str,
+    redirect_uris: list[str],
+    grant_types: list[str],
+    response_types: list[str],
+    token_endpoint_auth_method: str,
+    scope: str | None,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist a dynamically registered RFC 7591 OAuth 2.1 client."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO mcp_oauth_clients (
+                client_id, client_secret_hash, client_name, redirect_uris,
+                grant_types, response_types, token_endpoint_auth_method, scope, metadata
+            )
+            VALUES (
+                %(client_id)s, %(client_secret_hash)s, %(client_name)s,
+                %(redirect_uris)s::jsonb, %(grant_types)s::jsonb, %(response_types)s::jsonb,
+                %(token_endpoint_auth_method)s, %(scope)s, %(metadata)s::jsonb
+            )
+            RETURNING id, client_id, client_name, redirect_uris, grant_types,
+                      response_types, token_endpoint_auth_method, scope, metadata, created_at
+            """,
+            {
+                "client_id": client_id,
+                "client_secret_hash": client_secret_hash,
+                "client_name": client_name,
+                "redirect_uris": json.dumps(redirect_uris),
+                "grant_types": json.dumps(grant_types),
+                "response_types": json.dumps(response_types),
+                "token_endpoint_auth_method": token_endpoint_auth_method,
+                "scope": scope,
+                "metadata": json.dumps(metadata),
+            },
+        )
+        row = cur.fetchone()
+        assert row is not None  # noqa: S101
+        return row
+
+
+def get_oauth_client(
+    conn: psycopg.Connection[Any],
+    *,
+    client_id: str,
+) -> dict[str, Any] | None:
+    """Look up a registered OAuth 2.1 client by client_id."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, client_id, client_secret_hash, client_name, redirect_uris,
+                   grant_types, response_types, token_endpoint_auth_method,
+                   scope, metadata, created_at
+            FROM mcp_oauth_clients
+            WHERE client_id = %(client_id)s
+            """,
+            {"client_id": client_id},
+        )
+        return cur.fetchone()
+
+
+def create_pending_oauth_grant(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    pending_request_id: str,
+    client_id: str,
+    redirect_uri: str,
+    code_challenge: str,
+    state: str | None,
+    scopes: list[str],
+    resource: str | None,
+    expires_at: datetime,
+) -> dict[str, Any]:
+    """Create a short-lived pending OAuth authorization request awaiting user consent."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO mcp_oauth_grants (
+                workspace_id, pending_request_id, client_id, redirect_uri,
+                code_challenge, state, scopes, resource, code_expires_at
+            )
+            VALUES (
+                NULL, %(pending_request_id)s, %(client_id)s, %(redirect_uri)s,
+                %(code_challenge)s, %(state)s, %(scopes)s::jsonb, %(resource)s, %(expires_at)s
+            )
+            RETURNING workspace_id, id, pending_request_id, client_id, redirect_uri,
+                      state, scopes, resource, code_expires_at, created_at
+            """,
+            {
+                "pending_request_id": pending_request_id,
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "code_challenge": code_challenge,
+                "state": state,
+                "scopes": json.dumps(scopes),
+                "resource": resource,
+                "expires_at": expires_at,
+            },
+        )
+        row = cur.fetchone()
+        assert row is not None  # noqa: S101
+        return row
+
+
+def approve_pending_oauth_grant(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    pending_request_id: str,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    auth_code_hash: str,
+    code_expires_at: datetime,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Bind a pending OAuth request to an authenticated user/workspace and issue a code."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE mcp_oauth_grants
+            SET workspace_id = %(workspace_id)s,
+                user_id = %(user_id)s,
+                auth_code_hash = %(auth_code_hash)s,
+                code_expires_at = %(code_expires_at)s,
+                pending_request_id = NULL
+            WHERE pending_request_id = %(pending_request_id)s
+              AND revoked_at IS NULL
+              AND code_expires_at > %(now)s
+            RETURNING workspace_id, id, client_id, user_id, redirect_uri, state
+            """,
+            {
+                "pending_request_id": pending_request_id,
+                "workspace_id": workspace_id,
+                "user_id": user_id,
+                "auth_code_hash": auth_code_hash,
+                "code_expires_at": code_expires_at,
+                "now": now,
+            },
+        )
+        return cur.fetchone()
+
+
+def get_oauth_grant_by_code_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    client_id: str,
+    auth_code_hash: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Load an unused, unexpired OAuth authorization code grant."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, id, client_id, user_id, redirect_uri,
+                   code_challenge, scopes, resource, code_expires_at
+            FROM mcp_oauth_grants
+            WHERE client_id = %(client_id)s
+              AND auth_code_hash = %(auth_code_hash)s
+              AND code_used_at IS NULL
+              AND revoked_at IS NULL
+              AND code_expires_at > %(now)s
+            """,
+            {"client_id": client_id, "auth_code_hash": auth_code_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def exchange_oauth_code_for_tokens(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    access_token_hash: str,
+    access_expires_at: datetime,
+    refresh_token_hash: str,
+    refresh_expires_at: datetime,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Atomically mark authorization code used and store hashed access + refresh tokens."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE mcp_oauth_grants
+            SET code_used_at = %(now)s,
+                access_token_hash = %(access_token_hash)s,
+                access_expires_at = %(access_expires_at)s,
+                refresh_token_hash = %(refresh_token_hash)s,
+                refresh_expires_at = %(refresh_expires_at)s
+            WHERE workspace_id = %(workspace_id)s
+              AND id = %(grant_id)s
+              AND code_used_at IS NULL
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, user_id, scopes
+            """,
+            {
+                "workspace_id": workspace_id,
+                "grant_id": grant_id,
+                "access_token_hash": access_token_hash,
+                "access_expires_at": access_expires_at,
+                "refresh_token_hash": refresh_token_hash,
+                "refresh_expires_at": refresh_expires_at,
+                "now": now,
+            },
+        )
+        return cur.fetchone()
+
+
+def get_oauth_grant_by_refresh_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    client_id: str,
+    refresh_token_hash: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Load an active OAuth grant by its hashed refresh token."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, id, client_id, user_id, scopes, refresh_expires_at
+            FROM mcp_oauth_grants
+            WHERE client_id = %(client_id)s
+              AND refresh_token_hash = %(refresh_token_hash)s
+              AND revoked_at IS NULL
+              AND refresh_expires_at > %(now)s
+            """,
+            {"client_id": client_id, "refresh_token_hash": refresh_token_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def rotate_oauth_tokens(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    old_refresh_hash: str,
+    access_token_hash: str,
+    access_expires_at: datetime,
+    refresh_token_hash: str,
+    refresh_expires_at: datetime,
+) -> dict[str, Any] | None:
+    """Atomically rotate OAuth access and refresh tokens on refresh grant."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE mcp_oauth_grants
+            SET access_token_hash = %(access_token_hash)s,
+                access_expires_at = %(access_expires_at)s,
+                refresh_token_hash = %(refresh_token_hash)s,
+                refresh_expires_at = %(refresh_expires_at)s
+            WHERE workspace_id = %(workspace_id)s
+              AND id = %(grant_id)s
+              AND refresh_token_hash = %(old_refresh_hash)s
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, user_id, scopes
+            """,
+            {
+                "workspace_id": workspace_id,
+                "grant_id": grant_id,
+                "old_refresh_hash": old_refresh_hash,
+                "access_token_hash": access_token_hash,
+                "access_expires_at": access_expires_at,
+                "refresh_token_hash": refresh_token_hash,
+                "refresh_expires_at": refresh_expires_at,
+            },
+        )
+        return cur.fetchone()
+
+
+def get_active_oauth_access_token(
+    conn: psycopg.Connection[Any],
+    *,
+    access_token_hash: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Look up an active OAuth access token joined with user, membership, and workspace."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT g.workspace_id, g.id AS grant_id, g.client_id, g.user_id,
+                   g.scopes, g.access_expires_at, u.email, m.role,
+                   w.config AS workspace_config
+            FROM mcp_oauth_grants g
+            JOIN users u ON u.id = g.user_id
+            JOIN memberships m ON m.workspace_id = g.workspace_id AND m.user_id = g.user_id
+            JOIN workspaces w ON w.id = g.workspace_id
+            WHERE g.access_token_hash = %(access_token_hash)s
+              AND g.revoked_at IS NULL
+              AND g.access_expires_at > %(now)s
+            """,
+            {"access_token_hash": access_token_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def revoke_oauth_grant_by_token_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    token_hash: str,
+    revoked_at: datetime,
+) -> dict[str, Any] | None:
+    """Revoke an OAuth grant matching either access_token_hash or refresh_token_hash."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE mcp_oauth_grants
+            SET revoked_at = %(revoked_at)s
+            WHERE (access_token_hash = %(token_hash)s OR refresh_token_hash = %(token_hash)s)
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, user_id
+            """,
+            {"token_hash": token_hash, "revoked_at": revoked_at},
+        )
+        return cur.fetchone()
 
 
 def create_source(  # noqa: PLR0913
