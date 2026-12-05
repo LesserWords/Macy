@@ -57,6 +57,10 @@ GLOBAL_EXEMPT_FUNCTIONS = {
     "set_user_password_hash",
     "update_user_ui_locale",
     "anonymise_user_record",
+    # Global Studio sessions: a session belongs to a user, not a workspace (ADR-040, H1-06)
+    "insert_user_session",
+    "get_session_user",
+    "revoke_user_sessions",
     # Global OAuth 2.1 dynamic client registry (RFC 7591)
     "create_oauth_client",
     "get_oauth_client",
@@ -1044,7 +1048,6 @@ def test_fastapi_endpoints_enforce_tenant_isolation(
     db_conn.commit()
 
     monkeypatch.setenv("APP_ENV", "development")
-    monkeypatch.setenv("MACY_SESSION_SECRET", "test-studio-secret-32-chars-minimum")
 
     with TestClient(create_api_app()) as client:
         login = client.post("/api/v1/auth/login", json={"email": email_a, "password": password})

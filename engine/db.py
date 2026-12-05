@@ -1647,6 +1647,62 @@ def create_pending_oauth_grant(  # noqa: PLR0913
         return row
 
 
+def insert_user_session(
+    conn: psycopg.Connection[Any],
+    *,
+    user_id: uuid.UUID,
+    token_hash: str,
+    expires_at: datetime,
+) -> None:
+    """Store a Studio session by the hash of its opaque cookie value (ADR-040)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO user_sessions (user_id, token_hash, expires_at)
+            VALUES (%(user_id)s, %(token_hash)s, %(expires_at)s)
+            """,
+            {"user_id": user_id, "token_hash": token_hash, "expires_at": expires_at},
+        )
+
+
+def get_session_user(
+    conn: psycopg.Connection[Any], *, token_hash: str, now: datetime
+) -> dict[str, Any] | None:
+    """Return the user of an active, unexpired Studio session."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT u.id AS user_id, u.email
+            FROM user_sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = %(token_hash)s
+              AND s.revoked_at IS NULL
+              AND s.expires_at > %(now)s
+            """,
+            {"token_hash": token_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def revoke_user_sessions(
+    conn: psycopg.Connection[Any],
+    *,
+    now: datetime,
+    token_hash: str | None = None,
+    user_id: uuid.UUID | None = None,
+) -> None:
+    """End one session (by hash) or every session of a user."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE user_sessions SET revoked_at = %(now)s
+            WHERE revoked_at IS NULL
+              AND (token_hash = %(token_hash)s OR user_id = %(user_id)s)
+            """,
+            {"now": now, "token_hash": token_hash, "user_id": user_id},
+        )
+
+
 def get_pending_oauth_request(
     conn: psycopg.Connection[Any],
     *,

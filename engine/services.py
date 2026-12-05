@@ -7744,12 +7744,72 @@ def set_local_password(
     user_id: uuid.UUID,
     password: str,
 ) -> bool:
-    """Hash and persist a PBKDF2-HMAC-SHA256 local password for a user (ADR-030)."""
+    """Hash and persist a PBKDF2-HMAC-SHA256 local password; end the user's sessions (H1-06)."""
     pw_hash = passwords.hash_password(password)
+
+    def _run(c: psycopg.Connection[Any]) -> bool:
+        with c.transaction():
+            db.revoke_user_sessions(c, user_id=user_id, now=datetime.now(UTC))
+            return db.set_user_password_hash(c, user_id=user_id, password_hash=pw_hash)
+
     if conn is not None:
-        return db.set_user_password_hash(conn, user_id=user_id, password_hash=pw_hash)
+        return _run(conn)
     with db.get_connection() as managed_conn:
-        return db.set_user_password_hash(managed_conn, user_id=user_id, password_hash=pw_hash)
+        return _run(managed_conn)
+
+
+SESSION_TTL = timedelta(days=1)
+
+
+def create_user_session(conn: psycopg.Connection[Any] | None = None, *, user_id: uuid.UUID) -> str:
+    """Start a revocable Studio session; return the opaque cookie value (ADR-040, H1-06)."""
+    raw = f"macy_sess_{secrets.token_urlsafe(32)}"
+    expires_at = datetime.now(UTC) + SESSION_TTL
+
+    def _run(c: psycopg.Connection[Any]) -> str:
+        with c.transaction():
+            db.insert_user_session(
+                c, user_id=user_id, token_hash=_hash_invite_token(raw), expires_at=expires_at
+            )
+        return raw
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def resolve_user_session(
+    conn: psycopg.Connection[Any] | None = None, *, raw_token: str | None
+) -> dict[str, Any] | None:
+    """Return `{user_id, email}` for an active session cookie, else None."""
+    if not raw_token:
+        return None
+    token_hash = _hash_invite_token(raw_token)
+    now = datetime.now(UTC)
+    if conn is not None:
+        row = db.get_session_user(conn, token_hash=token_hash, now=now)
+    else:
+        with db.get_connection() as managed_conn:
+            row = db.get_session_user(managed_conn, token_hash=token_hash, now=now)
+    if row is None:
+        return None
+    return {"user_id": uuid.UUID(str(row["user_id"])), "email": str(row["email"])}
+
+
+def end_user_session(conn: psycopg.Connection[Any] | None = None, *, raw_token: str) -> None:
+    """Revoke one Studio session (sign-out)."""
+    token_hash = _hash_invite_token(raw_token)
+
+    def _run(c: psycopg.Connection[Any]) -> None:
+        with c.transaction():
+            db.revoke_user_sessions(c, token_hash=token_hash, now=datetime.now(UTC))
+
+    if conn is not None:
+        _run(conn)
+        return
+    with db.get_connection() as managed_conn:
+        _run(managed_conn)
 
 
 def _execute_authenticate_local_user(

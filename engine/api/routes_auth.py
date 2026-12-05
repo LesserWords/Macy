@@ -5,16 +5,16 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
 from engine import services
 from engine.api.deps import (
     CSRF_COOKIE_NAME,
     SESSION_COOKIE_NAME,
+    cookie_secure,
     get_current_user,
     require_csrf,
-    sign_session_token,
 )
 from engine.api.errors import PlainAPIError
 from engine.passwords import AuthError
@@ -42,15 +42,14 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
             recovery_hint="Check your email and password, or request a new invite link.",
         ) from exc
 
-    session_tok = sign_session_token(
-        user_id=user["user_id"],
-        email=str(user["email"]),
-    )
+    session_tok = services.create_user_session(user_id=user["user_id"])
     csrf_tok = secrets.token_urlsafe(24)
+    secure = cookie_secure()
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=session_tok,
         httponly=True,
+        secure=secure,
         samesite="lax",
         path="/",
     )
@@ -58,6 +57,7 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
         key=CSRF_COOKIE_NAME,
         value=csrf_tok,
         httponly=False,
+        secure=secure,
         samesite="lax",
         path="/",
     )
@@ -75,8 +75,11 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
 
 
 @router.post("/logout", dependencies=[Depends(require_csrf)])
-def logout(response: Response) -> dict[str, bool]:
-    """Clear session and CSRF cookies."""
+def logout(request: Request, response: Response) -> dict[str, bool]:
+    """End the server-side session and clear session and CSRF cookies."""
+    session_tok = request.cookies.get(SESSION_COOKIE_NAME)
+    if session_tok:
+        services.end_user_session(raw_token=session_tok)
     response.delete_cookie(SESSION_COOKIE_NAME, path="/")
     response.delete_cookie(CSRF_COOKIE_NAME, path="/")
     return {"ok": True}

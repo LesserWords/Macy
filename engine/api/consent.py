@@ -19,7 +19,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from engine import services
-from engine.api.deps import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, verify_session_token
+from engine.api.deps import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, cookie_secure
 
 CONSENT_PATH = "/oauth/consent"
 _NO_FRAMES = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
@@ -79,7 +79,7 @@ def _consent_page(
 def consent_get(request: Request) -> Response:
     """Show the consent page, or send a signed-out user to Studio sign-in and back."""
     request_id = request.query_params.get("request_id", "")
-    user = verify_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    user = services.resolve_user_session(raw_token=request.cookies.get(SESSION_COOKIE_NAME))
     if user is None:
         back = f"{CONSENT_PATH}?{urlencode({'request_id': request_id})}"
         return RedirectResponse(
@@ -88,7 +88,9 @@ def consent_get(request: Request) -> Response:
     csrf = request.cookies.get(CSRF_COOKIE_NAME) or secrets.token_urlsafe(24)
     response = _consent_page(request_id, csrf, user, None, 200)
     if CSRF_COOKIE_NAME not in request.cookies:
-        response.set_cookie(CSRF_COOKIE_NAME, csrf, samesite="lax", path="/")
+        response.set_cookie(
+            CSRF_COOKIE_NAME, csrf, secure=cookie_secure(), samesite="lax", path="/"
+        )
     return response
 
 
@@ -96,7 +98,9 @@ async def consent_post(request: Request) -> Response:
     """Approve for the signed-in user after a double-submit CSRF check."""
     form = await request.form()
     request_id = str(form.get("request_id") or "")
-    user = verify_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    user = await run_in_threadpool(
+        services.resolve_user_session, raw_token=request.cookies.get(SESSION_COOKIE_NAME)
+    )
     if user is None:
         return _page("<p>Sign in to Macy Studio, then start the connection again.</p>", 401)
     csrf = request.cookies.get(CSRF_COOKIE_NAME, "")
