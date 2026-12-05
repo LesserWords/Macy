@@ -34,12 +34,12 @@ PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► Open
 5. **Implementation docs** (`runbook.md`, `guides/`) are updated alongside the behaviour they document.
 6. **~80% ASD-STE100 + Visuals** ([templates/guide.md](templates/guide.md), [AGENTS.md](AGENTS.md)): write active voice and imperative steps (`<= 20` words/step, `<= 25` words/sentence), keep code/CLI identifiers in backticks, place a `> **Reference:**` bar at the top, and include Mermaid diagrams for workflows, decisions, and topologies.
 
-## Status (2026-12-03 — M12 Complete / `v0.4.0` Released; M13–M17 Planned)
+## Status (2026-12-05 — `v0.4.0` Released; M13–M14 Complete on `dev`; H1 Hardening In Progress)
 
 | Area | State |
 |---|---|
 | PRD | Baseline MVP specification ([MVP-PRD.md](prd/MVP-PRD.md)); pilot criteria §3 evaluated in M5-02 |
 | ADRs | 35 accepted (`ADR-001`–`035`) + 4 proposed (`ADR-036`–`039` for self-service marketing rollout & turnkey deployment) |
 | Features | `F01–F19`, `F21–F23` Done; `F20` (`M5-01`) verified locally/CI (live VPS awaiting external credentials) |
-| Plans | **M0–M12** complete (`v0.4.0`); **`M13`–`M16`** ([M13.md](plans/M13.md)–[M16.md](plans/M16.md), marketing team self-service rollout) and **`M17`** ([M17.md](plans/M17.md), separate post-rollout Mobbin UX polish & Railway deployment check) planned; `M5-01a`–`M5-01c` hardening and `M5-02` pilot remaining |
+| Plans | Remaining work order: [ROADMAP.md](plans/ROADMAP.md) (`H1` hardening → `M15-03`). **M0–M12** complete (`v0.4.0`); **M13–M14** complete and **M15-01–02** merged on `dev`; **`M13`–`M16`** ([M13.md](plans/M13.md)–[M16.md](plans/M16.md), marketing team self-service rollout) and **`M17`** ([M17.md](plans/M17.md), separate post-rollout Mobbin UX polish & Railway deployment check) planned; `M5-01a`–`M5-01c` hardening and `M5-02` pilot remaining |
 | Remaining before live pilot | Optionally complete `M5-01a`–`M5-01c` hardening PRs, provision production VPS `/opt/macy/prod/.env` & `PROD_*` secrets, push `v0.1.0` (`M5-01`), and run `M5-02` 4-week pilot |
