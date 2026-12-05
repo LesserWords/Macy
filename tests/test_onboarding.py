@@ -24,10 +24,7 @@ def isolated_empty_db(monkeypatch: pytest.MonkeyPatch) -> Generator[str, None, N
     """Create a fresh migrated PostgreSQL database with zero workspaces for onboarding tests."""
     from engine.migrations import run_startup_migrations
 
-    base_owner_url = os.getenv(
-        "OWNER_DATABASE_URL",
-        "postgres://owner:secret@localhost:5432/macy?sslmode=disable",
-    )
+    base_owner_url = os.environ["OWNER_DATABASE_URL"]
     tmp_db_name = f"macy_onb_{uuid.uuid4().hex[:8]}"
     tmp_url = _swap_db_name(base_owner_url, tmp_db_name)
 

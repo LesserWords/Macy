@@ -36,7 +36,7 @@ flowchart LR
 | 1 | `H1-01` — Invite redemption authenticates existing accounts *(Done)* | Security fix | — | [H1.md](H1.md#h1-01) | Private advisory + #38 |
 | 2 | `H1-02` — Central RBAC action policy and deny-by-default contract test *(Done)* | Security fix | `H1-01` | [H1.md](H1.md#h1-02) | Private advisory + #38 |
 | 3 | `H1-03` — ADR-040 unified identity, ADR-041 Studio serving topology, ADR-042 capability enforcement | Decision (docs) | `H1-02` | [H1.md](H1.md#h1-03) | #38 |
-| 4 | `H2-01` — Test database isolation and green local suite | Verification | — | [H2.md](H2.md#h2-01) | #43 |
+| 4 | `H2-01` — Test database isolation and green local suite *(Done)* | Verification | — | [H2.md](H2.md#h2-01) | #43 |
 | 5 | `H2-02` — Deployed-shape smoke test in CI (red until `H1-04`) | Verification | `H2-01`, `H1-03` approval | [H2.md](H2.md#h2-02) | #43 |
 | 6 | `H2-06` — Threat model, red-commit evidence (ADR-043), milestone exit review | Process | `H2-01` | [H2.md](H2.md#h2-06) | #43 |
 | 7 | `H1-04` — Remote MCP boots in Team stack and Pocket `--profile mcp` | Deploy fix | `H1-03`, `H2-02` | [H1.md](H1.md#h1-04) | #38 |

@@ -147,12 +147,13 @@ _.normalize_score = contracts.SubScore.normalize_score
 _.report = services.report
 _.get_opportunity_report_items = db.get_opportunity_report_items
 
-from tests import test_live_e2e_j0_j4, test_post_deploy_smoke, test_webhooks
+from tests import conftest, test_live_e2e_j0_j4, test_post_deploy_smoke, test_webhooks
 
 _.do_GET = test_post_deploy_smoke._SmokeHandler.do_GET
 _.do_POST = test_webhooks.MockWebhookHandler.do_POST
 _.log_message = test_webhooks.MockWebhookHandler.log_message
 _.pytestmark = test_live_e2e_j0_j4.pytestmark
+_.pytest_configure = conftest.pytest_configure  # pytest hook (H2-01)
 
 # M6-02 HTMLParser hooks and Pydantic contract fields
 from engine.audit import page_checks

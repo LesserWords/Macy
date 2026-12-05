@@ -9,9 +9,7 @@ import pytest
 
 from engine import db
 
-TEST_DATABASE_URL = os.getenv(
-    "DATABASE_URL", "postgres://app:app_secret@localhost:5432/macy?sslmode=disable"
-)
+TEST_DATABASE_URL = os.environ["DATABASE_URL"]
 
 
 def test_get_connection_default(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -9,9 +9,7 @@ from typing import Any
 import psycopg
 import pytest
 
-TEST_DATABASE_URL = os.getenv(
-    "DATABASE_URL", "postgres://app:app_secret@localhost:5432/macy?sslmode=disable"
-)
+TEST_DATABASE_URL = os.environ["DATABASE_URL"]
 
 
 def extract_sql_queries_from_ast(source: str) -> list[tuple[str, str, int]]:

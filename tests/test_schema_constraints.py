@@ -5,9 +5,7 @@ from typing import Any
 import psycopg
 import pytest
 
-TEST_DATABASE_URL = os.getenv(
-    "DATABASE_URL", "postgres://app:app_secret@localhost:5432/macy?sslmode=disable"
-)
+TEST_DATABASE_URL = os.environ["DATABASE_URL"]
 
 
 def _create_user(cur: psycopg.Cursor[Any], email_prefix: str = "user") -> uuid.UUID:
