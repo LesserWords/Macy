@@ -349,6 +349,9 @@ def test_ui_team_and_invite_acceptance_helpers(
         role="editor",
     )
     self_acc = services.accept_workspace_invite(
-        db_conn, token=self_inv["token"], email=bed["admin_email"]
+        db_conn,
+        token=self_inv["token"],
+        email=bed["admin_email"],
+        authenticated_email=bed["admin_email"],
     )
     assert self_acc["membership"]["role"] == "admin"

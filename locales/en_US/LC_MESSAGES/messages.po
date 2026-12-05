@@ -1182,6 +1182,12 @@ msgstr "Choose Password"
 msgid "Accept Invitation"
 msgstr "Accept Invitation"
 
+msgid "Already have an account? Enter your current password or sign in first."
+msgstr "Already have an account? Enter your current password or sign in first."
+
+msgid "Invitation accepted. Sign in to continue."
+msgstr "Invitation accepted. Sign in to continue."
+
 msgid "Connect Your AI"
 msgstr "Connect Your AI"
 

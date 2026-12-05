@@ -1184,6 +1184,12 @@ msgstr "Escolha uma Senha"
 msgid "Accept Invitation"
 msgstr "Aceitar Convite"
 
+msgid "Already have an account? Enter your current password or sign in first."
+msgstr "Já tem uma conta? Digite sua senha atual ou entre primeiro."
+
+msgid "Invitation accepted. Sign in to continue."
+msgstr "Convite aceito. Entre para continuar."
+
 msgid "Connect Your AI"
 msgstr "Conectar sua IA"
 
