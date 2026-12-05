@@ -1,0 +1,75 @@
+# Roadmap — Remaining Work After `M15-02` (`H1` Hardening → `M15` → `M16` → `M17`)
+
+**Status:** Active (`2026-12-05`) · **Owner:** Product owner · **Branch base:** `dev`
+
+> **Reference:** [Delivery Plan](README.md) · [H1 Plan](H1.md) · [M15 Plan](M15.md) · [M16 Plan](M16.md) · [M17 Plan](M17.md) · [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md) · [Security Policy](../../SECURITY.md)
+
+## Quick Summary
+- `M13` and `M14` are complete. `M15-01` and `M15-02` are merged on `dev`. `main` is still `v0.4.0`.
+- A post-`M14` architecture review (`2026-12-05`) found defects in access control, remote MCP deployment, and sign-in topology.
+- Run the **`H1` hardening milestone first**. Then resume `M15-03`.
+- Track security defects privately through GitHub Security Advisories (`SECURITY.md`). Public docs describe them at summary level only.
+
+```mermaid
+flowchart LR
+    Done["M13 + M14 Done\nM15-01, M15-02 Merged"] --> H1A["H1-01, H1-02\nAccess-Control Fixes"]
+    H1A --> H1D["H1-03\nADR-040 to ADR-042\n(Identity, Serving, Capabilities)"]
+    H1D --> H1B["H1-04, H1-05, H1-06\nRemote MCP, Consent, Sessions"]
+    H1B --> H1C["H1-07\nDocs + CI Sync"]
+    H1C --> M15["M15-03, M15-04\nDraft Studio, SEO Health, J-STUDIO"]
+    M15 --> REL["Release v0.5.0\n(dev -> main)"]
+    REL --> M16["M16-01 to M16-03\nAdmin Settings, Wizard,\nStreamlit Sunset"]
+    M16 --> M17["M17-01 to M17-03\nUX Polish, Railway, Handoff"]
+```
+
+---
+
+## 1. Ordered Work Queue
+
+| # | Item | Type | Depends on | Plan | Tracking |
+|---|---|---|---|---|---|
+| 1 | `H1-01` — Invite redemption authenticates existing accounts | Security fix | — | [H1.md](H1.md#h1-01) | Private advisory + #38 |
+| 2 | `H1-02` — Central RBAC action policy and deny-by-default contract test | Security fix | `H1-01` | [H1.md](H1.md#h1-02) | Private advisory + #38 |
+| 3 | `H1-03` — ADR-040 unified identity, ADR-041 Studio serving topology, ADR-042 capability enforcement | Decision (docs) | `H1-02` | [H1.md](H1.md#h1-03) | #38 |
+| 4 | `H1-04` — Remote MCP boots in Team stack and Pocket `--profile mcp` | Deploy fix | `H1-03` | [H1.md](H1.md#h1-04) | #38 |
+| 5 | `H1-05` — OAuth consent hardening | Security fix | `H1-03`, `H1-04` | [H1.md](H1.md#h1-05) | Private advisory + #38 |
+| 6 | `H1-06` — Session and async I/O hardening | Hardening | `H1-03` | [H1.md](H1.md#h1-06) | #38 |
+| 7 | `H1-07` — Docs, ADR status, OpenSpec archive, and web CI sync | Process | `H1-01` to `H1-06` | [H1.md](H1.md#h1-07) | #38 |
+| 8 | `M15-03` — Draft Studio | Feature | `H1` exit gate | [M15.md](M15.md) | #27 |
+| 9 | `M15-04` — Site & SEO Health, Connect AI drawer, `J-STUDIO` | Feature | `M15-03`, ADR-041 | [M15.md](M15.md) | #27 |
+| 10 | Release `v0.5.0` (`dev` → `main`) | Release | `M15` exit gate | [README.md](README.md) | — |
+| 11 | `M16-01` — Admin Settings API and Capability Switchboard | Feature | `M15`, ADR-042 | [M16.md](M16.md) | #28 |
+| 12 | `M16-02` — Connected Apps, Webhooks, Onboarding Wizard | Feature | `M16-01` | [M16.md](M16.md) | #28 |
+| 13 | `M16-03` — Streamlit sunset | Feature | `M16-02`, ADR-040 Google OIDC in API | [M16.md](M16.md) | #28 |
+| 14 | `M17-01` to `M17-03` — UX polish, Railway check, handoff | Verification | `M16` | [M17.md](M17.md) | #29 |
+
+---
+
+## 2. Impact on Planned Milestones
+
+| Milestone | Change caused by `H1` |
+|---|---|
+| `M15-03` | Build new draft endpoints on the `H1-02` policy table. Do not add ad hoc role checks. |
+| `M15-04` | Serve the API per ADR-041 before the `J-STUDIO` Playwright journey. Web CI moves earlier into `H1-07`. |
+| `M16-01` | Enforce capabilities in services per ADR-042, not only in navigation. |
+| `M16-03` | Remove Streamlit only after Google OIDC works in `engine/api/` (ADR-040). |
+| `M17-02` | Railway template reuses the `H1-04` `MCP_PUBLIC_URL` derivation and boot smoke test. |
+
+---
+
+## 3. Deferred Backlog (Not Scheduled)
+
+| Item | Reason deferred | Revisit when |
+|---|---|---|
+| Connection pool for `engine.db.get_connection` | Small teams stay under limits | Team stack exceeds ~20 concurrent MCP clients |
+| Down-migration for `memberships_role_check` fails when `editor`/`viewer` rows exist | Down-migrations run only in dev | Next role-schema change |
+| Rate limit on open RFC 7591 client registration | Low abuse risk on self-hosted installs | First public multi-tenant deployment |
+| Five open Dependabot PRs on `main` (#20–#24) | `sentry-sdk` 3.x and `openai` 3.60 need review | Before release `v0.5.0` |
+
+---
+
+## 4. Exit Criteria for This Roadmap
+- [ ] `H1` exit gate in [H1.md](H1.md) is complete on `dev`.
+- [ ] `M15` exit gate is complete and `v0.5.0` is released to `main`.
+- [ ] `M16` exit gate is complete and Streamlit is removed.
+- [ ] `M17` sign-off is recorded.
