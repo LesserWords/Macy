@@ -343,7 +343,7 @@ sequenceDiagram
     Client->>Auth: POST /oauth/register (HTTPS or loopback URI)
     Client->>Auth: GET /oauth/authorize (PKCE S256)
     Auth-->>Client: Redirect to /oauth/consent
-    Client->>Auth: Sign in and select workspace
+    Client->>Auth: Studio session (sign in if needed), check client name + redirect host, pick workspace
     Auth-->>Client: Single-use code
     Client->>Auth: POST /oauth/token (code + code_verifier)
     Auth-->>Client: Scoped macy_oauth_... + refresh token
@@ -356,8 +356,8 @@ sequenceDiagram
 1. Open your AI client's **Custom Connectors** settings.
 2. Paste `https://your-domain/mcp` as the remote server URL.
 3. Click **Connect**.
-4. Sign in with your Macy email, password, and workspace slug on `/oauth/consent`.
-5. Click **Approve & Connect** to issue a workspace-scoped token.
+4. If you are not signed in to Macy Studio, sign in. Studio returns you to `/oauth/consent`.
+5. Check the app name and the redirect host. Pick a workspace and click **Approve & Connect**. The consent page never asks for a password (`H1-05`, `ADR-040`).
 
 </details>
 
@@ -375,3 +375,8 @@ sequenceDiagram
 | `401 Unauthorized` on `/mcp` | Token revoked, expired, or `remote-mcp` disabled | Enable `remote-mcp` and issue a fresh token or re-authorize via OAuth |
 | `400 invalid_redirect_uri` on `/oauth/register` | Callback uses plain `http://` non-loopback or private IP | Use `https://` public URLs or `http://localhost` / `http://127.0.0.1` |
 | `PERMISSION_DENIED` on tool call | Caller role is `viewer` or workspace differs from token | Grant `editor` / `admin` role or connect to the matching workspace |
+| `/oauth/consent` opens Studio sign-in | No Studio session | Sign in; Studio returns you to the consent page |
+| `400` "Connection request expired" on consent | Request unknown or older than 10 minutes | Start the connection again from the AI app |
+| `400` "Workspace … not found" or "remote-mcp is disabled" on consent | Wrong workspace, not a member, or capability off | Pick a workspace you belong to; an `admin` enables `remote-mcp` |
+| `403` "Security token expired" on consent | CSRF cookie missing or changed | Reload the consent page and approve again |
+| `400 invalid_grant` on refresh, then all tokens stop | An old (already rotated) refresh token was replayed, so the whole grant was revoked (`H1-05`) | Connect the app again; check where the old token leaked |

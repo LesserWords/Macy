@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from engine import __version__, bootstrap, services
+from engine.api.consent import CONSENT_ROUTES
 from engine.api.errors import PlainAPIError, plain_error_handler
 from engine.api.routes_audit import router as audit_router
 from engine.api.routes_auth import router as auth_router
@@ -41,7 +42,7 @@ def create_api_app(
     app.include_router(audit_router)
     app.include_router(mcp_router)
     if issuer:  # OAuth 2.1 authorization server (ADR-040); off without an HTTPS origin.
-        app.router.routes.extend(build_authorization_server_routes(issuer))
+        app.router.routes.extend([*build_authorization_server_routes(issuer), *CONSENT_ROUTES])
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

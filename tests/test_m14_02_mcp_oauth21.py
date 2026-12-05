@@ -15,7 +15,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import auth, db, services
-from tests.oauth_stack import caddy_stack
+from tests.oauth_stack import approve_consent, caddy_stack, sign_in_as
 
 
 def _pkce_pair() -> tuple[str, str]:
@@ -197,15 +197,8 @@ def test_pkce_s256_enforcement_and_replay_defense(
         consent_loc = auth_resp.headers["location"]
         request_id = parse_qs(urlparse(consent_loc).query)["request_id"][0]
 
-        consent_resp = client.post(
-            "/oauth/consent",
-            data={
-                "request_id": request_id,
-                "email": bed["email"],
-                "password": bed["password"],
-                "workspace_slug": bed["slug"],
-            },
-        )
+        sign_in_as(client, user_id=bed["user_id"], email=bed["email"])
+        consent_resp = approve_consent(client, request_id=request_id, workspace_slug=bed["slug"])
         assert consent_resp.status_code == 302
         code = parse_qs(urlparse(consent_resp.headers["location"]).query)["code"][0]
 
@@ -295,15 +288,8 @@ def test_oauth21_end_to_end_tool_call_refresh_and_revoke(
             },
         )
         request_id = parse_qs(urlparse(auth_resp.headers["location"]).query)["request_id"][0]
-        consent_resp = client.post(
-            "/oauth/consent",
-            data={
-                "request_id": request_id,
-                "email": bed["email"],
-                "password": bed["password"],
-                "workspace_slug": bed["slug"],
-            },
-        )
+        sign_in_as(client, user_id=bed["user_id"], email=bed["email"])
+        consent_resp = approve_consent(client, request_id=request_id, workspace_slug=bed["slug"])
         code = parse_qs(urlparse(consent_resp.headers["location"]).query)["code"][0]
 
         tok = client.post(
@@ -439,19 +425,12 @@ def test_oauth_service_conn_paths_and_consent_errors(
     app = caddy_stack()
 
     with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
+        sign_in_as(client, user_id=bed["user_id"], email=bed["email"])
         consent_page = client.get("/oauth/consent", params={"request_id": "req_demo"})
-        assert consent_page.status_code == 200
-        assert "Authorize Macy AI Connector" in consent_page.text
+        assert consent_page.status_code == 400
+        assert "expired" in consent_page.text
 
-        bad_consent = client.post(
-            "/oauth/consent",
-            data={
-                "request_id": "req_missing",
-                "email": bed["email"],
-                "password": bed["password"],
-                "workspace_slug": "no-such-ws",
-            },
-        )
+        bad_consent = approve_consent(client, request_id="req_missing", workspace_slug="no-such-ws")
         assert bad_consent.status_code == 400
 
     # Exercise conn != None branches in services
@@ -481,15 +460,13 @@ def test_oauth_service_conn_paths_and_consent_errors(
         services.approve_oauth_consent(
             db_conn,
             pending_request_id="req_nonexistent",
-            email=bed["email"],
-            password=bed["password"],
+            user_id=bed["user_id"],
             workspace_slug=bed["slug"],
         )
     approved = services.approve_oauth_consent(
         db_conn,
         pending_request_id=req_id,
-        email=bed["email"],
-        password=bed["password"],
+        user_id=bed["user_id"],
         workspace_slug=bed["slug"],
     )
     loaded_code = services.load_oauth_authorization_code(
@@ -552,8 +529,7 @@ def test_oauth_service_conn_paths_and_consent_errors(
         services.approve_oauth_consent(
             db_conn,
             pending_request_id=req_id_2,
-            email=bed["email"],
-            password=bed["password"],
+            user_id=bed["user_id"],
             workspace_slug=bed["slug"],
         )
     services.revoke_oauth_token(db_conn, raw_token=rotated["access_token"])
@@ -605,8 +581,7 @@ def test_oauth_provider_edge_cases(db_conn: psycopg.Connection[Any]) -> None:
     app_ok = services.approve_oauth_consent(
         db_conn,
         pending_request_id=req_ok,
-        email=bed["email"],
-        password=bed["password"],
+        user_id=bed["user_id"],
         workspace_slug=bed["slug"],
     )
     code_ok = services.load_oauth_authorization_code(db_conn, client_id=cid, code=app_ok["code"])

@@ -83,17 +83,19 @@ _CREDENTIAL_SQL = re.compile(
 #   actor          -> listed in services.ACTION_ROLES (role + tenant checked by `_authorized`)
 #   secret         -> needs a secret (token, password); a wrong one never succeeds
 #   oauth-provider -> called only by engine/mcp/oauth.py after the MCP SDK checks the client/PKCE
+#   session        -> called only by engine/api/consent.py after the Studio session + CSRF check
 #   operator       -> CLI or internal only; no caller in engine/api, engine/mcp, or app.py
 #   first-boot     -> refuses once any workspace exists
 CREDENTIAL_WRITERS: dict[str, str] = {
     "accept_workspace_invite": "secret",
-    "approve_oauth_consent": "secret",
+    "approve_oauth_consent": "session",
     "bootstrap_onboarding": "first-boot",
     "create_oauth_pending_request": "oauth-provider",
     "create_user_mcp_token": "actor",
     "create_workspace_invite": "actor",
     "exchange_oauth_authorization_code": "oauth-provider",
     "exchange_oauth_refresh_token": "oauth-provider",
+    "load_oauth_refresh_token": "oauth-provider",
     "register_oauth_client": "oauth-provider",
     "revoke_oauth_token": "oauth-provider",
     "revoke_user_mcp_token": "actor",
@@ -153,7 +155,7 @@ def credential_writers() -> set[str]:
 def callers_outside_services(name: str) -> set[str]:
     """Files under engine/ (plus app.py) that call `services.<name>`."""
     roots = [*ENGINE.rglob("*.py"), ENGINE.parent / "app.py"]
-    needle = re.compile(rf"\bservices\.{re.escape(name)}\(")
+    needle = re.compile(rf"\bservices\.{re.escape(name)}\b")
     return {
         path.relative_to(ENGINE.parent).as_posix()
         for path in roots

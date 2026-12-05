@@ -1647,6 +1647,29 @@ def create_pending_oauth_grant(  # noqa: PLR0913
         return row
 
 
+def get_pending_oauth_request(
+    conn: psycopg.Connection[Any],
+    *,
+    pending_request_id: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Load the client name and redirect URI of a pending, unexpired OAuth request."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT c.client_name, g.redirect_uri
+            FROM mcp_oauth_grants g
+            JOIN mcp_oauth_clients c ON c.client_id = g.client_id
+            WHERE g.pending_request_id = %(pending_request_id)s
+              AND g.workspace_id IS NULL
+              AND g.revoked_at IS NULL
+              AND g.code_expires_at > %(now)s
+            """,
+            {"pending_request_id": pending_request_id, "now": now},
+        )
+        return cur.fetchone()
+
+
 def approve_pending_oauth_grant(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
@@ -1791,7 +1814,8 @@ def rotate_oauth_tokens(  # noqa: PLR0913
             SET access_token_hash = %(access_token_hash)s,
                 access_expires_at = %(access_expires_at)s,
                 refresh_token_hash = %(refresh_token_hash)s,
-                refresh_expires_at = %(refresh_expires_at)s
+                refresh_expires_at = %(refresh_expires_at)s,
+                previous_refresh_hash = %(old_refresh_hash)s
             WHERE workspace_id = %(workspace_id)s
               AND id = %(grant_id)s
               AND refresh_token_hash = %(old_refresh_hash)s
@@ -1843,13 +1867,14 @@ def revoke_oauth_grant_by_token_hash(
     token_hash: str,
     revoked_at: datetime,
 ) -> dict[str, Any] | None:
-    """Revoke an OAuth grant matching either access_token_hash or refresh_token_hash."""
+    """Revoke an OAuth grant by its access, refresh, or last rotated refresh token hash."""
+    # ponytail: previous_refresh_hash has no index; add one if grants grow large.
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
             UPDATE mcp_oauth_grants
             SET revoked_at = %(revoked_at)s
-            WHERE (access_token_hash = %(token_hash)s OR refresh_token_hash = %(token_hash)s)
+            WHERE %(token_hash)s IN (access_token_hash, refresh_token_hash, previous_refresh_hash)
               AND revoked_at IS NULL
             RETURNING workspace_id, id, user_id
             """,

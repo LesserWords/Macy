@@ -9,7 +9,6 @@ import psycopg
 import pytest
 
 from engine import services
-from engine.passwords import AuthError
 from tests.contracts.harness import (
     CREDENTIAL_WRITERS,
     call_as,
@@ -20,7 +19,7 @@ from tests.contracts.harness import (
 
 PW_PROBE = f"probe-{uuid.uuid4().hex}"
 INVITE_PROBE = f"invite-{uuid.uuid4().hex}"
-PROOFS = {"actor", "secret", "oauth-provider", "operator", "first-boot"}
+PROOFS = {"actor", "secret", "oauth-provider", "session", "operator", "first-boot"}
 
 
 def _owner_workspace(conn: psycopg.Connection[Any], tag: str) -> tuple[uuid.UUID, uuid.UUID]:
@@ -74,6 +73,12 @@ def test_oauth_writers_are_called_only_by_the_provider(name: str) -> None:
     assert callers_outside_services(name) == {"engine/mcp/oauth.py"}
 
 
+@pytest.mark.parametrize("name", _of("session"))
+def test_session_writers_are_called_only_by_studio_consent(name: str) -> None:
+    """Identity proof: Studio consent checks the session and CSRF token first (H1-05)."""
+    assert callers_outside_services(name) == {"engine/api/consent.py"}
+
+
 @pytest.mark.parametrize("name", _of("operator"))
 def test_operator_writers_are_unreachable_from_api_mcp_and_ui(name: str) -> None:
     """Identity proof: operator writers run from the CLI only (shell access is the proof)."""
@@ -92,18 +97,9 @@ def test_secret_writers_reject_a_wrong_secret(db_conn: psycopg.Connection[Any]) 
         services.accept_workspace_invite(
             db_conn, token=INVITE_PROBE, email="x@example.com", password=PW_PROBE
         )
-    with pytest.raises(AuthError):
-        services.approve_oauth_consent(
-            db_conn,
-            pending_request_id="req_unknown",
-            email="nobody@example.com",
-            password=PW_PROBE,
-            workspace_slug="nope",
-        )
     assert {n for n, p in CREDENTIAL_WRITERS.items() if p == "secret"} == {
         "verify_user_mcp_token",
         "accept_workspace_invite",
-        "approve_oauth_consent",
     }
 
 

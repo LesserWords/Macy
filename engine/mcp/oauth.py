@@ -5,7 +5,6 @@ The Studio API serves the authorization server; MCP is the resource server only 
 
 from __future__ import annotations
 
-import html
 import ipaddress
 import uuid
 from collections.abc import Mapping
@@ -21,7 +20,6 @@ from mcp.server.auth.provider import (
     RefreshToken,
     RegistrationError,
     TokenError,
-    construct_redirect_uri,
 )
 from mcp.server.auth.routes import (
     build_metadata,
@@ -34,8 +32,6 @@ from mcp.server.auth.routes import (
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyHttpUrl, AnyUrl
-from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from engine import services
@@ -251,56 +247,6 @@ class MacyOAuthProvider(
         services.revoke_oauth_token(raw_token=token.token)
 
 
-def _render_consent_html(request_id: str, error: str | None = None) -> str:
-    safe_id = html.escape(request_id)
-    err_html = f"<p style='color:#b91c1c'>{html.escape(error)}</p>" if error else ""
-    return (
-        "<!doctype html><html><body style='font-family:sans-serif;max-width:420px;"
-        "margin:48px auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px'>"
-        "<h2>Authorize Macy AI Connector</h2>"
-        f"{err_html}"
-        "<form method='post' action='/oauth/consent'>"
-        f"<input type='hidden' name='request_id' value='{safe_id}'/>"
-        "<label>Email<br><input name='email' type='email' required "
-        "style='width:100%;padding:8px;margin:6px 0 12px'/></label>"
-        "<label>Password<br><input name='password' type='password' required "
-        "style='width:100%;padding:8px;margin:6px 0 12px'/></label>"
-        "<label>Workspace Slug<br><input name='workspace_slug' type='text' required "
-        "style='width:100%;padding:8px;margin:6px 0 16px'/></label>"
-        "<button type='submit' style='width:100%;padding:10px;background:#111827;"
-        "color:#fff;border:none;border-radius:8px;cursor:pointer'>Approve &amp; Connect</button>"
-        "</form></body></html>"
-    )
-
-
-async def _consent_get(request: Request) -> Response:
-    request_id = str(request.query_params.get("request_id") or "")
-    return HTMLResponse(_render_consent_html(request_id))
-
-
-async def _consent_post(request: Request) -> Response:
-    form = await request.form()
-    request_id = str(form.get("request_id") or "")
-    email = str(form.get("email") or "")
-    password = str(form.get("password") or "")
-    workspace_slug = str(form.get("workspace_slug") or "")
-    try:
-        approved = services.approve_oauth_consent(
-            pending_request_id=request_id,
-            email=email,
-            password=password,
-            workspace_slug=workspace_slug,
-        )
-    except (PermissionError, ValueError) as exc:
-        return HTMLResponse(_render_consent_html(request_id, str(exc)), status_code=400)
-    target = construct_redirect_uri(
-        approved["redirect_uri"],
-        code=approved["code"],
-        state=approved.get("state"),
-    )
-    return RedirectResponse(url=target, status_code=302)
-
-
 OAUTH_PREFIX = "/oauth"
 _SCOPES = ["mcp:tools"]
 
@@ -320,7 +266,10 @@ def resolve_issuer(env: Mapping[str, str]) -> str | None:
 
 
 def build_authorization_server_routes(issuer: str) -> list[Route]:
-    """Build RFC 8414 metadata, RFC 7591 DCR, OAuth 2.1, and consent routes under `/oauth`."""
+    """Build RFC 8414 metadata, RFC 7591 DCR, and OAuth 2.1 routes under `/oauth`.
+
+    Studio adds the session-based consent page (`engine/api/consent.py`).
+    """
     registration = ClientRegistrationOptions(
         enabled=True, valid_scopes=_SCOPES, default_scopes=_SCOPES
     )
@@ -346,8 +295,6 @@ def build_authorization_server_routes(issuer: str) -> list[Route]:
             for r in sdk_routes
             if isinstance(r, Route) and r.path != metadata_path
         ),
-        Route(f"{OAUTH_PREFIX}/consent", endpoint=_consent_get, methods=["GET"]),
-        Route(f"{OAUTH_PREFIX}/consent", endpoint=_consent_post, methods=["POST"]),
     ]
 
 

@@ -63,7 +63,12 @@ def test_studio_api_is_the_authorization_server() -> None:
         assert body["authorization_endpoint"] == f"{ISSUER}/oauth/authorize"
         assert body["token_endpoint"] == f"{ISSUER}/oauth/token"
         assert client.post("/oauth/register", json={}).status_code == 400
-        assert client.get("/oauth/consent", params={"request_id": "r"}).status_code == 200
+        assert (
+            client.get(
+                "/oauth/consent", params={"request_id": "r"}, follow_redirects=False
+            ).status_code
+            == 302
+        )
 
 
 def test_studio_api_without_issuer_serves_no_oauth() -> None:
