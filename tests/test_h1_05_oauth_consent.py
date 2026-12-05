@@ -102,6 +102,17 @@ def test_consent_shows_client_name_and_redirect_host(bed: dict[str, Any]) -> Non
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
 
 
+def test_consent_page_issues_a_csrf_cookie_when_missing(bed: dict[str, Any]) -> None:
+    """A signed-in user without a CSRF cookie gets one, and the form carries the same value."""
+    with _client() as client:
+        _, request_id = _authorize(client, _pkce()[1])
+        _sign_in(client, bed)
+        client.cookies.delete(CSRF_COOKIE_NAME)
+        page = client.get("/oauth/consent", params={"request_id": request_id})
+    csrf = page.cookies[CSRF_COOKIE_NAME]
+    assert f"name='csrf_token' value='{csrf}'" in page.text
+
+
 def test_consent_without_session_sends_user_to_sign_in(bed: dict[str, Any]) -> None:
     """No session: GET redirects to Studio sign-in; POST issues no code."""
     with _client() as client:
@@ -145,6 +156,11 @@ def test_consent_errors_are_plain_400(bed: dict[str, Any], case: str) -> None:
     assert post.status_code == 400
     assert post.headers["content-type"].startswith("text/html")
     assert ("expired" if case == "unknown-request" else "not found") in post.text
+
+
+def test_consent_request_lookup_on_caller_connection(db_conn: psycopg.Connection[Any]) -> None:
+    """Service path with the caller's connection: unknown request gives None."""
+    assert services.get_oauth_consent_request(db_conn, pending_request_id="req_unknown") is None
 
 
 def test_google_only_user_approves_with_studio_session(bed: dict[str, Any]) -> None:

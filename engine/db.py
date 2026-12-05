@@ -1661,6 +1661,7 @@ def get_pending_oauth_request(
             FROM mcp_oauth_grants g
             JOIN mcp_oauth_clients c ON c.client_id = g.client_id
             WHERE g.pending_request_id = %(pending_request_id)s
+              AND g.workspace_id IS NULL
               AND g.revoked_at IS NULL
               AND g.code_expires_at > %(now)s
             """,
