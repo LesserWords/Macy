@@ -40,7 +40,7 @@ flowchart LR
 | 5 | `H2-02` — Deployed-shape smoke test in CI (green since `H1-04`) *(Done)* | Verification | `H2-01`, `H1-03` approval | [H2.md](H2.md#h2-02) | #43 |
 | 6 | `H2-06` — Threat model, red-commit evidence (ADR-043), milestone exit review *(Done)* | Process | `H2-01` | [H2.md](H2.md#h2-06) | #43 |
 | 7 | `H1-04` — Remote MCP boots in Team stack and Pocket `--profile mcp` *(Done)* | Deploy fix | `H1-03`, `H2-02` | [H1.md](H1.md#h1-04) | #38 |
-| 8 | `H2-03` — Security-stub guard | Verification | `H2-01` | [H2.md](H2.md#h2-03) | #43 |
+| 8 | `H2-03` — Security-stub guard *(Done)* | Verification | `H2-01` | [H2.md](H2.md#h2-03) | #43 |
 | 9 | `H2-04` — Abuse-case contract harness (tenant, identity) | Verification | `H2-03` | [H2.md](H2.md#h2-04) | #43 |
 | 10 | `H1-05` — OAuth consent hardening | Security fix | `H1-04`, `H2-04` | [H1.md](H1.md#h1-05) | Private advisory + #38 |
 | 11 | `H1-06` — Session and async I/O hardening | Hardening | `H1-03`, `H2-04` | [H1.md](H1.md#h1-06) | #38 |
