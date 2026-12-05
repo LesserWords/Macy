@@ -57,6 +57,7 @@ dev = [
   "complexipy>=8.3.0",
   "dbos>=3.4.0",
   "diff-cover>=11.0.0",
+  "fastapi>=0.115",
   "hypothesis>=6.170.14",
   "import-linter>=2.15",
   "mypy>=1.13",
