@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from mcp.server.auth.provider import AccessToken
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
@@ -150,3 +151,12 @@ def test_oauth_provider_calls_services_off_the_event_loop(
         and call.func.value.id == "services"
     ]
     assert direct == []
+
+
+def test_oauth_provider_revoke_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Non-blocking verify: token revocation also runs in a worker thread."""
+    seen: list[str] = []
+    monkeypatch.setattr(services, "revoke_oauth_token", _thread_probe(seen))
+    token = AccessToken(token="macy_oauth_x", client_id="c", scopes=[])  # noqa: S106
+    asyncio.run(oauth.MacyOAuthProvider().revoke_token(token))
+    assert seen == ["thread"]
