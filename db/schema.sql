@@ -1937,6 +1937,7 @@ CREATE TABLE public.mcp_oauth_grants (
     refresh_expires_at timestamp with time zone,
     revoked_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    previous_refresh_hash text,
     UNIQUE (workspace_id, id)
 );
 

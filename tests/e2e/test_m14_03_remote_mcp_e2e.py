@@ -12,7 +12,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import auth, db, services
-from tests.oauth_stack import caddy_stack
+from tests.oauth_stack import approve_consent, caddy_stack
 from tests.test_m14_02_mcp_oauth21 import _extract_mcp_result, _pkce_pair
 
 
@@ -49,15 +49,9 @@ def _complete_pkce_flow(
         },
     )
     req_id = parse_qs(urlparse(auth_r.headers["location"]).query)["request_id"][0]
-    consent = client.post(
-        "/oauth/consent",
-        data={
-            "request_id": req_id,
-            "email": email,
-            "password": password,
-            "workspace_slug": slug,
-        },
-    )
+    login = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert login.status_code == 200
+    consent = approve_consent(client, request_id=req_id, workspace_slug=slug)
     code = parse_qs(urlparse(consent.headers["location"]).query)["code"][0]
     tok_form = {
         "grant_type": "authorization_code",

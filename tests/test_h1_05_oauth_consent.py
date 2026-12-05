@@ -143,7 +143,8 @@ def test_consent_errors_are_plain_400(bed: dict[str, Any], case: str) -> None:
             data["workspace_slug"] = f"other-{uuid.uuid4().hex[:6]}"
         post = client.post("/oauth/consent", data=data)
     assert post.status_code == 400
-    assert "<form" in post.text
+    assert post.headers["content-type"].startswith("text/html")
+    assert ("expired" if case == "unknown-request" else "not found") in post.text
 
 
 def test_google_only_user_approves_with_studio_session(bed: dict[str, Any]) -> None:

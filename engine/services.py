@@ -1511,19 +1511,34 @@ def create_oauth_pending_request(  # noqa: PLR0913
         return _run(managed_conn)
 
 
+def get_oauth_consent_request(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    pending_request_id: str,
+) -> dict[str, Any] | None:
+    """Return the client name and redirect URI a consent page must show (H1-05)."""
+    now = datetime.now(UTC)
+    if conn is not None:
+        return db.get_pending_oauth_request(conn, pending_request_id=pending_request_id, now=now)
+    with db.get_connection() as managed_conn:
+        return db.get_pending_oauth_request(
+            managed_conn, pending_request_id=pending_request_id, now=now
+        )
+
+
 def approve_oauth_consent(
     conn: psycopg.Connection[Any] | None = None,
     *,
     pending_request_id: str,
-    email: str,
-    password: str,
+    user_id: uuid.UUID,
     workspace_slug: str,
 ) -> dict[str, Any]:
-    """Authenticate user, check remote-mcp & membership, and mint single-use OAuth code."""
+    """Check remote-mcp and membership of the signed-in user, and mint a single-use code.
+
+    The caller (Studio consent page) has already verified the Studio session (ADR-040).
+    """
 
     def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
-        user = authenticate_local_user(c, email=email, password=password)
-        user_id = uuid.UUID(str(user["user_id"]))
         ws = db.get_workspace_by_slug(c, slug=workspace_slug.strip().lower())
         if ws is None:
             msg = f"Workspace '{workspace_slug}' not found"
@@ -1649,17 +1664,26 @@ def load_oauth_refresh_token(
     client_id: str,
     refresh_token: str,
 ) -> dict[str, Any] | None:
-    """Load an active OAuth grant matching a refresh token."""
+    """Load an active OAuth grant matching a refresh token.
+
+    A replayed (already rotated) refresh token revokes the whole grant (H1-05).
+    """
     now = datetime.now(UTC)
     ref_hash = _hash_invite_token(refresh_token)
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any] | None:
+        grant = db.get_oauth_grant_by_refresh_hash(
+            c, client_id=client_id, refresh_token_hash=ref_hash, now=now
+        )
+        if grant is None:
+            with c.transaction():
+                db.revoke_oauth_grant_by_token_hash(c, token_hash=ref_hash, revoked_at=now)
+        return grant
+
     if conn is not None:
-        return db.get_oauth_grant_by_refresh_hash(
-            conn, client_id=client_id, refresh_token_hash=ref_hash, now=now
-        )
+        return _run(conn)
     with db.get_connection() as managed_conn:
-        return db.get_oauth_grant_by_refresh_hash(
-            managed_conn, client_id=client_id, refresh_token_hash=ref_hash, now=now
-        )
+        return _run(managed_conn)
 
 
 def exchange_oauth_refresh_token(  # noqa: PLR0913

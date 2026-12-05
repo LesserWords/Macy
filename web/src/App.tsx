@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, type StudioTab } from "./components/AppShell";
-import { apiFetch } from "./lib/api";
+import { apiFetch, safeNext } from "./lib/api";
 import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
 import { Home } from "./pages/Home";
 
@@ -52,6 +52,8 @@ export function App() {
   useEffect(() => {
     apiFetch<AuthMeResponse>("/api/v1/auth/me")
       .then((data) => {
+        const next = safeNext(window.location.search);
+        if (next) return window.location.assign(next);
         setMe(data);
         if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
       })
@@ -73,6 +75,8 @@ export function App() {
                 method: "POST",
                 body: JSON.stringify({ email, password }),
               });
+              const next = safeNext(window.location.search);
+              if (next) return window.location.assign(next);
               setMe(res);
               if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
             } catch (err) {

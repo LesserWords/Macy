@@ -55,6 +55,6 @@ An enterprise customer requires SAML, SCIM, or an external authorization server.
 
 ## Action items
 - [x] `H1-04` — Mount the authorization server in the Studio API; MCP keeps `/mcp` + RFC 9728 metadata; fix issuer derivation
-- [ ] `H1-05` — Session-based consent showing client identity and redirect host
+- [x] `H1-05` — Session-based consent showing client identity and redirect host
 - [ ] `H1-06` — Server-side revocable sessions; Google OIDC in `engine/api/`
 - [ ] `M16-03` — Remove Streamlit sign-in with `app.py`
