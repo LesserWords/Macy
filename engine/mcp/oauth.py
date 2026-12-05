@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import ipaddress
 import uuid
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
@@ -291,6 +292,12 @@ async def _consent_post(request: Request) -> Response:
         state=approved.get("state"),
     )
     return RedirectResponse(url=target, status_code=302)
+
+
+def resolve_issuer(env: Mapping[str, str]) -> str | None:
+    """Stub (H1-04 red)."""
+    del env
+    return None
 
 
 def build_oauth_routes(public_url: str) -> tuple[list[Route], str]:

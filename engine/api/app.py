@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -16,8 +17,11 @@ from engine.api.routes_editorial import router as editorial_router
 from engine.api.routes_mcp import router as mcp_router
 
 
-def create_api_app(*, static_dir: Path | None = None) -> FastAPI:
+def create_api_app(
+    *, static_dir: Path | None = None, env: Mapping[str, str] | None = None
+) -> FastAPI:
     """Create the FastAPI application wired strictly to engine.services."""
+    del env
     app = FastAPI(title="Macy Studio API", version=__version__)
     for exc_type in (
         PlainAPIError,
