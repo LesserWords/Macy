@@ -262,7 +262,7 @@ def test_fastapi_session_token_and_prod_secret_guards(monkeypatch: pytest.Monkey
     assert exc_info.value.code == "CONFIG_ERROR"
 
 
-def test_static_web_dist_and_dockerfile_multi_stage() -> None:
+def test_static_web_dist_and_dockerfile_multi_stage(tmp_path: Path) -> None:
     """FastAPI serves prebuilt web/dist and Dockerfile excludes Node from runtime."""
     from engine.api.app import create_api_app
 
@@ -272,8 +272,10 @@ def test_static_web_dist_and_dockerfile_multi_stage() -> None:
     assert "nodejs" not in runtime_section.lower()
     assert "COPY --from=web-builder" in runtime_section
 
-    if (Path("web/dist/index.html")).is_file():
-        with TestClient(create_api_app()) as client:
-            resp = client.get("/")
-            assert resp.status_code == 200
-            assert '<div id="root">' in resp.text
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+    (dist_dir / "index.html").write_text('<html><body><div id="root"></div></body></html>')
+    with TestClient(create_api_app(static_dir=dist_dir)) as client:
+        resp = client.get("/")
+        assert resp.status_code == 200
+        assert '<div id="root">' in resp.text
