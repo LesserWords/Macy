@@ -2350,24 +2350,30 @@ def _render_invite_acceptance(token: str) -> None:
             type="password",
             key="accept_inv_password",
         )
+        st.caption(_("Already have an account? Enter your current password or sign in first."))
         submitted = st.form_submit_button(_("Accept Invitation"))
 
     if submitted:
         try:
-            services.accept_workspace_invite(
+            accepted = services.accept_workspace_invite(
                 token=token,
                 email=str(info["email"]),
                 password=password or None,
                 name=name or None,
+                authenticated_email=auth.get_authenticated_email(),
             )
-            if hasattr(st, "session_state"):
-                st.session_state["local_auth_email"] = str(info["email"])
-                st.session_state["active_workspace_id"] = str(info["workspace_id"])
-            if hasattr(st, "query_params"):
-                st.query_params.clear()
-            st.rerun()
         except (ValueError, PermissionError) as exc:
             st.error(str(exc))
+            return
+        if hasattr(st, "query_params"):
+            st.query_params.clear()
+        # H1-01: open a session only for a proven identity, never from the token alone.
+        if not accepted["authenticated"]:
+            st.success(_("Invitation accepted. Sign in to continue."))
+            return
+        st.session_state["local_auth_email"] = str(info["email"])
+        st.session_state["active_workspace_id"] = str(info["workspace_id"])
+        st.rerun()
 
 
 def build_connect_ai_view_model(

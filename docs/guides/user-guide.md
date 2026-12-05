@@ -17,6 +17,14 @@ This guide explains how workspace owners and editors configure **Macy** and run 
 - **Staging & Production (`APP_ENV=staging` or `production`):** Click **Sign in with Google** (`st.login("google")`). Your Google account email must already hold an `owner` membership in a workspace (seeded by an operator with `macy add-owner <workspace-slug> <email>`). Accounts without membership see an access-denied message and zero workspace data.
 - **Local Development / Testing (`APP_ENV=development` or `test`):** Set `MACY_TEST_USER_EMAIL=<email>` in your environment before launching the UI to bypass OIDC locally. This test identity is strictly refused when `APP_ENV` / `ENV` is `production` or `prod`.
 
+### Join a Workspace from an Invite Link (`team-collab`)
+1. Open the `?invite=` link that your admin sent you.
+2. Check the workspace name, role, and email on the **Join Workspace** screen.
+3. **New account:** Enter your name and choose a password. Click **Accept Invitation**.
+4. **Existing account:** Sign in first, or enter your **current** password. Click **Accept Invitation**.
+
+> The invite never changes the password of an existing account. It also never lowers a role you already hold in that workspace (`H1-01`).
+
 ### Bilingual Interface (`pt-BR` / `en-US`)
 - On first login, Macy inspects your browser's `Accept-Language` header (`pt` → `pt-BR`, `en` → `en-US`, defaulting to `pt-BR`).
 - Use the **Language** selector in the left sidebar at any time to switch between **Português (Brasil)** and **English (US)**. Your choice is saved to your user profile (`users.ui_locale`) and persists across sessions.

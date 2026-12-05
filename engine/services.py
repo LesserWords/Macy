@@ -7,6 +7,7 @@ and emits audit events.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import os
 import re
@@ -941,20 +942,27 @@ def _execute_accept_workspace_invite(
 
         ws_id = uuid.UUID(str(invite["workspace_id"]))
         invite_id = uuid.UUID(str(invite["id"]))
+        account_exists = db.get_user_auth_by_email(conn, email=clean_email) is not None
+        authenticated = _prove_invitee_identity(
+            conn,
+            clean_email=clean_email,
+            account_exists=account_exists,
+            password=password,
+            authenticated_email=params.get("authenticated_email"),
+        )
         user = db.create_or_get_user(conn, email=clean_email, name=name)
         user_id = uuid.UUID(str(user["user_id"]))
-
-        if password is not None:
+        if not account_exists and password is not None:
             set_local_password(conn, user_id=user_id, password=password)
 
         existing = db.get_membership(conn, workspace_id=ws_id, user_id=user_id)
         effective_role = str(invite["role"])
-        if (
-            existing is not None
-            and normalize_workspace_role(str(existing["role"])) == "admin"
-            and db.count_workspace_admins(conn, workspace_id=ws_id) <= 1
-        ):
-            effective_role = "admin"
+        if existing is not None:
+            effective_role = max(
+                effective_role,
+                normalize_workspace_role(str(existing["role"])),
+                key=_ROLE_RANK.__getitem__,
+            )
 
         membership = db.create_membership(
             conn, workspace_id=ws_id, user_id=user_id, role=effective_role
@@ -982,19 +990,58 @@ def _execute_accept_workspace_invite(
         "user": user,
         "membership": membership,
         "invite": accepted,
+        "authenticated": authenticated,
     }
 
 
-def accept_workspace_invite(
+_ROLE_RANK: dict[str, int] = {"viewer": 0, "editor": 1, "admin": 2}
+
+
+def _prove_invitee_identity(
+    conn: psycopg.Connection[Any],
+    *,
+    clean_email: str,
+    account_exists: bool,
+    password: str | None,
+    authenticated_email: str | None,
+) -> bool:
+    """Return whether the caller authenticated as the invitee (H1-01, ADR-037).
+
+    An invite token grants membership, never account control: an existing account
+    must prove identity and keeps its credentials; a new account may set a password.
+    """
+    if str(authenticated_email or "").strip().lower() == clean_email:
+        return True
+    if not account_exists:
+        return password is not None
+    if password is not None:
+        with contextlib.suppress(passwords.AuthError):
+            authenticate_local_user(conn, email=clean_email, password=password)
+            return True
+    msg = f"An account already exists for {clean_email}. Sign in as {clean_email} to accept."
+    raise PermissionError(msg)
+
+
+def accept_workspace_invite(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
     token: str,
     email: str,
     password: str | None = None,
     name: str | None = None,
+    authenticated_email: str | None = None,
 ) -> dict[str, Any]:
-    """Redeem a single-use Magic Invite Link atomically into workspace membership (ADR-037)."""
-    payload = {"token": token, "email": email, "password": password, "name": name}
+    """Redeem a single-use Magic Invite Link atomically into workspace membership (ADR-037).
+
+    `authenticated_email` is the caller's already-verified sign-in identity, if any.
+    """
+    payload = {
+        "token": token,
+        "email": email,
+        "password": password,
+        "name": name,
+        "authenticated_email": authenticated_email,
+    }
     if conn is not None:
         return _execute_accept_workspace_invite(conn, payload)
     with db.get_connection() as managed_conn:

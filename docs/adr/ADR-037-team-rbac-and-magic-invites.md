@@ -48,3 +48,4 @@ Enterprise customers require SAML/OIDC group sync (SCIM) or custom per-campaign 
 ## Action items
 - [x] `M13-01` — Add RBAC roles (`admin`/`editor`/`viewer`), delegable Gate 1/2 approvals, and `team-collab` capability plugin (off by default in Solo Pocket)
 - [x] `M13-02` — Add `workspace_invites` migration, Magic Invite Link services, CLI `macy invite`, and capability-gated Team UI
+- [x] `H1-01` — Require existing accounts to authenticate before invite redemption; never change their credentials or lower their role ([H1 Plan](../plans/H1.md#h1-01))
