@@ -129,6 +129,27 @@ sh scripts/check.sh
 9. **Diff Coverage:** `uv run diff-cover coverage.xml --fail-under=100` against `origin/dev` / `origin/main`.
 10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`.
 
+### Red-Commit Evidence & Security Review (`H2-06`, `ADR-043`)
+
+> **Reference:** [ADR-043](../adr/ADR-043-red-commit-evidence.md) · [PR template](../../.github/pull_request_template.md) · [Milestone exit review](../plans/README.md#milestone-exit-review)
+
+1. Commit the failing tests first, with the subject `test(red): <what> (#<issue>)`. Add a typed stub if the tests import new code. Use `SKIP=mypy` only when the stub cannot be typed.
+2. Commit the code that makes them pass in a separate commit. Do not squash the two commits before you push.
+3. CI job `red-evidence` checks out each `test(red):` commit and runs the test files it changed. The job passes only when pytest reports failed tests (exit `1`). An import or collection error does not count.
+4. A refactor with no behavior change adds the trailer `Red-Evidence: not-applicable (<reason>)` to one commit.
+
+Run the check locally before you push:
+
+```sh
+uv run python scripts/red_evidence.py --base origin/dev
+```
+
+When the PR touches auth, invites, tokens, OAuth, sessions, roles, or capabilities:
+
+1. Fill the **Threat model / abuse cases** section of the PR template. Give each abuse case a test.
+2. Run `/security-review` in Claude Code on the branch. Fix each finding, or list it in the PR with a reason.
+3. Keep the wording at summary level. Report a vulnerability privately (`SECURITY.md`), not in the PR.
+
 ### Running Specific Test Suites
 
 - **Fast offline suite (requires a migrated `macy_test` database, `H2-01`):**
