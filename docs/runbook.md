@@ -190,6 +190,26 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 
 On the host: `dc ps --format '{{.Name}} {{.Ports}}'` must show published ports for `caddy` only.
 
+## Deployed-Shape Smoke Test (`H2-02`)
+
+CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, then probes each public route. Each probe checks that the service named in `ADR-041` answers. The job is red until `H1-04`; `H2-07` makes it a required check.
+
+```mermaid
+flowchart LR
+    Boot["docker compose up --wait"] --> Probe["scripts/stack_smoke.py"]
+    Probe -->|"/mcp, protected-resource metadata"| MCP["mcp"]
+    Probe -->|"/oauth/*, /api/*, /studio/, AS metadata"| Studio["studio"]
+    Probe -->|"/_stcore/health"| App["app (Streamlit)"]
+```
+
+Run it locally on free ports with an isolated project name:
+
+1. Set `APP_IMAGE=macy-smoke`, `CADDY_HTTP_PORT=18080`, and `CADDY_HTTPS_PORT=18443`.
+2. Run `docker compose -p macy-smoke -f infra/compose.team.yaml up -d --build --wait`.
+3. Run `uv run python scripts/stack_smoke.py team --url https://localhost:18443 --insecure`.
+4. Run `docker compose -p macy-smoke -f infra/compose.team.yaml down -v` to remove the throwaway stack.
+5. For Pocket, set `MACY_PORT=18501` and `MACY_MCP_PORT=18765`, boot `infra/compose.pocket.yaml --profile mcp`, then run `stack_smoke.py pocket --url http://localhost:18765`.
+
 ## MCP Server (`M5-06`, opt-in)
 
 The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-http --host 0.0.0.0 --port 8765` inside the internal Docker network, proxied at `/mcp*` by Caddy (`Caddyfile`). See [MCP.md](MCP.md) for AI client JSON snippets and error codes.
