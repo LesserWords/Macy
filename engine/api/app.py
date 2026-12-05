@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import cast
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from engine import __version__, services
 from engine.api.errors import PlainAPIError, plain_error_handler
@@ -14,7 +16,7 @@ from engine.api.routes_editorial import router as editorial_router
 from engine.api.routes_mcp import router as mcp_router
 
 
-def create_api_app() -> FastAPI:
+def create_api_app(*, static_dir: Path | None = None) -> FastAPI:
     """Create the FastAPI application wired strictly to engine.services."""
     app = FastAPI(title="Macy Studio API", version=__version__)
     for exc_type in (
@@ -34,5 +36,9 @@ def create_api_app() -> FastAPI:
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    web_dist = static_dir or (Path(__file__).resolve().parents[2] / "web" / "dist")
+    if web_dist.is_dir():
+        app.mount("/", StaticFiles(directory=str(web_dist), html=True), name="studio-spa")
 
     return app

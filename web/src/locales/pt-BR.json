@@ -1,0 +1,38 @@
+{
+  "nav": {
+    "home": "Início",
+    "ideas": "Ideias de Conteúdo",
+    "drafts": "Estúdio de Rascunhos",
+    "seoHealth": "Saúde do Site & SEO",
+    "connectAi": "Conectar IA",
+    "settings": "Configurações do Workspace"
+  },
+  "home": {
+    "welcome": "Resumo de Hoje",
+    "ideasWaiting": "Ideias aguardando revisão",
+    "draftsWaiting": "Rascunhos prontos para revisão",
+    "reviewIdeas": "Revisar ideias",
+    "reviewDrafts": "Abrir Estúdio",
+    "monthlyBudget": "Orçamento Mensal de IA e Pesquisa",
+    "spentOf": "${{spent}} de ${{cap}} usado"
+  },
+  "ideas": {
+    "title": "Ideias de Conteúdo",
+    "subtitle": "Aprove os temas que deseja produzir ou pule os que não se encaixam.",
+    "highMatch": "Alta relevância",
+    "mediumMatch": "Média relevância",
+    "lowMatch": "Baixa relevância",
+    "approve": "Aprovar",
+    "skip": "Pular",
+    "skipSelected": "Pular selecionadas ({{count}})",
+    "advancedDetails": "Detalhes avançados",
+    "empty": "Nenhuma nova ideia aguardando no momento."
+  },
+  "auth": {
+    "signInTitle": "Entrar no Macy Studio",
+    "email": "E-mail",
+    "password": "Senha",
+    "signIn": "Entrar",
+    "signOut": "Sair"
+  }
+}

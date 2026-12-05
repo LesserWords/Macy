@@ -1,0 +1,38 @@
+{
+  "nav": {
+    "home": "Home",
+    "ideas": "Content Ideas",
+    "drafts": "Draft Studio",
+    "seoHealth": "Site & SEO Health",
+    "connectAi": "Connect AI",
+    "settings": "Workspace Settings"
+  },
+  "home": {
+    "welcome": "Today's Workspace Hub",
+    "ideasWaiting": "Ideas waiting for review",
+    "draftsWaiting": "Drafts ready for review",
+    "reviewIdeas": "Review ideas",
+    "reviewDrafts": "Open Draft Studio",
+    "monthlyBudget": "Monthly AI & Research Budget",
+    "spentOf": "${{spent}} of ${{cap}} used"
+  },
+  "ideas": {
+    "title": "Content Ideas",
+    "subtitle": "Approve topics you want to write or skip ones that do not fit.",
+    "highMatch": "High match",
+    "mediumMatch": "Medium match",
+    "lowMatch": "Low match",
+    "approve": "Approve",
+    "skip": "Skip",
+    "skipSelected": "Skip selected ({{count}})",
+    "advancedDetails": "Advanced details",
+    "empty": "No new ideas waiting right now."
+  },
+  "auth": {
+    "signInTitle": "Sign in to Macy Studio",
+    "email": "Email",
+    "password": "Password",
+    "signIn": "Sign in",
+    "signOut": "Sign out"
+  }
+}
