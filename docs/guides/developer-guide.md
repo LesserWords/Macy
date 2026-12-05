@@ -129,6 +129,20 @@ sh scripts/check.sh
 9. **Diff Coverage:** `uv run diff-cover coverage.xml --fail-under=100` against `origin/dev` / `origin/main`.
 10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`.
 
+### Security-Stub Guard (`H2-03`)
+
+> **Reference:** `tests/security_stubs.py` · `tests/test_h2_03_security_stub_guard.py` · [H2 plan](../plans/H2.md#h2-03)
+
+A test that patches an auth check (`require_member`, `require_role`, `_authorize`, `authenticate_local_user`, MCP or OAuth token verification) passes without that check. The guard parses every test module and fails when such a stub has no `ALLOWLIST` entry.
+
+A stub is acceptable only when one of these is true:
+
+1. It forces a low role (`viewer`) to reach a denial branch. It grants no access.
+2. It is a unit test on a fake connection, and the role is covered by the `H1-02` contract test (`tests/test_h1_02_rbac_action_policy.py`).
+3. The same test asserts the real denial first, and the stub only reaches a later error branch.
+
+Add `"tests/<file>.py::<test>": "<reason>"` to `ALLOWLIST`. The guard also fails on a stale entry or a reason shorter than four words. Do not stub an auth check in a test that asserts access control; use a real member and role instead.
+
 ### Red-Commit Evidence & Security Review (`H2-06`, `ADR-043`)
 
 > **Reference:** [ADR-043](../adr/ADR-043-red-commit-evidence.md) · [PR template](../../.github/pull_request_template.md) · [Milestone exit review](../plans/README.md#milestone-exit-review)
