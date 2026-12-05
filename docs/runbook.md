@@ -210,6 +210,53 @@ Run it locally on free ports with an isolated project name:
 4. Run `docker compose -p macy-smoke -f infra/compose.team.yaml down -v` to remove the throwaway stack.
 5. For Pocket, set `MACY_PORT=18501` and `MACY_MCP_PORT=18765`, boot `infra/compose.pocket.yaml --profile mcp`, then run `stack_smoke.py pocket --url http://localhost:18765`.
 
+## Branch Protection (`H2-07`)
+
+> **Reference:** [H2 plan](plans/H2.md#h2-07) · [CI workflow](../.github/workflows/ci.yml) · [ADR-043](adr/ADR-043-red-commit-evidence.md) · `tests/test_h2_07_branch_protection.py`
+
+Protect `dev` and `main` with the same settings. Only the product owner changes repository settings; an agent session does not.
+
+- **Required checks:** every job in `ci.yml`: `check`, `test`, `web`, `openspec-validate`, `compose-config`, `stack-smoke`, `red-evidence`, `squawk`. The branch must be up to date with its base (`strict`).
+- **Reviews:** 1 approving review; a new push dismisses old approvals.
+- **No force-push and no deletion.**
+- **Admins:** `enforce_admins` is `false`. A sole maintainer cannot approve their own PR, so the owner merges with `gh pr merge --admin` after all checks pass.
+
+Save this payload as `branch-protection.json`. The test fails when the check list and the `ci.yml` jobs differ, so add a new CI job here in the same PR.
+
+```json
+{
+  "required_status_checks": {
+    "strict": true,
+    "checks": [
+      {"context": "check"},
+      {"context": "test"},
+      {"context": "web"},
+      {"context": "openspec-validate"},
+      {"context": "compose-config"},
+      {"context": "stack-smoke"},
+      {"context": "red-evidence"},
+      {"context": "squawk"}
+    ]
+  },
+  "enforce_admins": false,
+  "required_pull_request_reviews": {
+    "required_approving_review_count": 1,
+    "dismiss_stale_reviews": true
+  },
+  "restrictions": null,
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}
+```
+
+Apply it, then read it back:
+
+```sh
+gh api -X PUT repos/LesserWords/Macy/branches/dev/protection --input branch-protection.json
+gh api -X PUT repos/LesserWords/Macy/branches/main/protection --input branch-protection.json
+gh api repos/LesserWords/Macy/branches/dev/protection --jq '.required_status_checks.checks[].context'
+```
+
 ## Team Stack Boot Order (`H1-04`)
 
 > **Reference:** [ADR-041](adr/ADR-041-studio-serving-topology.md) · [H1-04](plans/H1.md#h1-04) · `infra/compose.team.yaml`
