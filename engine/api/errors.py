@@ -1,0 +1,75 @@
+"""Plain-language JSON error envelope and domain exception mapping (ADR-036)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+from engine import services
+
+
+class PlainAPIError(Exception):
+    """Structured plain-language API error without stack traces."""
+
+    def __init__(
+        self,
+        *,
+        status_code: int,
+        code: str,
+        user_message: str,
+        recovery_hint: str,
+    ) -> None:
+        super().__init__(user_message)
+        self.status_code = status_code
+        self.code = code
+        self.user_message = user_message
+        self.recovery_hint = recovery_hint
+
+    def to_payload(self) -> dict[str, Any]:
+        """Return JSON-serializable plain-language error payload."""
+        return {
+            "code": self.code,
+            "user_message": self.user_message,
+            "recovery_hint": self.recovery_hint,
+        }
+
+
+def map_domain_exception(exc: Exception) -> PlainAPIError:
+    """Translate domain/service exceptions into marketer-friendly API errors."""
+    if isinstance(exc, PlainAPIError):
+        return exc
+    if isinstance(exc, services.MCP_BUDGET_EXCEPTIONS):
+        return PlainAPIError(
+            status_code=402,
+            code="BUDGET_CAP_EXCEEDED",
+            user_message="Your monthly or run budget cap has been reached.",
+            recovery_hint="Raise your campaign budget cap in Settings or wait for the next cycle.",
+        )
+    if isinstance(exc, PermissionError):
+        return PlainAPIError(
+            status_code=403,
+            code="PERMISSION_DENIED",
+            user_message="You do not have permission to perform this action.",
+            recovery_hint="Ask a workspace admin to verify your workspace access and role.",
+        )
+    if isinstance(exc, LookupError):
+        return PlainAPIError(
+            status_code=404,
+            code="NOT_FOUND",
+            user_message="The requested item could not be found.",
+            recovery_hint="Refresh the page and try again.",
+        )
+    return PlainAPIError(
+        status_code=400,
+        code="INVALID_REQUEST",
+        user_message=str(exc) or "Invalid request.",
+        recovery_hint="Check your input values and try again.",
+    )
+
+
+async def plain_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """FastAPI exception handler returning plain-language JSON error envelopes."""
+    mapped = map_domain_exception(exc)
+    return JSONResponse(status_code=mapped.status_code, content=mapped.to_payload())

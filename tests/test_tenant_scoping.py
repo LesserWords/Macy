@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+import pytest
 
 TEST_DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgres://app:app_secret@localhost:5432/macy?sslmode=disable"
@@ -1019,3 +1020,50 @@ def test_user_mcp_tokens_are_tenant_scoped(db_conn: psycopg.Connection[Any]) -> 
     assert verified_a is not None
     assert verified_a["workspace_id"] == ws_a
     assert verified_a["workspace_id"] != ws_b
+
+
+def test_fastapi_endpoints_enforce_tenant_isolation(
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M15-01: User A session cannot query or mutate Workspace B via engine/api."""
+    from starlette.testclient import TestClient
+
+    from engine import auth, db, services
+    from engine.api.app import create_api_app
+
+    slug_a = f"ws-api-a-{uuid.uuid4().hex[:8]}"
+    slug_b = f"ws-api-b-{uuid.uuid4().hex[:8]}"
+    services.create_workspace(db_conn, slug=slug_a, name="API A")
+    ws_b = services.create_workspace(db_conn, slug=slug_b, name="API B")["workspace_id"]
+
+    email_a = f"api-a-{uuid.uuid4().hex[:6]}@example.com"
+    user_a = services.add_workspace_owner(db_conn, workspace_slug=slug_a, email=email_a)["user"][
+        "user_id"
+    ]
+    password = "TenantPass!2026"  # noqa: S105
+    db.set_user_password_hash(db_conn, user_id=user_a, password_hash=auth.hash_password(password))
+    db_conn.commit()
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("MACY_SESSION_SECRET", "test-studio-secret-32-chars-minimum")
+
+    with TestClient(create_api_app()) as client:
+        login = client.post("/api/v1/auth/login", json={"email": email_a, "password": password})
+        csrf = login.cookies["macy_csrf"]
+        for path in (
+            f"/api/v1/capabilities?workspace_id={ws_b}",
+            f"/api/v1/home?workspace_id={ws_b}",
+            f"/api/v1/ideas?workspace_id={ws_b}",
+            f"/api/v1/drafts?workspace_id={ws_b}",
+            f"/api/v1/mcp/tokens?workspace_id={ws_b}",
+        ):
+            assert client.get(path).status_code == 403
+        assert (
+            client.post(
+                "/api/v1/mcp/tokens",
+                headers={"X-CSRF-Token": csrf},
+                json={"workspace_id": str(ws_b), "name": "Intruder"},
+            ).status_code
+            == 403
+        )
