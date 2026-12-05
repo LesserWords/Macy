@@ -1,12 +1,13 @@
-# Roadmap — Remaining Work After `M15-02` (`H1` Hardening → `M15` → `M16` → `M17`)
+# Roadmap — Remaining Work After `M15-02` (`H1` + `H2` Hardening → `M15` → `M16` → `M17`)
 
 **Status:** Active (`2026-12-05`) · **Owner:** Product owner · **Branch base:** `dev`
 
-> **Reference:** [Delivery Plan](README.md) · [H1 Plan](H1.md) · [M15 Plan](M15.md) · [M16 Plan](M16.md) · [M17 Plan](M17.md) · [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md) · [Security Policy](../../SECURITY.md)
+> **Reference:** [Delivery Plan](README.md) · [H1 Plan](H1.md) · [H2 Plan](H2.md) · [M15 Plan](M15.md) · [M16 Plan](M16.md) · [M17 Plan](M17.md) · [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md) · [Security Policy](../../SECURITY.md)
 
 ## Quick Summary
 - `M13` and `M14` are complete. `M15-01` and `M15-02` are merged on `dev`. `main` is still `v0.4.0`.
 - A post-`M14` architecture review (`2026-12-05`) found defects in access control, remote MCP deployment, and sign-in topology.
+- A follow-up analysis found why tests and CI missed them. `H2` closes those verification gaps (#43). `H2-01` and `H2-02` land before `H1-04`.
 - Run the **`H1` hardening milestone first**. Then resume `M15-03`.
 - Track security defects privately through GitHub Security Advisories (`SECURITY.md`). Public docs describe them at summary level only.
 
@@ -14,9 +15,13 @@
 flowchart LR
     Done["M13 + M14 Done\nM15-01, M15-02 Merged"] --> H1A["H1-01, H1-02\nAccess-Control Fixes"]
     H1A --> H1D["H1-03\nADR-040 to ADR-042\n(Identity, Serving, Capabilities)"]
-    H1D --> H1B["H1-04, H1-05, H1-06\nRemote MCP, Consent, Sessions"]
+    H1D --> H2A["H2-01, H2-02, H2-06\nTest DB, Stack Smoke, Threat Model"]
+    H2A --> H14["H1-04\nRemote MCP Boot"]
+    H14 --> H2B["H2-03, H2-04\nStub Guard, Abuse Harness"]
+    H2B --> H1B["H1-05, H1-06\nConsent, Sessions"]
     H1B --> H1C["H1-07\nDocs + CI Sync"]
-    H1C --> M15["M15-03, M15-04\nDraft Studio, SEO Health, J-STUDIO"]
+    H1C --> H2C["H2-05, H2-07\nTraceability, Branch Protection"]
+    H2C --> M15["M15-03, M15-04\nDraft Studio, SEO Health, J-STUDIO"]
     M15 --> REL["Release v0.5.0\n(dev -> main)"]
     REL --> M16["M16-01 to M16-03\nAdmin Settings, Wizard,\nStreamlit Sunset"]
     M16 --> M17["M17-01 to M17-03\nUX Polish, Railway, Handoff"]
@@ -28,20 +33,27 @@ flowchart LR
 
 | # | Item | Type | Depends on | Plan | Tracking |
 |---|---|---|---|---|---|
-| 1 | `H1-01` — Invite redemption authenticates existing accounts | Security fix | — | [H1.md](H1.md#h1-01) | Private advisory + #38 |
-| 2 | `H1-02` — Central RBAC action policy and deny-by-default contract test | Security fix | `H1-01` | [H1.md](H1.md#h1-02) | Private advisory + #38 |
+| 1 | `H1-01` — Invite redemption authenticates existing accounts *(Done)* | Security fix | — | [H1.md](H1.md#h1-01) | Private advisory + #38 |
+| 2 | `H1-02` — Central RBAC action policy and deny-by-default contract test *(Done)* | Security fix | `H1-01` | [H1.md](H1.md#h1-02) | Private advisory + #38 |
 | 3 | `H1-03` — ADR-040 unified identity, ADR-041 Studio serving topology, ADR-042 capability enforcement | Decision (docs) | `H1-02` | [H1.md](H1.md#h1-03) | #38 |
-| 4 | `H1-04` — Remote MCP boots in Team stack and Pocket `--profile mcp` | Deploy fix | `H1-03` | [H1.md](H1.md#h1-04) | #38 |
-| 5 | `H1-05` — OAuth consent hardening | Security fix | `H1-03`, `H1-04` | [H1.md](H1.md#h1-05) | Private advisory + #38 |
-| 6 | `H1-06` — Session and async I/O hardening | Hardening | `H1-03` | [H1.md](H1.md#h1-06) | #38 |
-| 7 | `H1-07` — Docs, ADR status, OpenSpec archive, and web CI sync | Process | `H1-01` to `H1-06` | [H1.md](H1.md#h1-07) | #38 |
-| 8 | `M15-03` — Draft Studio | Feature | `H1` exit gate | [M15.md](M15.md) | #27 |
-| 9 | `M15-04` — Site & SEO Health, Connect AI drawer, `J-STUDIO` | Feature | `M15-03`, ADR-041 | [M15.md](M15.md) | #27 |
-| 10 | Release `v0.5.0` (`dev` → `main`) | Release | `M15` exit gate | [README.md](README.md) | — |
-| 11 | `M16-01` — Admin Settings API and Capability Switchboard | Feature | `M15`, ADR-042 | [M16.md](M16.md) | #28 |
-| 12 | `M16-02` — Connected Apps, Webhooks, Onboarding Wizard | Feature | `M16-01` | [M16.md](M16.md) | #28 |
-| 13 | `M16-03` — Streamlit sunset | Feature | `M16-02`, ADR-040 Google OIDC in API | [M16.md](M16.md) | #28 |
-| 14 | `M17-01` to `M17-03` — UX polish, Railway check, handoff | Verification | `M16` | [M17.md](M17.md) | #29 |
+| 4 | `H2-01` — Test database isolation and green local suite | Verification | — | [H2.md](H2.md#h2-01) | #43 |
+| 5 | `H2-02` — Deployed-shape smoke test in CI (red until `H1-04`) | Verification | `H2-01`, `H1-03` approval | [H2.md](H2.md#h2-02) | #43 |
+| 6 | `H2-06` — Threat model, red-commit evidence (ADR-043), milestone exit review | Process | `H2-01` | [H2.md](H2.md#h2-06) | #43 |
+| 7 | `H1-04` — Remote MCP boots in Team stack and Pocket `--profile mcp` | Deploy fix | `H1-03`, `H2-02` | [H1.md](H1.md#h1-04) | #38 |
+| 8 | `H2-03` — Security-stub guard | Verification | `H2-01` | [H2.md](H2.md#h2-03) | #43 |
+| 9 | `H2-04` — Abuse-case contract harness (tenant, identity) | Verification | `H2-03` | [H2.md](H2.md#h2-04) | #43 |
+| 10 | `H1-05` — OAuth consent hardening | Security fix | `H1-04`, `H2-04` | [H1.md](H1.md#h1-05) | Private advisory + #38 |
+| 11 | `H1-06` — Session and async I/O hardening | Hardening | `H1-03`, `H2-04` | [H1.md](H1.md#h1-06) | #38 |
+| 12 | `H1-07` — Docs, ADR status, OpenSpec archive, and web CI sync | Process | `H1-01` to `H1-06` | [H1.md](H1.md#h1-07) | #38 |
+| 13 | `H2-05` — Spec and ADR traceability check | Verification | `H1-07` | [H2.md](H2.md#h2-05) | #43 |
+| 14 | `H2-07` — CI required checks and branch protection runbook | Process | `H2-02` green, `H1-07` | [H2.md](H2.md#h2-07) | #43 |
+| 15 | `M15-03` — Draft Studio | Feature | `H1` and `H2` exit gates | [M15.md](M15.md) | #27 |
+| 16 | `M15-04` — Site & SEO Health, Connect AI drawer, `J-STUDIO` | Feature | `M15-03`, ADR-041 | [M15.md](M15.md) | #27 |
+| 17 | Release `v0.5.0` (`dev` → `main`) | Release | `M15` exit gate | [README.md](README.md) | — |
+| 18 | `M16-01` — Admin Settings API and Capability Switchboard | Feature | `M15`, ADR-042 | [M16.md](M16.md) | #28 |
+| 19 | `M16-02` — Connected Apps, Webhooks, Onboarding Wizard | Feature | `M16-01` | [M16.md](M16.md) | #28 |
+| 20 | `M16-03` — Streamlit sunset | Feature | `M16-02`, ADR-040 Google OIDC in API | [M16.md](M16.md) | #28 |
+| 21 | `M17-01` to `M17-03` — UX polish, Railway check, handoff | Verification | `M16` | [M17.md](M17.md) | #29 |
 
 ---
 
@@ -64,13 +76,12 @@ flowchart LR
 | Connection pool for `engine.db.get_connection` | Small teams stay under limits | Team stack exceeds ~20 concurrent MCP clients |
 | Down-migration for `memberships_role_check` fails when `editor`/`viewer` rows exist | Down-migrations run only in dev | Next role-schema change |
 | Rate limit on open RFC 7591 client registration | Low abuse risk on self-hosted installs | First public multi-tenant deployment |
-| Test database URLs come from one setting | Some tests and E2E helpers default to `localhost:5432` and can write to a developer database | Before `H1-07` CI sync, or the next new DB test |
 | Five open Dependabot PRs on `main` (#20–#24) | `sentry-sdk` 3.x and `openai` 3.60 need review | Before release `v0.5.0` |
 
 ---
 
 ## 4. Exit Criteria for This Roadmap
-- [ ] `H1` exit gate in [H1.md](H1.md) is complete on `dev`.
+- [ ] `H1` exit gate in [H1.md](H1.md) and `H2` exit gate in [H2.md](H2.md) are complete on `dev`.
 - [ ] `M15` exit gate is complete and `v0.5.0` is released to `main`.
 - [ ] `M16` exit gate is complete and Streamlit is removed.
 - [ ] `M17` sign-off is recorded.
