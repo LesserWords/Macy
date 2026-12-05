@@ -75,6 +75,19 @@ jobs:
             artifacts/coverage.json
             artifacts/hotspots.json
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web run typecheck
+      - run: npm --prefix web test
+
   openspec-validate:
     runs-on: ubuntu-latest
     steps:

@@ -16,7 +16,7 @@ Two constraints apply simultaneously:
 ## Options considered
 | Option | Complexity | Runtime Footprint | Fit |
 |---|---|---|---|
-| **A. FastAPI (`engine/api/`) + prebuilt static React SPA (`web/dist`, Vite + TypeScript + `shadcn/ui`) packaged solely under `macy[ui]` and capability-gated** (chosen) | Medium | Lighter than Streamlit (~400 KB static bundle, 0 Node runtime, 0 `macy[core]` deps) | Best UX for marketers AND smaller RAM/image footprint for Pocket users |
+| **A. FastAPI (`engine/api/`) + prebuilt static React SPA (`web/dist`, Vite + TypeScript + Tailwind CSS + `lucide-react` icons) packaged solely under `macy[ui]` and capability-gated** (chosen) | Medium | Lighter than Streamlit (~400 KB static bundle, 0 Node runtime, 0 `macy[core]` deps) | Best UX for marketers AND smaller RAM/image footprint for Pocket users |
 | B. Restyle Streamlit (`app.py`) | Low | High per-session Python state (~150+ MB deps) | Cannot eliminate full-page reruns or awkward inline editing |
 | C. Next.js SSR + FastAPI | High | Requires separate Node.js server in prod | Bloats Solo Pocket and 4 GB VPS memory without adding value |
 | D. NiceGUI / Reflex | Medium | Python web runtime | Smaller component ecosystem than `shadcn/ui` |
@@ -57,7 +57,7 @@ Macy serves public, unauthenticated SEO-indexed pages from the same web app (req
 
 ## Action items
 - [ ] `M15-01` — Create `engine/api/` under `macy[ui]`, enforce `import-linter`, and verify `macy[core]` zero-web-import isolation
-- [ ] `M15-02` — Scaffold `web/` (`shadcn/ui`, `pt-BR`/`en-US`), **Home**, **Content Ideas**, and capability-aware navigation
+- [x] `M15-02` — Scaffold `web/` (Tailwind CSS; `shadcn/ui` not adopted yet, `pt-BR`/`en-US`), **Home**, **Content Ideas**, and capability-aware navigation
 - [ ] `M15-03` — Build **Draft Studio** (inline edit, Fact Check sources, Quality Checklist, Publish modal)
 - [ ] `M15-04` — Build **Site & SEO Health**, **Connect AI** drawer, and Playwright E2E (`J-STUDIO`)
 - [ ] `M16-01`–`M16-03` — Migrate Admin Settings, add 3-step Guided Onboarding, and remove `app.py` / `streamlit`
