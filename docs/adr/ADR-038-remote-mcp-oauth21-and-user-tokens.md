@@ -48,6 +48,16 @@ sequenceDiagram
    - Enforce `ADR-037` RBAC (`admin` / `editor` / `viewer`) per user on every tool call; revoking a token or removing a member returns `401` immediately.
 4. **Guided "Connect Your AI" UI Wizard:** Provide 1-click URL copy for OAuth connectors, 1-click PAT config copy for IDE clients, and plain-language marketing starter prompts.
 
+### Checked claims (`H2-05`)
+
+`scripts/check_traceability.py` compares this block with Compose and the engine in `check.sh` and CI.
+
+```macy-claims
+remote_mcp_default:
+  pocket: false
+  team: true
+```
+
 ## Consequences
 - Easier: Marketers connect Claude or ChatGPT in 60 seconds via browser login; `stdio` and Pocket users incur zero extra setup or RAM overhead.
 - Harder: Requires strict security tests for PKCE S256, redirect URI allowlists, and token revocation.

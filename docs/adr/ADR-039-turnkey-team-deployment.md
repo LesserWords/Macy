@@ -40,6 +40,19 @@ flowchart TD
 | **Tier 2 — Turnkey Team** | `infra/compose.team.yaml` or `railway.toml` | `7` (`db`, `app`, `studio`, `mcp`, `worker`, `backup`, `caddy`; `app` runs migrations at boot) | Full + `team-collab` + `remote-mcp` (on by default, `MACY_DEFAULT_CAPABILITIES`) | `2–4 GB` |
 | **Tier 3 — Custom Prod** | `compose.yaml` + `compose.prod.yaml` | `6` (`db`, `app`, `studio`, `worker`, `backup`, `caddy`) + one-shot `migrate` + optional `mcp` (`--profile mcp`; explicit `.env` + external secrets) | Operator-defined | `4 GB+` |
 
+### Checked claims (`H2-05`)
+
+`scripts/check_traceability.py` compares this block with Compose and the engine in `check.sh` and CI. `containers` lists services without a Compose profile.
+
+```macy-claims
+containers:
+  pocket: [db, macy]
+  team: [app, backup, caddy, db, mcp, studio, worker]
+remote_mcp_default:
+  pocket: false
+  team: true
+```
+
 ## Consequences
 - Easier: Solo Pocket stays fast and zero-config; marketing teams get a 10-minute Coolify/Dokploy (or Railway) deploy with HTTPS, OAuth MCP, and daily backups.
 - Harder: CI `compose-config` validates one additional Compose file (`infra/compose.team.yaml`).

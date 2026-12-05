@@ -158,6 +158,17 @@ To add a service:
 - **Credential writer:** add `"<service>": "<kind>"` to `CREDENTIAL_WRITERS`. Use `actor` (in `ACTION_ROLES`), `secret` (wrong token or password fails), `oauth-provider` (called only by `engine/mcp/oauth.py`), `session` (called only by `engine/api/consent.py`, which checks the Studio session and CSRF token), `sign-in` (called only by `engine/api/routes_auth.py`), `operator` (no caller in `engine/api/`, `engine/mcp/`, or `app.py`), or `first-boot` (refuses once a workspace exists). A `secret` or `first-boot` writer also needs a probe in `test_abuse_cases.py`.
 - Do not classify a writer to make the test pass. If no kind fits, the service needs an identity check first.
 
+### Spec & ADR Traceability (`H2-05`)
+
+> **Reference:** `scripts/check_traceability.py` · [H2 plan](../plans/H2.md#h2-05) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md)
+
+`check.sh` and CI `check` run `uv run python scripts/check_traceability.py`. It checks two links:
+
+1. **Scenario → test:** in an OpenSpec change with one or more ticked tasks, each `#### Scenario` needs a line `- **Tests:** `tests/<file>.py::<test>``. Each named test must exist.
+2. **ADR claim → config:** a ```` ```macy-claims ```` YAML block in an ADR must match Compose. Keys: `containers.<tier>` (services without `profiles`) and `remote_mcp_default.<tier>`. Tiers: `pocket`, `team`. An unknown key or tier fails.
+
+When you change a tier's services or default capabilities, update the claims block in the ADR in the same PR.
+
 ### Red-Commit Evidence & Security Review (`H2-06`, `ADR-043`)
 
 > **Reference:** [ADR-043](../adr/ADR-043-red-commit-evidence.md) · [PR template](../../.github/pull_request_template.md) · [Milestone exit review](../plans/README.md#milestone-exit-review)

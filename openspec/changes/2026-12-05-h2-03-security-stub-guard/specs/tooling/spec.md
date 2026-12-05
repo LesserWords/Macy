@@ -8,11 +8,14 @@ The test suite SHALL fail when a test patches a guarded auth function (`require_
 #### Scenario: New stub without entry
 - **WHEN** a test patches `_authorize` and has no `ALLOWLIST` entry
 - **THEN** `test_every_security_stub_is_allowlisted` fails and names the test
+- **Tests:** `tests/test_h2_03_security_stub_guard.py::test_every_security_stub_is_allowlisted`
 
 #### Scenario: Stale entry
 - **WHEN** an `ALLOWLIST` entry names a test that no longer stubs a guarded function
 - **THEN** `test_allowlist_entries_are_live_and_reasoned` fails
+- **Tests:** `tests/test_h2_03_security_stub_guard.py::test_allowlist_entries_are_live_and_reasoned`
 
 #### Scenario: Every stub form is found
 - **WHEN** a stub uses a decorator, `patch.object`, a multi-line `monkeypatch.setattr`, or a dotted target string
 - **THEN** the finder reports the enclosing test function
+- **Tests:** `tests/test_h2_03_security_stub_guard.py::test_finder_catches_every_stub_form`
