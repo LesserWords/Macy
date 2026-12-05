@@ -43,8 +43,8 @@ def user(db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch) -> d
     return {"user_id": user_id, "email": email}
 
 
-def _studio() -> TestClient:
-    return TestClient(create_api_app(env={"APP_ENV": "development"}))
+def _studio(base_url: str = "http://testserver") -> TestClient:
+    return TestClient(create_api_app(env={"APP_ENV": "development"}), base_url=base_url)
 
 
 def _login(client: TestClient, user: dict[str, Any]) -> Any:
@@ -75,7 +75,7 @@ def test_app_encryption_key_cannot_forge_a_session(
     raw = json.dumps(payload, separators=(",", ":")).encode()
     b64 = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
     sig = hmac.new(ENC_KEY.encode(), b64.encode(), hashlib.sha256).hexdigest()
-    with _studio() as client:
+    with _studio("https://testserver") as client:  # Secure cookies need HTTPS
         client.cookies.set("macy_session", f"{b64}.{sig}")
         assert client.get("/api/v1/auth/me").status_code == 401
         client.cookies.clear()

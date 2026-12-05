@@ -19,7 +19,7 @@ from tests.contracts.harness import (
 
 PW_PROBE = f"probe-{uuid.uuid4().hex}"
 INVITE_PROBE = f"invite-{uuid.uuid4().hex}"
-PROOFS = {"actor", "secret", "oauth-provider", "session", "operator", "first-boot"}
+PROOFS = {"actor", "secret", "oauth-provider", "session", "sign-in", "operator", "first-boot"}
 
 
 def _owner_workspace(conn: psycopg.Connection[Any], tag: str) -> tuple[uuid.UUID, uuid.UUID]:
@@ -77,6 +77,12 @@ def test_oauth_writers_are_called_only_by_the_provider(name: str) -> None:
 def test_session_writers_are_called_only_by_studio_consent(name: str) -> None:
     """Identity proof: Studio consent checks the session and CSRF token first (H1-05)."""
     assert callers_outside_services(name) == {"engine/api/consent.py"}
+
+
+@pytest.mark.parametrize("name", _of("sign-in"))
+def test_sign_in_writers_are_called_only_by_auth_routes(name: str) -> None:
+    """Identity proof: sessions start after the password check and end with the session cookie."""
+    assert callers_outside_services(name) == {"engine/api/routes_auth.py"}
 
 
 @pytest.mark.parametrize("name", _of("operator"))

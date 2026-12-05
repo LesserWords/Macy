@@ -72,7 +72,6 @@ def test_fastapi_auth_session_csrf_and_plain_errors(
 
     bed = _seed_studio_workspace(db_conn, "auth")
     monkeypatch.setenv("APP_ENV", "development")
-    monkeypatch.setenv("MACY_SESSION_SECRET", "test-studio-secret-32-chars-minimum")
 
     with TestClient(create_api_app()) as client:
         bad_login = client.post(
@@ -134,7 +133,6 @@ def test_fastapi_daily_endpoints_roundtrip(
     bed = _seed_studio_workspace(db_conn, "daily")
     ws_id = bed["workspace_id"]
     monkeypatch.setenv("APP_ENV", "development")
-    monkeypatch.setenv("MACY_SESSION_SECRET", "test-studio-secret-32-chars-minimum")
 
     with TestClient(create_api_app()) as client:
         login = client.post(
@@ -227,39 +225,27 @@ def test_fastapi_daily_endpoints_roundtrip(
             assert client.get(f"/api/v1/drafts?workspace_id={ws_id}").status_code == 400
 
 
-def test_fastapi_session_token_and_prod_secret_guards(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify tampered/malformed/expired tokens and fail-closed production secret check."""
-    import base64
+def test_fastapi_session_lookup_guards(db_conn: psycopg.Connection[Any]) -> None:
+    """Missing, unknown, expired, and ended sessions resolve to no user (H1-06)."""
+    bed = _seed_studio_workspace(db_conn, "sess")
+    assert services.resolve_user_session(raw_token=None) is None
+    assert services.resolve_user_session(db_conn, raw_token="macy_sess_unknown") is None  # noqa: S106
 
-    from engine.api import deps
-    from engine.api.errors import PlainAPIError
+    live = services.create_user_session(db_conn, user_id=bed["user_id"])
+    assert services.resolve_user_session(db_conn, raw_token=live) == {
+        "user_id": bed["user_id"],
+        "email": bed["email"],
+    }
+    services.end_user_session(db_conn, raw_token=live)
+    assert services.resolve_user_session(db_conn, raw_token=live) is None
 
-    monkeypatch.setenv("MACY_SESSION_SECRET", "test-studio-secret-32-chars-minimum")
-    assert deps.verify_session_token(None) is None
-    assert deps.verify_session_token("bad.sig") is None
-    expired = deps.sign_session_token(user_id=uuid.uuid4(), email="a@b.com", ttl_seconds=-10)
-    assert deps.verify_session_token(expired) is None
-
-    # Valid signature over non-JSON payload returns None
-    import hashlib
-    import hmac
-
-    bad_b64 = base64.urlsafe_b64encode(b"not-json").rstrip(b"=").decode("ascii")
-    sig = hmac.new(
-        b"test-studio-secret-32-chars-minimum", bad_b64.encode("ascii"), hashlib.sha256
-    ).hexdigest()
-    assert deps.verify_session_token(f"{bad_b64}.{sig}") is None
-
-    monkeypatch.setenv("APP_ENV", "development")
-    monkeypatch.delenv("MACY_SESSION_SECRET", raising=False)
-    monkeypatch.delenv("APP_ENCRYPTION_KEY", raising=False)
-    dev_tok = deps.sign_session_token(user_id=uuid.uuid4(), email="dev@b.com")
-    assert deps.verify_session_token(dev_tok) is not None
-
-    monkeypatch.setenv("APP_ENV", "production")
-    with pytest.raises(PlainAPIError) as exc_info:
-        deps.sign_session_token(user_id=uuid.uuid4(), email="a@b.com")
-    assert exc_info.value.code == "CONFIG_ERROR"
+    expired = services.create_user_session(db_conn, user_id=bed["user_id"])
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "UPDATE user_sessions SET expires_at = now() - interval '1 minute' WHERE user_id = %s",
+            (bed["user_id"],),
+        )
+    assert services.resolve_user_session(db_conn, raw_token=expired) is None
 
 
 def test_static_web_dist_and_dockerfile_multi_stage(tmp_path: Path) -> None:

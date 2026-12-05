@@ -197,7 +197,7 @@ def test_pkce_s256_enforcement_and_replay_defense(
         consent_loc = auth_resp.headers["location"]
         request_id = parse_qs(urlparse(consent_loc).query)["request_id"][0]
 
-        sign_in_as(client, user_id=bed["user_id"], email=bed["email"])
+        sign_in_as(client, user_id=bed["user_id"])
         consent_resp = approve_consent(client, request_id=request_id, workspace_slug=bed["slug"])
         assert consent_resp.status_code == 302
         code = parse_qs(urlparse(consent_resp.headers["location"]).query)["code"][0]
@@ -288,7 +288,7 @@ def test_oauth21_end_to_end_tool_call_refresh_and_revoke(
             },
         )
         request_id = parse_qs(urlparse(auth_resp.headers["location"]).query)["request_id"][0]
-        sign_in_as(client, user_id=bed["user_id"], email=bed["email"])
+        sign_in_as(client, user_id=bed["user_id"])
         consent_resp = approve_consent(client, request_id=request_id, workspace_slug=bed["slug"])
         code = parse_qs(urlparse(consent_resp.headers["location"]).query)["code"][0]
 
@@ -425,7 +425,7 @@ def test_oauth_service_conn_paths_and_consent_errors(
     app = caddy_stack()
 
     with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
-        sign_in_as(client, user_id=bed["user_id"], email=bed["email"])
+        sign_in_as(client, user_id=bed["user_id"])
         consent_page = client.get("/oauth/consent", params={"request_id": "req_demo"})
         assert consent_page.status_code == 400
         assert "expired" in consent_page.text

@@ -13,6 +13,7 @@ from typing import Any, Literal, TextIO, cast
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -364,7 +365,7 @@ class BearerAuthASGIMiddleware:
         self.oauth_verifier = oauth_verifier
         self.resource_metadata_url = resource_metadata_url
 
-    def _resolve_pat_actor(self, auth_header: str | None) -> ResolvedActor | None:
+    async def _resolve_pat_actor(self, auth_header: str | None) -> ResolvedActor | None:
         raw_token = extract_bearer_token(auth_header)
         if not raw_token:
             return None
@@ -374,7 +375,7 @@ class BearerAuthASGIMiddleware:
         ):
             if verifier is None:
                 continue
-            verified = verifier(raw_token)
+            verified = await run_in_threadpool(verifier, raw_token)  # DB I/O off the loop (H1-06)
             if verified is not None:
                 return ResolvedActor(
                     user_id=uuid.UUID(str(verified["user_id"])),
@@ -412,7 +413,7 @@ class BearerAuthASGIMiddleware:
             await self.app(scope, receive, send)
             return
 
-        pat_actor = self._resolve_pat_actor(auth_header)
+        pat_actor = await self._resolve_pat_actor(auth_header)
         if pat_actor is not None:
             ctx_token = _HTTP_PAT_ACTOR.set(pat_actor)
             try:

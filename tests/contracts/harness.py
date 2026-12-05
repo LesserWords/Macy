@@ -74,7 +74,7 @@ def call_as(fn: Callable[..., Any], conn: Any, ws_id: uuid.UUID, user_id: uuid.U
 
 _CREDENTIAL_SQL = re.compile(
     r"(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(public\.)?"
-    r"(workspace_invites|user_mcp_tokens|mcp_oauth_clients|mcp_oauth_grants)\b"
+    r"(workspace_invites|user_mcp_tokens|mcp_oauth_clients|mcp_oauth_grants|user_sessions)\b"
     r"|UPDATE\s+(public\.)?users\b[^;]*password_hash",
     re.IGNORECASE | re.DOTALL,
 )
@@ -84,6 +84,8 @@ _CREDENTIAL_SQL = re.compile(
 #   secret         -> needs a secret (token, password); a wrong one never succeeds
 #   oauth-provider -> called only by engine/mcp/oauth.py after the MCP SDK checks the client/PKCE
 #   session        -> called only by engine/api/consent.py after the Studio session + CSRF check
+#   sign-in        -> called only by engine/api/routes_auth.py (after the password check, or
+#                     with the session cookie on sign-out)
 #   operator       -> CLI or internal only; no caller in engine/api, engine/mcp, or app.py
 #   first-boot     -> refuses once any workspace exists
 CREDENTIAL_WRITERS: dict[str, str] = {
@@ -92,7 +94,9 @@ CREDENTIAL_WRITERS: dict[str, str] = {
     "bootstrap_onboarding": "first-boot",
     "create_oauth_pending_request": "oauth-provider",
     "create_user_mcp_token": "actor",
+    "create_user_session": "sign-in",
     "create_workspace_invite": "actor",
+    "end_user_session": "sign-in",
     "exchange_oauth_authorization_code": "oauth-provider",
     "exchange_oauth_refresh_token": "oauth-provider",
     "load_oauth_refresh_token": "oauth-provider",

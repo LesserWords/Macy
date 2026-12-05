@@ -14,7 +14,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import services
-from engine.api.deps import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, sign_session_token
+from engine.api.deps import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME
 from tests.oauth_stack import caddy_stack
 
 REDIRECT_URI = "https://claude.ai/api/mcp/auth_callback"
@@ -76,9 +76,7 @@ def _authorize(client: TestClient, challenge: str) -> tuple[str, str]:
 
 
 def _sign_in(client: TestClient, bed: dict[str, Any]) -> str:
-    client.cookies.set(
-        SESSION_COOKIE_NAME, sign_session_token(user_id=bed["user_id"], email=bed["email"])
-    )
+    client.cookies.set(SESSION_COOKIE_NAME, services.create_user_session(user_id=bed["user_id"]))
     csrf = secrets.token_urlsafe(16)
     client.cookies.set(CSRF_COOKIE_NAME, csrf)
     return csrf

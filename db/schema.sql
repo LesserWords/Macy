@@ -1946,6 +1946,23 @@ CREATE INDEX mcp_oauth_grants_ws_user_idx ON public.mcp_oauth_grants USING btree
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.mcp_oauth_grants TO app;
 GRANT SELECT ON TABLE public.mcp_oauth_grants TO readonly;
 
+--
+-- Name: user_sessions; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.user_sessions (
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES public.users(id),
+    token_hash text NOT NULL UNIQUE,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    revoked_at timestamp with time zone
+);
+
+ALTER TABLE public.user_sessions OWNER TO owner;
+CREATE INDEX user_sessions_user_idx ON public.user_sessions USING btree (user_id);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.user_sessions TO app;
+
 
 --
 -- Name: TABLE workspaces; Type: ACL; Schema: public; Owner: owner

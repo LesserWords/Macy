@@ -32,6 +32,7 @@ from mcp.server.auth.routes import (
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyHttpUrl, AnyUrl
+from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
 from engine import services
@@ -102,10 +103,13 @@ def _client_info_from_row(row: dict[str, Any]) -> OAuthClientInformationFull:
 class MacyOAuthProvider(
     OAuthAuthorizationServerProvider[MacyAuthorizationCode, MacyRefreshToken, AccessToken]
 ):
-    """PostgreSQL-backed OAuth 2.1 Authorization Server provider for Macy MCP."""
+    """PostgreSQL-backed OAuth 2.1 Authorization Server provider for Macy MCP.
+
+    Every services call does blocking DB I/O, so it runs in a worker thread (H1-06).
+    """
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
-        row = services.get_oauth_client(client_id=client_id)
+        row = await run_in_threadpool(services.get_oauth_client, client_id=client_id)
         return None if row is None else _client_info_from_row(row)
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
@@ -117,7 +121,8 @@ class MacyOAuthProvider(
             )
         for uri in uris:
             validate_redirect_uri(uri)
-        services.register_oauth_client(
+        await run_in_threadpool(
+            services.register_oauth_client,
             client_id=client_info.client_id,
             client_secret=client_info.client_secret,
             client_name=client_info.client_name or "MCP Client",
@@ -133,7 +138,8 @@ class MacyOAuthProvider(
         self, client: OAuthClientInformationFull, params: AuthorizationParams
     ) -> str:
         assert client.client_id is not None  # noqa: S101
-        pending_id = services.create_oauth_pending_request(
+        pending_id = await run_in_threadpool(
+            services.create_oauth_pending_request,
             client_id=client.client_id,
             redirect_uri=str(params.redirect_uri),
             code_challenge=params.code_challenge,
@@ -146,8 +152,10 @@ class MacyOAuthProvider(
     async def load_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: str
     ) -> MacyAuthorizationCode | None:
-        row = services.load_oauth_authorization_code(
-            client_id=client.client_id, code=authorization_code
+        row = await run_in_threadpool(
+            services.load_oauth_authorization_code,
+            client_id=client.client_id,
+            code=authorization_code,
         )
         if row is None:
             return None
@@ -169,7 +177,8 @@ class MacyOAuthProvider(
         self, client: OAuthClientInformationFull, authorization_code: MacyAuthorizationCode
     ) -> OAuthToken:
         try:
-            issued = services.exchange_oauth_authorization_code(
+            issued = await run_in_threadpool(
+                services.exchange_oauth_authorization_code,
                 workspace_id=authorization_code.workspace_id,
                 grant_id=authorization_code.grant_id,
                 scopes=list(authorization_code.scopes),
@@ -187,8 +196,10 @@ class MacyOAuthProvider(
     async def load_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: str
     ) -> MacyRefreshToken | None:
-        row = services.load_oauth_refresh_token(
-            client_id=client.client_id, refresh_token=refresh_token
+        row = await run_in_threadpool(
+            services.load_oauth_refresh_token,
+            client_id=client.client_id,
+            refresh_token=refresh_token,
         )
         if row is None:
             return None
@@ -210,7 +221,8 @@ class MacyOAuthProvider(
     ) -> OAuthToken:
         target_scopes = scopes or list(refresh_token.scopes)
         try:
-            rotated = services.exchange_oauth_refresh_token(
+            rotated = await run_in_threadpool(
+                services.exchange_oauth_refresh_token,
                 workspace_id=refresh_token.workspace_id,
                 grant_id=refresh_token.grant_id,
                 old_refresh_token=refresh_token.token,
@@ -227,7 +239,7 @@ class MacyOAuthProvider(
         )
 
     async def load_access_token(self, token: str) -> AccessToken | None:
-        verified = services.verify_oauth_access_token(raw_token=token)
+        verified = await run_in_threadpool(services.verify_oauth_access_token, raw_token=token)
         if verified is None:
             return None
         return AccessToken(
@@ -244,7 +256,7 @@ class MacyOAuthProvider(
         )
 
     async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
-        services.revoke_oauth_token(raw_token=token.token)
+        await run_in_threadpool(services.revoke_oauth_token, raw_token=token.token)
 
 
 OAUTH_PREFIX = "/oauth"
