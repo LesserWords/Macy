@@ -44,7 +44,7 @@ flowchart LR
 | 9 | `H2-04` — Abuse-case contract harness (tenant, identity) *(Done)* | Verification | `H2-03` | [H2.md](H2.md#h2-04) | #43 |
 | 10 | `H1-05` — OAuth consent hardening *(Done)* | Security fix | `H1-04`, `H2-04` | [H1.md](H1.md#h1-05) | Private advisory + #38 |
 | 11 | `H1-06` — Session and async I/O hardening *(Done)* | Hardening | `H1-03`, `H2-04` | [H1.md](H1.md#h1-06) | #38 |
-| 12 | `H1-07` — Docs, ADR status, OpenSpec archive, and web CI sync | Process | `H1-01` to `H1-06` | [H1.md](H1.md#h1-07) | #38 |
+| 12 | `H1-07` — Docs, ADR status, OpenSpec archive, and web CI sync *(Done; advisories: owner)* | Process | `H1-01` to `H1-06` | [H1.md](H1.md#h1-07) | #38 |
 | 13 | `H2-05` — Spec and ADR traceability check | Verification | `H1-07` | [H2.md](H2.md#h2-05) | #43 |
 | 14 | `H2-07` — CI required checks and branch protection runbook | Process | `H2-02` green, `H1-07` | [H2.md](H2.md#h2-07) | #43 |
 | 15 | `M15-03` — Draft Studio | Feature | `H1` and `H2` exit gates | [M15.md](M15.md) | #27 |
