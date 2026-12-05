@@ -2,68 +2,15 @@
 
 from __future__ import annotations
 
-import inspect
 import uuid
-from collections.abc import Callable
-from decimal import Decimal
 from typing import Any
 
 import psycopg
 import pytest
 
 from engine import db, services
-
-# Workspace-scoped helpers or user-scoped calls that are not workspace actions.
-NOT_WORKSPACE_ACTIONS = frozenset(
-    {
-        "require_member",
-        "require_role",
-        "add_workspace_owner",  # operator CLI bootstrap; no acting member
-        "run_week",  # resolves workspace by identifier, delegates to run_now
-        "set_user_ui_locale",  # user preference, not workspace data
-    }
-)
-
-# Dummy values for required parameters; authorization must run before they are used.
-_DUMMIES: dict[str, Any] = {
-    "decision": "approved",
-    "role": "editor",
-    "email": "nobody@example.com",
-    "findings": ["x"],
-    "documents": [],
-    "enabled_capabilities": ["core-compliance"],
-    "event_types": ["run.completed"],
-    "locales": ["en-US"],
-    "monthly_cap_usd": Decimal("1"),
-    "run_cap_usd": Decimal("1"),
-    "articles_per_week": 1,
-    "enabled": True,
-    "yaml_text": "voice: x\npositioning: y\n",
-}
-
-
-def _workspace_actions() -> dict[str, Callable[..., Any]]:
-    actions: dict[str, Callable[..., Any]] = {}
-    for name, fn in inspect.getmembers(services, inspect.isfunction):
-        if name.startswith("_") or fn.__module__ != "engine.services":
-            continue
-        params = inspect.signature(fn).parameters
-        has_actor = "user_id" in params or "actor_user_id" in params
-        if has_actor and "workspace_id" in params and name not in NOT_WORKSPACE_ACTIONS:
-            actions[name] = fn
-    return actions
-
-
-def _call_as(fn: Callable[..., Any], conn: Any, ws_id: uuid.UUID, user_id: uuid.UUID) -> Any:
-    kwargs: dict[str, Any] = {"workspace_id": ws_id}
-    for pname, param in inspect.signature(fn).parameters.items():
-        if pname in ("conn", "workspace_id"):
-            continue
-        if pname in ("user_id", "actor_user_id"):
-            kwargs[pname] = user_id
-        elif param.default is inspect.Parameter.empty:
-            kwargs[pname] = _DUMMIES.get(pname, uuid.uuid4() if pname.endswith("_id") else "x")
-    return fn(conn, **kwargs)
+from tests.contracts.harness import call_as as _call_as
+from tests.contracts.harness import workspace_actions as _workspace_actions
 
 
 @pytest.fixture
