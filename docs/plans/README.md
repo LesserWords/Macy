@@ -58,6 +58,8 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | `docker compose config` for all files | CI `compose-config` |
 | No secrets (gitleaks) | pre-commit + CI |
 | Regression evals when `prompts/` or `packs/` changed | CI `eval` (path filter; costs money, capped) |
+| Red commit precedes green: new tests fail at the `test(red):` commit (`ADR-043`) | CI `red-evidence` |
+| Threat model / abuse cases filled; `/security-review` ran (auth, invites, tokens, OAuth, sessions, roles, capabilities) | Review (template section) |
 | PR ≤ ~400 changed lines (excluding tests and fixtures) | Review |
 | Feature, ADR and runbook docs updated (~80% ASD-STE100 + Mermaid diagrams + top `> **Reference:**` links per `docs/templates/guide.md`) | Review (template checkbox) + `check_oss_hygiene.py` |
 | Zero bloat on `macy[core]` (`--stateless`) and `compose.pocket.yaml` (Solo Pocket) | CI `test` + `compose-config` |
@@ -69,6 +71,15 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 - [x] Tech radar reviewed; trial outcomes recorded in TECH-RADAR and the ADRs (DBOS, RSSHub, GDELT, & Docling dropped; `TECH-RADAR.md`, `ADR-001`, `ADR-003`, & `ADR-025` updated).
 - [x] Risks in PRD §11 reviewed; new risks added (Paywall/anti-bot scraping mitigation covers gated statistical PDFs).
 - [x] Next milestone's PR list re-checked for size; split any PR that exceeds 2 days (`M5-01` 1 day, `M5-02` 4-week pilot).
+
+## Milestone exit review
+
+Do this review before a milestone exit gate is ticked and before the next milestone starts (`H2-06`).
+
+1. **Architecture:** Compare the merged code with the milestone's ADRs. Write each drift as a finding with a fix PR or a new ADR.
+2. **Security:** Run `/security-review` on the milestone diff (`git diff <start>..dev`). List the auth, session, token, and capability changes and the abuse-case test for each.
+3. **Deployed shape:** Confirm that `stack-smoke` (`H2-02`) is green, or link the PR that makes it green.
+4. **Record:** Post the findings as one comment in the milestone issue. Keep security wording at summary level (`SECURITY.md`). Tick the exit-gate item "Architecture + security exit review".
 
 ## Critical path
 
