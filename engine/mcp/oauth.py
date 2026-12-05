@@ -1,13 +1,18 @@
-"""OAuth 2.1 + PKCE + RFC 9728 + Safe RFC 7591 provider for streamable-http MCP (ADR-038)."""
+"""OAuth 2.1 + PKCE + RFC 9728 + Safe RFC 7591 provider (ADR-038).
+
+The Studio API serves the authorization server; MCP is the resource server only (ADR-040).
+"""
 
 from __future__ import annotations
 
 import html
 import ipaddress
 import uuid
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
+from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.provider import (
     AccessToken,
     AuthorizationCode,
@@ -19,9 +24,12 @@ from mcp.server.auth.provider import (
     construct_redirect_uri,
 )
 from mcp.server.auth.routes import (
+    build_metadata,
     build_resource_metadata_url,
+    cors_middleware,
     create_auth_routes,
     create_protected_resource_routes,
+    validate_issuer_url,
 )
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -293,26 +301,63 @@ async def _consent_post(request: Request) -> Response:
     return RedirectResponse(url=target, status_code=302)
 
 
-def build_oauth_routes(public_url: str) -> tuple[list[Route], str]:
-    """Build RFC 9728, RFC 8414, RFC 7591, OAuth 2.1, and /oauth/consent routes."""
-    base = public_url.rstrip("/")
-    issuer = AnyHttpUrl(base)
-    resource_url = AnyHttpUrl(f"{base}/mcp")
-    provider = MacyOAuthProvider()
-    auth_routes = create_auth_routes(
-        provider=provider,
-        issuer_url=issuer,
-        client_registration_options=ClientRegistrationOptions(
-            enabled=True,
-            valid_scopes=["mcp:tools"],
-            default_scopes=["mcp:tools"],
-        ),
-        revocation_options=RevocationOptions(enabled=True),
+OAUTH_PREFIX = "/oauth"
+_SCOPES = ["mcp:tools"]
+
+
+def resolve_issuer(env: Mapping[str, str]) -> str | None:
+    """Return the OAuth issuer: `MCP_PUBLIC_URL`, else `https://$DOMAIN`, else None (ADR-041 §5).
+
+    None means no public HTTPS origin: MCP accepts personal access tokens only.
+    """
+    raw = (env.get("MCP_PUBLIC_URL") or "").strip()
+    domain = (env.get("DOMAIN") or "").strip()
+    if not raw and not domain:
+        return None
+    issuer = (raw or f"https://{domain}").rstrip("/")
+    validate_issuer_url(AnyHttpUrl(issuer))  # ValueError unless HTTPS (loopback http allowed)
+    return issuer
+
+
+def build_authorization_server_routes(issuer: str) -> list[Route]:
+    """Build RFC 8414 metadata, RFC 7591 DCR, OAuth 2.1, and consent routes under `/oauth`."""
+    registration = ClientRegistrationOptions(
+        enabled=True, valid_scopes=_SCOPES, default_scopes=_SCOPES
     )
+    revocation = RevocationOptions(enabled=True)
+    sdk_routes = create_auth_routes(
+        provider=MacyOAuthProvider(),
+        issuer_url=AnyHttpUrl(issuer),
+        client_registration_options=registration,
+        revocation_options=revocation,
+    )
+    # The SDK puts endpoints at the issuer root; Caddy sends only /oauth/* to Studio (ADR-041).
+    metadata = build_metadata(AnyHttpUrl(issuer + OAUTH_PREFIX), None, registration, revocation)
+    metadata.issuer = AnyHttpUrl(issuer)
+    metadata_path = "/.well-known/oauth-authorization-server"
+    return [
+        Route(
+            metadata_path,
+            endpoint=cors_middleware(MetadataHandler(metadata).handle, ["GET", "OPTIONS"]),
+            methods=["GET", "OPTIONS"],
+        ),
+        *(
+            Route(OAUTH_PREFIX + r.path, endpoint=r.endpoint, methods=r.methods)
+            for r in sdk_routes
+            if isinstance(r, Route) and r.path != metadata_path
+        ),
+        Route(f"{OAUTH_PREFIX}/consent", endpoint=_consent_get, methods=["GET"]),
+        Route(f"{OAUTH_PREFIX}/consent", endpoint=_consent_post, methods=["POST"]),
+    ]
+
+
+def build_protected_resource_routes(issuer: str) -> tuple[list[Route], str]:
+    """Build RFC 9728 metadata naming the Studio issuer; return routes and the metadata URL."""
+    resource_url = AnyHttpUrl(f"{issuer}/mcp")
     prm_routes = create_protected_resource_routes(
         resource_url=resource_url,
-        authorization_servers=[issuer],
-        scopes_supported=["mcp:tools"],
+        authorization_servers=[AnyHttpUrl(issuer)],
+        scopes_supported=_SCOPES,
         resource_name="Macy Content Intelligence MCP",
     )
     if prm_routes and prm_routes[0].path != "/.well-known/oauth-protected-resource":
@@ -324,11 +369,4 @@ def build_oauth_routes(public_url: str) -> tuple[list[Route], str]:
                 methods=["GET", "HEAD", "OPTIONS"],
             ),
         ]
-    consent_routes = [
-        Route("/oauth/consent", endpoint=_consent_get, methods=["GET"]),
-        Route("/oauth/consent", endpoint=_consent_post, methods=["POST"]),
-    ]
-    return (
-        [*prm_routes, *auth_routes, *consent_routes],
-        str(build_resource_metadata_url(resource_url)),
-    )
+    return prm_routes, str(build_resource_metadata_url(resource_url))

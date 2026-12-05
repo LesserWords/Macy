@@ -18,11 +18,11 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock .python-version ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-dev --extra ui --no-install-project
 
 COPY engine ./engine
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-dev --extra ui
 
 # Final runtime image (shared by app and worker)
 FROM python:3.12-slim-bookworm AS runtime
@@ -40,6 +40,8 @@ WORKDIR /app
 COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv
 COPY --from=web-builder --chown=appuser:appuser /web/dist ./web/dist
 COPY --chown=appuser:appuser engine ./engine
+# Startup migrations (AUTO_MIGRATE, H1-04) read db/migrations.
+COPY --chown=appuser:appuser db/migrations ./db/migrations
 COPY --chown=appuser:appuser app.py ./app.py
 COPY --chown=appuser:appuser .streamlit ./.streamlit
 COPY --chown=appuser:appuser fixtures ./fixtures

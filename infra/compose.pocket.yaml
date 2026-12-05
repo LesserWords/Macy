@@ -57,7 +57,7 @@ services:
       - sh
       - -c
       - >-
-        exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false
+        python -m engine.migrations && exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false
     healthcheck:
       test:
         - CMD
@@ -72,6 +72,11 @@ services:
   mcp:
     <<: *pocket-base
     profiles: ["mcp"]
+    depends_on:  # macy applies migrations (creates role `app`) before it is healthy
+      db:
+        condition: service_healthy
+      macy:
+        condition: service_healthy
     ports:
       - "${MACY_MCP_PORT:-8765}:8765"
     environment:

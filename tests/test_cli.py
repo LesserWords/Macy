@@ -336,8 +336,11 @@ def test_mcp_check_fails_when_db_down_without_mock(
     assert cli.main(["mcp", "--check", "--mock"]) == 1
     assert "forbidden" in capsys.readouterr().err.lower()
 
+    # H1-04: a placeholder static token is still refused in production.
+    monkeypatch.setenv("MCP_AUTH_TOKEN", "CHANGE_ME_TOKEN")
     assert cli.main(["mcp", "--transport", "streamable-http", "--check"]) == 1
     assert "MCP_AUTH_TOKEN" in capsys.readouterr().err
+    monkeypatch.delenv("MCP_AUTH_TOKEN")
 
     # Transport runtime dispatch paths (mocked blocking loops)
     monkeypatch.setenv("APP_ENV", "development")

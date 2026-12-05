@@ -46,6 +46,6 @@ flowchart LR
 Macy serves the Studio from a CDN or needs separate scaling for API and SPA.
 
 ## Action items
-- [ ] `H1-04` — Add `studio` service and Caddy routes; issuer from the public HTTPS origin; Team stack boot smoke in CI
+- [x] `H1-04` — Add `studio` service and Caddy routes; issuer from the public HTTPS origin; Team stack boot smoke in CI
 - [ ] `M15-03` — Build SPA with base `/studio/`
 - [ ] `M16-03` — Mount SPA at `/`, remove `app` service and Streamlit

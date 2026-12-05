@@ -15,7 +15,7 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
 
 - **Services Boundary:** `engine/mcp/` imports `engine.services` and `engine.contracts` only — never `engine.db` directly (enforced by `lint-imports`).
 - **Fail-Closed Authentication:**
-  - `streamable-http` requires `MCP_AUTH_TOKEN` (validated in constant time via `hmac.compare_digest` on `Authorization: Bearer <token>`; returns HTTP `401` on missing/invalid tokens) and a pinned `MCP_ACTOR_EMAIL` that cannot be overridden via tool arguments. `GET /healthz` stays public for Docker healthchecks.
+  - `streamable-http` accepts per-user tokens (`macy_pat_...`, `macy_oauth_...`) and, optionally, one static `MCP_AUTH_TOKEN` (validated in constant time via `hmac.compare_digest` on `Authorization: Bearer <token>`). A static token needs a pinned `MCP_ACTOR_EMAIL` that tool arguments cannot override. When `MCP_AUTH_TOKEN` is unset, per-user tokens are the only method, also in `staging`/`production` (`H1-04`). Missing or invalid tokens get HTTP `401`. `GET /healthz` stays public for Docker healthchecks.
   - `stdio` resolves caller identity from explicit tool args (`actor_email` / `actor_user_id`), `MACY_USER_EMAIL`, or `MACY_ACTOR_USER_ID`. `MACY_TEST_USER_EMAIL` is forbidden in `staging`/`production`/`prod` (`FakeIdentityForbiddenError`), and `--allow-owner-fallback` is disabled by default and rejected in non-local environments.
 - **No Silent Mock Fallback:** `--mock` / `MACY_MCP_STANDALONE=1` boots an isolated in-memory `acme-demo` store (`owner@example.com`) exclusively for local development and is rejected with `MOCK_FORBIDDEN` in `staging`/`production`/`prod`. Normal DB mode fails closed if PostgreSQL is unreachable.
 - **Human-in-the-Loop Approvals & Staging Guard:**
@@ -73,8 +73,9 @@ Note on local `stdio` output hygiene: `macy mcp` automatically redirects Python 
 | `APP_ENCRYPTION_KEY` | DB / HTTP publishing | Fernet key(s) needed when reading or publishing encrypted `workspace_integrations` (`http_webhook`, LLM/search plugins) |
 | `MACY_USER_EMAIL` / `MACY_ACTOR_USER_ID` | `stdio` | Caller email or UUID bound to MCP operations (`users` row must exist with workspace membership) |
 | `MCP_ENABLED`, `COMPOSE_PROFILES` | Compose staging/prod | Set `MCP_ENABLED=true` and `COMPOSE_PROFILES=mcp` to activate the `mcp` service and deploy smoke checks |
-| `MCP_AUTH_TOKEN` | `streamable-http` | Bearer token (`openssl rand -hex 32`, minimum 32 chars in staging/prod; must not contain `CHANGE_ME`) |
-| `MCP_ACTOR_EMAIL` | `streamable-http` | Pinned Macy user email mapped to authenticated HTTP requests (must exist in `users` with workspace membership) |
+| `MCP_AUTH_TOKEN` | Optional, `streamable-http` | Static Bearer token (`openssl rand -hex 32`, minimum 32 chars in staging/prod; must not contain `CHANGE_ME`). Leave unset to use per-user tokens only |
+| `MCP_ACTOR_EMAIL` | With `MCP_AUTH_TOKEN` | Pinned Macy user email mapped to static-token requests (must exist in `users` with workspace membership) |
+| `MCP_PUBLIC_URL` | Optional, OAuth | Public HTTPS origin and OAuth issuer. Default: `https://$DOMAIN`. With neither set, OAuth stays off and MCP accepts personal access tokens only (`ADR-041`) |
 | `SAFE_HTTP_TEST_ALLOW_HOSTS` | Compose E2E only | Comma-separated hostnames explicitly allowed over bridge networks when `APP_ENV=test` (never active outside tests) |
 
 ---
@@ -321,22 +322,30 @@ Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft
 
 ## 10. Remote OAuth 2.1 Connectors & Per-User PATs (`remote-mcp`, `ADR-038`)
 
-Enable `remote-mcp` in your workspace switchboard so marketers can connect Claude, ChatGPT, Antigravity, or Cursor over HTTPS `streamable-http` without editing shared `.env` tokens. Set `MCP_PUBLIC_URL` to your HTTPS origin (for example `https://mcp.example.com`).
+Enable `remote-mcp` in your workspace switchboard so marketers can connect Claude, ChatGPT, Antigravity, or Cursor over HTTPS `streamable-http` without editing shared `.env` tokens. The Team stack enables `remote-mcp` by default.
+
+> **Reference:** [ADR-040](adr/ADR-040-unified-identity-and-oauth-authorization-server.md) · [ADR-041](adr/ADR-041-studio-serving-topology.md) · [H1-04](plans/H1.md#h1-04)
+
+- **Issuer:** `MCP_PUBLIC_URL`, else `https://$DOMAIN`. A plain `http://` issuer stops startup (loopback hosts are allowed for local tests).
+- **Authorization server:** The `studio` service serves `/oauth/*` and `/.well-known/oauth-authorization-server`.
+- **Resource server:** The `mcp` service serves `/mcp` and `/.well-known/oauth-protected-resource`. Caddy routes each path to its service.
+- **Solo Pocket (`--profile mcp`):** No public HTTPS origin, so OAuth stays off. Use personal access tokens on `http://localhost:8765/mcp`.
 
 ```mermaid
 sequenceDiagram
     participant Client as Marketer AI Client
     participant MCP as Macy HTTP (/mcp)
-    participant Auth as OAuth 2.1 (/authorize, /token)
+    participant Auth as Studio OAuth 2.1 (/oauth/*)
     Client->>MCP: POST /mcp (No token)
     MCP-->>Client: 401 + WWW-Authenticate (RFC 9728 URL)
-    Client->>Auth: GET /.well-known/oauth-protected-resource
-    Client->>Auth: POST /register (HTTPS or loopback URI)
-    Client->>Auth: GET /authorize (PKCE S256)
+    Client->>MCP: GET /.well-known/oauth-protected-resource
+    Client->>Auth: GET /.well-known/oauth-authorization-server
+    Client->>Auth: POST /oauth/register (HTTPS or loopback URI)
+    Client->>Auth: GET /oauth/authorize (PKCE S256)
     Auth-->>Client: Redirect to /oauth/consent
     Client->>Auth: Sign in and select workspace
     Auth-->>Client: Single-use code
-    Client->>Auth: POST /token (code + code_verifier)
+    Client->>Auth: POST /oauth/token (code + code_verifier)
     Auth-->>Client: Scoped macy_oauth_... + refresh token
     Client->>MCP: POST /mcp (Bearer macy_oauth_...)
 ```
@@ -364,5 +373,5 @@ sequenceDiagram
 | Symptom | Cause | Fix |
 |---|---|---|
 | `401 Unauthorized` on `/mcp` | Token revoked, expired, or `remote-mcp` disabled | Enable `remote-mcp` and issue a fresh token or re-authorize via OAuth |
-| `400 invalid_redirect_uri` on `/register` | Callback uses plain `http://` non-loopback or private IP | Use `https://` public URLs or `http://localhost` / `http://127.0.0.1` |
+| `400 invalid_redirect_uri` on `/oauth/register` | Callback uses plain `http://` non-loopback or private IP | Use `https://` public URLs or `http://localhost` / `http://127.0.0.1` |
 | `PERMISSION_DENIED` on tool call | Caller role is `viewer` or workspace differs from token | Grant `editor` / `admin` role or connect to the matching workspace |
