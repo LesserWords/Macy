@@ -1,6 +1,7 @@
 # ADR-036: Modular Marketing Studio Web UI — React SPA + FastAPI (`macy[ui]`) over `engine.services`
 
 **Status:** Proposed · **Date:** 2026-12-03 · **Deciders:** Product owner
+**Amended by:** [ADR-040](ADR-040-unified-identity-and-oauth-authorization-server.md) (sign-in and sessions) · [ADR-041](ADR-041-studio-serving-topology.md) (serving topology until `M16-03`) — both Proposed
 **Related:** features `F01`–`F06`, `F09`, `F10`, `F15`, `F17`, `F19`, `F22`, `ADR-005`, `ADR-014`, `ADR-029`, `ADR-030`, `ADR-037`, `ADR-038` · PRD §6
 
 > **Reference:** [ADR-014](ADR-014-admin-ui-and-services.md) · [ADR-029](ADR-029-capability-plugins-and-switchboard.md) · [ADR-030](ADR-030-pocket-single-container-and-local-auth.md) · [M15 Plan](../plans/M15.md) · [M16 Plan](../plans/M16.md)
