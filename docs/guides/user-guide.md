@@ -204,3 +204,23 @@ Real OpenRouter runs with the balanced stack (`anthropic/claude-haiku-5.5` for `
 - **Agent-Driven drafting (Mode 2B / `macy import-draft`):** When an IDE coding agent writes the article externally, Macy API cost drops to **`~$0.04–$0.10` per post** (scoring/briefing/evaluation only), or **`$0.00`** with `deterministic_only=True` / `--stateless`.
 - **Pre-LLM deterministic gates & keyword caching:** All structural/SEO/brand checks run for `$0.00` before `evaluate`, DataForSEO lookups cache for 30 days, and imported blog sitemaps skip duplicate topics automatically.
 - **Conservative UI estimator:** The **Campaigns** screen estimates `articles_per_week * $6.00 + $10.00` monthly headroom so hard caps still comfortably absorb 2-revision cycles and multi-source research spikes.
+
+---
+
+## 7. Connect Your AI (`remote-mcp`, `ADR-038`)
+
+Open **Connect Your AI** in the sidebar to link Claude, ChatGPT, Antigravity, or Cursor to your workspace.
+
+```mermaid
+flowchart LR
+    Mode{"remote-mcp Enabled?"}
+    Mode -- "No (Solo Pocket)" --> Stdio["Copy macy mcp --transport stdio"]
+    Mode -- "Yes (Team / Profile mcp)" --> WebOrIDE{"Client Type"}
+    WebOrIDE -- "Claude / ChatGPT" --> URL["Copy /mcp URL + Browser Login"]
+    WebOrIDE -- "Antigravity / Cursor" --> PAT["Create macy_pat_... Token"]
+```
+
+1. Open **Connect Your AI** in the left navigation.
+2. Select **Claude / ChatGPT URL** and copy the `/mcp` URL when `remote-mcp` is enabled.
+3. Select **Antigravity / Cursor Token** to create or revoke a personal `macy_pat_...` token.
+4. Copy a prompt from **Starter Prompts** to run your first audit or topic review.

@@ -1,6 +1,6 @@
 # ADR-038: Modular `remote-mcp` Capability — OAuth 2.1 (RFC 9728) & Per-User Tokens
 
-**Status:** Proposed · **Date:** 2026-12-03 · **Deciders:** Product owner
+**Status:** Accepted · **Date:** 2026-12-04 · **Deciders:** Product owner
 **Related:** features `F01`, `F19`, `F21`, `F22`, `ADR-013`, `ADR-027`, `ADR-029`, `ADR-037` · `docs/MCP.md`
 
 > **Reference:** [ADR-027](ADR-027-mcp-server.md) · [ADR-029](ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](ADR-037-team-rbac-and-magic-invites.md) · [MCP Guide](../MCP.md) · [M14 Plan](../plans/M14.md)
@@ -55,6 +55,6 @@ sequenceDiagram
 Macy delegates all web and MCP token issuance to an external enterprise OIDC Authorization Server.
 
 ## Action items
-- [ ] `M14-01` — Add `user_mcp_tokens`, RBAC `TokenVerifier`, `remote-mcp` capability plugin, and `stdio`/`--stateless` non-bloat tests
-- [ ] `M14-02` — Implement OAuth 2.1 + PKCE + RFC 9728 + RFC 7591 endpoints for `streamable-http`
-- [ ] `M14-03` — Add "Connect Your AI" wizard, starter prompts, and optional `--profile mcp` in `compose.pocket.yaml`
+- [x] `M14-01` — Add `user_mcp_tokens`, RBAC `TokenVerifier`, `remote-mcp` capability plugin, and `stdio`/`--stateless` non-bloat tests
+- [x] `M14-02` — Implement OAuth 2.1 + PKCE + RFC 9728 + RFC 7591 endpoints for `streamable-http`
+- [x] `M14-03` — Add "Connect Your AI" wizard, starter prompts, and optional `--profile mcp` in `compose.pocket.yaml`

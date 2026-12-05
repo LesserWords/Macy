@@ -15,7 +15,7 @@ class CoreComplianceCapability:
             always_enabled=True,
             required_ports=(),
             optional_ports=(),
-            ui_screens=("dashboard", "brand_profile", "integrations", "webhooks"),
+            ui_screens=("dashboard", "brand_profile", "integrations", "webhooks", "connect_ai"),
             cli_commands=(
                 "import-draft",
                 "adapt-draft",
