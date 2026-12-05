@@ -139,7 +139,10 @@ def test_import_external_draft_forwards_offline_flag(
         captured.update(params)
         return {"ok": True}
 
-    with patch.object(services, "_execute_import_external_draft", _fake_execute):
+    with (
+        patch.object(services, "_authorize"),
+        patch.object(services, "_execute_import_external_draft", _fake_execute),
+    ):
         services.import_external_draft(
             MagicMock(),
             workspace_id=uuid.uuid4(),

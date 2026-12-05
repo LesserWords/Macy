@@ -101,17 +101,11 @@ def test_services_run_url_audit_and_site_crawl_with_db(
     assert uuid.UUID(str(persisted_crawl["site_audit_id"]))
     assert len(db.list_site_audits(db_conn, workspace_id=ws_id)) == 1
 
-    # Persisted calls with user_id=None skip membership lookup while saving scoped rows
-    assert (
-        services.run_url_audit(db_conn, url="https://example.com/", workspace_id=ws_id)["audit_id"]
-        is not None
-    )
-    assert (
-        services.run_site_crawl(db_conn, start_url="https://example.com/", workspace_id=ws_id)[
-            "site_audit_id"
-        ]
-        is not None
-    )
+    # H1-02: a workspace-scoped audit without an acting member is denied before work
+    with pytest.raises(PermissionError):
+        services.run_url_audit(db_conn, url="https://example.com/", workspace_id=ws_id)
+    with pytest.raises(PermissionError):
+        services.run_site_crawl(db_conn, start_url="https://example.com/", workspace_id=ws_id)
 
 
 def test_mcp_audit_url_and_crawl_site_mock_and_db(

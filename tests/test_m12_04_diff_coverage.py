@@ -203,7 +203,15 @@ def test_report_run_meta_falls_back_on_invalid_snapshot() -> None:
 def test_bulk_reject_topics_guards_and_managed_connection(
     db_conn: psycopg.Connection[Any],
 ) -> None:
-    with pytest.raises(ValueError, match="not found"):
+    # H1-02: non-members are denied before the run lookup, so run existence never leaks
+    with pytest.raises(PermissionError, match="not a member"):
+        services.bulk_reject_topics(
+            db_conn, workspace_id=uuid.uuid4(), run_id=uuid.uuid4(), user_id=uuid.uuid4()
+        )
+    with (
+        patch.object(services, "_authorize"),
+        pytest.raises(ValueError, match="not found"),
+    ):
         services.bulk_reject_topics(
             db_conn, workspace_id=uuid.uuid4(), run_id=uuid.uuid4(), user_id=uuid.uuid4()
         )
@@ -211,6 +219,7 @@ def test_bulk_reject_topics_guards_and_managed_connection(
     run_id = uuid.uuid4()
     opp_id = uuid.uuid4()
     with (
+        patch.object(services, "_authorize"),
         patch.object(db, "get_run", return_value={"campaign_id": uuid.uuid4()}),
         patch.object(services, "_validate_topic_approver"),
         patch.object(db, "list_opportunities", return_value=[{"id": opp_id, "status": "scored"}]),
@@ -228,6 +237,7 @@ def test_bulk_reject_topics_guards_and_managed_connection(
     managed.__enter__.return_value = MagicMock()
     with (
         patch.object(db, "get_connection", return_value=managed),
+        patch.object(services, "_authorize"),
         patch.object(services, "_execute_bulk_reject_topics", return_value={"rejected_count": 0}),
     ):
         via_pool = services.bulk_reject_topics(

@@ -38,6 +38,16 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
 | Resources (`application/json`) | `macy://workspaces/{workspace_id}/brand`, `macy://workspaces/{workspace_id}/weekly-report`, `macy://drafts/{draft_id}/claims` | Tenant-scoped brand rules, latest weekly report, and full draft + claims + quality bundle |
 | Prompt | `macy_editorial_review` | Structured Gate 2 editorial review checklist referencing brand, claims, and weekly resources |
 
+### Tool Access by Role (`H1-02`, `ADR-037`)
+
+Every tool calls one service. The service checks the caller role against one policy table (`engine.services.ACTION_ROLES`) before it does work. A denied call returns `PERMISSION_DENIED`.
+
+| Role | Allowed tools |
+|---|---|
+| `viewer` | Discovery tools, `macy_list_topics_awaiting_approval`, `macy_list_drafts_awaiting_approval`, all resources, and the prompt |
+| `editor` | All `viewer` tools, plus research, scoring, ingest, Gate 1/2 decisions, brief, draft, import, adapt, claim checks, evaluation, publish, and audit tools |
+| `admin` | All `editor` tools. Brand, source, integration, and team changes stay in the Studio UI or CLI |
+
 ---
 
 ## 3. Prerequisites & Startup Check

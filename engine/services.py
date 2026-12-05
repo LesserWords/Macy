@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import functools
 import hashlib
+import inspect
 import os
 import re
 import secrets
 import uuid
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
@@ -110,6 +112,149 @@ def _execute_require_role(
         msg = f"User {user_id} with role '{raw_role}' is forbidden from {action}"
         raise PermissionError(msg)
     return norm_role
+
+
+_READ: tuple[WorkspaceRole, ...] = ("admin", "editor", "viewer")
+_WRITE: tuple[WorkspaceRole, ...] = ("admin", "editor")
+_ADMIN: tuple[WorkspaceRole, ...] = ("admin",)
+
+# H1-02 / ADR-037: single source of truth for workspace authorization. Every public
+# service taking `workspace_id` and an acting user has exactly one entry; the contract
+# test in tests/test_h1_02_rbac_action_policy.py enforces completeness and deny-first.
+ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
+    **dict.fromkeys(
+        (
+            "cost_summary",
+            "create_user_mcp_token",
+            "current_brand",
+            "export_brand_fixture_yaml",
+            "get_active_campaign",
+            "get_draft",
+            "get_draft_review_bundle",
+            "get_enabled_capabilities",
+            "get_latest_brief",
+            "get_latest_draft",
+            "get_run",
+            "get_weekly_report_resource",
+            "get_workspace_for_member",
+            "get_workspace_status",
+            "list_briefs",
+            "list_deliveries",
+            "list_draft_claims",
+            "list_draft_reviews",
+            "list_drafts",
+            "list_integrations",
+            "list_runs",
+            "list_sources",
+            "list_subscriptions",
+            "list_topics_for_approval",
+            "list_user_mcp_tokens",
+            "list_workspace_members",
+            "revoke_user_mcp_token",
+        ),
+        _READ,
+    ),
+    **dict.fromkeys(
+        (
+            "adapt_draft_for_workspace",
+            "bulk_reject_topics",
+            "decide_draft",
+            "decide_topic",
+            "evaluate_and_route_draft",
+            "evaluate_draft",
+            "evaluate_mcp_draft",
+            "execute_run_pipeline",
+            "generate_brief",
+            "generate_mcp_draft",
+            "get_or_create_mcp_brief",
+            "import_external_draft",
+            "ingest_external_research",
+            "produce_and_evaluate_draft",
+            "publish_draft",
+            "retry_publication",
+            "revise_brief",
+            "revise_draft",
+            "run_mcp_research",
+            "run_now",
+            "run_site_crawl",
+            "run_url_audit",
+            "score_mcp_topics",
+            "verify_claims",
+            "write_draft",
+        ),
+        _WRITE,
+    ),
+    **dict.fromkeys(
+        (
+            "apply_integration_preset",
+            "autoseed_from_url",
+            "create_workspace_invite",
+            "delete_subscription",
+            "import_brand_fixture_yaml",
+            "import_sitemap",
+            "list_workspace_invites",
+            "remove_workspace_member",
+            "resend",
+            "revoke_workspace_invite",
+            "save_brand",
+            "save_campaign",
+            "save_integration",
+            "save_source",
+            "save_subscription",
+            "set_enabled_capabilities",
+            "set_source_enabled",
+            "set_workspace_member_role",
+            "test_integration",
+        ),
+        _ADMIN,
+    ),
+}
+
+
+def _authorize(
+    conn: psycopg.Connection[Any],
+    action: str,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> WorkspaceRole:
+    """Authorize the acting member for `action` via ACTION_ROLES before any work (H1-02)."""
+    return _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=ACTION_ROLES[action],
+        action=action,
+    )
+
+
+def _authorized[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Deny-first ACTION_ROLES check keyed by the service name, before any work (H1-02).
+
+    ponytail: opens one extra short connection when the caller passes conn=None;
+    fold the check into the service body if that round-trip ever matters.
+    """
+
+    # Workspace-less audits (CLI, stateless MCP) persist nothing, so they need no role.
+    workspace_optional = inspect.signature(fn).parameters["workspace_id"].default is None
+
+    @functools.wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        if workspace_optional and kwargs.get("workspace_id") is None:
+            return fn(*args, **kwargs)
+        conn = cast("psycopg.Connection[Any] | None", args[0] if args else kwargs.get("conn"))
+        ids: dict[str, Any] = {
+            "workspace_id": kwargs["workspace_id"],
+            "user_id": kwargs.get("user_id") or kwargs.get("actor_user_id"),
+        }
+        if conn is not None:
+            _authorize(conn, fn.__name__, **ids)
+        else:
+            with db.get_connection() as managed_conn:
+                _authorize(managed_conn, fn.__name__, **ids)
+        return fn(*args, **kwargs)
+
+    return wrapper
 
 
 def require_role(
@@ -3368,6 +3513,7 @@ def list_runs(
         return db.list_runs(new_conn, workspace_id=workspace_id, campaign_id=campaign_id)
 
 
+@_authorized
 def execute_run_pipeline(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4177,6 +4323,7 @@ def _execute_decide_topic(  # noqa: PLR0913
     return updated_opp
 
 
+@_authorized
 def decide_topic(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4263,6 +4410,7 @@ def _execute_bulk_reject_topics(  # noqa: PLR0913
     }
 
 
+@_authorized
 def bulk_reject_topics(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4387,6 +4535,7 @@ def _execute_revise_brief(
     return _execute_generate_brief(conn, params_with_findings)
 
 
+@_authorized
 def revise_brief(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4534,6 +4683,7 @@ def _execute_revise_draft(
     return _execute_write_draft(conn, {**params, "findings": findings})
 
 
+@_authorized
 def revise_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4650,6 +4800,7 @@ def _execute_evaluate_draft(
     return evaluate_persisted_draft(conn, spec)
 
 
+@_authorized
 def evaluate_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4741,6 +4892,7 @@ def _execute_evaluate_and_route(
         current_draft_id = uuid.UUID(str(next_draft["id"]))
 
 
+@_authorized
 def evaluate_and_route_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5105,6 +5257,7 @@ def _execute_decide_draft(  # noqa: PLR0913
     return {**updated, "publish_queued": publish_queued, "publication": publication}
 
 
+@_authorized
 def decide_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5383,6 +5536,7 @@ def _execute_publish_draft(
     return _record_successful_publication(conn, meta=meta, published=published)
 
 
+@_authorized
 def publish_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5410,6 +5564,7 @@ def publish_draft(  # noqa: PLR0913
         return _execute_publish_draft(managed_conn, params)
 
 
+@_authorized
 def retry_publication(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6366,6 +6521,7 @@ def _execute_run_mcp_research(
     }
 
 
+@_authorized
 def run_mcp_research(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6472,6 +6628,7 @@ def _execute_score_mcp_topics(  # noqa: PLR0913
     return _execute_report(conn, workspace_id=workspace_id, run_id=target_run_id)
 
 
+@_authorized
 def score_mcp_topics(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6688,6 +6845,7 @@ def _execute_verify_claims(
     }
 
 
+@_authorized
 def verify_claims(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6872,6 +7030,7 @@ def _execute_get_or_create_mcp_brief(
     }
 
 
+@_authorized
 def get_or_create_mcp_brief(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6948,6 +7107,7 @@ def _execute_generate_mcp_draft(
     return {**draft_row, "run_id": run_id, "claims": claims}
 
 
+@_authorized
 def generate_mcp_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -7036,6 +7196,7 @@ def _execute_evaluate_mcp_draft(
     }
 
 
+@_authorized
 def evaluate_mcp_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -7173,6 +7334,7 @@ def _persist_external_doc_and_record(
     return doc_id, uuid.UUID(str(rec_row["id"]))
 
 
+@_authorized
 def ingest_external_research(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -7424,6 +7586,7 @@ def check_draft_stateless(  # noqa: PLR0913
     }
 
 
+@_authorized
 def import_external_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -7475,6 +7638,7 @@ def _persist_url_audit(
     return db.insert_audit_page(conn, workspace_id=workspace_id, page=report)
 
 
+@_authorized
 def run_url_audit(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -7524,6 +7688,7 @@ def _persist_site_crawl(
     return site_audit_id
 
 
+@_authorized
 def run_site_crawl(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -7854,6 +8019,7 @@ def _execute_autoseed_from_url(
     }
 
 
+@_authorized
 def autoseed_from_url(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -8178,6 +8344,7 @@ def _execute_adapt_draft_for_workspace(
     }
 
 
+@_authorized
 def adapt_draft_for_workspace(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
