@@ -12,7 +12,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import auth, db, services
-from engine.mcp.server import create_mcp_server
+from tests.oauth_stack import caddy_stack
 from tests.test_m14_02_mcp_oauth21 import _extract_mcp_result, _pkce_pair
 
 
@@ -26,7 +26,7 @@ def _complete_pkce_flow(
     verifier, challenge = _pkce_pair()
     redirect_uri = "https://claude.ai/api/mcp/auth_callback"
     reg = client.post(
-        "/register",
+        "/oauth/register",
         json={
             "client_name": "Claude E2E",
             "redirect_uris": [redirect_uri],
@@ -38,7 +38,7 @@ def _complete_pkce_flow(
     assert reg.status_code == 201
     client_id = reg.json()["client_id"]
     auth_r = client.get(
-        "/authorize",
+        "/oauth/authorize",
         params={
             "client_id": client_id,
             "redirect_uri": redirect_uri,
@@ -66,7 +66,7 @@ def _complete_pkce_flow(
         "redirect_uri": redirect_uri,
         "code_verifier": verifier,
     }
-    tok = client.post("/token", data=tok_form)
+    tok = client.post("/oauth/token", data=tok_form)
     assert tok.status_code == 200
     return str(tok.json()["access_token"])
 
@@ -100,7 +100,7 @@ def test_remote_mcp_oauth_pkce_to_audit_url_as_editor(
     monkeypatch.setenv("MCP_PUBLIC_URL", "http://127.0.0.1:8765")
     monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
 
-    app = create_mcp_server(transport="streamable-http").create_http_app(host="127.0.0.1")
+    app = caddy_stack()
     with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
         unauth = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
         assert unauth.status_code == 401

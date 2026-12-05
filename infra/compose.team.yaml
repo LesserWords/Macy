@@ -13,7 +13,7 @@ x-team-env: &team-env
   MACY_DATA_DIR: /data
   MACY_CONTEXT_DIR: /data/context
   MACY_DEFAULT_PACK: ${MACY_DEFAULT_PACK:-general}
-  MACY_DEFAULT_CAPABILITIES: ${MACY_DEFAULT_CAPABILITIES:-core-compliance,seo-audit,editorial-pipeline,route-monitors,team-collab}
+  MACY_DEFAULT_CAPABILITIES: ${MACY_DEFAULT_CAPABILITIES:-core-compliance,seo-audit,editorial-pipeline,route-monitors,team-collab,remote-mcp}
   MACY_USER_AGENT: ${MACY_USER_AGENT:-MacyContentEngine/1.0}
   MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-owner}:${POSTGRES_PASSWORD:-macy_team_secret}@db:5432/${POSTGRES_DB:-macy}?sslmode=disable
   DATABASE_URL: postgres://app:${APP_DB_PASSWORD:-app_secret}@db:5432/${POSTGRES_DB:-macy}?sslmode=disable
@@ -62,7 +62,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-https://accounts.google.com/.well-known/openid-configuration}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-    command: ["sh", "-c", "python -m engine.auth --output /tmp/macy/secrets.toml && exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false"]
+    command: ["sh", "-c", "python -m engine.auth --output /tmp/macy/secrets.toml && python -m engine.migrations && exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"]
       interval: 10s
@@ -77,7 +77,7 @@ services:
         condition: service_healthy
     environment:
       <<: *team-env
-    command: ["python", "-m", "engine"]
+    command: ["python", "-m", "engine", "--worker"]
     healthcheck:
       test: ["CMD", "python", "-c", "import engine"]
       interval: 30s
@@ -92,6 +92,8 @@ services:
         condition: service_healthy
     environment:
       <<: *team-env
+      DOMAIN: ${DOMAIN:-localhost}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
       MCP_ACTOR_EMAIL: ${MCP_ACTOR_EMAIL:-}
     command: ["python", "-m", "engine.cli", "mcp", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8765"]
@@ -101,6 +103,23 @@ services:
       timeout: 5s
       retries: 6
       start_period: 15s
+
+  studio:
+    <<: *team-service
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      <<: *team-env
+      DOMAIN: ${DOMAIN:-localhost}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
+    command: ["uvicorn", "engine.api.app:create_api_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
   caddy:
     image: caddy:2.9-alpine

@@ -140,10 +140,8 @@ jobs:
 
   stack-smoke:
     # H2-02 (#43): boot the deployed shapes and probe ADR-041 routes.
-    # Red until H1-04 fixes routing and the OAuth issuer; H1-04 removes continue-on-error
-    # and H2-07 makes this a required check.
+    # Green since H1-04 (#38); H2-07 makes this a required check.
     runs-on: ubuntu-latest
-    continue-on-error: true
     env:
       DOMAIN: localhost
       COMPOSE_PROJECT_NAME: macy-smoke
@@ -161,7 +159,7 @@ jobs:
         if: always()
         run: |
           docker compose -f infra/compose.team.yaml ps
-          docker compose -f infra/compose.team.yaml logs --tail 80 mcp app caddy
+          docker compose -f infra/compose.team.yaml logs --tail 80 mcp studio worker app caddy
           docker compose -f infra/compose.team.yaml down -v
       - name: Boot Pocket stack with --profile mcp
         id: pocket_up
@@ -175,7 +173,7 @@ jobs:
         if: always()
         run: |
           docker compose -f infra/compose.pocket.yaml --profile mcp ps
-          docker compose -f infra/compose.pocket.yaml --profile mcp logs --tail 80 mcp
+          docker compose -f infra/compose.pocket.yaml --profile mcp logs --tail 80 macy mcp
           docker compose -f infra/compose.pocket.yaml --profile mcp down -v
       - name: Fail when any boot or probe step failed
         if: always()

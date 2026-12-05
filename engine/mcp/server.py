@@ -336,27 +336,18 @@ def _extract_header(headers: Iterable[tuple[bytes, bytes]], name: bytes) -> str 
     return None
 
 
-_OAUTH_PUBLIC_PATHS = frozenset(
-    {
-        "/register",
-        "/authorize",
-        "/token",
-        "/revoke",
-        "/oauth/consent",
-    }
-)
-
-
 def _is_public_http_route(path: str, method: str) -> bool:
     if path == "/healthz" and method in ("GET", "HEAD"):
         return True
-    if path.startswith("/.well-known/oauth-") and method in ("GET", "HEAD", "OPTIONS"):
-        return True
-    return path in _OAUTH_PUBLIC_PATHS
+    return path.startswith("/.well-known/oauth-protected-resource") and method in (
+        "GET",
+        "HEAD",
+        "OPTIONS",
+    )
 
 
 class BearerAuthASGIMiddleware:
-    """Fail-closed Bearer verifier guarding HTTP MCP routes; /healthz & OAuth stay public."""
+    """Fail-closed Bearer verifier guarding HTTP MCP routes; /healthz & RFC 9728 stay public."""
 
     def __init__(
         self,
@@ -447,14 +438,15 @@ class MacyMCPBundle:
     stateless: bool = False
 
     def create_http_app(self, *, host: str = "127.0.0.1") -> ASGIApp:
-        """Build the Starlette Streamable HTTP ASGI app with OAuth 2.1 + Bearer auth."""
-        from engine.mcp.oauth import build_oauth_routes
+        """Build the Streamable HTTP ASGI app: OAuth resource server + Bearer auth (ADR-040)."""
+        from engine.mcp.oauth import build_protected_resource_routes, resolve_issuer
 
-        source_env = os.environ if self.env is None else self.env
-        public_url = (source_env.get("MCP_PUBLIC_URL") or f"http://{host}:8765").strip()
-        oauth_routes, resource_metadata_url = build_oauth_routes(public_url)
+        issuer = resolve_issuer(os.environ if self.env is None else self.env)
         starlette_app = self.mcp.streamable_http_app(host=host)
-        starlette_app.router.routes[:0] = oauth_routes
+        resource_metadata_url = None
+        if issuer:
+            prm_routes, resource_metadata_url = build_protected_resource_routes(issuer)
+            starlette_app.router.routes[:0] = prm_routes
         return BearerAuthASGIMiddleware(
             starlette_app,
             expected_token=self.auth_config.auth_token,

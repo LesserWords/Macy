@@ -126,7 +126,9 @@ def test_caddy_routes_follow_adr_041() -> None:
     caddyfile = (INFRA / "Caddyfile").read_text(encoding="utf-8")
     routes = {
         path: upstream
-        for paths, upstream in re.findall(r"handle ([^{]+)\{\s*reverse_proxy (\S+)", caddyfile)
+        for paths, upstream in re.findall(
+            r"@\w+ path ([^\n]+)\n\s*handle @\w+ \{\s*reverse_proxy (\S+)", caddyfile
+        )
         for path in paths.split()
     }
     for path in ("/api/*", "/oauth/*", "/studio/*", "/.well-known/oauth-authorization-server*"):
@@ -161,3 +163,11 @@ def test_pocket_mcp_waits_for_migrated_database() -> None:
     macy_cmd = _command(services["macy"])
     assert macy_cmd.index("python -m engine.migrations") < macy_cmd.index("streamlit run")
     assert services["mcp"]["depends_on"]["macy"]["condition"] == "service_healthy"
+
+
+def test_image_ships_migrations_and_studio_dependencies() -> None:
+    """Slice 5: Boot migrations need db/migrations in the image; studio needs the ui extra."""
+    dockerfile = (INFRA / "Dockerfile").read_text(encoding="utf-8")
+    runtime = dockerfile.split("AS runtime", maxsplit=1)[1]
+    assert "COPY --chown=appuser:appuser db/migrations ./db/migrations" in runtime
+    assert dockerfile.count("--extra ui") == 2

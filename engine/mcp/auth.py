@@ -358,9 +358,10 @@ def validate_http_startup_config(env: Mapping[str, str] | None = None) -> MCPAut
     token = source.get("MCP_AUTH_TOKEN", "").strip()
     actor_email = source.get("MCP_ACTOR_EMAIL", "").strip().lower()
 
-    if is_non_local_environment(source):
+    # Unset token: per-user tokens (PAT, OAuth) are the only method (ADR-040, H1-04).
+    if token and is_non_local_environment(source):
         if _is_placeholder_secret(token):
-            msg = "MCP_AUTH_TOKEN must be configured (non-placeholder) in staging or production"
+            msg = "MCP_AUTH_TOKEN must be unset or non-placeholder in staging or production"
             raise MCPError(MCPErrorCode.AUTH_REQUIRED, msg)
         if _is_placeholder_secret(actor_email) or "@" not in actor_email:
             msg = "MCP_ACTOR_EMAIL must be configured in staging or production"

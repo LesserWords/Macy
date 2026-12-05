@@ -120,3 +120,7 @@ def run_startup_migrations(
         return []
     with psycopg.connect(db_url, autocommit=True) as conn:
         return apply_pending_migrations(conn, migrations_dir=migrations_dir)
+
+
+if __name__ == "__main__":  # pragma: no cover - container boot step (H1-04)
+    print("Applied migrations:", run_startup_migrations() or "none")

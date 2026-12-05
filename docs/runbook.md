@@ -192,7 +192,7 @@ On the host: `dc ps --format '{{.Name}} {{.Ports}}'` must show published ports f
 
 ## Deployed-Shape Smoke Test (`H2-02`)
 
-CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, then probes each public route. Each probe checks that the service named in `ADR-041` answers. The job is red until `H1-04`; `H2-07` makes it a required check.
+CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, then probes each public route. Each probe checks that the service named in `ADR-041` answers. The job is green since `H1-04`; `H2-07` makes it a required check.
 
 ```mermaid
 flowchart LR
@@ -209,6 +209,24 @@ Run it locally on free ports with an isolated project name:
 3. Run `uv run python scripts/stack_smoke.py team --url https://localhost:18443 --insecure`.
 4. Run `docker compose -p macy-smoke -f infra/compose.team.yaml down -v` to remove the throwaway stack.
 5. For Pocket, set `MACY_PORT=18501` and `MACY_MCP_PORT=18765`, boot `infra/compose.pocket.yaml --profile mcp`, then run `stack_smoke.py pocket --url http://localhost:18765`.
+
+## Team Stack Boot Order (`H1-04`)
+
+> **Reference:** [ADR-041](adr/ADR-041-studio-serving-topology.md) · [H1-04](plans/H1.md#h1-04) · `infra/compose.team.yaml`
+
+```mermaid
+flowchart LR
+    DB["db"] --> App["app: migrations, then Streamlit"]
+    App -->|"healthy"| Worker["worker (--worker loop)"]
+    App -->|"healthy"| MCP["mcp (resource server)"]
+    App -->|"healthy"| Studio["studio (uvicorn, OAuth server)"]
+    App --> Caddy["caddy"]
+```
+
+1. `app` applies pending migrations (`python -m engine.migrations`, `AUTO_MIGRATE=true`) before Streamlit starts. The migrations create the `app` database role, so other services start only after `app` is healthy.
+2. `worker` runs `python -m engine --worker`. Without `--worker`, the process exits and no queued run is processed.
+3. `studio` serves `/api/*`, `/oauth/*`, `/studio/*`, and the authorization-server metadata. `mcp` serves `/mcp*` and the protected-resource metadata.
+4. Solo Pocket follows the same rule: `macy` migrates at boot, and `--profile mcp` waits until `macy` is healthy.
 
 ## MCP Server (`M5-06`, opt-in)
 
@@ -261,7 +279,7 @@ Both `macy-staging` and `macy-prod` share `compose.yaml` + `compose.prod.yaml` a
 
 ## Scheduled weekly runs and nightly purge (cron wiring)
 
-The `worker` container (`python -m engine`) polls PostgreSQL every `15 s` for queued manual runs (**Run now**), compiles reports, and delivers outbound webhooks, **but the container image does not bundle or start `supercronic`**. Generate schedule definitions with `macy crontab` and run them via host cron or an external Supercronic container:
+The `worker` container (`python -m engine --worker`) polls PostgreSQL every `15 s` for queued manual runs (**Run now**), compiles reports, and delivers outbound webhooks, **but the container image does not bundle or start `supercronic`**. Generate schedule definitions with `macy crontab` and run them via host cron or an external Supercronic container:
 
 ```sh
 # 1. Inspect generated cron entries (workspace-timezone campaign schedules + 02:00 UTC purge):
@@ -365,7 +383,7 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
 ## Known limitations (tracked)
 
-- **Scheduled cron daemon not bundled in `worker`:** `worker` (`python -m engine`) processes queued UI `Run now` runs and webhook deliveries; automatic `schedule_cron` and nightly `purge` require host cron or external Supercronic until a dedicated scheduler service is added.
+- **Scheduled cron daemon not bundled in `worker`:** `worker` (`python -m engine --worker`) processes queued UI `Run now` runs and webhook deliveries; automatic `schedule_cron` and nightly `purge` require host cron or external Supercronic until a dedicated scheduler service is added.
 - **Migration-default `readonly` password:** The `readonly` database role keeps its migration password until external BI reporting is enabled (port `5432` stays closed outside the Compose network).
 - **Live VPS & pilot pending:** Live VPS rollout (`v0.1.0` + `PROD_DEPLOY_ENABLED=true`) and the 4-week editorial pilot (`M5-02`) remain to be executed with real host, OAuth, and vendor credentials.
 

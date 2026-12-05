@@ -15,7 +15,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import auth, db, services
-from engine.mcp.server import create_mcp_server
+from tests.oauth_stack import caddy_stack
 
 
 def _pkce_pair() -> tuple[str, str]:
@@ -69,8 +69,7 @@ def test_rfc9728_challenge_and_oauth_discovery(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("MCP_PUBLIC_URL", "http://127.0.0.1:8765")
     monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
 
-    bundle = create_mcp_server(mock=True, transport="streamable-http")
-    app = bundle.create_http_app(host="127.0.0.1")
+    app = caddy_stack(mock=True)
 
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         unauth = client.post(
@@ -94,7 +93,7 @@ def test_rfc9728_challenge_and_oauth_discovery(monkeypatch: pytest.MonkeyPatch) 
         assert asm.status_code == 200
         asm_json = asm.json()
         assert asm_json["code_challenge_methods_supported"] == ["S256"]
-        assert asm_json["registration_endpoint"].endswith("/register")
+        assert asm_json["registration_endpoint"].endswith("/oauth/register")
 
 
 @pytest.mark.parametrize(
@@ -119,12 +118,11 @@ def test_rfc7591_dynamic_client_registration_redirect_uri_policy(
     """DCR accepts HTTPS public & loopback callbacks, rejecting HTTP/LAN/javascript URIs."""
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("MCP_PUBLIC_URL", "http://127.0.0.1:8765")
-    bundle = create_mcp_server(transport="streamable-http")
-    app = bundle.create_http_app(host="127.0.0.1")
+    app = caddy_stack()
 
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         resp = client.post(
-            "/register",
+            "/oauth/register",
             json={
                 "client_name": "Test Client",
                 "redirect_uris": [redirect_uri],
@@ -148,15 +146,14 @@ def test_pkce_s256_enforcement_and_replay_defense(
     bed = _seed_oauth_workspace(db_conn, "pkce")
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("MCP_PUBLIC_URL", "http://127.0.0.1:8765")
-    bundle = create_mcp_server(transport="streamable-http")
-    app = bundle.create_http_app(host="127.0.0.1")
+    app = caddy_stack()
 
     verifier, challenge = _pkce_pair()
     redirect_uri = "http://127.0.0.1:49152/callback"
 
     with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
         reg = client.post(
-            "/register",
+            "/oauth/register",
             json={
                 "client_name": "PKCE Client",
                 "redirect_uris": [redirect_uri],
@@ -170,7 +167,7 @@ def test_pkce_s256_enforcement_and_replay_defense(
 
         # Reject plain PKCE method
         plain_resp = client.get(
-            "/authorize",
+            "/oauth/authorize",
             params={
                 "client_id": client_id,
                 "redirect_uri": redirect_uri,
@@ -186,7 +183,7 @@ def test_pkce_s256_enforcement_and_replay_defense(
 
         # Valid S256 authorize -> consent -> code
         auth_resp = client.get(
-            "/authorize",
+            "/oauth/authorize",
             params={
                 "client_id": client_id,
                 "redirect_uri": redirect_uri,
@@ -214,7 +211,7 @@ def test_pkce_s256_enforcement_and_replay_defense(
 
         # Mismatched verifier rejected
         bad_tok = client.post(
-            "/token",
+            "/oauth/token",
             data={
                 "grant_type": "authorization_code",
                 "client_id": client_id,
@@ -227,7 +224,7 @@ def test_pkce_s256_enforcement_and_replay_defense(
 
         # Valid exchange succeeds once
         good_tok = client.post(
-            "/token",
+            "/oauth/token",
             data={
                 "grant_type": "authorization_code",
                 "client_id": client_id,
@@ -241,7 +238,7 @@ def test_pkce_s256_enforcement_and_replay_defense(
 
         # Replaying same code is rejected
         replay = client.post(
-            "/token",
+            "/oauth/token",
             data={
                 "grant_type": "authorization_code",
                 "client_id": client_id,
@@ -268,14 +265,13 @@ def test_oauth21_end_to_end_tool_call_refresh_and_revoke(
     monkeypatch.setenv("MCP_PUBLIC_URL", "http://127.0.0.1:8765")
     monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
 
-    bundle = create_mcp_server(transport="streamable-http")
-    app = bundle.create_http_app(host="127.0.0.1")
+    app = caddy_stack()
     verifier, challenge = _pkce_pair()
     redirect_uri = "https://claude.ai/api/mcp/auth_callback"
 
     with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
         reg = client.post(
-            "/register",
+            "/oauth/register",
             json={
                 "client_name": "Claude Custom Connector",
                 "redirect_uris": [redirect_uri],
@@ -288,7 +284,7 @@ def test_oauth21_end_to_end_tool_call_refresh_and_revoke(
         client_id = reg.json()["client_id"]
 
         auth_resp = client.get(
-            "/authorize",
+            "/oauth/authorize",
             params={
                 "client_id": client_id,
                 "redirect_uri": redirect_uri,
@@ -311,7 +307,7 @@ def test_oauth21_end_to_end_tool_call_refresh_and_revoke(
         code = parse_qs(urlparse(consent_resp.headers["location"]).query)["code"][0]
 
         tok = client.post(
-            "/token",
+            "/oauth/token",
             data={
                 "grant_type": "authorization_code",
                 "client_id": client_id,
@@ -388,7 +384,7 @@ def test_oauth21_end_to_end_tool_call_refresh_and_revoke(
 
         # Refresh rotation invalidates old refresh token
         refreshed = client.post(
-            "/token",
+            "/oauth/token",
             data={
                 "grant_type": "refresh_token",
                 "client_id": client_id,
@@ -400,7 +396,7 @@ def test_oauth21_end_to_end_tool_call_refresh_and_revoke(
         assert new_access != access_tok
 
         old_refresh_reuse = client.post(
-            "/token",
+            "/oauth/token",
             data={
                 "grant_type": "refresh_token",
                 "client_id": client_id,
@@ -411,7 +407,7 @@ def test_oauth21_end_to_end_tool_call_refresh_and_revoke(
 
         # Revoke -> 401 on /mcp
         rev = client.post(
-            "/revoke",
+            "/oauth/revoke",
             data={
                 "token": new_access,
                 "client_id": client_id,
@@ -440,8 +436,7 @@ def test_oauth_service_conn_paths_and_consent_errors(
     bed = _seed_oauth_workspace(db_conn, "svc")
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("MCP_PUBLIC_URL", "http://127.0.0.1:8765")
-    bundle = create_mcp_server(transport="streamable-http")
-    app = bundle.create_http_app(host="127.0.0.1")
+    app = caddy_stack()
 
     with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
         consent_page = client.get("/oauth/consent", params={"request_id": "req_demo"})
