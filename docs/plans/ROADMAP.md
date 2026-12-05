@@ -64,6 +64,7 @@ flowchart LR
 | Connection pool for `engine.db.get_connection` | Small teams stay under limits | Team stack exceeds ~20 concurrent MCP clients |
 | Down-migration for `memberships_role_check` fails when `editor`/`viewer` rows exist | Down-migrations run only in dev | Next role-schema change |
 | Rate limit on open RFC 7591 client registration | Low abuse risk on self-hosted installs | First public multi-tenant deployment |
+| Test database URLs come from one setting | Some tests and E2E helpers default to `localhost:5432` and can write to a developer database | Before `H1-07` CI sync, or the next new DB test |
 | Five open Dependabot PRs on `main` (#20–#24) | `sentry-sdk` 3.x and `openai` 3.60 need review | Before release `v0.5.0` |
 
 ---

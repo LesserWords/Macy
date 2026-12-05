@@ -37,6 +37,7 @@ flowchart LR
    - Default `team-collab` to **disabled** in Solo Pocket presets (`POCKET_MODE=true`) so solo users never see Team Invite tabs or role badges unless they enable `team-collab` in Capabilities.
    - Default `team-collab` to **enabled** in `compose.team.yaml`.
 4. **Magic Invite Links (`workspace_invites`):** Store SHA-256-hashed, single-use, 7-day tokens redeemable via Google OIDC or local PBKDF2 password.
+5. **Central action policy (`H1-02`, 2026-12-05):** One table, `engine.services.ACTION_ROLES`, maps each public workspace service to its allowed roles (`read` = all roles, `write` = `admin` + `editor`, `admin` = `admin`). Write and spend services check this table before any work. A contract test fails when a new public workspace service has no entry, or when a role outside its entry is not denied.
 
 ## Consequences
 - Easier: Marketing teams self-manage members and approvals in the browser; solo Pocket users keep a clean single-user experience.
@@ -49,3 +50,4 @@ Enterprise customers require SAML/OIDC group sync (SCIM) or custom per-campaign 
 - [x] `M13-01` — Add RBAC roles (`admin`/`editor`/`viewer`), delegable Gate 1/2 approvals, and `team-collab` capability plugin (off by default in Solo Pocket)
 - [x] `M13-02` — Add `workspace_invites` migration, Magic Invite Link services, CLI `macy invite`, and capability-gated Team UI
 - [x] `H1-01` — Require existing accounts to authenticate before invite redemption; never change their credentials or lower their role ([H1 Plan](../plans/H1.md#h1-01))
+- [x] `H1-02` — Route every workspace service through one action → roles policy table, with a deny-by-default contract test ([H1 Plan](../plans/H1.md#h1-02))

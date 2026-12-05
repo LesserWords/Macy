@@ -75,6 +75,7 @@ def test_execute_get_or_create_mcp_brief_regenerates_when_format_or_funnel_diffe
     with (
         patch.object(services, "_ensure_mcp_offline_allowed"),
         patch.object(services, "require_member"),
+        patch.object(services, "_authorize"),
         patch.object(
             db,
             "get_opportunity_context",

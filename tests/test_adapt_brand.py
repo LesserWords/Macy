@@ -271,6 +271,7 @@ def test_adapt_draft_for_workspace_unit_rebinds_claims_and_isolates_tenant(
     )
 
     monkeypatch.setattr(services, "require_member", lambda conn, workspace_id, user_id: "owner")
+    monkeypatch.setattr(services, "_authorize", lambda *_args, **_kwargs: "admin")
     monkeypatch.setattr(db, "record_usage", lambda *args, **kwargs: uuid.uuid4())
     monkeypatch.setattr(db, "record_llm_payload", lambda *args, **kwargs: None)
     monkeypatch.setattr(
@@ -357,6 +358,7 @@ def test_adapt_draft_for_workspace_missing_brand_and_managed_conn(
 
     monkeypatch.setattr(db, "get_connection", lambda: _FakeConnCtx())
     monkeypatch.setattr(services, "require_member", lambda conn, workspace_id, user_id: "owner")
+    monkeypatch.setattr(services, "_authorize", lambda *_args, **_kwargs: "admin")
     monkeypatch.setattr(db, "get_workspace", lambda conn, workspace_id: {"config": {}})
     monkeypatch.setattr(db, "get_current_brand_profile", lambda conn, workspace_id: None)
 
