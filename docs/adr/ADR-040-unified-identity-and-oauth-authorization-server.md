@@ -1,6 +1,6 @@
 # ADR-040: Unified Identity — One Sign-In Service and OAuth Authorization Server in the Studio API
 
-**Status:** Proposed · **Date:** 2026-12-05 · **Deciders:** Product owner
+**Status:** Accepted (2026-12-05) · **Date:** 2026-12-05 · **Deciders:** Product owner
 **Related:** features `F01`, `F19`, `F21`, `F22`, `ADR-013`, `ADR-030`, `ADR-036`, `ADR-037`, `ADR-038`, `ADR-041` · Issue #38
 
 > **Reference:** [ADR-036](ADR-036-marketing-studio-react-fastapi.md) · [ADR-038](ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-041](ADR-041-studio-serving-topology.md) · [H1 Plan](../plans/H1.md#h1-03)
@@ -28,7 +28,7 @@ Results:
 | C. Delegate to an external IdP (Auth0, Keycloak) | High | Rejected in `ADR-038` (breaks self-contained deploys) |
 
 ## Decision
-Select **Option A** (pending product-owner approval).
+Select **Option A**.
 
 ```mermaid
 flowchart LR

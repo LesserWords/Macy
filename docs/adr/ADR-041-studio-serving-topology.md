@@ -1,6 +1,6 @@
 # ADR-041: Studio Serving Topology Until Streamlit Removal (`M16-03`)
 
-**Status:** Proposed · **Date:** 2026-12-05 · **Deciders:** Product owner
+**Status:** Accepted (2026-12-05) · **Date:** 2026-12-05 · **Deciders:** Product owner
 **Related:** features `F19`, `F20`, `F21`, `F22`, `ADR-012`, `ADR-030`, `ADR-036`, `ADR-038`, `ADR-039`, `ADR-040` · Issue #38
 
 > **Reference:** [ADR-036](ADR-036-marketing-studio-react-fastapi.md) · [ADR-039](ADR-039-turnkey-team-deployment.md) · [ADR-040](ADR-040-unified-identity-and-oauth-authorization-server.md) · [H1 Plan](../plans/H1.md#h1-03)
@@ -22,7 +22,7 @@ Streamlit stays until `M16-03`, so both UIs must run side by side for `M15-03` �
 | C. Studio on a separate subdomain (`studio.<domain>`) | Medium | Extra DNS and certificate per install; cookies and OAuth issuer split across hosts |
 
 ## Decision
-Select **Option A** (pending product-owner approval).
+Select **Option A**.
 
 ```mermaid
 flowchart LR

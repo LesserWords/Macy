@@ -1,7 +1,7 @@
 # ADR-038: Modular `remote-mcp` Capability — OAuth 2.1 (RFC 9728) & Per-User Tokens
 
 **Status:** Accepted · **Date:** 2026-12-04 · **Deciders:** Product owner
-**Amended by:** [ADR-040](ADR-040-unified-identity-and-oauth-authorization-server.md) (authorization server moves to the Studio API) · [ADR-041](ADR-041-studio-serving-topology.md) (Caddy routes; Pocket `--profile mcp` uses personal access tokens only) — both Proposed
+**Amended by:** [ADR-040](ADR-040-unified-identity-and-oauth-authorization-server.md) (authorization server moves to the Studio API) · [ADR-041](ADR-041-studio-serving-topology.md) (Caddy routes; Pocket `--profile mcp` uses personal access tokens only)
 **Related:** features `F01`, `F19`, `F21`, `F22`, `ADR-013`, `ADR-027`, `ADR-029`, `ADR-037` · `docs/MCP.md`
 
 > **Reference:** [ADR-027](ADR-027-mcp-server.md) · [ADR-029](ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](ADR-037-team-rbac-and-magic-invites.md) · [MCP Guide](../MCP.md) · [M14 Plan](../plans/M14.md)
