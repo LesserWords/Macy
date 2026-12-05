@@ -42,7 +42,9 @@ editorial = [
 ]
 ui = [
     "babel>=2.18.0",
+    "fastapi>=0.115",
     "streamlit[auth]>=1.66.1",
+    "uvicorn[standard]>=0.32",
 ]
 agent = ["strands-agents>=0.1.0"]
 audit-browser = ["playwright>=1.49.0", "axe-playwright-python>=0.1.5"]
@@ -206,6 +208,17 @@ name = "MCP imports services and contracts only"
 type = "forbidden"
 source_modules = [
     "engine.mcp",
+]
+forbidden_modules = [
+    "engine.db",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "API imports services and contracts only"
+type = "forbidden"
+source_modules = [
+    "engine.api",
 ]
 forbidden_modules = [
     "engine.db",

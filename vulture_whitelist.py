@@ -4,6 +4,8 @@
 from typing import Any
 
 from engine import config, contracts, db, services
+from engine.api import app as api_app
+from engine.api import routes_audit, routes_auth, routes_editorial, routes_mcp
 from engine.mcp import oauth as mcp_oauth
 
 _: Any = None
@@ -177,6 +179,22 @@ _.RemoteMcpCapability = cap_builtins.RemoteMcpCapability
 _.get_client = mcp_oauth.MacyOAuthProvider.get_client
 _.authorize = mcp_oauth.MacyOAuthProvider.authorize
 _.revoke_token = mcp_oauth.MacyOAuthProvider.revoke_token
+
+# M15-01 FastAPI route handlers
+_.create_api_app = api_app.create_api_app
+_.login = routes_auth.login
+_.logout = routes_auth.logout
+_.me = routes_auth.me
+_.get_capabilities = routes_editorial.get_capabilities
+_.get_home = routes_editorial.get_home
+_.list_ideas = routes_editorial.list_ideas
+_.decide_idea = routes_editorial.decide_idea
+_.list_drafts = routes_editorial.list_drafts
+_.decide_draft = routes_editorial.decide_draft
+_.run_url_audit = routes_audit.run_url_audit
+_.list_tokens = routes_mcp.list_tokens
+_.create_token = routes_mcp.create_token
+_.revoke_token = routes_mcp.revoke_token
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit
