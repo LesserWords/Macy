@@ -143,6 +143,21 @@ A stub is acceptable only when one of these is true:
 
 Add `"tests/<file>.py::<test>": "<reason>"` to `ALLOWLIST`. The guard also fails on a stale entry or a reason shorter than four words. Do not stub an auth check in a test that asserts access control; use a real member and role instead.
 
+### Abuse-Case Harness (`H2-04`)
+
+> **Reference:** `tests/contracts/harness.py` · `tests/contracts/test_abuse_cases.py` · [H2 plan](../plans/H2.md#h2-04) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md)
+
+The harness checks two abuse cases for every service:
+
+1. **Tenant isolation:** a member of workspace A calls each workspace action with workspace B's ID. The service must raise `PermissionError` before any work.
+2. **Identity proof:** an AST scan finds each public service that writes a password hash, token, invite, or OAuth grant. Each one needs a proof kind in `CREDENTIAL_WRITERS`.
+
+To add a service:
+
+- **Workspace action** (`workspace_id` and `user_id` or `actor_user_id`): add it to `ACTION_ROLES` (`H1-02`). The sweep finds it. If a required parameter needs a real value, add a dummy to `_DUMMIES`.
+- **Credential writer:** add `"<service>": "<kind>"` to `CREDENTIAL_WRITERS`. Use `actor` (in `ACTION_ROLES`), `secret` (wrong token or password fails), `oauth-provider` (called only by `engine/mcp/oauth.py`), `operator` (no caller in `engine/api/`, `engine/mcp/`, or `app.py`), or `first-boot` (refuses once a workspace exists). A `secret` or `first-boot` writer also needs a probe in `test_abuse_cases.py`.
+- Do not classify a writer to make the test pass. If no kind fits, the service needs an identity check first.
+
 ### Red-Commit Evidence & Security Review (`H2-06`, `ADR-043`)
 
 > **Reference:** [ADR-043](../adr/ADR-043-red-commit-evidence.md) · [PR template](../../.github/pull_request_template.md) · [Milestone exit review](../plans/README.md#milestone-exit-review)
