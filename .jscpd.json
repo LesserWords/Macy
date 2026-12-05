@@ -6,6 +6,8 @@
   "format": ["python", "yaml", "markdown"],
   "ignore": [
     "**/.venv/**",
+    "**/node_modules/**",
+    "**/dist/**",
     "**/__pycache__/**",
     "**/.mypy_cache/**",
     "**/.pytest_cache/**",

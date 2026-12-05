@@ -1,0 +1,160 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { AppShell, type StudioTab } from "./components/AppShell";
+import { apiFetch } from "./lib/api";
+import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
+import { Home } from "./pages/Home";
+
+interface AuthMeResponse {
+  user: { user_id: string; email: string };
+  workspaces: Array<{ workspace_id: string; slug: string; name: string; role?: string }>;
+}
+
+interface HomeResponse {
+  workspace: { workspace_id: string; slug: string; name: string };
+  status: {
+    gate1_awaiting_count?: number;
+    gate2_awaiting_count?: number;
+    monthly_spent_usd?: number;
+    monthly_cap_usd?: number;
+  };
+  enabled_capabilities: string[];
+}
+
+export function App() {
+  const { t, i18n } = useTranslation();
+  const [me, setMe] = useState<AuthMeResponse | null>(null);
+  const [home, setHome] = useState<HomeResponse | null>(null);
+  const [ideas, setIdeas] = useState<ContentIdeaItem[]>([]);
+  const [tab, setTab] = useState<StudioTab>("home");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const loadWorkspace = async (workspaceId: string) => {
+    const homeData = await apiFetch<HomeResponse>(`/api/v1/home?workspace_id=${workspaceId}`);
+    setHome(homeData);
+    const ideaData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
+      `/api/v1/ideas?workspace_id=${workspaceId}`,
+    );
+    setIdeas(
+      ideaData.items.map((item) => ({
+        id: String(item.id ?? ""),
+        title: String(item.angle ?? item.primary_keyword ?? "Content Idea"),
+        primaryKeyword: String(item.primary_keyword ?? ""),
+        score: Number(item.total ?? 0),
+        funnelStage: String(item.funnel_stage ?? "tofu"),
+        angle: String(item.angle ?? ""),
+      })),
+    );
+  };
+
+  useEffect(() => {
+    apiFetch<AuthMeResponse>("/api/v1/auth/me")
+      .then((data) => {
+        setMe(data);
+        if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
+      })
+      .catch(() => setMe(null));
+  }, []);
+
+  if (!me) {
+    return (
+      <div className="mx-auto mt-20 max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <h1 className="text-lg font-semibold text-slate-900">{t("auth.signInTitle")}</h1>
+        {error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+        <form
+          className="mt-4 space-y-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              const res = await apiFetch<AuthMeResponse>("/api/v1/auth/login", {
+                method: "POST",
+                body: JSON.stringify({ email, password }),
+              });
+              setMe(res);
+              if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Login failed");
+            }
+          }}
+        >
+          <input
+            type="email"
+            placeholder={t("auth.email")}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            required
+          />
+          <input
+            type="password"
+            placeholder={t("auth.password")}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            required
+          />
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-slate-900 py-2 text-sm font-medium text-white"
+          >
+            {t("auth.signIn")}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const ws = me.workspaces[0];
+  const role = (ws?.role === "editor" || ws?.role === "viewer" ? ws.role : "admin") as
+    | "admin"
+    | "editor"
+    | "viewer";
+
+  return (
+    <AppShell
+      workspaceName={ws?.name ?? "Workspace"}
+      role={role}
+      enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
+      activeTab={tab}
+      onSelectTab={setTab}
+      onToggleLocale={() => {
+        void i18n.changeLanguage(i18n.language === "pt-BR" ? "en-US" : "pt-BR");
+      }}
+    >
+      {tab === "ideas" ? (
+        <ContentIdeas
+          items={ideas}
+          onDecide={async (id, decision) => {
+            if (!ws) return;
+            await apiFetch(`/api/v1/ideas/${id}/decide`, {
+              method: "POST",
+              body: JSON.stringify({ workspace_id: ws.workspace_id, decision }),
+            });
+            await loadWorkspace(ws.workspace_id);
+          }}
+          onBulkSkip={async (ids) => {
+            if (!ws) return;
+            for (const id of ids) {
+              await apiFetch(`/api/v1/ideas/${id}/decide`, {
+                method: "POST",
+                body: JSON.stringify({ workspace_id: ws.workspace_id, decision: "rejected" }),
+              });
+            }
+            await loadWorkspace(ws.workspace_id);
+          }}
+        />
+      ) : (
+        <Home
+          pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}
+          pendingDraftsCount={home?.status.gate2_awaiting_count ?? 0}
+          monthlySpentUsd={Number(home?.status.monthly_spent_usd ?? 0)}
+          monthlyCapUsd={Number(home?.status.monthly_cap_usd ?? 25)}
+          onNavigate={setTab}
+        />
+      )}
+    </AppShell>
+  );
+}
