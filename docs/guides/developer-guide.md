@@ -125,18 +125,37 @@ sh scripts/check.sh
 5. **Architecture Boundaries:** `uv run lint-imports` (no cycles in `engine`; `engine.cli` cannot import `engine.db`).
 6. **Duplication:** `npx --yes jscpd@4.0.5 .`.
 7. **Migration Safety:** `npx --yes squawk-cli --no-error-on-unmatched-pattern db/migrations/*.sql`.
-8. **Unit, Contract & Offline E2E Tests:** `uv run pytest` (default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
+8. **Unit, Contract & Offline E2E Tests:** `uv run pytest` against `TEST_DATABASE_URL` (`H2-01`; default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
 9. **Diff Coverage:** `uv run diff-cover coverage.xml --fail-under=100` against `origin/dev` / `origin/main`.
 10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`.
 
 ### Running Specific Test Suites
 
-- **Fast offline suite (requires running Postgres `db` + `migrate`):**
+- **Fast offline suite (requires a migrated `macy_test` database, `H2-01`):**
   ```sh
   docker compose up -d db
-  docker compose run --rm migrate up
+  docker compose exec db createdb -U owner macy_test
+  POSTGRES_DB=macy_test docker compose run --rm --no-deps migrate up
+  export TEST_DATABASE_URL="postgres://app:app_secret@localhost:5432/macy_test?sslmode=disable"
   uv run pytest
   ```
+  <details>
+  <summary>How the test database guard works</summary>
+
+  ```mermaid
+  flowchart LR
+      Env{"TEST_DATABASE_URL"} -- "unset" --> Unset["URLs point to unset.invalid
+(DB tests fail with a setup message)"]
+      Env -- "name not *_test" --> Stop["pytest stops before collection"]
+      Env -- "macy_test" --> Run["conftest exports DATABASE_URL,
+OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
+  ```
+
+  1. Set only `TEST_DATABASE_URL`. `tests/conftest.py` derives the owner, retention, and migration URLs.
+  2. Set `TEST_OWNER_DATABASE_URL` or `TEST_RETENTION_DATABASE_URL` only when your role credentials differ from the dev defaults.
+  3. Never point tests at a database whose name does not end in `_test`. The suite refuses it.
+  4. Read database URLs from `os.environ` in tests. Never hardcode a host or port (`tests/test_h2_01_test_db_isolation.py` fails).
+  </details>
 - **Translation gate (0 untranslated / 0 fuzzy in `pt_BR` & `en_US`):**
   ```sh
   uv run python scripts/check_translations.py

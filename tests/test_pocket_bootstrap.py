@@ -70,10 +70,7 @@ def test_python_migration_runner_applies_idempotently(tmp_path: Path) -> None:
         run_startup_migrations,
     )
 
-    owner_url = os.getenv(
-        "OWNER_DATABASE_URL",
-        "postgres://owner:secret@localhost:5432/macy?sslmode=disable",
-    )
+    owner_url = os.environ["OWNER_DATABASE_URL"]
 
     sql_sample = (
         "-- migrate:up\n"

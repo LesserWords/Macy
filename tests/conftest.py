@@ -7,6 +7,7 @@ import pytest
 from hypothesis import HealthCheck, settings
 
 from engine import db
+from tests.dbenv import UNSET_URL, resolve_test_db_env
 
 settings.register_profile(
     "ci",
@@ -17,13 +18,29 @@ settings.register_profile(
 )
 settings.load_profile(os.getenv("HYPOTHESIS_PROFILE", "ci"))
 
-TEST_DATABASE_URL = os.getenv(
-    "DATABASE_URL", "postgres://app:app_secret@localhost:5432/macy?sslmode=disable"
-)
+# H2-01: export every database URL before test modules read the environment.
+try:
+    _DB_ENV_ERROR = ""
+    os.environ.update(resolve_test_db_env(os.environ))
+except ValueError as exc:
+    _DB_ENV_ERROR = str(exc)
+    os.environ.update(resolve_test_db_env({}))
+TEST_DATABASE_URL = os.environ["DATABASE_URL"]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    del config
+    if _DB_ENV_ERROR:
+        raise pytest.UsageError(_DB_ENV_ERROR)
 
 
 @pytest.fixture
 def db_conn() -> Generator[psycopg.Connection[Any], None, None]:
+    if TEST_DATABASE_URL == UNSET_URL:
+        pytest.fail(
+            "Set TEST_DATABASE_URL to a migrated *_test database "
+            "(docs/guides/developer-guide.md#running-specific-test-suites)."
+        )
     conn = db.get_connection(TEST_DATABASE_URL)
     yield conn
     conn.close()

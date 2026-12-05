@@ -357,10 +357,7 @@ def test_brand_fixture_yaml_import_export_and_ui(
     exported_yaml = services.export_brand_fixture_yaml(db_conn, workspace_id=ws_id, user_id=user_id)
     assert BrandProfile.model_validate(yaml.safe_load(exported_yaml)).positioning
 
-    # Also exercise managed-connection (conn=None) path
-    monkeypatch.setenv(
-        "DATABASE_URL", "postgres://app:app_secret@localhost:5432/macy?sslmode=disable"
-    )
+    # Also exercise managed-connection (conn=None) path (conftest exports DATABASE_URL)
     imported_managed = services.import_brand_fixture_yaml(
         None, workspace_id=ws_id, user_id=user_id, yaml_text=exported_yaml
     )
