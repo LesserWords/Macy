@@ -1,6 +1,6 @@
 # ADR-042: Capability Flags Are an Authorization Boundary Enforced in `engine.services`
 
-**Status:** Proposed · **Date:** 2026-12-05 · **Deciders:** Product owner
+**Status:** Accepted (2026-12-05) · **Date:** 2026-12-05 · **Deciders:** Product owner
 **Related:** features `F01`, `F19`, `F21`, `F22`, `ADR-029`, `ADR-037`, `ADR-038` · Issue #38
 
 > **Reference:** [ADR-029](ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](ADR-037-team-rbac-and-magic-invites.md) · [H1 Plan](../plans/H1.md#h1-03)
@@ -25,7 +25,7 @@ So with `team-collab` off, invites and role changes still work through the servi
 | C. Enforce only security-relevant capabilities (`team-collab`, `remote-mcp`) | Low | Two rules to explain; feature bundles still leak through new surfaces |
 
 ## Decision
-Select **Option A** (pending product-owner approval).
+Select **Option A**.
 
 1. **One map:** Add `ACTION_CAPABILITY` next to `ACTION_ROLES` in `engine/services.py`, built from capability manifests where possible (`mcp_tools` → service name). Actions owned by `core-compliance` need no entry.
 2. **One check:** `_authorize` checks role, then capability. A disabled capability raises a typed `CapabilityDisabled` (subclass of `PermissionError`), which MCP maps to `CAPABILITY_DISABLED` and the Studio API to HTTP 403.
