@@ -55,10 +55,9 @@ def test_team_compose_enforces_security_auto_migrate_and_backups() -> None:
 
 
 def test_caddyfile_ci_and_runbook_cover_team_deployment() -> None:
-    """Caddyfile proxies /.well-known/* + /mcp*, CI validates compose.team, Runbook covers VPS."""
+    """Caddyfile routes MCP + Studio (ADR-041), CI checks compose.team, Runbook covers VPS."""
     caddyfile = (INFRA / "Caddyfile").read_text(encoding="utf-8")
-    assert "handle /mcp*" in caddyfile
-    assert "/.well-known/*" in caddyfile
+    assert "@mcp path /mcp* /.well-known/oauth-protected-resource*" in caddyfile
     assert "reverse_proxy mcp:8765" in caddyfile
     assert "reverse_proxy app:8501" in caddyfile
 
