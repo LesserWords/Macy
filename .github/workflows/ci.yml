@@ -32,6 +32,7 @@ jobs:
       - run: uv run vulture
       - run: uv run lint-imports
       - run: npx --yes jscpd@4.0.5 .
+      - run: uv run python scripts/check_traceability.py
       - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

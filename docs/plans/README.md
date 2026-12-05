@@ -37,7 +37,7 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 4. **Green:** write the minimal code to pass, then refactor.
    → verify: tests pass, and `scripts/check.sh` is green.
 5. **Repeat** steps 3–4 per slice.
-   → verify: every scenario maps to at least one test (listed in `tasks.md`).
+   → verify: every scenario has a `- **Tests:** tests/<file>.py::<test>` line; `scripts/check_traceability.py` (in `check.sh`) fails on a missing or unknown test ID.
 6. **E2E:** add or extend the offline journey step if the change is user-facing.
    → verify: `docker compose -f compose.yaml -f compose.e2e.yaml run e2e` is green.
 7. **Docs:** update the feature status, the ADR (if a decision changed) and the runbook (if ops changed).

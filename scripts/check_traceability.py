@@ -1,17 +1,115 @@
-"""Spec and ADR traceability check (H2-05): stub until green."""
+"""Spec and ADR traceability check (H2-05, #43).
+
+1. Every `#### Scenario` in a started OpenSpec change (any ticked task) has a
+   `- **Tests:**` line whose `tests/<file>.py::<test>` IDs exist.
+2. Every ADR `macy-claims` block matches Compose and the engine:
+   `containers.<tier>` = services without `profiles`;
+   `remote_mcp_default.<tier>` = `remote-mcp` in the tier's default capabilities.
+"""
 
 from __future__ import annotations
 
+import re
+import sys
 from pathlib import Path
+from typing import Any
+
+import yaml
+
+COMPOSE = {"pocket": "infra/compose.pocket.yaml", "team": "infra/compose.team.yaml"}
+ENV_KEY = "MACY_DEFAULT_CAPABILITIES"
+_TEST_ID = re.compile(r"(tests/[\w/.-]+\.py)::(test_\w+)")
+_CLAIMS = re.compile(r"```macy-claims\n(.*?)```", re.DOTALL)
+_ENV_DEFAULT = re.compile(r"\$\{\w+:-([^}]*)\}")
+
+
+def _missing_test(root: Path, path: str, name: str) -> bool:
+    file = root / path
+    return not file.is_file() or not re.search(rf"def {name}\b", file.read_text(encoding="utf-8"))
 
 
 def scenario_violations(root: Path) -> list[str]:
     """Scenarios in started OpenSpec changes that name no existing test."""
-    del root
-    return []
+    out: list[str] = []
+    changes = root / "openspec" / "changes"
+    for change in sorted(p for p in changes.glob("*") if p.is_dir() and p.name != "archive"):
+        tasks = change / "tasks.md"
+        if not tasks.is_file() or "- [x]" not in tasks.read_text(encoding="utf-8"):
+            continue  # proposed, not started
+        for spec in sorted(change.glob("specs/**/spec.md")):
+            text = spec.read_text(encoding="utf-8")
+            for block in re.split(r"^#### Scenario", text, flags=re.MULTILINE)[1:]:
+                block = re.split(r"^#{1,4} ", block, maxsplit=1, flags=re.MULTILINE)[0]
+                title = block.splitlines()[0].strip(": ")
+                where = f"{spec.relative_to(root).as_posix()} › {title}"
+                line = next((ln for ln in block.splitlines() if "**Tests:**" in ln), "")
+                ids = _TEST_ID.findall(line)
+                if not ids:
+                    out.append(f"{where}: no `- **Tests:** tests/...::test_...` line")
+                out += [f"{where}: {p}::{n} not found" for p, n in ids if _missing_test(root, p, n)]
+    return out
+
+
+def _services(root: Path, tier: str) -> dict[str, Any]:
+    data = yaml.safe_load((root / COMPOSE[tier]).read_text(encoding="utf-8"))
+    return dict(data.get("services") or {})
+
+
+def _remote_mcp_default(root: Path, tier: str) -> bool:
+    for svc in _services(root, tier).values():
+        raw = (svc.get("environment") or {}).get(ENV_KEY) if isinstance(svc, dict) else None
+        if raw:
+            match = _ENV_DEFAULT.fullmatch(str(raw))
+            return "remote-mcp" in (match.group(1) if match else str(raw)).split(",")
+    from engine.capabilities import registry  # noqa: PLC0415 - only for tiers without the env
+
+    return bool(registry.get_capability("remote-mcp").default_enabled)
+
+
+def _engine_reads_env(root: Path) -> bool:
+    return any(ENV_KEY in p.read_text(encoding="utf-8") for p in (root / "engine").rglob("*.py"))
+
+
+def _check_claim(root: Path, key: str, tier: str, value: Any) -> str | None:
+    if key == "containers":
+        actual = sorted(n for n, s in _services(root, tier).items() if not s.get("profiles"))
+        return None if sorted(value) == actual else f"containers.{tier}: compose has {actual}"
+    actual_default = _remote_mcp_default(root, tier)
+    if actual_default != value:
+        return f"remote_mcp_default.{tier}: config gives {actual_default}"
+    if value and not _engine_reads_env(root):
+        return f"remote_mcp_default.{tier}: no engine code reads {ENV_KEY}"
+    return None
 
 
 def claim_violations(root: Path) -> list[str]:
     """ADR `macy-claims` entries that do not match Compose or engine config."""
-    del root
-    return []
+    out: list[str] = []
+    for adr in sorted((root / "docs" / "adr").glob("ADR-*.md")):
+        for block in _CLAIMS.findall(adr.read_text(encoding="utf-8")):
+            for key, tiers in (yaml.safe_load(block) or {}).items():
+                if key not in ("containers", "remote_mcp_default") or not isinstance(tiers, dict):
+                    out.append(f"{adr.name}: unknown claim '{key}'")
+                    continue
+                for tier, value in tiers.items():
+                    problem = (
+                        f"unknown tier '{tier}'"
+                        if tier not in COMPOSE
+                        else _check_claim(root, key, tier, value)
+                    )
+                    if problem:
+                        out.append(f"{adr.name}: {problem}")
+    return out
+
+
+def main() -> int:
+    root = Path(__file__).resolve().parent.parent
+    problems = scenario_violations(root) + claim_violations(root)
+    for problem in problems:
+        print(f"traceability: {problem}", file=sys.stderr)
+    print(f"traceability: {'FAILED' if problems else 'ok'} ({len(problems)} problems)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -18,4 +18,5 @@ fi
 uv run diff-cover coverage.xml --compare-branch="$BASE_BRANCH" --fail-under=100
 uv run python scripts/hotspots.py artifacts/complexipy.json artifacts/coverage.json artifacts/hotspots.json
 uv run python scripts/check_oss_hygiene.py
+uv run python scripts/check_traceability.py
 npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive
