@@ -85,7 +85,22 @@ _CREDENTIAL_SQL = re.compile(
 #   oauth-provider -> called only by engine/mcp/oauth.py after the MCP SDK checks the client/PKCE
 #   operator       -> CLI or internal only; no caller in engine/api, engine/mcp, or app.py
 #   first-boot     -> refuses once any workspace exists
-CREDENTIAL_WRITERS: dict[str, str] = {}
+CREDENTIAL_WRITERS: dict[str, str] = {
+    "accept_workspace_invite": "secret",
+    "approve_oauth_consent": "secret",
+    "bootstrap_onboarding": "first-boot",
+    "create_oauth_pending_request": "oauth-provider",
+    "create_user_mcp_token": "actor",
+    "create_workspace_invite": "actor",
+    "exchange_oauth_authorization_code": "oauth-provider",
+    "exchange_oauth_refresh_token": "oauth-provider",
+    "register_oauth_client": "oauth-provider",
+    "revoke_oauth_token": "oauth-provider",
+    "revoke_user_mcp_token": "actor",
+    "revoke_workspace_invite": "actor",
+    "set_local_password": "operator",
+    "verify_user_mcp_token": "secret",
+}
 
 
 def _top_functions(path: Path) -> dict[str, ast.FunctionDef]:
