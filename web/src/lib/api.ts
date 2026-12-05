@@ -20,3 +20,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
   return data;
 }
+
+/** Same-origin OAuth consent path from `?next=`, or null (H1-05, ADR-040). */
+export function safeNext(_search: string): string | null {
+  return null;
+}
