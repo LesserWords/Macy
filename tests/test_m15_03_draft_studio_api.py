@@ -64,6 +64,14 @@ def test_edit_returns_draft_to_quality_check(db_conn: psycopg.Connection[Any]) -
     assert out["payload"]["body_md"] == "# Novo texto\n\nCorrigido pelo editor."
     assert out["payload"]["title"] == before["title"]
     assert out["revision"] == bed["draft"]["revision"]
+    with pytest.raises(LookupError, match="not found"):
+        services.edit_draft(
+            db_conn,
+            workspace_id=ws_id,
+            draft_id=uuid.uuid4(),
+            user_id=bed["editor"]["user_id"],
+            changes={"title": "Outro"},
+        )
     events = db.list_events(db_conn, workspace_id=ws_id, event_type="draft.edited")
     assert events[0]["payload"]["fields"] == ["body_md"]
     assert events[0]["actor_user_id"] == bed["editor"]["user_id"]
