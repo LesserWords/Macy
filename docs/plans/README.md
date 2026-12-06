@@ -1,6 +1,6 @@
 # Delivery Plan: PRs, Checks and Milestone Gates
 
-The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` benchmark PRs, `M5-03`–`M5-08` MCP/compliance PRs, `M6-01`–`M6-03` SEO/GEO audit & monitoring PRs, `M7-01`–`M7-04` Pocket & modular capability PRs, `M8-01`–`M8-04` OSS public-readiness & context overlay PRs, `M9-01`–`M9-03` unified `macy` CLI & tooling rename PRs, `M10-01`–`M10-03` multi-mode production hardening PRs, `M11-01`–`M11-03` white-label brand composition & adaptation PRs, and `M12-01`–`M12-03` configurable theme pool & research depth PRs). Each PR is one vertical slice: it is specified in OpenSpec, built test-first, verified step by step, and merged to a protected `main` (ADR-019).
+The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` benchmark PRs, `M5-03`–`M5-08` MCP/compliance PRs, `M6-01`–`M6-03` SEO/GEO audit & monitoring PRs, `M7-01`–`M7-04` Pocket & modular capability PRs, `M8-01`–`M8-04` OSS public-readiness & context overlay PRs, `M9-01`–`M9-03` unified `macy` CLI & tooling rename PRs, `M10-01`–`M10-03` multi-mode production hardening PRs, `M11-01`–`M11-03` white-label brand composition & adaptation PRs, `M12-01`–`M12-03` configurable theme pool & research depth PRs, **`M13`–`M16`** marketing team self-service rollout PRs, and **`M17`** post-rollout Mobbin UX polish & Railway deployment verification PRs). Each PR is one vertical slice: it is specified in OpenSpec, built test-first, verified step by step, and merged to a protected `main` (ADR-019).
 
 | Milestone | Weeks | PRs | Plan | Exit gate (all must hold) |
 |---|---|---|---|---|
@@ -17,6 +17,13 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | M10 Multi-Mode Production Hardening | Post-M9 | 3 | [M10.md](M10.md) | Typed `ContentDraft` (`FAQItem`/`DraftCTA`) schema under strict JSON Schema mode, accurate `evaluator_model` provenance, live LLM external draft evaluation, provenance UUID retry validation, autocomplete/research fault isolation, MCP brief `format_slug`/`funnel_stage` overrides, and CLI editorial lifecycle subcommands |
 | M11 White-Label Brand Composition & Adaptation | Post-M10 | 3 | [M11.md](M11.md) | Optional `BrandProfile` identity fields (`brand_name`/`target_persona`/`canonical_domain`), acyclic YAML `extends` fixture inheritance, canonical brand prompts, pass-by-value `adapt_brand` rewriter + anti-cannibalization gate + multi-mode CLI/MCP/UI switch (`ADR-034`) |
 | M12 Theme Pool (`5–30`) & Research Depth | Post-M11 | 3 | [M12.md](M12.md) | Configurable `candidate_themes_count` (`5..30`) + two-speed `research_depth` (`shallow \| standard \| deep`), round-robin source sampling, `7d→14d→30d` auto-widening, partial-cap shortlist preservation, lazy primary-URL hydration with snippet fallback, per-theme depth override & QOL shortlist UX (`ADR-035`) |
+| M13 Modular `team-collab` RBAC, Invites & Team Deploy *(Complete)* | Post-M12 (Phase 1) | 3 | [M13.md](M13.md) | Opt-in `team-collab` capability (`admin`/`editor`/`viewer` + 7-day Magic Invites, off by default in Solo Pocket), `compose.pocket.yaml` 2-container solo preserved, and `infra/compose.team.yaml` auto-HTTPS + backups (`ADR-037`, `ADR-039`) |
+| M14 Modular `remote-mcp` (OAuth 2.1 + PATs) *(Complete)* | Post-M13 (Phase 2) | 3 | [M14.md](M14.md) | Opt-in `remote-mcp` capability with `user_mcp_tokens`, OAuth 2.1 + PKCE + RFC 9728/7591, and "Connect Your AI" wizard; `macy[core]` `--stateless` `stdio` untouched (`ADR-038`) |
+| H1 Post-M14 Access-Control, Remote MCP & Sign-In Hardening *(In progress)* | Post-M15-02 (blocks M15-03) | 7 | [H1.md](H1.md) | Invite redemption and every role-gated service pass deny-by-default contract tests; ADR-040–042 accepted; Team stack and Pocket `--profile mcp` boot in CI with OAuth discovery smoke; web CI green. Order: [ROADMAP.md](ROADMAP.md) |
+| H2 Verification Hardening *(In progress)* | With H1 (blocks M15-03) | 7 | [H2.md](H2.md) | Test DB isolated (`macy_test`) and `check.sh` runs to the end; deployed-shape smoke, security-stub guard, abuse-case harness, and spec/ADR traceability run in CI; threat-model step and milestone exit review in templates; branch protection documented (#43). Order: [ROADMAP.md](ROADMAP.md) |
+| M15 Modular `macy[ui]` FastAPI + Studio SPA *(In progress — 2/4, paused for H1)* | Post-M14 (Phase 3) | 4 | [M15.md](M15.md) | `macy[ui]` FastAPI (`engine/api/`) + static React SPA (`0` Node runtime in prod, `0` `[core]` web deps) serving capability-aware Home, Content Ideas, Draft Studio, SEO Health & Connect AI (`ADR-036`) |
+| M16 Friendly Admin Settings, Switchboard & Streamlit Sunset *(Planned)* | Post-M15 (Phase 4) | 3 | [M16.md](M16.md) | Friendly Admin Settings, live Capability Switchboard UI, 3-step Guided Wizard, and removal of `app.py`/`streamlit` shrinking Pocket & Team RAM (`ADR-036`) |
+| M17 Post-Rollout: Mobbin UX Polish & Optional Railway Check *(Planned — Separate)* | Post-M16 | 3 | [M17.md](M17.md) | 5 screen-by-screen Mobbin UX passes (`A1`–`A5`, Lighthouse a11y `>= 95`), optional `railway.toml` PaaS check (`0` Pocket/`[core]` bloat), and 5-minute non-tech handoff sign-off (`ADR-036`, `ADR-038`, `ADR-039`) |
 | BM Claim-judge benchmark | Unscheduled | 6 | [BM.md](BM.md) | Delivered key results D1–D7 met and outcome computed from W1–W9 |
 
 ## Workflow for every PR
@@ -30,7 +37,7 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 4. **Green:** write the minimal code to pass, then refactor.
    → verify: tests pass, and `scripts/check.sh` is green.
 5. **Repeat** steps 3–4 per slice.
-   → verify: every scenario maps to at least one test (listed in `tasks.md`).
+   → verify: every scenario has a `- **Tests:** tests/<file>.py::<test>` line; `scripts/check_traceability.py` (in `check.sh`) fails on a missing or unknown test ID.
 6. **E2E:** add or extend the offline journey step if the change is user-facing.
    → verify: `docker compose -f compose.yaml -f compose.e2e.yaml run e2e` is green.
 7. **Docs:** update the feature status, the ADR (if a decision changed) and the runbook (if ops changed).
@@ -51,8 +58,11 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | `docker compose config` for all files | CI `compose-config` |
 | No secrets (gitleaks) | pre-commit + CI |
 | Regression evals when `prompts/` or `packs/` changed | CI `eval` (path filter; costs money, capped) |
+| Red commit precedes green: new tests fail at the `test(red):` commit (`ADR-043`) | CI `red-evidence` |
+| Threat model / abuse cases filled; `/security-review` ran (auth, invites, tokens, OAuth, sessions, roles, capabilities) | Review (template section) |
 | PR ≤ ~400 changed lines (excluding tests and fixtures) | Review |
-| Feature, ADR and runbook docs updated | Review (template checkbox) |
+| Feature, ADR and runbook docs updated (~80% ASD-STE100 + Mermaid diagrams + top `> **Reference:**` links per `docs/templates/guide.md`) | Review (template checkbox) + `check_oss_hygiene.py` |
+| Zero bloat on `macy[core]` (`--stateless`) and `compose.pocket.yaml` (Solo Pocket) | CI `test` + `compose-config` |
 
 ## Milestone close-out (last day of each milestone)
 
@@ -62,6 +72,15 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 - [x] Risks in PRD §11 reviewed; new risks added (Paywall/anti-bot scraping mitigation covers gated statistical PDFs).
 - [x] Next milestone's PR list re-checked for size; split any PR that exceeds 2 days (`M5-01` 1 day, `M5-02` 4-week pilot).
 
+## Milestone exit review
+
+Do this review before a milestone exit gate is ticked and before the next milestone starts (`H2-06`).
+
+1. **Architecture:** Compare the merged code with the milestone's ADRs. Write each drift as a finding with a fix PR or a new ADR.
+2. **Security:** Run `/security-review` on the milestone diff (`git diff <start>..dev`). List the auth, session, token, and capability changes and the abuse-case test for each.
+3. **Deployed shape:** Confirm that `stack-smoke` (`H2-02`) is green, or link the PR that makes it green.
+4. **Record:** Post the findings as one comment in the milestone issue. Keep security wording at summary level (`SECURITY.md`). Tick the exit-gate item "Architecture + security exit review".
+
 ## Critical path
 
 ```
@@ -69,6 +88,9 @@ M0-01 → M0-03 → M0-04 → M0-05 → M0-06 → M0-07 ─┐
                                                ├→ M1-01 → M1-03 → M1-07 → M1-10 → M2-01 → M2-03 → M3-02 → M4-01 → M4-03 → M4-04 → M4-05 → M5-01
 M0-02, M0-08, M0-09 (parallel)                 ┘
 Off the critical path: M1-02, M1-04–06, M1-08/09/11/12, M2-02, M2-04–07, M3-01/03, M4-02, M4-06/07
+
+Self-Service Marketing Rollout & Post-Rollout Critical Path:
+M13-01 → M13-02 → M13-03 → M14-01 → M14-02 → M14-03 → M15-01 → M15-02 → M15-03 → M15-04 → M16-01 → M16-02 → M16-03 → M17-01 → M17-02 → M17-03
 ```
 
 Estimates assume about 1 PR per 1–2 days. A slip of more than 2 days on a critical-path PR triggers a re-plan, recorded in the milestone file.

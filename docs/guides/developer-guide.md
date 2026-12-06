@@ -125,27 +125,109 @@ sh scripts/check.sh
 5. **Architecture Boundaries:** `uv run lint-imports` (no cycles in `engine`; `engine.cli` cannot import `engine.db`).
 6. **Duplication:** `npx --yes jscpd@4.0.5 .`.
 7. **Migration Safety:** `npx --yes squawk-cli --no-error-on-unmatched-pattern db/migrations/*.sql`.
-8. **Unit, Contract & Offline E2E Tests:** `uv run pytest` (default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
+8. **Unit, Contract & Offline E2E Tests:** `uv run pytest` against `TEST_DATABASE_URL` (`H2-01`; default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
 9. **Diff Coverage:** `uv run diff-cover coverage.xml --fail-under=100` against `origin/dev` / `origin/main`.
 10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`.
 
+### Security-Stub Guard (`H2-03`)
+
+> **Reference:** `tests/security_stubs.py` · `tests/test_h2_03_security_stub_guard.py` · [H2 plan](../plans/H2.md#h2-03)
+
+A test that patches an auth check (`require_member`, `require_role`, `_authorize`, `authenticate_local_user`, MCP or OAuth token verification) passes without that check. The guard parses every test module and fails when such a stub has no `ALLOWLIST` entry.
+
+A stub is acceptable only when one of these is true:
+
+1. It forces a low role (`viewer`) to reach a denial branch. It grants no access.
+2. It is a unit test on a fake connection, and the role is covered by the `H1-02` contract test (`tests/test_h1_02_rbac_action_policy.py`).
+3. The same test asserts the real denial first, and the stub only reaches a later error branch.
+
+Add `"tests/<file>.py::<test>": "<reason>"` to `ALLOWLIST`. The guard also fails on a stale entry or a reason shorter than four words. Do not stub an auth check in a test that asserts access control; use a real member and role instead.
+
+### Abuse-Case Harness (`H2-04`)
+
+> **Reference:** `tests/contracts/harness.py` · `tests/contracts/test_abuse_cases.py` · [H2 plan](../plans/H2.md#h2-04) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md)
+
+The harness checks two abuse cases for every service:
+
+1. **Tenant isolation:** a member of workspace A calls each workspace action with workspace B's ID. The service must raise `PermissionError` before any work.
+2. **Identity proof:** an AST scan finds each public service that writes a password hash, token, invite, or OAuth grant. Each one needs a proof kind in `CREDENTIAL_WRITERS`.
+
+To add a service:
+
+- **Workspace action** (`workspace_id` and `user_id` or `actor_user_id`): add it to `ACTION_ROLES` (`H1-02`). The sweep finds it. If a required parameter needs a real value, add a dummy to `_DUMMIES`.
+- **Credential writer:** add `"<service>": "<kind>"` to `CREDENTIAL_WRITERS`. Use `actor` (in `ACTION_ROLES`), `secret` (wrong token or password fails), `oauth-provider` (called only by `engine/mcp/oauth.py`), `session` (called only by `engine/api/consent.py`, which checks the Studio session and CSRF token), `sign-in` (called only by `engine/api/routes_auth.py`), `operator` (no caller in `engine/api/`, `engine/mcp/`, or `app.py`), or `first-boot` (refuses once a workspace exists). A `secret` or `first-boot` writer also needs a probe in `test_abuse_cases.py`.
+- Do not classify a writer to make the test pass. If no kind fits, the service needs an identity check first.
+
+### Spec & ADR Traceability (`H2-05`)
+
+> **Reference:** `scripts/check_traceability.py` · [H2 plan](../plans/H2.md#h2-05) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md)
+
+`check.sh` and CI `check` run `uv run python scripts/check_traceability.py`. It checks two links:
+
+1. **Scenario → test:** in an OpenSpec change with one or more ticked tasks, each `#### Scenario` needs a line `- **Tests:** `tests/<file>.py::<test>``. Each named test must exist.
+2. **ADR claim → config:** a ```` ```macy-claims ```` YAML block in an ADR must match Compose. Keys: `containers.<tier>` (services without `profiles`) and `remote_mcp_default.<tier>`. Tiers: `pocket`, `team`. An unknown key or tier fails.
+
+When you change a tier's services or default capabilities, update the claims block in the ADR in the same PR.
+
+### Red-Commit Evidence & Security Review (`H2-06`, `ADR-043`)
+
+> **Reference:** [ADR-043](../adr/ADR-043-red-commit-evidence.md) · [PR template](../../.github/pull_request_template.md) · [Milestone exit review](../plans/README.md#milestone-exit-review)
+
+1. Commit the failing tests first, with the subject `test(red): <what> (#<issue>)`. Add a typed stub if the tests import new code. Use `SKIP=mypy` only when the stub cannot be typed.
+2. Commit the code that makes them pass in a separate commit. Do not squash the two commits before you push.
+3. CI job `red-evidence` checks out each `test(red):` commit and runs the test files it changed. The job passes only when pytest reports failed tests (exit `1`). An import or collection error does not count.
+4. A refactor with no behavior change adds the trailer `Red-Evidence: not-applicable (<reason>)` to one commit.
+
+Run the check locally before you push:
+
+```sh
+uv run python scripts/red_evidence.py --base origin/dev
+```
+
+When the PR touches auth, invites, tokens, OAuth, sessions, roles, or capabilities:
+
+1. Fill the **Threat model / abuse cases** section of the PR template. Give each abuse case a test.
+2. Run `/security-review` in Claude Code on the branch. Fix each finding, or list it in the PR with a reason.
+3. Keep the wording at summary level. Report a vulnerability privately (`SECURITY.md`), not in the PR.
+
 ### Running Specific Test Suites
 
-- **Fast offline suite (requires running Postgres `db` + `migrate`):**
+- **Fast offline suite (requires a migrated `macy_test` database, `H2-01`):**
   ```sh
   docker compose up -d db
-  docker compose run --rm migrate up
+  docker compose exec db createdb -U owner macy_test
+  POSTGRES_DB=macy_test docker compose run --rm --no-deps migrate up
+  export TEST_DATABASE_URL="postgres://app:app_secret@localhost:5432/macy_test?sslmode=disable"
   uv run pytest
   ```
+  <details>
+  <summary>How the test database guard works</summary>
+
+  ```mermaid
+  flowchart LR
+      Env{"TEST_DATABASE_URL"} -- "unset" --> Unset["URLs point to unset.invalid
+(DB tests fail with a setup message)"]
+      Env -- "name not *_test" --> Stop["pytest stops before collection"]
+      Env -- "macy_test" --> Run["conftest exports DATABASE_URL,
+OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
+  ```
+
+  1. Set only `TEST_DATABASE_URL`. `tests/conftest.py` derives the owner, retention, and migration URLs.
+  2. Set `TEST_OWNER_DATABASE_URL` or `TEST_RETENTION_DATABASE_URL` only when your role credentials differ from the dev defaults.
+  3. Never point tests at a database whose name does not end in `_test`. The suite refuses it.
+  4. Read database URLs from `os.environ` in tests. Never hardcode a host or port (`tests/test_h2_01_test_db_isolation.py` fails).
+  </details>
 - **Translation gate (0 untranslated / 0 fuzzy in `pt_BR` & `en_US`):**
   ```sh
   uv run python scripts/check_translations.py
   ```
 - **Offline E2E stack (`infra/compose.e2e.yaml`):**
   ```sh
-  docker compose -f infra/compose.yaml -f infra/compose.e2e.yaml --profile mcp up -d --wait
+  docker compose -p macy-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --profile mcp up -d --wait
   uv run pytest tests/test_journey_*.py
+  docker compose -p macy-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --profile mcp down -v
   ```
+  `infra/compose.yaml` sets `name: macy`. Always pass `-p <name>` for a throwaway stack. Without it, Compose replaces your dev containers (`macy-db-1`).
 - **Live E2E Journeys J0–J8 (Playwright against running app, budget-capped by `BudgetGuard`):**
   ```sh
   uv run playwright install chromium

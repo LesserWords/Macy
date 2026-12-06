@@ -13,13 +13,8 @@ import pytest
 
 from engine import cli, db, services
 
-OWNER_DATABASE_URL = os.getenv(
-    "OWNER_DATABASE_URL", "postgres://owner:secret@localhost:5432/macy?sslmode=disable"
-)
-RETENTION_DATABASE_URL = os.getenv(
-    "RETENTION_DATABASE_URL",
-    "postgres://retention:retention_secret@localhost:5432/macy?sslmode=disable",
-)
+OWNER_DATABASE_URL = os.environ["OWNER_DATABASE_URL"]
+RETENTION_DATABASE_URL = os.environ["RETENTION_DATABASE_URL"]
 
 
 @pytest.fixture

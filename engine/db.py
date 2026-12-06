@@ -1,5 +1,6 @@
 """Database access layer for Schema v1 with strict tenant isolation (ADR-009, ADR-010)."""
 
+import json
 import os
 import uuid
 from datetime import datetime, timedelta
@@ -1163,17 +1164,777 @@ def get_workspace_owner(
     *,
     workspace_id: uuid.UUID,
 ) -> dict[str, Any] | None:
-    """Retrieve the primary owner membership for a workspace."""
+    """Retrieve the primary owner/admin membership for a workspace."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
             SELECT workspace_id, user_id, role, created_at
             FROM memberships
-            WHERE workspace_id = %(workspace_id)s AND role = 'owner'
+            WHERE workspace_id = %(workspace_id)s AND role IN ('owner', 'admin')
             ORDER BY created_at ASC
             LIMIT 1
             """,
             {"workspace_id": workspace_id},
+        )
+        return cur.fetchone()
+
+
+def count_workspace_admins(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> int:
+    """Count members holding 'owner' or 'admin' role in a workspace."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM memberships
+            WHERE workspace_id = %(workspace_id)s AND role IN ('owner', 'admin')
+            """,
+            {"workspace_id": workspace_id},
+        )
+        row = cur.fetchone()
+        return int(row[0]) if row is not None else 0
+
+
+def list_workspace_members(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List members of a workspace joined with user identity details."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT m.workspace_id, m.user_id, m.role, m.created_at,
+                   u.email, u.name
+            FROM memberships m
+            JOIN users u ON u.id = m.user_id
+            WHERE m.workspace_id = %(workspace_id)s
+            ORDER BY m.created_at ASC
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return list(cur.fetchall())
+
+
+def delete_workspace_member(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> bool:
+    """Remove a membership row for a user in a workspace."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM memberships
+            WHERE workspace_id = %(workspace_id)s AND user_id = %(user_id)s
+            """,
+            {"workspace_id": workspace_id, "user_id": user_id},
+        )
+        return cur.rowcount > 0
+
+
+def create_workspace_invite(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    email: str,
+    role: str,
+    token_hash: str,
+    invited_by: uuid.UUID,
+    expires_at: datetime,
+) -> dict[str, Any]:
+    """Persist a SHA-256-hashed workspace invitation row."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO workspace_invites (
+                workspace_id, email, role, token_hash, invited_by, expires_at
+            )
+            VALUES (
+                %(workspace_id)s, %(email)s, %(role)s, %(token_hash)s,
+                %(invited_by)s, %(expires_at)s
+            )
+            RETURNING workspace_id, id, email, role, invited_by,
+                      expires_at, accepted_at, revoked_at, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "email": email,
+                "role": role,
+                "token_hash": token_hash,
+                "invited_by": invited_by,
+                "expires_at": expires_at,
+            },
+        )
+        row = cur.fetchone()
+        assert row is not None  # noqa: S101
+        return row
+
+
+def list_workspace_invites(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List invitations for a workspace without exposing token_hash."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, id, email, role, invited_by,
+                   expires_at, accepted_at, revoked_at, created_at
+            FROM workspace_invites
+            WHERE workspace_id = %(workspace_id)s
+            ORDER BY created_at DESC
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return list(cur.fetchall())
+
+
+def get_workspace_invite_by_token_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    token_hash: str,
+    for_update: bool = False,
+) -> dict[str, Any] | None:
+    """Look up an invitation by SHA-256 token_hash joined with workspace metadata."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        if for_update:
+            cur.execute(
+                """
+                SELECT i.workspace_id, i.id, i.email, i.role, i.token_hash,
+                       i.invited_by, i.expires_at, i.accepted_at, i.revoked_at, i.created_at,
+                       w.slug AS workspace_slug, w.name AS workspace_name
+                FROM workspace_invites i
+                JOIN workspaces w ON w.id = i.workspace_id
+                WHERE i.token_hash = %(token_hash)s
+                FOR UPDATE OF i
+                """,
+                {"token_hash": token_hash},
+            )
+        else:
+            cur.execute(
+                """
+                SELECT i.workspace_id, i.id, i.email, i.role, i.token_hash,
+                       i.invited_by, i.expires_at, i.accepted_at, i.revoked_at, i.created_at,
+                       w.slug AS workspace_slug, w.name AS workspace_name
+                FROM workspace_invites i
+                JOIN workspaces w ON w.id = i.workspace_id
+                WHERE i.token_hash = %(token_hash)s
+                """,
+                {"token_hash": token_hash},
+            )
+        return cur.fetchone()
+
+
+def revoke_workspace_invite(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    revoked_at: datetime,
+) -> dict[str, Any] | None:
+    """Mark a pending workspace invitation as revoked."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE workspace_invites
+            SET revoked_at = %(revoked_at)s
+            WHERE workspace_id = %(workspace_id)s
+              AND id = %(invite_id)s
+              AND accepted_at IS NULL
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, email, role, invited_by,
+                      expires_at, accepted_at, revoked_at, created_at
+            """,
+            {"workspace_id": workspace_id, "invite_id": invite_id, "revoked_at": revoked_at},
+        )
+        return cur.fetchone()
+
+
+def mark_workspace_invite_accepted(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    accepted_at: datetime,
+) -> dict[str, Any] | None:
+    """Stamp accepted_at on a pending workspace invitation atomically."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE workspace_invites
+            SET accepted_at = %(accepted_at)s
+            WHERE workspace_id = %(workspace_id)s
+              AND id = %(invite_id)s
+              AND accepted_at IS NULL
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, email, role, invited_by,
+                      expires_at, accepted_at, revoked_at, created_at
+            """,
+            {"workspace_id": workspace_id, "invite_id": invite_id, "accepted_at": accepted_at},
+        )
+        return cur.fetchone()
+
+
+def create_user_mcp_token(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    name: str,
+    token_prefix: str,
+    token_hash: str,
+    expires_at: datetime | None,
+) -> dict[str, Any]:
+    """Persist a SHA-256-hashed per-user MCP personal access token row."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO user_mcp_tokens (
+                workspace_id, user_id, name, token_prefix, token_hash, expires_at
+            )
+            VALUES (
+                %(workspace_id)s, %(user_id)s, %(name)s,
+                %(token_prefix)s, %(token_hash)s, %(expires_at)s
+            )
+            RETURNING workspace_id, id, user_id, name, token_prefix,
+                      last_used_at, expires_at, revoked_at, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "user_id": user_id,
+                "name": name,
+                "token_prefix": token_prefix,
+                "token_hash": token_hash,
+                "expires_at": expires_at,
+            },
+        )
+        row = cur.fetchone()
+        assert row is not None  # noqa: S101
+        return row
+
+
+def list_user_mcp_tokens(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List per-user MCP tokens in a workspace without exposing token_hash."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, id, user_id, name, token_prefix,
+                   last_used_at, expires_at, revoked_at, created_at
+            FROM user_mcp_tokens
+            WHERE workspace_id = %(workspace_id)s
+              AND user_id = %(user_id)s
+            ORDER BY created_at DESC
+            """,
+            {"workspace_id": workspace_id, "user_id": user_id},
+        )
+        return list(cur.fetchall())
+
+
+def revoke_user_mcp_token(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    token_id: uuid.UUID,
+    revoked_at: datetime,
+    user_id: uuid.UUID | None = None,
+) -> dict[str, Any] | None:
+    """Revoke a per-user MCP token scoped to workspace (and optional user_id)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        if user_id is None:
+            cur.execute(
+                """
+                UPDATE user_mcp_tokens
+                SET revoked_at = %(revoked_at)s
+                WHERE workspace_id = %(workspace_id)s
+                  AND id = %(token_id)s
+                  AND revoked_at IS NULL
+                RETURNING workspace_id, id, user_id, name, token_prefix,
+                          last_used_at, expires_at, revoked_at, created_at
+                """,
+                {
+                    "workspace_id": workspace_id,
+                    "token_id": token_id,
+                    "revoked_at": revoked_at,
+                },
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE user_mcp_tokens
+                SET revoked_at = %(revoked_at)s
+                WHERE workspace_id = %(workspace_id)s
+                  AND id = %(token_id)s
+                  AND user_id = %(user_id)s
+                  AND revoked_at IS NULL
+                RETURNING workspace_id, id, user_id, name, token_prefix,
+                          last_used_at, expires_at, revoked_at, created_at
+                """,
+                {
+                    "workspace_id": workspace_id,
+                    "token_id": token_id,
+                    "user_id": user_id,
+                    "revoked_at": revoked_at,
+                },
+            )
+        return cur.fetchone()
+
+
+def get_active_user_mcp_token_by_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    token_hash: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Look up an active, non-revoked PAT joined with user, membership, and workspace."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT t.id AS token_id, t.workspace_id, t.user_id,
+                   u.email, m.role, w.config AS workspace_config
+            FROM user_mcp_tokens t
+            JOIN users u ON u.id = t.user_id
+            JOIN memberships m ON m.workspace_id = t.workspace_id AND m.user_id = t.user_id
+            JOIN workspaces w ON w.id = t.workspace_id
+            WHERE t.token_hash = %(token_hash)s
+              AND t.revoked_at IS NULL
+              AND (t.expires_at IS NULL OR t.expires_at > %(now)s)
+            """,
+            {"token_hash": token_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def touch_user_mcp_token_last_used(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    token_id: uuid.UUID,
+    last_used_at: datetime,
+) -> None:
+    """Update last_used_at timestamp for a workspace_id-scoped user MCP token."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE user_mcp_tokens
+            SET last_used_at = %(last_used_at)s
+            WHERE workspace_id = %(workspace_id)s AND id = %(token_id)s
+            """,
+            {
+                "workspace_id": workspace_id,
+                "token_id": token_id,
+                "last_used_at": last_used_at,
+            },
+        )
+
+
+def create_oauth_client(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    client_id: str,
+    client_secret_hash: str | None,
+    client_name: str,
+    redirect_uris: list[str],
+    grant_types: list[str],
+    response_types: list[str],
+    token_endpoint_auth_method: str,
+    scope: str | None,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist a dynamically registered RFC 7591 OAuth 2.1 client."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO mcp_oauth_clients (
+                client_id, client_secret_hash, client_name, redirect_uris,
+                grant_types, response_types, token_endpoint_auth_method, scope, metadata
+            )
+            VALUES (
+                %(client_id)s, %(client_secret_hash)s, %(client_name)s,
+                %(redirect_uris)s::jsonb, %(grant_types)s::jsonb, %(response_types)s::jsonb,
+                %(token_endpoint_auth_method)s, %(scope)s, %(metadata)s::jsonb
+            )
+            RETURNING id, client_id, client_name, redirect_uris, grant_types,
+                      response_types, token_endpoint_auth_method, scope, metadata, created_at
+            """,
+            {
+                "client_id": client_id,
+                "client_secret_hash": client_secret_hash,
+                "client_name": client_name,
+                "redirect_uris": json.dumps(redirect_uris),
+                "grant_types": json.dumps(grant_types),
+                "response_types": json.dumps(response_types),
+                "token_endpoint_auth_method": token_endpoint_auth_method,
+                "scope": scope,
+                "metadata": json.dumps(metadata),
+            },
+        )
+        row = cur.fetchone()
+        assert row is not None  # noqa: S101
+        return row
+
+
+def get_oauth_client(
+    conn: psycopg.Connection[Any],
+    *,
+    client_id: str,
+) -> dict[str, Any] | None:
+    """Look up a registered OAuth 2.1 client by client_id."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, client_id, client_secret_hash, client_name, redirect_uris,
+                   grant_types, response_types, token_endpoint_auth_method,
+                   scope, metadata, created_at
+            FROM mcp_oauth_clients
+            WHERE client_id = %(client_id)s
+            """,
+            {"client_id": client_id},
+        )
+        return cur.fetchone()
+
+
+def create_pending_oauth_grant(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    pending_request_id: str,
+    client_id: str,
+    redirect_uri: str,
+    code_challenge: str,
+    state: str | None,
+    scopes: list[str],
+    resource: str | None,
+    expires_at: datetime,
+) -> dict[str, Any]:
+    """Create a short-lived pending OAuth authorization request awaiting user consent."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO mcp_oauth_grants (
+                workspace_id, pending_request_id, client_id, redirect_uri,
+                code_challenge, state, scopes, resource, code_expires_at
+            )
+            VALUES (
+                NULL, %(pending_request_id)s, %(client_id)s, %(redirect_uri)s,
+                %(code_challenge)s, %(state)s, %(scopes)s::jsonb, %(resource)s, %(expires_at)s
+            )
+            RETURNING workspace_id, id, pending_request_id, client_id, redirect_uri,
+                      state, scopes, resource, code_expires_at, created_at
+            """,
+            {
+                "pending_request_id": pending_request_id,
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "code_challenge": code_challenge,
+                "state": state,
+                "scopes": json.dumps(scopes),
+                "resource": resource,
+                "expires_at": expires_at,
+            },
+        )
+        row = cur.fetchone()
+        assert row is not None  # noqa: S101
+        return row
+
+
+def insert_user_session(
+    conn: psycopg.Connection[Any],
+    *,
+    user_id: uuid.UUID,
+    token_hash: str,
+    expires_at: datetime,
+) -> None:
+    """Store a Studio session by the hash of its opaque cookie value (ADR-040)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO user_sessions (user_id, token_hash, expires_at)
+            VALUES (%(user_id)s, %(token_hash)s, %(expires_at)s)
+            """,
+            {"user_id": user_id, "token_hash": token_hash, "expires_at": expires_at},
+        )
+
+
+def get_session_user(
+    conn: psycopg.Connection[Any], *, token_hash: str, now: datetime
+) -> dict[str, Any] | None:
+    """Return the user of an active, unexpired Studio session."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT u.id AS user_id, u.email
+            FROM user_sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = %(token_hash)s
+              AND s.revoked_at IS NULL
+              AND s.expires_at > %(now)s
+            """,
+            {"token_hash": token_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def revoke_user_sessions(
+    conn: psycopg.Connection[Any],
+    *,
+    now: datetime,
+    token_hash: str | None = None,
+    user_id: uuid.UUID | None = None,
+) -> None:
+    """End one session (by hash) or every session of a user."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE user_sessions SET revoked_at = %(now)s
+            WHERE revoked_at IS NULL
+              AND (token_hash = %(token_hash)s OR user_id = %(user_id)s)
+            """,
+            {"now": now, "token_hash": token_hash, "user_id": user_id},
+        )
+
+
+def get_pending_oauth_request(
+    conn: psycopg.Connection[Any],
+    *,
+    pending_request_id: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Load the client name and redirect URI of a pending, unexpired OAuth request."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT c.client_name, g.redirect_uri
+            FROM mcp_oauth_grants g
+            JOIN mcp_oauth_clients c ON c.client_id = g.client_id
+            WHERE g.pending_request_id = %(pending_request_id)s
+              AND g.workspace_id IS NULL
+              AND g.revoked_at IS NULL
+              AND g.code_expires_at > %(now)s
+            """,
+            {"pending_request_id": pending_request_id, "now": now},
+        )
+        return cur.fetchone()
+
+
+def approve_pending_oauth_grant(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    pending_request_id: str,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    auth_code_hash: str,
+    code_expires_at: datetime,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Bind a pending OAuth request to an authenticated user/workspace and issue a code."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE mcp_oauth_grants
+            SET workspace_id = %(workspace_id)s,
+                user_id = %(user_id)s,
+                auth_code_hash = %(auth_code_hash)s,
+                code_expires_at = %(code_expires_at)s,
+                pending_request_id = NULL
+            WHERE pending_request_id = %(pending_request_id)s
+              AND revoked_at IS NULL
+              AND code_expires_at > %(now)s
+            RETURNING workspace_id, id, client_id, user_id, redirect_uri, state
+            """,
+            {
+                "pending_request_id": pending_request_id,
+                "workspace_id": workspace_id,
+                "user_id": user_id,
+                "auth_code_hash": auth_code_hash,
+                "code_expires_at": code_expires_at,
+                "now": now,
+            },
+        )
+        return cur.fetchone()
+
+
+def get_oauth_grant_by_code_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    client_id: str,
+    auth_code_hash: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Load an unused, unexpired OAuth authorization code grant."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, id, client_id, user_id, redirect_uri,
+                   code_challenge, scopes, resource, code_expires_at
+            FROM mcp_oauth_grants
+            WHERE client_id = %(client_id)s
+              AND auth_code_hash = %(auth_code_hash)s
+              AND code_used_at IS NULL
+              AND revoked_at IS NULL
+              AND code_expires_at > %(now)s
+            """,
+            {"client_id": client_id, "auth_code_hash": auth_code_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def exchange_oauth_code_for_tokens(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    access_token_hash: str,
+    access_expires_at: datetime,
+    refresh_token_hash: str,
+    refresh_expires_at: datetime,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Atomically mark authorization code used and store hashed access + refresh tokens."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE mcp_oauth_grants
+            SET code_used_at = %(now)s,
+                access_token_hash = %(access_token_hash)s,
+                access_expires_at = %(access_expires_at)s,
+                refresh_token_hash = %(refresh_token_hash)s,
+                refresh_expires_at = %(refresh_expires_at)s
+            WHERE workspace_id = %(workspace_id)s
+              AND id = %(grant_id)s
+              AND code_used_at IS NULL
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, user_id, scopes
+            """,
+            {
+                "workspace_id": workspace_id,
+                "grant_id": grant_id,
+                "access_token_hash": access_token_hash,
+                "access_expires_at": access_expires_at,
+                "refresh_token_hash": refresh_token_hash,
+                "refresh_expires_at": refresh_expires_at,
+                "now": now,
+            },
+        )
+        return cur.fetchone()
+
+
+def get_oauth_grant_by_refresh_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    client_id: str,
+    refresh_token_hash: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Load an active OAuth grant by its hashed refresh token."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, id, client_id, user_id, scopes, refresh_expires_at
+            FROM mcp_oauth_grants
+            WHERE client_id = %(client_id)s
+              AND refresh_token_hash = %(refresh_token_hash)s
+              AND revoked_at IS NULL
+              AND refresh_expires_at > %(now)s
+            """,
+            {"client_id": client_id, "refresh_token_hash": refresh_token_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def rotate_oauth_tokens(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    old_refresh_hash: str,
+    access_token_hash: str,
+    access_expires_at: datetime,
+    refresh_token_hash: str,
+    refresh_expires_at: datetime,
+) -> dict[str, Any] | None:
+    """Atomically rotate OAuth access and refresh tokens on refresh grant."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE mcp_oauth_grants
+            SET access_token_hash = %(access_token_hash)s,
+                access_expires_at = %(access_expires_at)s,
+                refresh_token_hash = %(refresh_token_hash)s,
+                refresh_expires_at = %(refresh_expires_at)s,
+                previous_refresh_hash = %(old_refresh_hash)s
+            WHERE workspace_id = %(workspace_id)s
+              AND id = %(grant_id)s
+              AND refresh_token_hash = %(old_refresh_hash)s
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, user_id, scopes
+            """,
+            {
+                "workspace_id": workspace_id,
+                "grant_id": grant_id,
+                "old_refresh_hash": old_refresh_hash,
+                "access_token_hash": access_token_hash,
+                "access_expires_at": access_expires_at,
+                "refresh_token_hash": refresh_token_hash,
+                "refresh_expires_at": refresh_expires_at,
+            },
+        )
+        return cur.fetchone()
+
+
+def get_active_oauth_access_token(
+    conn: psycopg.Connection[Any],
+    *,
+    access_token_hash: str,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Look up an active OAuth access token joined with user, membership, and workspace."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT g.workspace_id, g.id AS grant_id, g.client_id, g.user_id,
+                   g.scopes, g.access_expires_at, u.email, m.role,
+                   w.config AS workspace_config
+            FROM mcp_oauth_grants g
+            JOIN users u ON u.id = g.user_id
+            JOIN memberships m ON m.workspace_id = g.workspace_id AND m.user_id = g.user_id
+            JOIN workspaces w ON w.id = g.workspace_id
+            WHERE g.access_token_hash = %(access_token_hash)s
+              AND g.revoked_at IS NULL
+              AND g.access_expires_at > %(now)s
+            """,
+            {"access_token_hash": access_token_hash, "now": now},
+        )
+        return cur.fetchone()
+
+
+def revoke_oauth_grant_by_token_hash(
+    conn: psycopg.Connection[Any],
+    *,
+    token_hash: str,
+    revoked_at: datetime,
+) -> dict[str, Any] | None:
+    """Revoke an OAuth grant by its access, refresh, or last rotated refresh token hash."""
+    # ponytail: previous_refresh_hash has no index; add one if grants grow large.
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE mcp_oauth_grants
+            SET revoked_at = %(revoked_at)s
+            WHERE %(token_hash)s IN (access_token_hash, refresh_token_hash, previous_refresh_hash)
+              AND revoked_at IS NULL
+            RETURNING workspace_id, id, user_id
+            """,
+            {"token_hash": token_hash, "revoked_at": revoked_at},
         )
         return cur.fetchone()
 
@@ -3578,6 +4339,44 @@ def decide_draft(  # noqa: PLR0913
                 "user_id": user_id,
                 "decided_at": decided_at,
                 "note": note,
+            },
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
+EDITABLE_DRAFT_STATUSES = ("draft", "pass", "revision", "reject")
+
+
+def update_draft_payload(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Save an edited payload on the latest editable revision and reset status to 'draft'."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE drafts AS d
+            SET payload = %(payload)s, status = 'draft'
+            WHERE d.workspace_id = %(workspace_id)s
+              AND d.id = %(draft_id)s
+              AND d.status = ANY(%(editable)s)
+              AND d.revision = (
+                  SELECT max(revision) FROM drafts
+                  WHERE workspace_id = d.workspace_id AND brief_id = d.brief_id
+              )
+            RETURNING workspace_id, id, brief_id, revision, status,
+                      prompt_version, schema_version, payload,
+                      decision_note, decided_by, decided_at, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "payload": Jsonb(payload),
+                "editable": list(EDITABLE_DRAFT_STATUSES),
             },
         )
         row = cur.fetchone()

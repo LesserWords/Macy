@@ -5,9 +5,9 @@ The documents link to each other in a chain: the **PRD** sets what and why; each
 ```
 PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► OpenSpec capability specs (openspec/specs/)
       │                     │                                        │
-      └──► ADRs 001–035 ◄───┘  (every decision, linked both ways)     │
+      └──► ADRs 001–039 ◄───┘  (every decision, linked both ways)     │
                             │                                        ▼
-                            └──► Plans M0–M12 ──► each PR = 1 OpenSpec change + step checks + universal checks
+                            └──► Plans M0–M17 ──► each PR = 1 OpenSpec change + step checks + universal checks
 ```
 
 | Folder / Doc | Contents | Start here |
@@ -18,11 +18,12 @@ PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► Open
 | [runbook.md](runbook.md) | Staging & prod VPS setup, deploy, rollback, logs, backups, restore, retention purge, LGPD anonymisation | [runbook.md](runbook.md) |
 | [prd/](prd/MVP-PRD.md) | MVP PRD: problem, scope, success criteria, architecture, stack, process, risks, decisions log | [MVP-PRD.md](prd/MVP-PRD.md) |
 | [features/](features/README.md) | 23 feature specs (user story, scope, acceptance criteria (AC), data, interfaces, tests, dependencies) | [index](features/README.md) |
-| [adr/](adr/README.md) | 35 Architecture Decision Records | [index](adr/README.md) |
-| [plans/](plans/README.md) | Delivery plan: PR workflow, universal checks, critical path, milestone files M0–M12 | [overview](plans/README.md) |
+| [adr/](adr/README.md) | 39 Architecture Decision Records (`001–035` accepted; `036–039` proposed) | [index](adr/README.md) |
+| [plans/](plans/README.md) | Delivery plan: PR workflow, universal checks, critical path, milestone files M0–M17 | [overview](plans/README.md) |
 | [architecture/](architecture/DATA-MODEL.md) | [DATA-MODEL.md](architecture/DATA-MODEL.md) (full schema), [TECH-RADAR.md](architecture/TECH-RADAR.md), [MVP-Product-Analysis.md](architecture/MVP-Product-Analysis.md) | [DATA-MODEL.md](architecture/DATA-MODEL.md) |
 | [../openspec/](../openspec/specs/) | Source-of-truth capability specs and archived PR change deltas | — |
-| [templates/](templates/) | [ADR](templates/adr.md), [feature](templates/feature.md), [PR](templates/pr-plan.md) templates | — |
+| [templates/](templates/) | [ADR](templates/adr.md), [feature](templates/feature.md), [PR](templates/pr-plan.md), and [~80% ASD-STE100 guide](templates/guide.md) templates | [guide.md](templates/guide.md) |
+| [../AGENTS.md](../AGENTS.md) | Agentic engineering, zero-bloat modularity, TDD, and ~80% ASD-STE100 documentation rules | [AGENTS.md](../AGENTS.md) |
 
 ## Rules for keeping docs true
 
@@ -31,13 +32,14 @@ PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► Open
 3. **Every PR** names its plan item, features, ADRs and OpenSpec change (PR template).
 4. **Milestone end** → close-out checklist in [plans/README.md](plans/README.md): statuses, trial outcomes, risks.
 5. **Implementation docs** (`runbook.md`, `guides/`) are updated alongside the behaviour they document.
+6. **~80% ASD-STE100 + Visuals** ([templates/guide.md](templates/guide.md), [AGENTS.md](AGENTS.md)): write active voice and imperative steps (`<= 20` words/step, `<= 25` words/sentence), keep code/CLI identifiers in backticks, place a `> **Reference:**` bar at the top, and include Mermaid diagrams for workflows, decisions, and topologies.
 
-## Status (2026-11-30 — M11 Complete / `v0.3.0` Released; M12 Planned)
+## Status (2026-12-06 — `v0.5.0` Released; M13–M15, H1, H2 Complete; M16 Next)
 
 | Area | State |
 |---|---|
 | PRD | Baseline MVP specification ([MVP-PRD.md](prd/MVP-PRD.md)); pilot criteria §3 evaluated in M5-02 |
-| ADRs | 35 accepted (`ADR-001`–`035`); all M0/M1/M3 spikes decided (DBOS dropped, OpenRouter confirmed, RSSHub dropped, GDELT dropped, Docling dropped) |
+| ADRs | 35 accepted (`ADR-001`–`035`) + 4 proposed (`ADR-036`–`039` for self-service marketing rollout & turnkey deployment) |
 | Features | `F01–F19`, `F21–F23` Done; `F20` (`M5-01`) verified locally/CI (live VPS awaiting external credentials) |
-| Plans | **M0–M4** (`38` PRs), **M5-03–M5-08** (MCP, Agent-Driven Mode `.md`/PDF compliance, Strands), **M6-01–M6-03** (readability, schema, audits, GSC, route monitors), **M7-01–M7-04** (`M7.md`, Pocket runtime, Path B stateless, adapters & Setup Wizard), **M8-01–M8-04** (`M8.md`, OSS public-readiness, hybrid `./context` + DB snapshot overlay & clean public cutover), **M9-01–M9-03** (`M9.md`, `ADR-033`, unified `macy` package/CLI/tooling rename), **M10-01–M10-05** ([M10.md](plans/M10.md), multi-mode production hardening), and **M11-01–M11-03** ([M11.md](plans/M11.md), `ADR-034`, `v0.3.0`, white-label brand composition & pass-by-value adaptation) and **M12-01–M12-03** ([M12.md](plans/M12.md), `ADR-035`, configurable theme pool `5–30` & two-speed research depth) complete; `M5-01a`–`M5-01c` hardening and `M5-02` pilot remaining |
+| Plans | Remaining work order: [ROADMAP.md](plans/ROADMAP.md) (`H1` + `H2` hardening → `M15-03`). **M0–M12** complete (`v0.4.0`); **M13–M14** complete; **M15** complete (`v0.5.0`); `H1-01`–`H1-07` and `H2-01`–`H2-07` merged (branch protection: owner applies the runbook commands); **`M16`** ([M16.md](plans/M16.md)) and **`M17`** ([M17.md](plans/M17.md), post-rollout Mobbin UX polish & Railway deployment check) planned; `M5-01a`–`M5-01c` hardening and `M5-02` pilot remaining |
 | Remaining before live pilot | Optionally complete `M5-01a`–`M5-01c` hardening PRs, provision production VPS `/opt/macy/prod/.env` & `PROD_*` secrets, push `v0.1.0` (`M5-01`), and run `M5-02` 4-week pilot |

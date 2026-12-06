@@ -181,12 +181,38 @@ def _init_mcp_session(
     return session_headers
 
 
+def _check_oauth_protected_resource(
+    base_url: str,
+    *,
+    timeout: float,
+    insecure: bool,
+) -> None:
+    prm_url = f"{base_url}/.well-known/oauth-protected-resource"
+    req = urllib.request.Request(prm_url, method="GET")  # noqa: S310
+    ctx = _ssl_context()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:  # noqa: S310
+            status = int(resp.status)
+            raw = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        msg = f"RFC 9728 oauth-protected-resource check failed with HTTP {exc.code}"
+        raise SmokeCheckError(msg) from exc
+    if status != 200:
+        msg = f"Expected HTTP 200 on {prm_url}, got {status}"
+        raise SmokeCheckError(msg)
+    data = json.loads(raw)
+    if not isinstance(data, dict) or "resource" not in data or "authorization_servers" not in data:
+        msg = f"Invalid oauth-protected-resource metadata at {prm_url}: {data}"
+        raise SmokeCheckError(msg)
+
+
 def check_mcp_smoke(
     base_url: str,
     *,
     timeout: float = 10.0,
     insecure: bool = False,
     mcp_token: str | None = None,
+    check_oauth_discovery: bool = False,
 ) -> dict[str, bool]:
     """Verify `<base_url>/mcp` fails closed (401) unauthenticated and accepts valid Bearer calls."""
     normalized = _validate_http_url(base_url)
@@ -201,9 +227,15 @@ def check_mcp_smoke(
         msg = f"Expected HTTP 401 on unauthenticated POST {mcp_url}, got {unauth_status}"
         raise SmokeCheckError(msg)
 
+    if check_oauth_discovery:
+        _check_oauth_protected_resource(normalized, timeout=timeout, insecure=insecure)
+
     clean_token = (mcp_token or "").strip()
     if not clean_token:
-        return {"unauth_401": True, "auth_verified": False}
+        res: dict[str, bool] = {"unauth_401": True, "auth_verified": False}
+        if check_oauth_discovery:
+            res["oauth_metadata"] = True
+        return res
 
     session_headers = _init_mcp_session(
         mcp_url, token=clean_token, timeout=timeout, insecure=insecure
@@ -238,7 +270,10 @@ def check_mcp_smoke(
     if not tool_data.get("ok") or not isinstance(tool_data.get("workspaces"), list):
         msg = f"MCP macy_list_workspaces returned invalid payload: {tool_data}"
         raise SmokeCheckError(msg)
-    return {"unauth_401": True, "auth_verified": True}
+    res_ok: dict[str, bool] = {"unauth_401": True, "auth_verified": True}
+    if check_oauth_discovery:
+        res_ok["oauth_metadata"] = True
+    return res_ok
 
 
 def _resolve_temp_storage_state(storage_state_json: str | None) -> Path | None:

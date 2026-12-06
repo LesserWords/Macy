@@ -7,10 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+import pytest
 
-TEST_DATABASE_URL = os.getenv(
-    "DATABASE_URL", "postgres://app:app_secret@localhost:5432/macy?sslmode=disable"
-)
+TEST_DATABASE_URL = os.environ["DATABASE_URL"]
 
 
 def extract_sql_queries_from_ast(source: str) -> list[tuple[str, str, int]]:
@@ -58,6 +57,13 @@ GLOBAL_EXEMPT_FUNCTIONS = {
     "set_user_password_hash",
     "update_user_ui_locale",
     "anonymise_user_record",
+    # Global Studio sessions: a session belongs to a user, not a workspace (ADR-040, H1-06)
+    "insert_user_session",
+    "get_session_user",
+    "revoke_user_sessions",
+    # Global OAuth 2.1 dynamic client registry (RFC 7591)
+    "create_oauth_client",
+    "get_oauth_client",
     "get_current_db_role",
     # Functions operating on the global cross-workspace keyword cache (ADR-015, F11)
     "get_fresh_keywords_from_cache",
@@ -790,3 +796,275 @@ def test_mcp_gate1_cross_tenant_refused(db_conn: psycopg.Connection[Any]) -> Non
     loaded = db.get_opportunity(db_conn, workspace_id=ws_b, opportunity_id=opp_b_scored["id"])
     assert loaded is not None
     assert loaded["status"] == "scored"
+
+
+def test_team_rbac_cross_tenant_isolation(db_conn: psycopg.Connection[Any]) -> None:
+    """M13-01 / ADR-009 / ADR-037: RBAC & delegable approvals never cross workspace boundaries."""
+    import pytest
+
+    from engine import db, services
+
+    slug_a = f"ws-rbac-iso-a-{uuid.uuid4().hex[:8]}"
+    slug_b = f"ws-rbac-iso-b-{uuid.uuid4().hex[:8]}"
+    ws_a = services.create_workspace(db_conn, slug=slug_a, name="RBAC Iso A")["workspace_id"]
+    ws_b = services.create_workspace(db_conn, slug=slug_b, name="RBAC Iso B")["workspace_id"]
+
+    admin_a = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_a, email=f"admin-a-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+    admin_b = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_b, email=f"admin-b-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+    editor_a = db.create_or_get_user(db_conn, email=f"editor-a-{uuid.uuid4().hex[:6]}@example.com")[
+        "user_id"
+    ]
+
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_a,
+        user_id=admin_a,
+        enabled_capabilities=["core-compliance", "editorial-pipeline", "team-collab"],
+    )
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_b,
+        user_id=admin_b,
+        enabled_capabilities=["core-compliance", "editorial-pipeline", "team-collab"],
+    )
+    services.set_workspace_member_role(
+        db_conn, workspace_id=ws_a, actor_user_id=admin_a, target_user_id=editor_a, role="editor"
+    )
+
+    # Admin A cannot assign roles in Workspace B
+    with pytest.raises(PermissionError, match="not a member"):
+        services.set_workspace_member_role(
+            db_conn,
+            workspace_id=ws_b,
+            actor_user_id=admin_a,
+            target_user_id=editor_a,
+            role="editor",
+        )
+
+    # Seed scored opportunity in Workspace B
+    camp_b = services.save_campaign(
+        db_conn,
+        workspace_id=ws_b,
+        user_id=admin_b,
+        name="Camp B",
+        locale="en-US",
+        market="US",
+        articles_per_week=1,
+        schedule_cron="0 9 * * 1",
+        monthly_cap_usd=Decimal("50.00"),
+        run_cap_usd=Decimal("10.00"),
+    )
+    from datetime import timedelta
+
+    now = datetime.now(UTC)
+    run_b = db.create_run(
+        db_conn,
+        workspace_id=ws_b,
+        campaign_id=camp_b["id"],
+        trigger="manual",
+        status="completed",
+        window_start=now - timedelta(days=7),
+        window_end=now,
+        run_cap_usd=Decimal("10.00"),
+        code_version="v0.4.0",
+        pack_version="general-v1",
+        created_by=admin_b,
+    )
+    bundle_b = _seed_tenant_brief_bundle(
+        db_conn, ws_id=ws_b, run_id=run_b, user_id=admin_b, tag=f"rbac-b-{uuid.uuid4().hex[:6]}"
+    )
+    opp_b_scored = db.upsert_opportunity(
+        db_conn,
+        workspace_id=ws_b,
+        run_id=run_b,
+        record_id=db.upsert_research_record(
+            db_conn,
+            workspace_id=ws_b,
+            run_id=run_b,
+            document_id=db.upsert_document(
+                db_conn,
+                workspace_id=ws_b,
+                source_id=bundle_b["doc"]["source_id"],
+                url="https://rbac-b.example.com/scored",
+                canonical_url="https://rbac-b.example.com/scored",
+                title="Scored B",
+                date_status="verified",
+                fetch_status="ok",
+                meta={"source_role": "data"},
+            )["id"],
+            status="verified",
+            schema_version=1,
+            payload={"headline": "Scored B"},
+        )["id"],
+        scores={},
+        total=Decimal("80.00"),
+        funnel_stage="mofu",
+        confidence="high",
+        angle="Angle B",
+        status="scored",
+    )
+
+    # Editor A cannot approve Workspace B opportunities directly or via WS A spoofing
+    with pytest.raises(PermissionError, match="not a member"):
+        services.decide_topic(
+            db_conn,
+            workspace_id=ws_b,
+            opportunity_id=opp_b_scored["id"],
+            decision="approved",
+            user_id=editor_a,
+        )
+    with pytest.raises(ValueError, match="not found"):
+        services.decide_topic(
+            db_conn,
+            workspace_id=ws_a,
+            opportunity_id=opp_b_scored["id"],
+            decision="approved",
+            user_id=editor_a,
+        )
+
+
+def test_workspace_invites_cross_tenant_isolation(db_conn: psycopg.Connection[Any]) -> None:
+    """M13-02 / ADR-009 / ADR-037: Invites and member removal strictly isolate workspaces."""
+    import pytest
+
+    from engine import services
+
+    slug_a = f"ws-inv-iso-a-{uuid.uuid4().hex[:8]}"
+    slug_b = f"ws-inv-iso-b-{uuid.uuid4().hex[:8]}"
+    ws_a = services.create_workspace(db_conn, slug=slug_a, name="Inv Iso A")["workspace_id"]
+    ws_b = services.create_workspace(db_conn, slug=slug_b, name="Inv Iso B")["workspace_id"]
+
+    admin_a = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_a, email=f"inv-a-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+    admin_b = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_b, email=f"inv-b-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+
+    inv_b = services.create_workspace_invite(
+        db_conn,
+        workspace_id=ws_b,
+        actor_user_id=admin_b,
+        email=f"target-b-{uuid.uuid4().hex[:6]}@example.com",
+        role="editor",
+    )
+
+    with pytest.raises(PermissionError, match="not a member"):
+        services.list_workspace_invites(db_conn, workspace_id=ws_b, user_id=admin_a)
+    with pytest.raises(PermissionError, match="not a member"):
+        services.revoke_workspace_invite(
+            db_conn, workspace_id=ws_b, actor_user_id=admin_a, invite_id=inv_b["id"]
+        )
+    with pytest.raises(ValueError, match="not found"):
+        services.revoke_workspace_invite(
+            db_conn, workspace_id=ws_a, actor_user_id=admin_a, invite_id=inv_b["id"]
+        )
+    with pytest.raises(PermissionError, match="not a member"):
+        services.remove_workspace_member(
+            db_conn, workspace_id=ws_b, actor_user_id=admin_a, target_user_id=admin_b
+        )
+
+
+def test_user_mcp_tokens_are_tenant_scoped(db_conn: psycopg.Connection[Any]) -> None:
+    """M14-01: User A cannot list, revoke, or authenticate across Workspace B with WS A token."""
+    import pytest
+
+    from engine import services
+
+    slug_a = f"ws-pat-iso-a-{uuid.uuid4().hex[:8]}"
+    slug_b = f"ws-pat-iso-b-{uuid.uuid4().hex[:8]}"
+    ws_a = services.create_workspace(db_conn, slug=slug_a, name="PAT Iso A")["workspace_id"]
+    ws_b = services.create_workspace(db_conn, slug=slug_b, name="PAT Iso B")["workspace_id"]
+
+    admin_a = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_a, email=f"pat-a-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+    admin_b = services.add_workspace_owner(
+        db_conn, workspace_slug=slug_b, email=f"pat-b-{uuid.uuid4().hex[:6]}@example.com"
+    )["user"]["user_id"]
+
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_a,
+        user_id=admin_a,
+        enabled_capabilities=["core-compliance", "remote-mcp"],
+    )
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_b,
+        user_id=admin_b,
+        enabled_capabilities=["core-compliance", "remote-mcp"],
+    )
+
+    tok_a = services.create_user_mcp_token(
+        db_conn, workspace_id=ws_a, user_id=admin_a, name="WS A Token", actor_user_id=admin_a
+    )
+    tok_b = services.create_user_mcp_token(
+        db_conn, workspace_id=ws_b, user_id=admin_b, name="WS B Token", actor_user_id=admin_b
+    )
+
+    with pytest.raises(PermissionError, match="not a member"):
+        services.list_user_mcp_tokens(db_conn, workspace_id=ws_b, user_id=admin_a)
+    with pytest.raises(PermissionError, match="not a member"):
+        services.revoke_user_mcp_token(
+            db_conn, workspace_id=ws_b, token_id=tok_b["id"], actor_user_id=admin_a
+        )
+    with pytest.raises(ValueError, match="not found"):
+        services.revoke_user_mcp_token(
+            db_conn, workspace_id=ws_a, token_id=tok_b["id"], actor_user_id=admin_a
+        )
+
+    verified_a = services.verify_user_mcp_token(db_conn, raw_token=str(tok_a["token"]))
+    assert verified_a is not None
+    assert verified_a["workspace_id"] == ws_a
+    assert verified_a["workspace_id"] != ws_b
+
+
+def test_fastapi_endpoints_enforce_tenant_isolation(
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M15-01: User A session cannot query or mutate Workspace B via engine/api."""
+    from starlette.testclient import TestClient
+
+    from engine import auth, db, services
+    from engine.api.app import create_api_app
+
+    slug_a = f"ws-api-a-{uuid.uuid4().hex[:8]}"
+    slug_b = f"ws-api-b-{uuid.uuid4().hex[:8]}"
+    services.create_workspace(db_conn, slug=slug_a, name="API A")
+    ws_b = services.create_workspace(db_conn, slug=slug_b, name="API B")["workspace_id"]
+
+    email_a = f"api-a-{uuid.uuid4().hex[:6]}@example.com"
+    user_a = services.add_workspace_owner(db_conn, workspace_slug=slug_a, email=email_a)["user"][
+        "user_id"
+    ]
+    password = "TenantPass!2026"  # noqa: S105
+    db.set_user_password_hash(db_conn, user_id=user_a, password_hash=auth.hash_password(password))
+    db_conn.commit()
+
+    monkeypatch.setenv("APP_ENV", "development")
+
+    with TestClient(create_api_app()) as client:
+        login = client.post("/api/v1/auth/login", json={"email": email_a, "password": password})
+        csrf = login.cookies["macy_csrf"]
+        for path in (
+            f"/api/v1/capabilities?workspace_id={ws_b}",
+            f"/api/v1/home?workspace_id={ws_b}",
+            f"/api/v1/ideas?workspace_id={ws_b}",
+            f"/api/v1/drafts?workspace_id={ws_b}",
+            f"/api/v1/mcp/tokens?workspace_id={ws_b}",
+        ):
+            assert client.get(path).status_code == 403
+        assert (
+            client.post(
+                "/api/v1/mcp/tokens",
+                headers={"X-CSRF-Token": csrf},
+                json={"workspace_id": str(ws_b), "name": "Intruder"},
+            ).status_code
+            == 403
+        )

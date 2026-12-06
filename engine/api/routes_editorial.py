@@ -1,0 +1,248 @@
+"""Capabilities, Home hub, Content Ideas, and Drafts REST endpoints (ADR-036)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+
+from engine import capabilities, services
+from engine.api.deps import get_current_user, require_csrf
+
+router = APIRouter(prefix="/api/v1", tags=["editorial"])
+
+
+class DecisionRequest(BaseModel):
+    """Gate 1 or Gate 2 decision payload."""
+
+    workspace_id: uuid.UUID
+    decision: str
+    note: str | None = None
+
+
+@router.get("/capabilities")
+def get_capabilities(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Return enabled and available capabilities for the workspace."""
+    services.get_workspace_for_member(workspace_id=workspace_id, user_id=user["user_id"])
+    enabled = services.get_enabled_capabilities(workspace_id=workspace_id)
+    available = [
+        {
+            "slug": cap.slug,
+            "title_msgid": cap.title_msgid,
+            "always_enabled": cap.always_enabled,
+            "default_enabled": cap.default_enabled,
+        }
+        for cap in capabilities.discover_capabilities().values()
+    ]
+    return {
+        "workspace_id": str(workspace_id),
+        "enabled_capabilities": enabled,
+        "available_capabilities": available,
+    }
+
+
+@router.get("/home")
+def get_home(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Return Home hub summary (workspace, status, budget, and enabled capabilities)."""
+    ws = services.get_workspace_for_member(workspace_id=workspace_id, user_id=user["user_id"])
+    status = services.get_workspace_status(workspace_id=workspace_id, user_id=user["user_id"])
+    enabled = services.get_enabled_capabilities(workspace_id=workspace_id)
+    return {
+        "workspace": ws,
+        "status": status,
+        "enabled_capabilities": enabled,
+    }
+
+
+@router.get("/ideas")
+def list_ideas(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    limit: int = Query(default=30, ge=1, le=50),
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List scored content ideas awaiting Gate 1 approval."""
+    items = services.list_topics_for_approval(
+        workspace_id=workspace_id,
+        user_id=user["user_id"],
+        limit=limit,
+    )
+    return {"items": items}
+
+
+@router.post("/ideas/{opportunity_id}/decide", dependencies=[Depends(require_csrf)])
+def decide_idea(
+    opportunity_id: uuid.UUID,
+    payload: DecisionRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Approve or skip a scored content idea at Gate 1."""
+    return services.decide_topic(
+        workspace_id=payload.workspace_id,
+        opportunity_id=opportunity_id,
+        decision=payload.decision,
+        user_id=user["user_id"],
+        note=payload.note,
+    )
+
+
+@router.get("/drafts")
+def list_drafts(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    limit: int = Query(default=30, ge=1, le=50),
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List evaluated drafts awaiting Gate 2 review."""
+    items = services.list_draft_reviews(
+        workspace_id=workspace_id,
+        user_id=user["user_id"],
+    )
+    return {"items": items[:limit]}
+
+
+@router.post("/drafts/{draft_id}/decide", dependencies=[Depends(require_csrf)])
+def decide_draft(
+    draft_id: uuid.UUID,
+    payload: DecisionRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Approve or decline a draft at Gate 2."""
+    return services.decide_draft(
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        decision=payload.decision,
+        user_id=user["user_id"],
+        note=payload.note,
+    )
+
+
+class WorkspaceRequest(BaseModel):
+    """Payload naming the workspace for a draft action."""
+
+    workspace_id: uuid.UUID
+
+
+class DraftEditRequest(WorkspaceRequest):
+    """Inline Draft Studio edit; omitted fields stay unchanged."""
+
+    title: str | None = Field(default=None, max_length=300)
+    meta_description: str | None = Field(default=None, max_length=500)
+    body_md: str | None = Field(default=None, max_length=200_000)
+
+
+class DraftFixRequest(WorkspaceRequest):
+    """Checklist criteria to hand to the AI rewrite."""
+
+    criteria: list[str]
+
+
+def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:
+    payload = draft["payload"]
+    return {
+        "id": draft["id"],
+        "revision": draft["revision"],
+        "status": draft["status"],
+        **{key: payload.get(key, "") for key in ("title", "meta_description", "slug", "body_md")},
+    }
+
+
+def _bundle(workspace_id: uuid.UUID, draft_id: uuid.UUID, user: dict[str, Any]) -> dict[str, Any]:
+    return services.get_draft_review_bundle(
+        workspace_id=workspace_id, draft_id=draft_id, user_id=user["user_id"]
+    )
+
+
+@router.get("/drafts/{draft_id}")
+def get_draft_studio(
+    draft_id: uuid.UUID,
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Draft Studio view: editable fields (no frontmatter), sources, checklist, publish state."""
+    bundle = _bundle(workspace_id, draft_id, user)
+    report = bundle["quality_report"] or {}
+    return {
+        "draft": _draft_view(bundle["draft"]),
+        "claims": bundle["claims"],
+        "checklist": {
+            "verdict": report.get("verdict"),
+            "score": report.get("score"),
+            "checks": report.get("checks") or {},
+            "findings": report.get("findings") or [],
+        },
+        "can_ask_ai_fix": bundle["draft"]["revision"] < 2,  # noqa: PLR2004 - F13 AC3 cap
+        "publication": bundle["publication"],
+        "has_publisher": bundle["has_publisher"],
+    }
+
+
+@router.patch("/drafts/{draft_id}", dependencies=[Depends(require_csrf)])
+def edit_draft(
+    draft_id: uuid.UUID,
+    payload: DraftEditRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Save inline edits; the draft must pass the quality check again."""
+    changes = payload.model_dump(exclude={"workspace_id"}, exclude_none=True)
+    draft = services.edit_draft(
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        changes=changes,
+    )
+    return {"draft": _draft_view(draft)}
+
+
+@router.post("/drafts/{draft_id}/check", dependencies=[Depends(require_csrf)])
+def check_draft(
+    draft_id: uuid.UUID,
+    payload: WorkspaceRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Run the quality check on an edited draft."""
+    return services.evaluate_draft(
+        workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"]
+    )
+
+
+@router.post("/drafts/{draft_id}/fix", dependencies=[Depends(require_csrf)])
+def fix_draft(
+    draft_id: uuid.UUID,
+    payload: DraftFixRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Ask AI to fix the chosen checklist items (new revision from the brief)."""
+    bundle = _bundle(payload.workspace_id, draft_id, user)
+    findings = [
+        f
+        for f in (bundle["quality_report"] or {}).get("findings") or []
+        if f.get("criterion") in payload.criteria
+    ]
+    if not findings:
+        msg = "Choose one or more checklist items to fix"
+        raise ValueError(msg)
+    return services.revise_draft(
+        workspace_id=payload.workspace_id,
+        brief_id=bundle["draft"]["brief_id"],
+        user_id=user["user_id"],
+        findings=findings,
+    )
+
+
+@router.post("/drafts/{draft_id}/publish", dependencies=[Depends(require_csrf)])
+def publish_draft(
+    draft_id: uuid.UUID,
+    payload: WorkspaceRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Publish an approved draft through the configured publisher."""
+    return services.publish_draft(
+        workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"]
+    )

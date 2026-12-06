@@ -316,7 +316,7 @@ CREATE TABLE public.memberships (
     user_id uuid NOT NULL,
     role text DEFAULT 'owner'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT memberships_role_check CHECK ((role = 'owner'::text))
+    CONSTRAINT memberships_role_check CHECK ((role = ANY (ARRAY['owner'::text, 'admin'::text, 'editor'::text, 'viewer'::text])))
 );
 
 
@@ -1839,6 +1839,129 @@ GRANT SELECT ON TABLE public.webhook_subscriptions TO readonly;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workspace_integrations TO app;
 GRANT SELECT ON TABLE public.workspace_integrations TO readonly;
+
+
+--
+-- Name: workspace_invites; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.workspace_invites (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    email text NOT NULL,
+    role text NOT NULL,
+    token_hash text NOT NULL UNIQUE,
+    invited_by uuid NOT NULL REFERENCES public.users(id),
+    expires_at timestamp with time zone NOT NULL,
+    accepted_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT workspace_invites_role_check CHECK ((role = ANY (ARRAY['admin'::text, 'editor'::text, 'viewer'::text]))),
+    UNIQUE (workspace_id, id)
+);
+
+ALTER TABLE public.workspace_invites OWNER TO owner;
+CREATE INDEX workspace_invites_ws_created_idx ON public.workspace_invites USING btree (workspace_id, created_at DESC);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workspace_invites TO app;
+GRANT SELECT ON TABLE public.workspace_invites TO readonly;
+
+
+--
+-- Name: user_mcp_tokens; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.user_mcp_tokens (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES public.users(id),
+    name text NOT NULL,
+    token_prefix text NOT NULL,
+    token_hash text NOT NULL UNIQUE,
+    last_used_at timestamp with time zone,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    UNIQUE (workspace_id, id)
+);
+
+ALTER TABLE public.user_mcp_tokens OWNER TO owner;
+CREATE INDEX user_mcp_tokens_ws_user_idx ON public.user_mcp_tokens USING btree (workspace_id, user_id, created_at DESC);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.user_mcp_tokens TO app;
+GRANT SELECT ON TABLE public.user_mcp_tokens TO readonly;
+
+
+--
+-- Name: mcp_oauth_clients; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.mcp_oauth_clients (
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    client_id text NOT NULL UNIQUE,
+    client_secret_hash text,
+    client_name text NOT NULL,
+    redirect_uris jsonb DEFAULT '[]'::jsonb NOT NULL,
+    grant_types jsonb DEFAULT '["authorization_code", "refresh_token"]'::jsonb NOT NULL,
+    response_types jsonb DEFAULT '["code"]'::jsonb NOT NULL,
+    token_endpoint_auth_method text DEFAULT 'none'::text NOT NULL,
+    scope text,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE public.mcp_oauth_clients OWNER TO owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.mcp_oauth_clients TO app;
+GRANT SELECT ON TABLE public.mcp_oauth_clients TO readonly;
+
+
+--
+-- Name: mcp_oauth_grants; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.mcp_oauth_grants (
+    workspace_id uuid REFERENCES public.workspaces(id),
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    client_id text NOT NULL REFERENCES public.mcp_oauth_clients(client_id),
+    user_id uuid REFERENCES public.users(id),
+    pending_request_id text UNIQUE,
+    redirect_uri text NOT NULL,
+    code_challenge text NOT NULL,
+    state text,
+    scopes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    resource text,
+    auth_code_hash text UNIQUE,
+    code_expires_at timestamp with time zone,
+    code_used_at timestamp with time zone,
+    access_token_hash text UNIQUE,
+    access_expires_at timestamp with time zone,
+    refresh_token_hash text UNIQUE,
+    refresh_expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    previous_refresh_hash text,
+    UNIQUE (workspace_id, id)
+);
+
+ALTER TABLE public.mcp_oauth_grants OWNER TO owner;
+CREATE INDEX mcp_oauth_grants_ws_user_idx ON public.mcp_oauth_grants USING btree (workspace_id, user_id, created_at DESC);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.mcp_oauth_grants TO app;
+GRANT SELECT ON TABLE public.mcp_oauth_grants TO readonly;
+
+--
+-- Name: user_sessions; Type: TABLE; Schema: public; Owner: owner
+--
+
+CREATE TABLE public.user_sessions (
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES public.users(id),
+    token_hash text NOT NULL UNIQUE,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    revoked_at timestamp with time zone
+);
+
+ALTER TABLE public.user_sessions OWNER TO owner;
+CREATE INDEX user_sessions_user_idx ON public.user_sessions USING btree (user_id);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.user_sessions TO app;
 
 
 --

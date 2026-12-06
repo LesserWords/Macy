@@ -1,0 +1,167 @@
+"""Authentication & session endpoints for Macy Studio API (ADR-036)."""
+
+from __future__ import annotations
+
+import secrets
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
+
+from engine import services
+from engine.api import google_oidc
+from engine.api.deps import (
+    CSRF_COOKIE_NAME,
+    SESSION_COOKIE_NAME,
+    cookie_secure,
+    get_current_user,
+    require_csrf,
+)
+from engine.api.errors import PlainAPIError
+from engine.passwords import AuthError
+
+router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+
+
+GOOGLE_FLOW_COOKIE = "macy_google_flow"
+GOOGLE_FLOW_PATH = "/api/v1/auth/google"
+
+
+def _open_session(response: Response, user_id: Any) -> None:
+    """Start a server-side session and set the HttpOnly session and CSRF cookies."""
+    secure = cookie_secure()
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=services.create_user_session(user_id=user_id),
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=secrets.token_urlsafe(24),
+        httponly=False,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
+
+
+class LoginRequest(BaseModel):
+    """Credentials payload for local PBKDF2 authentication."""
+
+    email: str
+    password: str
+
+
+@router.post("/login")
+def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
+    """Authenticate local user and issue HttpOnly session + CSRF cookies."""
+    try:
+        user = services.authenticate_local_user(email=payload.email, password=payload.password)
+    except (ValueError, PermissionError, AuthError) as exc:
+        raise PlainAPIError(
+            status_code=401,
+            code="INVALID_CREDENTIALS",
+            user_message="Email or password is incorrect.",
+            recovery_hint="Check your email and password, or request a new invite link.",
+        ) from exc
+
+    _open_session(response, user["user_id"])
+    workspaces = services.list_accessible_workspaces(user_id=user["user_id"])
+    return {
+        "ok": True,
+        "user": {
+            "user_id": str(user["user_id"]),
+            "email": user["email"],
+            "name": user.get("name"),
+            "ui_locale": user.get("ui_locale", "pt-BR"),
+        },
+        "workspaces": workspaces,
+    }
+
+
+@router.post("/logout", dependencies=[Depends(require_csrf)])
+def logout(request: Request, response: Response) -> dict[str, bool]:
+    """End the server-side session and clear session and CSRF cookies."""
+    session_tok = request.cookies.get(SESSION_COOKIE_NAME)
+    if session_tok:
+        services.end_user_session(raw_token=session_tok)
+    response.delete_cookie(SESSION_COOKIE_NAME, path="/")
+    response.delete_cookie(CSRF_COOKIE_NAME, path="/")
+    return {"ok": True}
+
+
+@router.get("/me")
+def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:  # noqa: B008
+    """Return active user identity and accessible workspaces."""
+    workspaces = services.list_accessible_workspaces(user_id=user["user_id"])
+    return {
+        "user": {"user_id": str(user["user_id"]), "email": user["email"]},
+        "workspaces": workspaces,
+    }
+
+
+@router.get("/providers")
+def providers(request: Request) -> dict[str, bool]:
+    """Report which sign-in methods the Studio sign-in screen shows."""
+    return {"password": True, "google": request.app.state.google is not None}
+
+
+def _google_config(request: Request) -> google_oidc.GoogleConfig:
+    cfg: google_oidc.GoogleConfig | None = request.app.state.google
+    if cfg is None:
+        msg = "Google sign-in is not configured"
+        raise LookupError(msg)
+    return cfg
+
+
+@router.get("/google/start")
+def google_start(
+    request: Request,
+    next_url: str = Query("", alias="next"),
+    http: httpx.Client = Depends(google_oidc.http_client),  # noqa: B008
+) -> RedirectResponse:
+    """Send the browser to Google with state, nonce, and PKCE (ADR-040, M15-05)."""
+    url, flow = google_oidc.start(_google_config(request), http, next_url)
+    response = RedirectResponse(url, status_code=302)
+    response.set_cookie(
+        GOOGLE_FLOW_COOKIE,
+        flow,
+        max_age=600,
+        httponly=True,
+        secure=cookie_secure(),
+        samesite="lax",
+        path=GOOGLE_FLOW_PATH,
+    )
+    return response
+
+
+@router.get("/google/callback")
+def google_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    http: httpx.Client = Depends(google_oidc.http_client),  # noqa: B008
+) -> RedirectResponse:
+    """Verify the Google ID token and open a session for an existing user."""
+    cfg = _google_config(request)
+    error = "google_failed"
+    try:
+        email, next_url = google_oidc.finish(
+            cfg, http, cookie=request.cookies.get(GOOGLE_FLOW_COOKIE, ""), code=code, state=state
+        )
+        user = services.get_user_by_email(email=email)
+        error = "google_no_account" if user is None else ""
+    except google_oidc.FLOW_ERRORS:
+        user = None
+    response = RedirectResponse(
+        f"/studio/?login_error={error}" if user is None else next_url, status_code=302
+    )
+    if user is not None:
+        _open_session(response, user["user_id"])
+    response.delete_cookie(GOOGLE_FLOW_COOKIE, path=GOOGLE_FLOW_PATH)
+    return response

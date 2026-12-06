@@ -1137,5 +1137,98 @@ msgstr "Found / Target Themes"
 msgid "Research Depth"
 msgstr "Research Depth"
 
+msgid "Team & Invites"
+msgstr "Team & Invites"
+
+msgid "Invite Teammate"
+msgstr "Invite Teammate"
+
+msgid "Teammate Email"
+msgstr "Teammate Email"
+
+msgid "Role"
+msgstr "Role"
+
+msgid "Generate Invite Link"
+msgstr "Generate Invite Link"
+
+msgid "Invite link generated (valid for 7 days):"
+msgstr "Invite link generated (valid for 7 days):"
+
+msgid "Pending Invitations"
+msgstr "Pending Invitations"
+
+msgid "Revoke"
+msgstr "Revoke"
+
+msgid "Workspace Members"
+msgstr "Workspace Members"
+
+msgid "Remove"
+msgstr "Remove"
+
+msgid "Join Workspace"
+msgstr "Join Workspace"
+
+msgid "You were invited to join {workspace} as {role} ({email})."
+msgstr "You were invited to join {workspace} as {role} ({email})."
+
+msgid "Your Name"
+msgstr "Your Name"
+
+msgid "Choose Password"
+msgstr "Choose Password"
+
+msgid "Accept Invitation"
+msgstr "Accept Invitation"
+
+msgid "Already have an account? Enter your current password or sign in first."
+msgstr "Already have an account? Enter your current password or sign in first."
+
+msgid "Invitation accepted. Sign in to continue."
+msgstr "Invitation accepted. Sign in to continue."
+
+msgid "Connect Your AI"
+msgstr "Connect Your AI"
+
+msgid "Audit a webpage"
+msgstr "Audit a webpage"
+
+msgid "Review topics awaiting approval"
+msgstr "Review topics awaiting approval"
+
+msgid "Evaluate a draft"
+msgstr "Evaluate a draft"
+
+msgid "Claude / ChatGPT URL"
+msgstr "Claude / ChatGPT URL"
+
+msgid "Antigravity / Cursor Token"
+msgstr "Antigravity / Cursor Token"
+
+msgid "Starter Prompts"
+msgstr "Starter Prompts"
+
+msgid "Token Name"
+msgstr "Token Name"
+
+msgid "Create Personal Token"
+msgstr "Create Personal Token"
+
+msgid "Copy this token now. It will not be shown again."
+msgstr "Copy this token now. It will not be shown again."
+
+msgid "Active"
+msgstr "Active"
+
+msgid "Revoked"
+msgstr "Revoked"
+
+msgid "Remote MCP is disabled. Use local stdio mode or enable remote-mcp in Settings."
+msgstr "Remote MCP is disabled. Use local stdio mode or enable remote-mcp in Settings."
+
+msgid "Paste this URL into Claude.ai, Claude Desktop, or ChatGPT Custom Connectors:"
+msgstr "Paste this URL into Claude.ai, Claude Desktop, or ChatGPT Custom Connectors:"
+
 #~ msgid "Add New Source"
 #~ msgstr "Add New Source"

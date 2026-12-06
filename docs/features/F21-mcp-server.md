@@ -1,6 +1,6 @@
 # F21 — Model Context Protocol (MCP) Server
 
-**Status:** Done (`M5-03`–`M5-08`, `M6-01`–`M6-03`, `M7-01` `--stateless` & capability gating delivered) · **Milestone:** M5–M7 · **Plan items:** M5-03..M5-08, M6-01..M6-03, M7-01 · **ADRs:** 002, 009, 012, 013, 014, 016, 018, 019, 020, 023, 025, 026, 027, 028, 029 · **OpenSpec capability:** `mcp-server`
+**Status:** Done (`M5-03`–`M5-08`, `M6-01`–`M6-03`, `M7-01` `--stateless`, `M14` `remote-mcp` OAuth 2.1 + PATs delivered) · **Milestone:** M5–M7, M14 · **Plan items:** M5-03..M5-08, M6-01..M6-03, M7-01, M14-01..M14-03 · **ADRs:** 002, 009, 012, 013, 014, 016, 018, 019, 020, 023, 025, 026, 027, 028, 029, 038 · **OpenSpec capability:** `mcp-server`
 
 ## User story
 As an editor or operator working in an AI coding/assistant client (Antigravity, Claude Desktop, Claude Code, Cursor), I want to inspect workspaces, trigger or ingest external research, execute Gate 1/2 approvals cleanly within my authorization and spend limits, import existing `.md`/PDF or agent-written drafts with configurable format sizes (`blog-short`, `blog`, `blog-long`), verify grounded claims and compliance rules, read workspace context resources, and deploy the MCP endpoint safely alongside the production stack.
@@ -18,7 +18,6 @@ As an editor or operator working in an AI coding/assistant client (Antigravity, 
   - Explicit non-production `--mock` general demo mode (`acme-demo`);
   - `macy mcp` and `macy import-draft` CLI, Docker Compose (`compose*.yaml`), `Caddyfile`, `scripts/deploy.sh`, `scripts/post_deploy_smoke.py`, workflows (`deploy.yml`, `e2e-live.yml`), `docs/MCP.md`, and `docs/runbook.md`.
 - Out:
-  - Per-user OAuth 2.1 Dynamic Client Registration over public internet (deferred per ADR-027 revisit trigger);
   - Schema provisioning or destructive DB mutations (workspace/integration creation stays in UI/CLI);
   - Bypassing Gate 1/2 owner/campaign-creator checks or staging `mode="draft"` safeguards.
 

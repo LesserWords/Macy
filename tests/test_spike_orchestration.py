@@ -7,6 +7,7 @@ Verifies the same 4 criteria on both implementations:
 4. Single active run constraint per campaign
 """
 
+import os
 import uuid
 from collections.abc import Generator
 from typing import Any
@@ -31,7 +32,7 @@ from spikes.orchestration.state_machine import (
     resume_pipeline as resume_state_machine_pipeline,
 )
 
-POSTGRES_OWNER_URL = "postgres://owner:secret@localhost:5432/macy?sslmode=disable"
+POSTGRES_OWNER_URL = os.environ["OWNER_DATABASE_URL"]
 
 
 @pytest.fixture(scope="module")
@@ -180,7 +181,7 @@ def test_dbos_e2e_success(dbos_runtime: None) -> None:
         PipelineItem("item_3", campaign_id, "AI-driven code generation"),
     ]
 
-    result = execute_dbos_pipeline(campaign_id, items)
+    result = execute_dbos_pipeline(campaign_id, items, db_url=POSTGRES_OWNER_URL)
 
     assert result["run_status"] == "completed"
     assert result["scored_count"] == 3
@@ -201,6 +202,7 @@ def test_dbos_failure_isolation(dbos_runtime: None) -> None:
         campaign_id,
         items,
         fail_research_items={"item_2"},
+        db_url=POSTGRES_OWNER_URL,
     )
     _verify_failure_isolation(result, "item_2")
 
@@ -220,4 +222,4 @@ def test_dbos_one_active_run_constraint(dbos_runtime: None) -> None:
 
     # Attempting to start run 2 for same campaign must raise ActiveRunExistsError
     with pytest.raises(ActiveRunExistsError, match="active run already exists"):
-        execute_dbos_pipeline(campaign_id, items)
+        execute_dbos_pipeline(campaign_id, items, db_url=POSTGRES_OWNER_URL)

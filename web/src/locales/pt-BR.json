@@ -1,0 +1,142 @@
+{
+  "nav": {
+    "home": "Início",
+    "ideas": "Ideias de Conteúdo",
+    "drafts": "Estúdio de Rascunhos",
+    "seoHealth": "Saúde do Site & SEO",
+    "connectAi": "Conectar IA",
+    "settings": "Configurações do Workspace"
+  },
+  "home": {
+    "welcome": "Resumo de Hoje",
+    "ideasWaiting": "Ideias aguardando revisão",
+    "draftsWaiting": "Rascunhos prontos para revisão",
+    "reviewIdeas": "Revisar ideias",
+    "reviewDrafts": "Abrir Estúdio",
+    "monthlyBudget": "Orçamento Mensal de IA e Pesquisa",
+    "spentOf": "${{spent}} de ${{cap}} usado"
+  },
+  "ideas": {
+    "title": "Ideias de Conteúdo",
+    "subtitle": "Aprove os temas que deseja produzir ou pule os que não se encaixam.",
+    "highMatch": "Alta relevância",
+    "mediumMatch": "Média relevância",
+    "lowMatch": "Baixa relevância",
+    "approve": "Aprovar",
+    "skip": "Pular",
+    "skipSelected": "Pular selecionadas ({{count}})",
+    "advancedDetails": "Detalhes avançados",
+    "empty": "Nenhuma nova ideia aguardando no momento."
+  },
+  "auth": {
+    "signInTitle": "Entrar no Macy Studio",
+    "email": "E-mail",
+    "password": "Senha",
+    "signIn": "Entrar",
+    "signOut": "Sair",
+    "google": "Continuar com o Google",
+    "errors": {
+      "google_failed": "O login com o Google não terminou. Tente de novo ou entre com sua senha.",
+      "google_no_account": "Nenhuma conta do Macy usa este e-mail do Google. Peça um convite a um admin."
+    }
+  },
+  "studio": {
+    "queueTitle": "Rascunhos para revisar",
+    "queueEmpty": "Nenhum rascunho aguardando. Novos rascunhos aparecem aqui após a verificação de qualidade.",
+    "back": "Voltar aos rascunhos",
+    "fields": {
+      "title": "Título",
+      "meta_description": "Descrição para buscadores",
+      "body_md": "Texto do artigo"
+    },
+    "save": "Salvar alterações",
+    "checkAgain": "Verificar de novo",
+    "needsCheck": "Sua edição precisa de uma nova verificação de qualidade antes da aprovação.",
+    "tabs": {
+      "facts": "Checagem de fatos",
+      "quality": "Lista de qualidade",
+      "publish": "Publicar"
+    },
+    "verifiedSource": "Fonte verificada",
+    "noSource": "Sem fonte",
+    "checks": {
+      "language_match": "Idioma igual ao da campanha"
+    },
+    "criteria": {
+      "clarity_and_structure": "Estrutura clara",
+      "factual_accuracy": "Fatos batem com as fontes",
+      "audience_relevance": "Adequado ao público",
+      "brand_voice_alignment": "Tom da sua marca",
+      "editorial_review": "Revisão editorial",
+      "overall_quality": "Qualidade geral"
+    },
+    "askAiFix": "Pedir à IA para corrigir",
+    "fixRewrites": "A IA escreve uma nova versão a partir do briefing. Ela não mantém suas edições manuais.",
+    "fixLimit": "Este rascunho já usou as 2 reescritas da IA. Edite à mão.",
+    "publishReady": "Este rascunho está aprovado e pronto para publicar.",
+    "publishNotReady": "Aprove o rascunho e conecte um publicador primeiro.",
+    "publish": "Publicar",
+    "publishConfirm": "Publicar \"{{title}}\" agora?",
+    "publishYes": "Sim, publicar",
+    "cancel": "Cancelar",
+    "errors": {
+      "BUDGET_CAP_EXCEEDED": "Você atingiu seu limite de gastos.",
+      "PERMISSION_DENIED": "Seu papel não permite esta ação.",
+      "NOT_FOUND": "Este rascunho não está mais disponível."
+    },
+    "approve": "Aprovar",
+    "status": {
+      "draft": "Precisa de verificação",
+      "evaluating": "Verificando",
+      "pass": "Pronto para revisão",
+      "revision": "Precisa de ajustes",
+      "reject": "Não passou",
+      "approved": "Aprovado",
+      "declined": "Recusado",
+      "published": "Publicado"
+    }
+  },
+  "seo": {
+    "title": "Saúde do site e SEO",
+    "url": "Endereço da página",
+    "check": "Verificar página",
+    "checking": "Verificando…",
+    "grade": "Nota",
+    "topFixes": "3 principais correções",
+    "categories": {
+      "onpage": "Conteúdo da página",
+      "performance": "Velocidade",
+      "usability": "Usabilidade",
+      "security": "Segurança",
+      "links": "Links",
+      "social": "Social",
+      "ai": "Busca por IA"
+    }
+  },
+  "connect": {
+    "title": "Conectar IA",
+    "close": "Fechar",
+    "urlTitle": "Claude e ChatGPT",
+    "urlHelp": "Cole este endereço em um conector personalizado no Claude ou no ChatGPT. Você aprova a conexão no Studio.",
+    "tokenTitle": "Cursor, Antigravity e outras ferramentas",
+    "createToken": "Criar token pessoal",
+    "tokenOnce": "Copie este token agora. Ele não aparece de novo.",
+    "stdioHelp": "O acesso remoto de IA está desligado. Rode este comando para conectar uma ferramenta de IA neste computador:",
+    "noPublicUrl": "O acesso remoto de IA está ligado, mas o Studio não tem endereço público. Peça ao admin para configurar o domínio. Até lá, use o comando local:",
+    "promptsTitle": "Prompts iniciais",
+    "prompts": {
+      "audit": {
+        "title": "Auditar uma página",
+        "text": "Audite https://example.com no workspace '{{workspace}}' e liste as principais correções."
+      },
+      "topics": {
+        "title": "Revisar temas aguardando aprovação",
+        "text": "Liste os temas pontuados aguardando aprovação no Gate 1 no workspace '{{workspace}}'."
+      },
+      "draft": {
+        "title": "Avaliar um rascunho",
+        "text": "Avalie meu último rascunho no workspace '{{workspace}}' com as regras da marca."
+      }
+    }
+  }
+}

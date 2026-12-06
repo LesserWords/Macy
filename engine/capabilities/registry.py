@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
+import os
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from engine.capabilities.ports import CapabilityManifest
@@ -52,10 +53,20 @@ def get_capability(slug: str) -> CapabilityManifest:
 def normalize_enabled_capabilities(
     requested: Iterable[str] | None,
 ) -> list[str]:
-    """Validate and normalize capability slugs, always retaining always-enabled core plugins."""
+    """Validate and normalize capability slugs, always retaining always-enabled core plugins.
+
+    With no stored list, the stack's `MACY_DEFAULT_CAPABILITIES` (comma list) applies;
+    without it, each manifest's own default (ADR-038, ADR-039).
+    """
     available = discover_capabilities()
+    if requested is None and os.environ.get("MACY_DEFAULT_CAPABILITIES", "").strip():
+        requested = os.environ["MACY_DEFAULT_CAPABILITIES"].split(",")
     if requested is None:
-        return list(available.keys())
+        return [
+            slug
+            for slug, manifest in available.items()
+            if manifest.always_enabled or manifest.default_enabled
+        ]
 
     ordered: list[str] = [slug for slug, manifest in available.items() if manifest.always_enabled]
     for raw in requested:
@@ -68,6 +79,11 @@ def normalize_enabled_capabilities(
         if slug not in ordered:
             ordered.append(slug)
     return ordered
+
+
+def check_default_capabilities(env: Mapping[str, str]) -> None:
+    """Raise ValueError at boot for an unknown `MACY_DEFAULT_CAPABILITIES` slug (exit-review S2)."""
+    normalize_enabled_capabilities(env.get("MACY_DEFAULT_CAPABILITIES", "").split(","))
 
 
 def _collect_surface_items(

@@ -15,7 +15,16 @@ This guide explains how workspace owners and editors configure **Macy** and run 
 
 ### Authentication
 - **Staging & Production (`APP_ENV=staging` or `production`):** Click **Sign in with Google** (`st.login("google")`). Your Google account email must already hold an `owner` membership in a workspace (seeded by an operator with `macy add-owner <workspace-slug> <email>`). Accounts without membership see an access-denied message and zero workspace data.
+- **Marketing Studio (`/studio/`, `M15-05`):** Click **Continue with Google**, or type your email and password. Google sign-in works only for an email that already has a Macy account. If Studio shows *No Macy account uses this Google email*, ask an admin for an invite. The button shows only when the operator sets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and a public origin (see [environment-and-credentials.md](environment-and-credentials.md)).
 - **Local Development / Testing (`APP_ENV=development` or `test`):** Set `MACY_TEST_USER_EMAIL=<email>` in your environment before launching the UI to bypass OIDC locally. This test identity is strictly refused when `APP_ENV` / `ENV` is `production` or `prod`.
+
+### Join a Workspace from an Invite Link (`team-collab`)
+1. Open the `?invite=` link that your admin sent you.
+2. Check the workspace name, role, and email on the **Join Workspace** screen.
+3. **New account:** Enter your name and choose a password. Click **Accept Invitation**.
+4. **Existing account:** Sign in first, or enter your **current** password. Click **Accept Invitation**.
+
+> The invite never changes the password of an existing account. It also never lowers a role you already hold in that workspace (`H1-01`).
 
 ### Bilingual Interface (`pt-BR` / `en-US`)
 - On first login, Macy inspects your browser's `Accept-Language` header (`pt` → `pt-BR`, `en` → `en-US`, defaulting to `pt-BR`).
@@ -156,6 +165,39 @@ The **Draft Review** screen shows status counters (`Awaiting Approval`, `Approve
 5. **Revision History & Run Cost Breakdown:** Every draft revision (`r0`, `r1`, `r2`), linked brief version, verdict/score, and stage-by-stage token + USD cost breakdown.
 6. **Adapt for Another Workspace (`ADR-034`):** Export the draft by value (Markdown + source URL provenance) and stage a persona-adapted version (`macy adapt-draft` CLI or `macy_adapt_draft` MCP) into any sibling workspace with anti-cannibalization uniqueness checking (`max_similarity <= 0.65`) and zero cross-workspace DB coupling (`~$0.13/post` in Balanced Cloud).
 
+#### Draft Studio (Marketing Studio, `M15-03`)
+Open **Draft Studio** in the Studio sidebar (`/studio/`). Select a draft from the list.
+1. **Edit:** Change the **Title**, **Search description**, or **Article body** in place. Click **Save changes**. The draft goes back to *Needs a quality check*. Click **Check again** before you approve it.
+2. **Fact Check:** Each claim shows *Verified source* with a link, or *No source*.
+3. **Quality Checklist:** Each check shows pass or fix. Click **Ask AI to Fix** on an item to get a new AI version (maximum 2). The AI writes from the brief, so it does not keep your manual edits.
+4. **Publish:** Click **Approve**, then **Publish**. Confirm in the dialog. You need an `admin` or `editor` role; a `viewer` can only read.
+5. **Errors:** Studio shows problems in plain words, for example *"You reached your spending limit."* with the next step.
+
+```mermaid
+flowchart LR
+    Edit["Save changes"] --> Check["Check again"]
+    Check -->|pass| Approve["Approve"]
+    Check -->|needs changes| Fix["Ask AI to Fix"]
+    Fix --> Check
+    Approve --> Publish["Publish"]
+```
+
+#### Site & SEO Health and Connect AI (Marketing Studio, `M15-04`)
+- **Site & SEO Health:** Open **Site & SEO Health** in the Studio sidebar. Paste one page address and click **Check page**. Studio shows the grade (`A+` to `F`), a score for each category, and the **Top 3 fixes**. Errors come before warnings. Macy does not check private or local addresses; Studio shows a plain message for them.
+- **Connect AI:** Click **Connect AI** in the sidebar. A drawer opens.
+  - With `remote-mcp` on, the drawer shows the connector address for Claude and ChatGPT. Click **Create personal token** for Cursor, Antigravity, or another tool. Copy the token at once, because it does not show again.
+  - With `remote-mcp` off, the drawer shows the local command `macy mcp --transport stdio`.
+  - Starter prompts show in both modes.
+
+```mermaid
+flowchart LR
+    Nav["Studio sidebar"] --> Seo["Site & SEO Health"]
+    Seo --> Grade["Grade + Top 3 fixes"]
+    Nav --> Drawer["Connect AI drawer"]
+    Drawer -->|remote-mcp on| Url["Connector URL + personal token"]
+    Drawer -->|remote-mcp off| Stdio["macy mcp --transport stdio"]
+```
+
 ### D. Running Single-URL & Site SEO/GEO Audits (`SEO & GEO Audit`)
 Open **SEO & GEO Audit** in the sidebar to audit any public blog post, landing page, or website across WordPress, Webflow, headless CMSs, or custom stacks:
 1. Enter a public `URL` (`https://...`), choose your **Plan Tier** (`free` or `paid`), and set **Max Pages** (default `20` on free, up to `50` on paid plans, hard ceiling `200`).
@@ -204,3 +246,23 @@ Real OpenRouter runs with the balanced stack (`anthropic/claude-haiku-5.5` for `
 - **Agent-Driven drafting (Mode 2B / `macy import-draft`):** When an IDE coding agent writes the article externally, Macy API cost drops to **`~$0.04–$0.10` per post** (scoring/briefing/evaluation only), or **`$0.00`** with `deterministic_only=True` / `--stateless`.
 - **Pre-LLM deterministic gates & keyword caching:** All structural/SEO/brand checks run for `$0.00` before `evaluate`, DataForSEO lookups cache for 30 days, and imported blog sitemaps skip duplicate topics automatically.
 - **Conservative UI estimator:** The **Campaigns** screen estimates `articles_per_week * $6.00 + $10.00` monthly headroom so hard caps still comfortably absorb 2-revision cycles and multi-source research spikes.
+
+---
+
+## 7. Connect Your AI (`remote-mcp`, `ADR-038`)
+
+Open **Connect Your AI** in the sidebar to link Claude, ChatGPT, Antigravity, or Cursor to your workspace.
+
+```mermaid
+flowchart LR
+    Mode{"remote-mcp Enabled?"}
+    Mode -- "No (Solo Pocket)" --> Stdio["Copy macy mcp --transport stdio"]
+    Mode -- "Yes (Team / Profile mcp)" --> WebOrIDE{"Client Type"}
+    WebOrIDE -- "Claude / ChatGPT" --> URL["Copy /mcp URL + Browser Login"]
+    WebOrIDE -- "Antigravity / Cursor" --> PAT["Create macy_pat_... Token"]
+```
+
+1. Open **Connect Your AI** in the left navigation.
+2. Select **Claude / ChatGPT URL** and copy the `/mcp` URL when `remote-mcp` is enabled.
+3. Select **Antigravity / Cursor Token** to create or revoke a personal `macy_pat_...` token.
+4. Copy a prompt from **Starter Prompts** to run your first audit or topic review.

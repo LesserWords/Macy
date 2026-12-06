@@ -1,6 +1,6 @@
 # F20 — Operations: deploy, backups, monitoring, retention
 
-**Status:** Implemented (M0-03, M0-08, M2-06, M4-06, M5-01 verified locally/CI; live VPS rollout & M5-02 pilot pending external host/credentials) · **Milestone:** M0, M2, M4, M5 · **Plan items:** M0-03, M0-08, M2-06, M4-06, M5-01 · **ADRs:** 012, 019, 023, 024 · **OpenSpec capability:** `operations`
+**Status:** Implemented (`M0-03`, `M0-08`, `M2-06`, `M4-06`, `M5-01`, `M13-03` turnkey `compose.team.yaml` verified locally/CI; live VPS rollout & M5-02 pilot pending external host/credentials) · **Milestone:** M0, M2, M4, M5, M13 · **Plan items:** M0-03, M0-08, M2-06, M4-06, M5-01, M13-03 · **ADRs:** 012, 019, 023, 024, 039 · **OpenSpec capability:** `operations`
 
 ## User story
 As the operator, the system deploys the same way everywhere, backs itself up, tells me when something fails, and deletes data it shouldn't keep.

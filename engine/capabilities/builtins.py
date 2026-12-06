@@ -15,7 +15,7 @@ class CoreComplianceCapability:
             always_enabled=True,
             required_ports=(),
             optional_ports=(),
-            ui_screens=("dashboard", "brand_profile", "integrations", "webhooks"),
+            ui_screens=("dashboard", "brand_profile", "integrations", "webhooks", "connect_ai"),
             cli_commands=(
                 "import-draft",
                 "adapt-draft",
@@ -105,6 +105,40 @@ class RouteMonitorsCapability:
             always_enabled=False,
             required_ports=(),
             optional_ports=("analytics_source", "rank_tracker"),
+            ui_screens=(),
+            cli_commands=(),
+            mcp_tools=(),
+        )
+
+
+class TeamCollabCapability:
+    """Opt-in multi-user RBAC (admin/editor/viewer), delegable approvals, and team invites."""
+
+    def manifest(self) -> CapabilityManifest:
+        return CapabilityManifest(
+            slug="team-collab",
+            title_msgid="Team Collaboration & RBAC",
+            always_enabled=False,
+            default_enabled=False,
+            required_ports=(),
+            optional_ports=(),
+            ui_screens=("team",),
+            cli_commands=("invite",),
+            mcp_tools=(),
+        )
+
+
+class RemoteMcpCapability:
+    """Opt-in remote HTTP MCP with per-user tokens and OAuth 2.1 onboarding."""
+
+    def manifest(self) -> CapabilityManifest:
+        return CapabilityManifest(
+            slug="remote-mcp",
+            title_msgid="Remote MCP & AI Connectors",
+            always_enabled=False,
+            default_enabled=False,
+            required_ports=(),
+            optional_ports=(),
             ui_screens=(),
             cli_commands=(),
             mcp_tools=(),

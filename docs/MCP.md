@@ -15,7 +15,7 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
 
 - **Services Boundary:** `engine/mcp/` imports `engine.services` and `engine.contracts` only — never `engine.db` directly (enforced by `lint-imports`).
 - **Fail-Closed Authentication:**
-  - `streamable-http` requires `MCP_AUTH_TOKEN` (validated in constant time via `hmac.compare_digest` on `Authorization: Bearer <token>`; returns HTTP `401` on missing/invalid tokens) and a pinned `MCP_ACTOR_EMAIL` that cannot be overridden via tool arguments. `GET /healthz` stays public for Docker healthchecks.
+  - `streamable-http` accepts per-user tokens (`macy_pat_...`, `macy_oauth_...`) and, optionally, one static `MCP_AUTH_TOKEN` (validated in constant time via `hmac.compare_digest` on `Authorization: Bearer <token>`). A static token needs a pinned `MCP_ACTOR_EMAIL` that tool arguments cannot override. When `MCP_AUTH_TOKEN` is unset, per-user tokens are the only method, also in `staging`/`production` (`H1-04`). Missing or invalid tokens get HTTP `401`. `GET /healthz` stays public for Docker healthchecks.
   - `stdio` resolves caller identity from explicit tool args (`actor_email` / `actor_user_id`), `MACY_USER_EMAIL`, or `MACY_ACTOR_USER_ID`. `MACY_TEST_USER_EMAIL` is forbidden in `staging`/`production`/`prod` (`FakeIdentityForbiddenError`), and `--allow-owner-fallback` is disabled by default and rejected in non-local environments.
 - **No Silent Mock Fallback:** `--mock` / `MACY_MCP_STANDALONE=1` boots an isolated in-memory `acme-demo` store (`owner@example.com`) exclusively for local development and is rejected with `MOCK_FORBIDDEN` in `staging`/`production`/`prod`. Normal DB mode fails closed if PostgreSQL is unreachable.
 - **Human-in-the-Loop Approvals & Staging Guard:**
@@ -37,6 +37,16 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
 | SEO & GEO Audit Tools | `macy_audit_url`, `macy_crawl_site` | Audit a single public URL across 7 weighted SEO/GEO categories (`A+..F`) or run a bounded BFS site crawl (`free` `20`, `paid` `50`, hard cap `200`) |
 | Resources (`application/json`) | `macy://workspaces/{workspace_id}/brand`, `macy://workspaces/{workspace_id}/weekly-report`, `macy://drafts/{draft_id}/claims` | Tenant-scoped brand rules, latest weekly report, and full draft + claims + quality bundle |
 | Prompt | `macy_editorial_review` | Structured Gate 2 editorial review checklist referencing brand, claims, and weekly resources |
+
+### Tool Access by Role (`H1-02`, `ADR-037`)
+
+Every tool calls one service. The service checks the caller role against one policy table (`engine.services.ACTION_ROLES`) before it does work. A denied call returns `PERMISSION_DENIED`.
+
+| Role | Allowed tools |
+|---|---|
+| `viewer` | Discovery tools, `macy_list_topics_awaiting_approval`, `macy_list_drafts_awaiting_approval`, all resources, and the prompt |
+| `editor` | All `viewer` tools, plus research, scoring, ingest, Gate 1/2 decisions, brief, draft, import, adapt, claim checks, evaluation, publish, and audit tools |
+| `admin` | All `editor` tools. Brand, source, integration, and team changes stay in the Studio UI or CLI |
 
 ---
 
@@ -63,8 +73,9 @@ Note on local `stdio` output hygiene: `macy mcp` automatically redirects Python 
 | `APP_ENCRYPTION_KEY` | DB / HTTP publishing | Fernet key(s) needed when reading or publishing encrypted `workspace_integrations` (`http_webhook`, LLM/search plugins) |
 | `MACY_USER_EMAIL` / `MACY_ACTOR_USER_ID` | `stdio` | Caller email or UUID bound to MCP operations (`users` row must exist with workspace membership) |
 | `MCP_ENABLED`, `COMPOSE_PROFILES` | Compose staging/prod | Set `MCP_ENABLED=true` and `COMPOSE_PROFILES=mcp` to activate the `mcp` service and deploy smoke checks |
-| `MCP_AUTH_TOKEN` | `streamable-http` | Bearer token (`openssl rand -hex 32`, minimum 32 chars in staging/prod; must not contain `CHANGE_ME`) |
-| `MCP_ACTOR_EMAIL` | `streamable-http` | Pinned Macy user email mapped to authenticated HTTP requests (must exist in `users` with workspace membership) |
+| `MCP_AUTH_TOKEN` | Optional, `streamable-http` | Static Bearer token (`openssl rand -hex 32`, minimum 32 chars in staging/prod; must not contain `CHANGE_ME`). Leave unset to use per-user tokens only |
+| `MCP_ACTOR_EMAIL` | With `MCP_AUTH_TOKEN` | Pinned Macy user email mapped to static-token requests (must exist in `users` with workspace membership) |
+| `MCP_PUBLIC_URL` | Optional, OAuth | Public HTTPS origin and OAuth issuer. Default: `https://$DOMAIN`. With neither set, OAuth stays off and MCP accepts personal access tokens only (`ADR-041`) |
 | `SAFE_HTTP_TEST_ALLOW_HOSTS` | Compose E2E only | Comma-separated hostnames explicitly allowed over bridge networks when `APP_ENV=test` (never active outside tests) |
 
 ---
@@ -306,3 +317,66 @@ macy mcp --transport stdio --stateless
 ```
 
 Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft`, `macy_import_draft`, and `macy_adapt_draft` backed by `StatelessStoreAdapter`. Capability-disabled workspace tools automatically return `-32004 CAPABILITY_DISABLED`.
+
+---
+
+## 10. Remote OAuth 2.1 Connectors & Per-User PATs (`remote-mcp`, `ADR-038`)
+
+Enable `remote-mcp` in your workspace switchboard so marketers can connect Claude, ChatGPT, Antigravity, or Cursor over HTTPS `streamable-http` without editing shared `.env` tokens. The Team stack enables `remote-mcp` by default.
+
+> **Reference:** [ADR-040](adr/ADR-040-unified-identity-and-oauth-authorization-server.md) · [ADR-041](adr/ADR-041-studio-serving-topology.md) · [H1-04](plans/H1.md#h1-04)
+
+- **Issuer:** `MCP_PUBLIC_URL`, else `https://$DOMAIN`. A plain `http://` issuer stops startup (loopback hosts are allowed for local tests).
+- **Authorization server:** The `studio` service serves `/oauth/*` and `/.well-known/oauth-authorization-server`.
+- **Resource server:** The `mcp` service serves `/mcp` and `/.well-known/oauth-protected-resource`. Caddy routes each path to its service.
+- **Solo Pocket (`--profile mcp`):** No public HTTPS origin, so OAuth stays off. Use personal access tokens on `http://localhost:8765/mcp`.
+
+```mermaid
+sequenceDiagram
+    participant Client as Marketer AI Client
+    participant MCP as Macy HTTP (/mcp)
+    participant Auth as Studio OAuth 2.1 (/oauth/*)
+    Client->>MCP: POST /mcp (No token)
+    MCP-->>Client: 401 + WWW-Authenticate (RFC 9728 URL)
+    Client->>MCP: GET /.well-known/oauth-protected-resource
+    Client->>Auth: GET /.well-known/oauth-authorization-server
+    Client->>Auth: POST /oauth/register (HTTPS or loopback URI)
+    Client->>Auth: GET /oauth/authorize (PKCE S256)
+    Auth-->>Client: Redirect to /oauth/consent
+    Client->>Auth: Studio session (sign in if needed), check client name + redirect host, pick workspace
+    Auth-->>Client: Single-use code
+    Client->>Auth: POST /oauth/token (code + code_verifier)
+    Auth-->>Client: Scoped macy_oauth_... + refresh token
+    Client->>MCP: POST /mcp (Bearer macy_oauth_...)
+```
+
+<details>
+<summary>Walkthrough: Connect Claude.ai or ChatGPT (Zero JSON)</summary>
+
+1. Open your AI client's **Custom Connectors** settings.
+2. Paste `https://your-domain/mcp` as the remote server URL.
+3. Click **Connect**.
+4. If you are not signed in to Macy Studio, sign in. Studio returns you to `/oauth/consent`.
+5. Check the app name and the redirect host. Pick a workspace and click **Approve & Connect**. The consent page never asks for a password (`H1-05`, `ADR-040`).
+
+</details>
+
+<details>
+<summary>Walkthrough: Connect Antigravity or Cursor with a Personal Access Token (`macy_pat_...`)</summary>
+
+1. Create a per-user `macy_pat_...` token in your workspace.
+2. Add `Authorization: Bearer macy_pat_...` to your remote HTTP MCP client config.
+3. Revoke the token anytime to block further `/mcp` calls with HTTP `401`.
+
+</details>
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `401 Unauthorized` on `/mcp` | Token revoked, expired, or `remote-mcp` disabled | Enable `remote-mcp` and issue a fresh token or re-authorize via OAuth |
+| `400 invalid_redirect_uri` on `/oauth/register` | Callback uses plain `http://` non-loopback or private IP | Use `https://` public URLs or `http://localhost` / `http://127.0.0.1` |
+| `PERMISSION_DENIED` on tool call | Caller role is `viewer` or workspace differs from token | Grant `editor` / `admin` role or connect to the matching workspace |
+| `/oauth/consent` opens Studio sign-in | No Studio session | Sign in; Studio returns you to the consent page |
+| `400` "Connection request expired" on consent | Request unknown or older than 10 minutes | Start the connection again from the AI app |
+| `400` "Workspace … not found" or "remote-mcp is disabled" on consent | Wrong workspace, not a member, or capability off | Pick a workspace you belong to; an `admin` enables `remote-mcp` |
+| `403` "Security token expired" on consent | CSRF cookie missing or changed | Reload the consent page and approve again |
+| `400 invalid_grant` on refresh, then all tokens stop | An old (already rotated) refresh token was replayed, so the whole grant was revoked (`H1-05`) | Connect the app again; check where the old token leaked |

@@ -300,3 +300,21 @@ def test_switchboard_cross_workspace_isolation(db_conn: object) -> None:
         conn, workspace_id=ws_b["workspace_id"], user_id=owner_b
     )
     assert "editorial-pipeline" in caps_b
+
+
+def test_unknown_default_capability_slug_fails_at_boot() -> None:
+    """Exit-review S2: a misspelled MACY_DEFAULT_CAPABILITIES slug stops boot, not each request."""
+    import pytest
+
+    from engine.api.app import create_api_app
+    from engine.mcp.server import create_mcp_server
+
+    bad = {"APP_ENV": "development", "MACY_DEFAULT_CAPABILITIES": "core-compliance,remote-mpc"}
+    with pytest.raises(ValueError, match="remote-mpc"):
+        create_api_app(env=bad)
+    with pytest.raises(ValueError, match="remote-mpc"):
+        create_mcp_server(mock=True, transport="streamable-http", env=bad)
+
+    good = {**bad, "MACY_DEFAULT_CAPABILITIES": "core-compliance,remote-mcp"}
+    create_api_app(env=good)
+    create_mcp_server(mock=True, transport="streamable-http", env=good)

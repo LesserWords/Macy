@@ -1,6 +1,8 @@
 # F10 — Topic approval (gate 1)
 
-**Status:** Done (M2-03 delivered in PR #24) · **Milestone:** M2 · **Plan items:** M2-03 · **ADRs:** 013 · **OpenSpec capability:** `approvals`
+**Status:** Done (M2-03 delivered in PR #24; M13-01 `team-collab` delegable approval delivered) · **Milestone:** M2, M13 · **Plan items:** M2-03, M13-01 · **ADRs:** 013, 029, 037 · **OpenSpec capability:** `approvals`
+
+> **Reference:** [ADR-013](../adr/ADR-013-auth-and-approver.md) · [ADR-029](../adr/ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../plans/M13.md)
 
 ## User story
 As the campaign creator, I approve or reject recommended topics, so only topics I chose become briefs.
@@ -21,6 +23,7 @@ As the campaign creator, I approve or reject recommended topics, so only topics 
 - **AC4** WHEN two approvals race on the same opportunity, THEN exactly one succeeds (guarded `UPDATE … WHERE status = 'scored'`).
 - **AC5** WHEN a topic is rejected, THEN the same story (same document or a duplicate cluster) is not recommended in later runs.
 - **AC6** WHEN the next run starts, THEN still-`scored` opportunities from the previous run become `expired`.
+- **AC7 (`M13-01`, `ADR-037`)** WHEN a workspace enables `team-collab`, THEN any workspace `admin` or `editor` can approve or reject Gate 1 topics (stamping `decided_by`), while `viewer` callers and disabled-`team-collab` non-creator callers remain refused.
 
 ## Data
 `opportunities.status`, `decided_by`, `decided_at`, `decision_note`

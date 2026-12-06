@@ -50,3 +50,17 @@ The system SHALL provide `services.bootstrap_onboarding` and `macy init` to atom
 #### Scenario: Bootstrap onboarding creates owner, workspace, capabilities, and preset atomically
 - **WHEN** `services.bootstrap_onboarding` or `macy init` runs against an empty database
 - **THEN** the owner user, workspace, membership, selected `enabled_capabilities`, and integration preset commit in a single transaction, and subsequent unauthenticated calls are rejected
+
+### Requirement: Default-disabled opt-in capability plugins for zero-bloat Solo Pocket
+`CapabilityManifest` SHALL support `default_enabled: bool = True` so opt-in multi-user plugins such as `team-collab` (`default_enabled = False`) are discovered in `macy.capabilities` without activating automatically in Solo Pocket (`pocket_free` / `local_ollama`) or workspaces with unset `enabled_capabilities` (`ADR-029`, `ADR-030`, `ADR-037`, `F22`).
+
+#### Scenario: team-collab capability stays disabled by default until explicitly enabled
+- **WHEN** `discover_capabilities()` runs or `get_enabled_capabilities()` evaluates a workspace where `enabled_capabilities` is unset (or bootstrapped via Solo Pocket defaults)
+- **THEN** `team-collab` is present in `discover_capabilities()` with `default_enabled = False`, omitted from default active capabilities, and activated only when explicitly included in `set_enabled_capabilities`
+
+### Requirement: Surface bindings for team-collab capability
+`TeamCollabCapability` (`team-collab`) SHALL declare `ui_screens = ("team",)` and `cli_commands = ("invite",)` so workspaces with `team-collab` disabled omit the **Team & Invites** UI navigation item (`ADR-029`, `ADR-037`, `F22`).
+
+#### Scenario: Disabling team-collab hides Team & Invites from Admin UI navigation
+- **WHEN** `allowed_ui_screens()` or `filter_nav_labels()` evaluates a workspace without `team-collab` enabled
+- **THEN** `"team"` is excluded from visible sidebar navigation and included once `team-collab` is enabled

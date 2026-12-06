@@ -1,6 +1,8 @@
 # F19 — Admin UI shell and bilingual interface (pt-BR / en-US)
 
-**Status:** Done (M1-02 delivered) · **Milestone:** M1 · **Plan items:** M1-02 · **ADRs:** 014 · **OpenSpec capability:** `admin-ui`
+**Status:** Done (M1-02 & M13-02 capability-gated Team & Invites delivered) · **Milestone:** M1, M13 · **Plan items:** M1-02, M13-02 · **ADRs:** 014, 029, 037 · **OpenSpec capability:** `admin-ui`
+
+> **Reference:** [ADR-014](../adr/ADR-014-admin-ui-and-services.md) · [ADR-029](../adr/ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../plans/M13.md)
 
 ## User story
 As a user, I use the admin interface in Portuguese (Brazil) or English, and my choice is remembered.
@@ -22,6 +24,9 @@ As a user, I use the admin interface in Portuguese (Brazil) or English, and my c
 - **AC3** WHEN a PR adds a UI string without translations in both catalogues, or leaves fuzzy entries, THEN CI fails.
 - **AC4** WHEN dates and money are shown, THEN they are formatted for the UI locale (e.g. `03/11/2026` and `R$`-style separators for pt-BR, while amounts stay in USD).
 - **AC5** WHEN the UI language differs from the campaign locale, THEN generated content stays in the campaign locale.
+- **AC6 (`M13-02`, `ADR-037`)** WHEN `team-collab` is enabled, THEN **Team & Invites** (`pt-BR` / `en-US`) appears in the sidebar and `?invite=<token>` renders the Magic Invite redemption view; WHEN `team-collab` is disabled (Solo Pocket default), THEN **Team & Invites** stays hidden.
+- **AC8 (`M15-04`, `ADR-036`, `ADR-038`)** WHEN a user opens **Site & SEO Health**, THEN one URL check shows the `A+..F` grade and the **Top 3 fixes**; WHEN a user opens **Connect AI**, THEN the drawer shows the `stdio` command without `remote-mcp`, or the connector URL from `GET /api/v1/mcp/connect`, a personal token, and starter prompts with it. The `J-STUDIO` Playwright journey covers both screens in Team and Solo Pocket mode.
+- **AC7 (`M15-03`, `ADR-036`)** WHEN a user opens **Draft Studio**, THEN the editor shows title, search description, and body without YAML frontmatter; the inspector has **Fact Check**, **Quality Checklist**, and **Publish** tabs; and API errors (for example `BUDGET_CAP_EXCEEDED`) show as plain-language banners in `pt-BR` and `en-US`.
 
 ## Data
 `users.ui_locale`

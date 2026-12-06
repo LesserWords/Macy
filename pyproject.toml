@@ -1,6 +1,6 @@
 [project]
 name = "macy"
-version = "0.4.0"
+version = "0.5.0"
 description = "Content Intelligence Engine: research, score, brief, write and evaluate sourced articles"
 requires-python = ">=3.12"
 dependencies = [
@@ -42,7 +42,11 @@ editorial = [
 ]
 ui = [
     "babel>=2.18.0",
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "joserfc>=1.0",
     "streamlit[auth]>=1.66.1",
+    "uvicorn[standard]>=0.32",
 ]
 agent = ["strands-agents>=0.1.0"]
 audit-browser = ["playwright>=1.49.0", "axe-playwright-python>=0.1.5"]
@@ -55,6 +59,7 @@ dev = [
   "complexipy>=8.3.0",
   "dbos>=3.4.0",
   "diff-cover>=11.0.0",
+  "fastapi>=0.115",
   "hypothesis>=6.170.14",
   "import-linter>=2.15",
   "mypy>=1.13",
@@ -115,6 +120,8 @@ core-compliance = "engine.capabilities.builtins:CoreComplianceCapability"
 seo-audit = "engine.capabilities.builtins:SeoAuditCapability"
 editorial-pipeline = "engine.capabilities.builtins:EditorialPipelineCapability"
 route-monitors = "engine.capabilities.builtins:RouteMonitorsCapability"
+team-collab = "engine.capabilities.builtins:TeamCollabCapability"
+remote-mcp = "engine.capabilities.builtins:RemoteMcpCapability"
 
 [tool.hatch.build.targets.wheel]
 packages = ["engine"]
@@ -204,6 +211,17 @@ name = "MCP imports services and contracts only"
 type = "forbidden"
 source_modules = [
     "engine.mcp",
+]
+forbidden_modules = [
+    "engine.db",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "API imports services and contracts only"
+type = "forbidden"
+source_modules = [
+    "engine.api",
 ]
 forbidden_modules = [
     "engine.db",

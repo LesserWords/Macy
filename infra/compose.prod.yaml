@@ -45,11 +45,24 @@ services:
     environment:
       <<: *app-env
 
+  studio:
+    build: !reset null
+    pull_policy: missing
+    environment:
+      <<: *app-env
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-}
+
   mcp:
     build: !reset null
     pull_policy: missing
     environment:
       <<: *app-env
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
       MCP_ACTOR_EMAIL: ${MCP_ACTOR_EMAIL:-}
 

@@ -451,11 +451,8 @@ def test_http_startup_refuses_missing_token(monkeypatch: pytest.MonkeyPatch) -> 
     from engine.mcp.server import create_mcp_server
 
     for restricted in ("staging", "production", "prod"):
-        with pytest.raises(MCPError) as missing_tok:
-            validate_http_startup_config(
-                {"APP_ENV": restricted, "MCP_ACTOR_EMAIL": "a@example.com"}
-            )
-        assert missing_tok.value.code == MCPErrorCode.AUTH_REQUIRED
+        # H1-04: no static token means per-user tokens only (ADR-040).
+        assert validate_http_startup_config({"APP_ENV": restricted}).auth_token == ""
 
         with pytest.raises(MCPError) as placeholder_tok:
             validate_http_startup_config(
@@ -474,7 +471,7 @@ def test_http_startup_refuses_missing_token(monkeypatch: pytest.MonkeyPatch) -> 
         assert missing_actor.value.code == MCPErrorCode.AUTH_REQUIRED
 
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("MCP_AUTH_TOKEN", "CHANGE_ME_TOKEN")  # placeholder still refused (H1-04)
     monkeypatch.delenv("MCP_ACTOR_EMAIL", raising=False)
     with pytest.raises(MCPError) as srv_err:
         create_mcp_server(mock=False, transport="streamable-http")

@@ -61,3 +61,38 @@ The Admin UI SHALL render reviewable drafts with Markdown content, claim-to-sour
 #### Scenario: Offline E2E journeys J5 through J7 verify draft evaluation, approve, and decline flows
 - **WHEN** the offline E2E journeys run against `app.py` with `FakeLLM` and test Postgres
 - **THEN** J5 surfaces an evaluated draft in the review queue, J6 approves it with UI confirmation and DB persistence, and J7 declines it with a note and verifies story exclusion
+
+### Requirement: Delegable Gate 1, Gate 2, and publishing decisions under team-collab capability
+When a workspace enables the `team-collab` capability (`ADR-029`, `ADR-037`), the system SHALL authorize any workspace `admin` (`owner`) or `editor` to execute `decide_topic`, `bulk_reject_topics`, `decide_draft`, `publish_draft`, and `retry_publication` regardless of `campaign.created_by`, while preserving single-creator `ADR-013` enforcement whenever `team-collab` is disabled.
+
+#### Scenario: Editor approves topic, approves draft, and publishes when team-collab is enabled
+- **WHEN** `team-collab` is enabled on a workspace and an `editor` (different from `campaign.created_by`) calls `decide_topic`, `decide_draft`, and `publish_draft`
+- **THEN** each transition succeeds atomically, stamping the `editor`'s `user_id` in `decided_by` and `events.actor_user_id` while rejecting `viewer` callers with `PermissionError`
+
+#### Scenario: Creator-only approval lock remains enforced when team-collab is disabled
+- **WHEN** `team-collab` is disabled on a workspace (Solo Pocket and legacy default) and a member other than `campaign.created_by` calls `decide_topic` or `decide_draft`
+- **THEN** the call is rejected with `PermissionError`
+
+### Requirement: Scalable Gate 1 theme-decision shortlist UX for 5 to 30 candidates
+The Admin UI Gate 1 Opportunity Report SHALL display up to `30` candidate themes with clear pool-progress feedback (`Found X / Target N`), auto-widening or partial-cap status indicators, client-side filtering (`All`, `Recommended`, `Already Covered`, `Approved`, `Rejected`), a `Hide already covered` toggle, compact expandable theme rows, a per-theme `research_depth` override selector beside **Approve & Brief**, and a **Bulk Reject** action in both `pt-BR` and `en-US`.
+
+#### Scenario: Gate 1 displays progress status, filters, depth override, and bulk reject for large theme pools
+- **WHEN** an owner opens Gate 1 for a run targeting `25` candidate themes in `pt-BR` or `en-US`
+- **THEN** the UI shows `Found X / Target 25`, allows filtering out `Already Covered` items, lets the owner override `research_depth` (`shallow | standard | deep`) when approving a chosen theme, and lets the owner reject unselected scored themes in bulk
+
+#### Scenario: Bulk reject marks only eligible remaining themes under creator authorization
+- **WHEN** an authorized campaign creator triggers **Bulk Reject** on remaining undecided topics (or selected items)
+- **THEN** matching pending opportunities transition atomically to `rejected` via `services`, preventing unauthorized users from performing bulk mutations
+
+### Requirement: Human draft edits return to the quality check
+`edit_draft` SHALL let an `admin` or `editor` change `title`, `meta_description`, or `body_md` on the latest revision of a draft in status `draft`, `pass`, `revision`, or `reject`. It SHALL set the status to `draft` and emit `draft.edited`, so Gate 2 needs a new passing quality report (`F15`, `ADR-037`).
+
+#### Scenario: Edit sends a passed draft back to the check
+- **WHEN** an `editor` edits the body of a `pass` draft
+- **THEN** the payload changes, the status is `draft`, `draft.edited` names the changed fields, and `decide_draft` refuses the draft until it passes again
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_edit_returns_draft_to_quality_check`
+
+#### Scenario: Final or older drafts refuse edits
+- **WHEN** the draft is `approved`, `published`, `declined`, or `evaluating`, or is not the latest revision, or a field is empty
+- **THEN** `edit_draft` refuses and the draft does not change
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_edit_refuses_final_older_or_empty`

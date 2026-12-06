@@ -3,6 +3,19 @@
 #   docker compose -f infra/compose.pocket.yaml up -d
 name: macy-pocket
 
+x-pocket-base: &pocket-base
+  image: ${APP_IMAGE:-macy}:${APP_TAG:-latest}
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+  volumes:
+    - macy_data:/data
+    - ${MACY_HOST_CONTEXT_DIR:-../context}:/data/context:ro
+
 services:
   db:
     image: postgres:18-alpine
@@ -21,14 +34,7 @@ services:
       start_period: 2s
 
   macy:
-    image: ${APP_IMAGE:-macy}:${APP_TAG:-latest}
-    build:
-      context: ..
-      dockerfile: infra/Dockerfile
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
+    <<: *pocket-base
     ports:
       - "${MACY_PORT:-8501}:8501"
     environment:
@@ -47,20 +53,43 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-    volumes:
-      - macy_data:/data
-      - ${MACY_HOST_CONTEXT_DIR:-../context}:/data/context:ro
     command:
       - sh
       - -c
       - >-
-        exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false
+        python -m engine.migrations && exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false
     healthcheck:
       test:
         - CMD
         - python
         - -c
         - "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  mcp:
+    <<: *pocket-base
+    profiles: ["mcp"]
+    depends_on:  # macy applies migrations (creates role `app`) before it is healthy
+      db:
+        condition: service_healthy
+      macy:
+        condition: service_healthy
+    ports:
+      - "${MACY_MCP_PORT:-8765}:8765"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      POCKET_MODE: "true"
+      MACY_DATA_DIR: /data
+      DATABASE_URL: postgres://app:${APP_DB_PASSWORD:-app_secret}@db:5432/${POSTGRES_DB:-macy}?sslmode=disable
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
+      MCP_ACTOR_EMAIL: ${MCP_ACTOR_EMAIL:-}
+    command: ["python", "-m", "engine.cli", "mcp", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8765"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8765/healthz', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6

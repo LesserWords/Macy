@@ -1,6 +1,8 @@
 # F15 — Draft review and approval (gate 2)
 
-**Status:** Done (M4-04 AC1–AC5 delivered) · **Milestone:** M4 · **Plan items:** M4-04 · **ADRs:** 013, 014 · **OpenSpec capability:** `approvals`
+**Status:** Done (M4-04 AC1–AC5 & M13-01 `team-collab` delegable approval delivered) · **Milestone:** M4, M13 · **Plan items:** M4-04, M13-01 · **ADRs:** 013, 014, 029, 037 · **OpenSpec capability:** `approvals`
+
+> **Reference:** [ADR-013](../adr/ADR-013-auth-and-approver.md) · [ADR-014](../adr/ADR-014-admin-ui-and-services.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../plans/M13.md)
 
 ## User story
 As the campaign creator, I review each draft next to its sources and the evaluator's findings, then approve or decline it.
@@ -10,7 +12,7 @@ As the campaign creator, I review each draft next to its sources and the evaluat
   - review screen (rendered Markdown, claim → source table with links and dates, findings, revision history, cost);
   - approve or decline with a note;
   - `draft.awaiting_approval` and `draft.decided` events.
-- Out: an in-app rich-text editor. Light edits happen after export or in the CMS.
+- Out: a rich-text editor. Draft Studio (`M15-03`) edits title, meta description, and Markdown body as plain text.
 
 ## Acceptance criteria
 - **AC1** WHEN a draft reaches PASS, or is surfaced after 2 revisions, THEN a `draft.awaiting_approval` event is emitted and the draft appears in the review queue.
@@ -18,12 +20,15 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 - **AC3** WHEN the campaign creator approves, THEN the status becomes `approved`, a `draft.decided` event is emitted, and publishing is queued.
 - **AC4** WHEN the owner declines, THEN the status becomes `declined` with a note, and the topic is not re-recommended.
 - **AC5** WHEN a non-approver tries to decide, THEN it is refused.
+- **AC6 (`M13-01`, `ADR-037`)** WHEN a workspace enables `team-collab`, THEN any workspace `admin` or `editor` can approve/decline Gate 2 drafts and trigger publishing, while `viewer` callers are refused.
+- **AC7 (`M15-03`)** WHEN an `admin` or `editor` edits the title, meta description, or body of the latest revision, THEN the status returns to `draft`, a `draft.edited` event names the changed fields, and the draft needs a new passing quality check before Gate 2.
 
 ## Data
-`drafts.status`, `decided_by`, `decided_at`, `decision_note`, `events` (`draft.awaiting_approval`, `draft.decided`)
+`drafts.status`, `decided_by`, `decided_at`, `decision_note`, `events` (`draft.awaiting_approval`, `draft.decided`, `draft.edited`)
 
 ## Interfaces
 - `services.produce_and_evaluate_draft(workspace_id, brief_id, user_id, offline=...)`
+- `services.edit_draft(workspace_id, draft_id, user_id, changes)`
 - `services.list_draft_reviews(workspace_id, user_id, include_decided=...)`
 - `services.get_draft_review_bundle(workspace_id, draft_id, user_id)`
 - `services.decide_draft(workspace_id, draft_id, decision, user_id, note=...)`

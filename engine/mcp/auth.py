@@ -24,6 +24,9 @@ NON_LOCAL_ENVS = frozenset({"staging", "production", "prod"})
 _ACTIVE_MCP_TOOL: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "_ACTIVE_MCP_TOOL", default=None
 )
+_HTTP_PAT_ACTOR: contextvars.ContextVar[ResolvedActor | None] = contextvars.ContextVar(
+    "_HTTP_PAT_ACTOR", default=None
+)
 
 
 @dataclass(frozen=True)
@@ -303,6 +306,7 @@ class ResolvedActor:
     user_id: uuid.UUID
     email: str
     source: str
+    workspace_id: uuid.UUID | None = None
 
 
 def is_non_local_environment(env: Mapping[str, str] | None = None) -> bool:
@@ -324,17 +328,26 @@ def _is_placeholder_secret(value: str) -> bool:
     return not clean or "change_me" in clean or "placeholder" in clean
 
 
+def extract_bearer_token(auth_header: str | None) -> str | None:
+    """Extract raw Bearer token from an Authorization header, or None."""
+    if not auth_header:
+        return None
+    scheme, sep, provided = auth_header.strip().partition(" ")
+    if not sep or scheme.lower() != "bearer":
+        return None
+    token = provided.lstrip()
+    return token or None
+
+
 def verify_bearer_token(auth_header: str | None, expected_token: str | None) -> bool:
     """Verify HTTP Authorization Bearer header in constant time (fail-closed)."""
     if not expected_token or _is_placeholder_secret(expected_token):
         return False
-    if not auth_header:
-        return False
-    scheme, sep, provided = auth_header.strip().partition(" ")
-    if not sep or scheme.lower() != "bearer":
+    provided = extract_bearer_token(auth_header)
+    if provided is None:
         return False
     return hmac.compare_digest(
-        provided.lstrip().encode("utf-8"),
+        provided.encode("utf-8"),
         expected_token.strip().encode("utf-8"),
     )
 
@@ -345,9 +358,10 @@ def validate_http_startup_config(env: Mapping[str, str] | None = None) -> MCPAut
     token = source.get("MCP_AUTH_TOKEN", "").strip()
     actor_email = source.get("MCP_ACTOR_EMAIL", "").strip().lower()
 
-    if is_non_local_environment(source):
+    # Unset token: per-user tokens (PAT, OAuth) are the only method (ADR-040, H1-04).
+    if token and is_non_local_environment(source):
         if _is_placeholder_secret(token):
-            msg = "MCP_AUTH_TOKEN must be configured (non-placeholder) in staging or production"
+            msg = "MCP_AUTH_TOKEN must be unset or non-placeholder in staging or production"
             raise MCPError(MCPErrorCode.AUTH_REQUIRED, msg)
         if _is_placeholder_secret(actor_email) or "@" not in actor_email:
             msg = "MCP_ACTOR_EMAIL must be configured in staging or production"
@@ -367,6 +381,21 @@ def _actor_from_user_row(user: dict[str, Any] | None, *, source: str, label: str
     )
 
 
+def _reject_conflicting_actor_overrides(
+    resolved: ResolvedActor,
+    *,
+    tool_actor_email: str | None,
+    tool_actor_user_id: str | uuid.UUID | None,
+    label: str,
+) -> None:
+    if tool_actor_email and tool_actor_email.strip().lower() != resolved.email:
+        msg = f"Caller cannot override {label} identity via tool arguments"
+        raise MCPError(MCPErrorCode.PERMISSION_DENIED, msg)
+    if tool_actor_user_id is not None and uuid.UUID(str(tool_actor_user_id)) != resolved.user_id:
+        msg = f"Caller cannot override {label} user_id via tool arguments"
+        raise MCPError(MCPErrorCode.PERMISSION_DENIED, msg)
+
+
 def resolve_http_actor(
     lookup: ActorLookupProtocol,
     *,
@@ -374,7 +403,17 @@ def resolve_http_actor(
     tool_actor_email: str | None = None,
     tool_actor_user_id: str | uuid.UUID | None = None,
 ) -> ResolvedActor:
-    """Resolve pinned MCP_ACTOR_EMAIL identity and reject conflicting tool overrides."""
+    """Resolve PAT-verified or pinned MCP_ACTOR_EMAIL identity and reject overrides."""
+    pat_actor = _HTTP_PAT_ACTOR.get()
+    if pat_actor is not None:
+        _reject_conflicting_actor_overrides(
+            pat_actor,
+            tool_actor_email=tool_actor_email,
+            tool_actor_user_id=tool_actor_user_id,
+            label="authenticated token",
+        )
+        return pat_actor
+
     source = os.environ if env is None else env
     pinned_email = source.get("MCP_ACTOR_EMAIL", "").strip().lower()
     if not pinned_email or "@" not in pinned_email:
@@ -386,12 +425,12 @@ def resolve_http_actor(
         source="pinned_http",
         label=pinned_email,
     )
-    if tool_actor_email and tool_actor_email.strip().lower() != resolved.email:
-        msg = "Caller cannot override pinned MCP_ACTOR_EMAIL identity via tool arguments"
-        raise MCPError(MCPErrorCode.PERMISSION_DENIED, msg)
-    if tool_actor_user_id is not None and uuid.UUID(str(tool_actor_user_id)) != resolved.user_id:
-        msg = "Caller cannot override pinned MCP_ACTOR_EMAIL user_id via tool arguments"
-        raise MCPError(MCPErrorCode.PERMISSION_DENIED, msg)
+    _reject_conflicting_actor_overrides(
+        resolved,
+        tool_actor_email=tool_actor_email,
+        tool_actor_user_id=tool_actor_user_id,
+        label="pinned MCP_ACTOR_EMAIL",
+    )
     return resolved
 
 
@@ -580,6 +619,9 @@ def authorize_bundle_workspace(
             actor_email=actor_email,
             actor_user_id=actor_user_id,
         )
+        if actor.workspace_id is not None and ws_uuid != actor.workspace_id:
+            msg = f"Token is not authorized for workspace {ws_uuid}"
+            raise MCPError(MCPErrorCode.PERMISSION_DENIED, msg)
         authorize_workspace_access(bundle.store, actor=actor, workspace_id=ws_uuid)
     active_tool = _ACTIVE_MCP_TOOL.get()
     if active_tool is not None:

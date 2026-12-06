@@ -7,16 +7,20 @@ and emits audit events.
 from __future__ import annotations
 
 import base64
+import contextlib
+import functools
+import hashlib
+import inspect
 import os
 import re
 import secrets
 import uuid
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
@@ -35,6 +39,8 @@ from engine.contracts import (
     PublishError,
     PublishRequest,
     ResearchRecord,
+    WorkspaceRole,
+    normalize_workspace_role,
 )
 from engine.crawl import crawl_site as _run_site_crawl_core
 from engine.integrations.config import (
@@ -90,6 +96,187 @@ def require_member(
         return _execute_require_member(conn, workspace_id=workspace_id, user_id=user_id)
     with db.get_connection() as managed_conn:
         return _execute_require_member(managed_conn, workspace_id=workspace_id, user_id=user_id)
+
+
+def _execute_require_role(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    allowed_roles: Sequence[str],
+    action: str = "performing this action",
+) -> WorkspaceRole:
+    raw_role = _execute_require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    norm_role = normalize_workspace_role(raw_role)
+    if norm_role not in allowed_roles:
+        msg = f"User {user_id} with role '{raw_role}' is forbidden from {action}"
+        raise PermissionError(msg)
+    return norm_role
+
+
+_READ: tuple[WorkspaceRole, ...] = ("admin", "editor", "viewer")
+_WRITE: tuple[WorkspaceRole, ...] = ("admin", "editor")
+_ADMIN: tuple[WorkspaceRole, ...] = ("admin",)
+
+# H1-02 / ADR-037: single source of truth for workspace authorization. Every public
+# service taking `workspace_id` and an acting user has exactly one entry; the contract
+# test in tests/test_h1_02_rbac_action_policy.py enforces completeness and deny-first.
+ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
+    **dict.fromkeys(
+        (
+            "cost_summary",
+            "create_user_mcp_token",
+            "current_brand",
+            "export_brand_fixture_yaml",
+            "get_active_campaign",
+            "get_draft",
+            "get_draft_review_bundle",
+            "get_enabled_capabilities",
+            "get_latest_brief",
+            "get_latest_draft",
+            "get_run",
+            "get_weekly_report_resource",
+            "get_workspace_for_member",
+            "get_workspace_status",
+            "list_briefs",
+            "list_deliveries",
+            "list_draft_claims",
+            "list_draft_reviews",
+            "list_drafts",
+            "list_integrations",
+            "list_runs",
+            "list_sources",
+            "list_subscriptions",
+            "list_topics_for_approval",
+            "list_user_mcp_tokens",
+            "list_workspace_members",
+            "revoke_user_mcp_token",
+        ),
+        _READ,
+    ),
+    **dict.fromkeys(
+        (
+            "adapt_draft_for_workspace",
+            "bulk_reject_topics",
+            "decide_draft",
+            "edit_draft",
+            "decide_topic",
+            "evaluate_and_route_draft",
+            "evaluate_draft",
+            "evaluate_mcp_draft",
+            "execute_run_pipeline",
+            "generate_brief",
+            "generate_mcp_draft",
+            "get_or_create_mcp_brief",
+            "import_external_draft",
+            "ingest_external_research",
+            "produce_and_evaluate_draft",
+            "publish_draft",
+            "retry_publication",
+            "revise_brief",
+            "revise_draft",
+            "run_mcp_research",
+            "run_now",
+            "run_site_crawl",
+            "run_url_audit",
+            "score_mcp_topics",
+            "verify_claims",
+            "write_draft",
+        ),
+        _WRITE,
+    ),
+    **dict.fromkeys(
+        (
+            "apply_integration_preset",
+            "autoseed_from_url",
+            "create_workspace_invite",
+            "delete_subscription",
+            "import_brand_fixture_yaml",
+            "import_sitemap",
+            "list_workspace_invites",
+            "remove_workspace_member",
+            "resend",
+            "revoke_workspace_invite",
+            "save_brand",
+            "save_campaign",
+            "save_integration",
+            "save_source",
+            "save_subscription",
+            "set_enabled_capabilities",
+            "set_source_enabled",
+            "set_workspace_member_role",
+            "test_integration",
+        ),
+        _ADMIN,
+    ),
+}
+
+
+def _authorize(
+    conn: psycopg.Connection[Any],
+    action: str,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> WorkspaceRole:
+    """Authorize the acting member for `action` via ACTION_ROLES before any work (H1-02)."""
+    return _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=ACTION_ROLES[action],
+        action=action,
+    )
+
+
+def _authorized[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Deny-first ACTION_ROLES check keyed by the service name, before any work (H1-02).
+
+    ponytail: opens one extra short connection when the caller passes conn=None;
+    fold the check into the service body if that round-trip ever matters.
+    """
+
+    # Workspace-less audits (CLI, stateless MCP) persist nothing, so they need no role.
+    workspace_optional = inspect.signature(fn).parameters["workspace_id"].default is None
+
+    @functools.wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        if workspace_optional and kwargs.get("workspace_id") is None:
+            return fn(*args, **kwargs)
+        conn = cast("psycopg.Connection[Any] | None", args[0] if args else kwargs.get("conn"))
+        ids: dict[str, Any] = {
+            "workspace_id": kwargs["workspace_id"],
+            "user_id": kwargs.get("user_id") or kwargs.get("actor_user_id"),
+        }
+        if conn is not None:
+            _authorize(conn, fn.__name__, **ids)
+        else:
+            with db.get_connection() as managed_conn:
+                _authorize(managed_conn, fn.__name__, **ids)
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def require_role(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    allowed_roles: Sequence[str] = ("admin",),
+) -> WorkspaceRole:
+    """Verify workspace membership and ensure normalized role is in allowed_roles (ADR-037)."""
+    if conn is not None:
+        return _execute_require_role(
+            conn, workspace_id=workspace_id, user_id=user_id, allowed_roles=allowed_roles
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_require_role(
+            managed_conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            allowed_roles=allowed_roles,
+        )
 
 
 def get_user_by_email(
@@ -485,6 +672,1114 @@ def _execute_add_workspace_owner(
     }
 
 
+def _execute_set_workspace_member_role(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+    role: str,
+) -> dict[str, Any]:
+    target_role = normalize_workspace_role(role)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin",),
+        action="managing workspace roles",
+    )
+    target_user = db.get_user_by_id(conn, user_id=target_user_id)
+    if target_user is None:
+        msg = f"User {target_user_id} not found"
+        raise ValueError(msg)
+
+    with conn.transaction():
+        existing = db.get_membership(conn, workspace_id=workspace_id, user_id=target_user_id)
+        if (
+            existing is not None
+            and normalize_workspace_role(str(existing["role"])) == "admin"
+            and target_role != "admin"
+            and db.count_workspace_admins(conn, workspace_id=workspace_id) <= 1
+        ):
+            msg = f"Cannot demote the last admin of workspace {workspace_id}"
+            raise ValueError(msg)
+
+        saved = db.create_membership(
+            conn,
+            workspace_id=workspace_id,
+            user_id=target_user_id,
+            role=target_role,
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="membership.role_updated",
+            entity_type="membership",
+            entity_id=target_user_id,
+            payload={
+                "user_id": str(target_user_id),
+                "previous_role": existing["role"] if existing is not None else None,
+                "role": target_role,
+            },
+            actor_user_id=actor_user_id,
+        )
+    return saved
+
+
+def set_workspace_member_role(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+    role: str,
+) -> dict[str, Any]:
+    """Assign or update a workspace member's RBAC role with last-admin protection (ADR-037)."""
+    if conn is not None:
+        return _execute_set_workspace_member_role(
+            conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+            role=role,
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_set_workspace_member_role(
+            managed_conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+            role=role,
+        )
+
+
+def _execute_list_workspace_members(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    rows = db.list_workspace_members(conn, workspace_id=workspace_id)
+    return [{**row, "normalized_role": normalize_workspace_role(str(row["role"]))} for row in rows]
+
+
+def list_workspace_members(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List workspace members enriched with normalized RBAC role (ADR-037)."""
+    if conn is not None:
+        return _execute_list_workspace_members(conn, workspace_id=workspace_id, user_id=user_id)
+    with db.get_connection() as managed_conn:
+        return _execute_list_workspace_members(
+            managed_conn, workspace_id=workspace_id, user_id=user_id
+        )
+
+
+def _execute_remove_workspace_member(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+) -> bool:
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin",),
+        action="removing workspace members",
+    )
+    with conn.transaction():
+        existing = db.get_membership(conn, workspace_id=workspace_id, user_id=target_user_id)
+        if existing is None:
+            return False
+        if (
+            normalize_workspace_role(str(existing["role"])) == "admin"
+            and db.count_workspace_admins(conn, workspace_id=workspace_id) <= 1
+        ):
+            msg = f"Cannot remove the last admin of workspace {workspace_id}"
+            raise ValueError(msg)
+
+        deleted = db.delete_workspace_member(
+            conn, workspace_id=workspace_id, user_id=target_user_id
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="membership.removed",
+            entity_type="membership",
+            entity_id=target_user_id,
+            payload={"user_id": str(target_user_id), "previous_role": existing["role"]},
+            actor_user_id=actor_user_id,
+        )
+    return deleted
+
+
+def remove_workspace_member(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+) -> bool:
+    """Remove a member from a workspace while protecting the last admin (ADR-037)."""
+    if conn is not None:
+        return _execute_remove_workspace_member(
+            conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_remove_workspace_member(
+            managed_conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+        )
+
+
+def _hash_invite_token(raw_token: str) -> str:
+    cleaned = raw_token.strip()
+    if not cleaned:
+        msg = "Invalid or unknown invite token"
+        raise ValueError(msg)
+    return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
+
+
+def _validate_pending_invite_row(invite: dict[str, Any] | None) -> dict[str, Any]:
+    if invite is None:
+        msg = "Invalid or unknown invite token"
+        raise ValueError(msg)
+    if invite.get("accepted_at") is not None:
+        msg = "This invitation has already been accepted"
+        raise ValueError(msg)
+    if invite.get("revoked_at") is not None:
+        msg = "This invitation has been revoked"
+        raise ValueError(msg)
+    expires_at = invite["expires_at"]
+    if expires_at <= datetime.now(UTC):
+        msg = "This invitation has expired"
+        raise ValueError(msg)
+    return invite
+
+
+def _execute_create_workspace_invite(
+    conn: psycopg.Connection[Any],
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    actor_user_id: uuid.UUID = params["actor_user_id"]
+    clean_email = str(params["email"]).strip().lower()
+    target_role = normalize_workspace_role(str(params["role"]))
+    expires_in_days = int(params["expires_in_days"])
+
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin",),
+        action="creating workspace invites",
+    )
+    if "@" not in clean_email or clean_email.startswith("@") or clean_email.endswith("@"):
+        msg = f"Invalid email: '{clean_email}'. Provide a valid email address."
+        raise ValueError(msg)
+    if expires_in_days < 1 or expires_in_days > 30:
+        msg = "expires_in_days must be between 1 and 30"
+        raise ValueError(msg)
+
+    raw_token = f"macy_inv_{secrets.token_urlsafe(32)}"
+    token_hash = _hash_invite_token(raw_token)
+    expires_at = datetime.now(UTC) + timedelta(days=expires_in_days)
+
+    with conn.transaction():
+        saved = db.create_workspace_invite(
+            conn,
+            workspace_id=workspace_id,
+            email=clean_email,
+            role=target_role,
+            token_hash=token_hash,
+            invited_by=actor_user_id,
+            expires_at=expires_at,
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="workspace.invite_created",
+            entity_type="workspace_invite",
+            entity_id=uuid.UUID(str(saved["id"])),
+            payload={
+                "invite_id": str(saved["id"]),
+                "email": clean_email,
+                "role": target_role,
+                "expires_at": expires_at.isoformat(),
+            },
+            actor_user_id=actor_user_id,
+        )
+    return {**saved, "token": raw_token}
+
+
+def create_workspace_invite(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    email: str,
+    role: str = "editor",
+    expires_in_days: int = 7,
+) -> dict[str, Any]:
+    """Create a 7-day single-use Magic Invite Link returning the raw token once (ADR-037)."""
+    payload = {
+        "workspace_id": workspace_id,
+        "actor_user_id": actor_user_id,
+        "email": email,
+        "role": role,
+        "expires_in_days": expires_in_days,
+    }
+    if conn is not None:
+        return _execute_create_workspace_invite(conn, payload)
+    with db.get_connection() as managed_conn:
+        return _execute_create_workspace_invite(managed_conn, payload)
+
+
+def _execute_list_workspace_invites(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="listing workspace invites",
+    )
+    return db.list_workspace_invites(conn, workspace_id=workspace_id)
+
+
+def list_workspace_invites(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List workspace invitations (without raw tokens or hashes) for admins (ADR-037)."""
+    if conn is not None:
+        return _execute_list_workspace_invites(conn, workspace_id=workspace_id, user_id=user_id)
+    with db.get_connection() as managed_conn:
+        return _execute_list_workspace_invites(
+            managed_conn, workspace_id=workspace_id, user_id=user_id
+        )
+
+
+def _execute_revoke_workspace_invite(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    invite_id: uuid.UUID,
+) -> dict[str, Any]:
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin",),
+        action="revoking workspace invites",
+    )
+    with conn.transaction():
+        revoked = db.revoke_workspace_invite(
+            conn,
+            workspace_id=workspace_id,
+            invite_id=invite_id,
+            revoked_at=datetime.now(UTC),
+        )
+        if revoked is None:
+            msg = f"Invitation {invite_id} not found or no longer pending"
+            raise ValueError(msg)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="workspace.invite_revoked",
+            entity_type="workspace_invite",
+            entity_id=invite_id,
+            payload={"invite_id": str(invite_id), "email": revoked["email"]},
+            actor_user_id=actor_user_id,
+        )
+    return revoked
+
+
+def revoke_workspace_invite(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    invite_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Revoke a pending workspace invitation immediately (ADR-037)."""
+    if conn is not None:
+        return _execute_revoke_workspace_invite(
+            conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            invite_id=invite_id,
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_revoke_workspace_invite(
+            managed_conn,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            invite_id=invite_id,
+        )
+
+
+def _execute_inspect_workspace_invite(
+    conn: psycopg.Connection[Any],
+    *,
+    token: str,
+) -> dict[str, Any]:
+    token_hash = _hash_invite_token(token)
+    row = _validate_pending_invite_row(
+        db.get_workspace_invite_by_token_hash(conn, token_hash=token_hash)
+    )
+    return {
+        "invite_id": row["id"],
+        "workspace_id": row["workspace_id"],
+        "workspace_slug": row["workspace_slug"],
+        "workspace_name": row["workspace_name"],
+        "email": row["email"],
+        "role": row["role"],
+        "expires_at": row["expires_at"],
+    }
+
+
+def inspect_workspace_invite(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    token: str,
+) -> dict[str, Any]:
+    """Validate a pending Magic Invite token and return public workspace summary (ADR-037)."""
+    if conn is not None:
+        return _execute_inspect_workspace_invite(conn, token=token)
+    with db.get_connection() as managed_conn:
+        return _execute_inspect_workspace_invite(managed_conn, token=token)
+
+
+def _execute_accept_workspace_invite(
+    conn: psycopg.Connection[Any],
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    token_hash = _hash_invite_token(str(params["token"]))
+    clean_email = str(params["email"]).strip().lower()
+    password: str | None = params.get("password")
+    name: str | None = params.get("name")
+
+    with conn.transaction():
+        invite = _validate_pending_invite_row(
+            db.get_workspace_invite_by_token_hash(conn, token_hash=token_hash, for_update=True)
+        )
+        if clean_email != str(invite["email"]).strip().lower():
+            msg = "Authenticated email does not match invited email address"
+            raise PermissionError(msg)
+
+        ws_id = uuid.UUID(str(invite["workspace_id"]))
+        invite_id = uuid.UUID(str(invite["id"]))
+        account_exists = db.get_user_auth_by_email(conn, email=clean_email) is not None
+        authenticated = _prove_invitee_identity(
+            conn,
+            clean_email=clean_email,
+            account_exists=account_exists,
+            password=password,
+            authenticated_email=params.get("authenticated_email"),
+        )
+        user = db.create_or_get_user(conn, email=clean_email, name=name)
+        user_id = uuid.UUID(str(user["user_id"]))
+        if not account_exists and password is not None:
+            set_local_password(conn, user_id=user_id, password=password)
+
+        existing = db.get_membership(conn, workspace_id=ws_id, user_id=user_id)
+        effective_role = str(invite["role"])
+        if existing is not None:
+            effective_role = max(
+                effective_role,
+                normalize_workspace_role(str(existing["role"])),
+                key=_ROLE_RANK.__getitem__,
+            )
+
+        membership = db.create_membership(
+            conn, workspace_id=ws_id, user_id=user_id, role=effective_role
+        )
+        accepted = db.mark_workspace_invite_accepted(
+            conn, workspace_id=ws_id, invite_id=invite_id, accepted_at=datetime.now(UTC)
+        )
+        assert accepted is not None  # noqa: S101
+        events.emit(
+            conn,
+            workspace_id=ws_id,
+            event_type="workspace.invite_accepted",
+            entity_type="workspace_invite",
+            entity_id=invite_id,
+            payload={
+                "invite_id": str(invite_id),
+                "user_id": str(user_id),
+                "email": clean_email,
+                "role": effective_role,
+            },
+            actor_user_id=user_id,
+        )
+    return {
+        "workspace_id": ws_id,
+        "user": user,
+        "membership": membership,
+        "invite": accepted,
+        "authenticated": authenticated,
+    }
+
+
+_ROLE_RANK: dict[str, int] = {"viewer": 0, "editor": 1, "admin": 2}
+
+
+def _prove_invitee_identity(
+    conn: psycopg.Connection[Any],
+    *,
+    clean_email: str,
+    account_exists: bool,
+    password: str | None,
+    authenticated_email: str | None,
+) -> bool:
+    """Return whether the caller authenticated as the invitee (H1-01, ADR-037).
+
+    An invite token grants membership, never account control: an existing account
+    must prove identity and keeps its credentials; a new account may set a password.
+    """
+    if str(authenticated_email or "").strip().lower() == clean_email:
+        return True
+    if not account_exists:
+        return password is not None
+    if password is not None:
+        with contextlib.suppress(passwords.AuthError):
+            authenticate_local_user(conn, email=clean_email, password=password)
+            return True
+    msg = f"An account already exists for {clean_email}. Sign in as {clean_email} to accept."
+    raise PermissionError(msg)
+
+
+def accept_workspace_invite(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    token: str,
+    email: str,
+    password: str | None = None,
+    name: str | None = None,
+    authenticated_email: str | None = None,
+) -> dict[str, Any]:
+    """Redeem a single-use Magic Invite Link atomically into workspace membership (ADR-037).
+
+    `authenticated_email` is the caller's already-verified sign-in identity, if any.
+    """
+    payload = {
+        "token": token,
+        "email": email,
+        "password": password,
+        "name": name,
+        "authenticated_email": authenticated_email,
+    }
+    if conn is not None:
+        return _execute_accept_workspace_invite(conn, payload)
+    with db.get_connection() as managed_conn:
+        return _execute_accept_workspace_invite(managed_conn, payload)
+
+
+def _execute_create_user_mcp_token(
+    conn: psycopg.Connection[Any],
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    user_id: uuid.UUID = params["user_id"]
+    actor_user_id: uuid.UUID = params["actor_user_id"] or user_id
+    clean_name = str(params["name"]).strip()
+    expires_in_days: int | None = params["expires_in_days"]
+
+    if not clean_name:
+        msg = "Token name must not be empty"
+        raise ValueError(msg)
+    if actor_user_id != user_id:
+        _execute_require_role(
+            conn,
+            workspace_id=workspace_id,
+            user_id=actor_user_id,
+            allowed_roles=("admin",),
+            action="creating MCP tokens for another user",
+        )
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin", "editor", "viewer"),
+        action="creating MCP tokens",
+    )
+    if expires_in_days is not None and (expires_in_days < 1 or expires_in_days > 365):
+        msg = "expires_in_days must be between 1 and 365"
+        raise ValueError(msg)
+
+    raw_token = f"macy_pat_{secrets.token_urlsafe(32)}"
+    token_prefix = raw_token[:14]
+    token_hash = _hash_invite_token(raw_token)
+    expires_at = (
+        datetime.now(UTC) + timedelta(days=expires_in_days) if expires_in_days is not None else None
+    )
+
+    with conn.transaction():
+        saved = db.create_user_mcp_token(
+            conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            name=clean_name,
+            token_prefix=token_prefix,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="mcp_token.created",
+            entity_type="user_mcp_token",
+            entity_id=uuid.UUID(str(saved["id"])),
+            payload={
+                "token_id": str(saved["id"]),
+                "user_id": str(user_id),
+                "name": clean_name,
+                "token_prefix": token_prefix,
+            },
+            actor_user_id=actor_user_id,
+        )
+    return {**saved, "token": raw_token}
+
+
+def create_user_mcp_token(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    name: str,
+    actor_user_id: uuid.UUID | None = None,
+    expires_in_days: int | None = None,
+) -> dict[str, Any]:
+    """Issue a per-user macy_pat_... token returning the raw secret once (ADR-038)."""
+    payload = {
+        "workspace_id": workspace_id,
+        "user_id": user_id,
+        "name": name,
+        "actor_user_id": actor_user_id,
+        "expires_in_days": expires_in_days,
+    }
+    if conn is not None:
+        return _execute_create_user_mcp_token(conn, payload)
+    with db.get_connection() as managed_conn:
+        return _execute_create_user_mcp_token(managed_conn, payload)
+
+
+def _execute_list_user_mcp_tokens(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin", "editor", "viewer"),
+        action="listing MCP tokens",
+    )
+    return db.list_user_mcp_tokens(conn, workspace_id=workspace_id, user_id=user_id)
+
+
+def list_user_mcp_tokens(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List a member's MCP tokens in a workspace without exposing hashes (ADR-038)."""
+    if conn is not None:
+        return _execute_list_user_mcp_tokens(conn, workspace_id=workspace_id, user_id=user_id)
+    with db.get_connection() as managed_conn:
+        return _execute_list_user_mcp_tokens(
+            managed_conn, workspace_id=workspace_id, user_id=user_id
+        )
+
+
+def _execute_revoke_user_mcp_token(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    token_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> dict[str, Any]:
+    role = _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=actor_user_id,
+        allowed_roles=("admin", "editor", "viewer"),
+        action="revoking MCP tokens",
+    )
+    target_user_id = None if role == "admin" else actor_user_id
+    with conn.transaction():
+        revoked = db.revoke_user_mcp_token(
+            conn,
+            workspace_id=workspace_id,
+            token_id=token_id,
+            user_id=target_user_id,
+            revoked_at=datetime.now(UTC),
+        )
+        if revoked is None:
+            msg = f"MCP token {token_id} not found or already revoked"
+            raise ValueError(msg)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="mcp_token.revoked",
+            entity_type="user_mcp_token",
+            entity_id=token_id,
+            payload={"token_id": str(token_id), "user_id": str(revoked["user_id"])},
+            actor_user_id=actor_user_id,
+        )
+    return revoked
+
+
+def revoke_user_mcp_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    token_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Revoke a per-user MCP token immediately (ADR-038)."""
+    if conn is not None:
+        return _execute_revoke_user_mcp_token(
+            conn, workspace_id=workspace_id, token_id=token_id, actor_user_id=actor_user_id
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_revoke_user_mcp_token(
+            managed_conn,
+            workspace_id=workspace_id,
+            token_id=token_id,
+            actor_user_id=actor_user_id,
+        )
+
+
+def _execute_verify_user_mcp_token(
+    conn: psycopg.Connection[Any],
+    *,
+    raw_token: str,
+) -> dict[str, Any] | None:
+    clean = raw_token.strip()
+    if not clean.startswith("macy_pat_"):
+        return None
+    now = datetime.now(UTC)
+    row = db.get_active_user_mcp_token_by_hash(conn, token_hash=_hash_invite_token(clean), now=now)
+    if row is None:
+        return None
+    ws_config = row.get("workspace_config")
+    raw_caps = ws_config.get("enabled_capabilities") if isinstance(ws_config, dict) else None
+    enabled = capabilities.normalize_enabled_capabilities(
+        raw_caps if isinstance(raw_caps, list) else None
+    )
+    if "remote-mcp" not in enabled:
+        return None
+    ws_id = uuid.UUID(str(row["workspace_id"]))
+    db.touch_user_mcp_token_last_used(
+        conn, workspace_id=ws_id, token_id=uuid.UUID(str(row["token_id"])), last_used_at=now
+    )
+    return {
+        "token_id": uuid.UUID(str(row["token_id"])),
+        "workspace_id": uuid.UUID(str(row["workspace_id"])),
+        "user_id": uuid.UUID(str(row["user_id"])),
+        "email": str(row["email"]).strip().lower(),
+        "role": normalize_workspace_role(str(row["role"])),
+    }
+
+
+def verify_user_mcp_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    raw_token: str,
+) -> dict[str, Any] | None:
+    """Verify a macy_pat_... token and return workspace/member identity if active (ADR-038)."""
+    if conn is not None:
+        return _execute_verify_user_mcp_token(conn, raw_token=raw_token)
+    with db.get_connection() as managed_conn:
+        res = _execute_verify_user_mcp_token(managed_conn, raw_token=raw_token)
+        if res is not None:
+            managed_conn.commit()
+        return res
+
+
+def _is_remote_mcp_enabled(ws_config: Any) -> bool:
+    raw_caps = ws_config.get("enabled_capabilities") if isinstance(ws_config, dict) else None
+    enabled = capabilities.normalize_enabled_capabilities(
+        raw_caps if isinstance(raw_caps, list) else None
+    )
+    return "remote-mcp" in enabled
+
+
+def register_oauth_client(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+    client_secret: str | None,
+    client_name: str,
+    redirect_uris: list[str],
+    grant_types: list[str],
+    response_types: list[str],
+    token_endpoint_auth_method: str,
+    scope: str | None,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist an RFC 7591 dynamically registered OAuth 2.1 client (ADR-038)."""
+    secret_hash = _hash_invite_token(client_secret) if client_secret else None
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        with c.transaction():
+            return db.create_oauth_client(
+                c,
+                client_id=client_id,
+                client_secret_hash=secret_hash,
+                client_name=client_name,
+                redirect_uris=redirect_uris,
+                grant_types=grant_types,
+                response_types=response_types,
+                token_endpoint_auth_method=token_endpoint_auth_method,
+                scope=scope,
+                metadata=metadata,
+            )
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def get_oauth_client(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+) -> dict[str, Any] | None:
+    """Look up a registered OAuth 2.1 client by client_id."""
+    if conn is not None:
+        return db.get_oauth_client(conn, client_id=client_id)
+    with db.get_connection() as managed_conn:
+        return db.get_oauth_client(managed_conn, client_id=client_id)
+
+
+def create_oauth_pending_request(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+    redirect_uri: str,
+    code_challenge: str,
+    state: str | None,
+    scopes: list[str],
+    resource: str | None = None,
+) -> str:
+    """Create a 10-minute pending OAuth authorization request for /oauth/consent."""
+    pending_id = f"req_{secrets.token_urlsafe(24)}"
+    expires_at = datetime.now(UTC) + timedelta(minutes=10)
+
+    def _run(c: psycopg.Connection[Any]) -> str:
+        with c.transaction():
+            db.create_pending_oauth_grant(
+                c,
+                pending_request_id=pending_id,
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                code_challenge=code_challenge,
+                state=state,
+                scopes=scopes,
+                resource=resource,
+                expires_at=expires_at,
+            )
+        return pending_id
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def get_oauth_consent_request(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    pending_request_id: str,
+) -> dict[str, Any] | None:
+    """Return the client name and redirect URI a consent page must show (H1-05)."""
+    now = datetime.now(UTC)
+    if conn is not None:
+        return db.get_pending_oauth_request(conn, pending_request_id=pending_request_id, now=now)
+    with db.get_connection() as managed_conn:
+        return db.get_pending_oauth_request(
+            managed_conn, pending_request_id=pending_request_id, now=now
+        )
+
+
+def approve_oauth_consent(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    pending_request_id: str,
+    user_id: uuid.UUID,
+    workspace_slug: str,
+) -> dict[str, Any]:
+    """Check remote-mcp and membership of the signed-in user, and mint a single-use code.
+
+    The caller (Studio consent page) has already verified the Studio session (ADR-040).
+    """
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        ws = db.get_workspace_by_slug(c, slug=workspace_slug.strip().lower())
+        if ws is None:
+            msg = f"Workspace '{workspace_slug}' not found"
+            raise ValueError(msg)
+        ws_id = uuid.UUID(str(ws["workspace_id"]))
+        require_member(c, workspace_id=ws_id, user_id=user_id)
+        if "remote-mcp" not in _execute_get_enabled_capabilities(c, workspace_id=ws_id):
+            msg = f"Capability 'remote-mcp' is disabled for workspace '{workspace_slug}'"
+            raise PermissionError(msg)
+
+        raw_code = f"macy_code_{secrets.token_urlsafe(32)}"
+        now = datetime.now(UTC)
+        with c.transaction():
+            approved = db.approve_pending_oauth_grant(
+                c,
+                pending_request_id=pending_request_id,
+                workspace_id=ws_id,
+                user_id=user_id,
+                auth_code_hash=_hash_invite_token(raw_code),
+                code_expires_at=now + timedelta(minutes=5),
+                now=now,
+            )
+            if approved is None:
+                msg = "OAuth authorization request not found or expired"
+                raise ValueError(msg)
+            events.emit(
+                c,
+                workspace_id=ws_id,
+                event_type="mcp_oauth.authorized",
+                entity_type="mcp_oauth_grant",
+                entity_id=uuid.UUID(str(approved["id"])),
+                payload={"client_id": approved["client_id"], "user_id": str(user_id)},
+                actor_user_id=user_id,
+            )
+        return {
+            "redirect_uri": str(approved["redirect_uri"]),
+            "code": raw_code,
+            "state": approved.get("state"),
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def load_oauth_authorization_code(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+    code: str,
+) -> dict[str, Any] | None:
+    """Load an unused, unexpired OAuth authorization code grant."""
+    now = datetime.now(UTC)
+    code_hash = _hash_invite_token(code)
+    if conn is not None:
+        return db.get_oauth_grant_by_code_hash(
+            conn, client_id=client_id, auth_code_hash=code_hash, now=now
+        )
+    with db.get_connection() as managed_conn:
+        return db.get_oauth_grant_by_code_hash(
+            managed_conn, client_id=client_id, auth_code_hash=code_hash, now=now
+        )
+
+
+def _mint_oauth_token_pair(
+    *,
+    scopes: list[str],
+) -> tuple[str, str, datetime, datetime]:
+    now = datetime.now(UTC)
+    access_token = f"macy_oauth_{secrets.token_urlsafe(32)}"
+    refresh_token = f"macy_ref_{secrets.token_urlsafe(32)}"
+    return (
+        access_token,
+        refresh_token,
+        now + timedelta(hours=1),
+        now + timedelta(days=30),
+    )
+
+
+def exchange_oauth_authorization_code(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    scopes: list[str],
+) -> dict[str, Any]:
+    """Exchange a single-use authorization code for OAuth access + refresh tokens."""
+    access_tok, refresh_tok, access_exp, refresh_exp = _mint_oauth_token_pair(scopes=scopes)
+    now = datetime.now(UTC)
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        with c.transaction():
+            exchanged = db.exchange_oauth_code_for_tokens(
+                c,
+                workspace_id=workspace_id,
+                grant_id=grant_id,
+                access_token_hash=_hash_invite_token(access_tok),
+                access_expires_at=access_exp,
+                refresh_token_hash=_hash_invite_token(refresh_tok),
+                refresh_expires_at=refresh_exp,
+                now=now,
+            )
+            if exchanged is None:
+                msg = "Authorization code already used or revoked"
+                raise ValueError(msg)
+        return {
+            "access_token": access_tok,
+            "refresh_token": refresh_tok,
+            "expires_in": 3600,
+            "scopes": scopes,
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def load_oauth_refresh_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    client_id: str,
+    refresh_token: str,
+) -> dict[str, Any] | None:
+    """Load an active OAuth grant matching a refresh token.
+
+    A replayed (already rotated) refresh token revokes the whole grant (H1-05).
+    """
+    now = datetime.now(UTC)
+    ref_hash = _hash_invite_token(refresh_token)
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any] | None:
+        grant = db.get_oauth_grant_by_refresh_hash(
+            c, client_id=client_id, refresh_token_hash=ref_hash, now=now
+        )
+        if grant is None:
+            with c.transaction():
+                db.revoke_oauth_grant_by_token_hash(c, token_hash=ref_hash, revoked_at=now)
+        return grant
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def exchange_oauth_refresh_token(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    old_refresh_token: str,
+    scopes: list[str],
+) -> dict[str, Any]:
+    """Rotate OAuth access and refresh tokens atomically."""
+    access_tok, refresh_tok, access_exp, refresh_exp = _mint_oauth_token_pair(scopes=scopes)
+    old_hash = _hash_invite_token(old_refresh_token)
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        with c.transaction():
+            rotated = db.rotate_oauth_tokens(
+                c,
+                workspace_id=workspace_id,
+                grant_id=grant_id,
+                old_refresh_hash=old_hash,
+                access_token_hash=_hash_invite_token(access_tok),
+                access_expires_at=access_exp,
+                refresh_token_hash=_hash_invite_token(refresh_tok),
+                refresh_expires_at=refresh_exp,
+            )
+            if rotated is None:
+                msg = "Refresh token already rotated or revoked"
+                raise ValueError(msg)
+        return {
+            "access_token": access_tok,
+            "refresh_token": refresh_tok,
+            "expires_in": 3600,
+            "scopes": scopes,
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def verify_oauth_access_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    raw_token: str,
+) -> dict[str, Any] | None:
+    """Verify a macy_oauth_... Bearer token and return user/workspace/role if active."""
+    clean = raw_token.strip()
+    if not clean.startswith("macy_oauth_"):
+        return None
+    now = datetime.now(UTC)
+    tok_hash = _hash_invite_token(clean)
+
+    def _run(c: psycopg.Connection[Any]) -> dict[str, Any] | None:
+        row = db.get_active_oauth_access_token(c, access_token_hash=tok_hash, now=now)
+        if row is None or not _is_remote_mcp_enabled(row.get("workspace_config")):
+            return None
+        return {
+            "token_id": uuid.UUID(str(row["grant_id"])),
+            "client_id": str(row["client_id"]),
+            "workspace_id": uuid.UUID(str(row["workspace_id"])),
+            "user_id": uuid.UUID(str(row["user_id"])),
+            "email": str(row["email"]).strip().lower(),
+            "role": normalize_workspace_role(str(row["role"])),
+            "scopes": list(row.get("scopes") or []),
+            "expires_at": int(row["access_expires_at"].timestamp()),
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def revoke_oauth_token(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    raw_token: str,
+) -> None:
+    """Revoke an OAuth grant by access or refresh token."""
+    tok_hash = _hash_invite_token(raw_token.strip())
+    now = datetime.now(UTC)
+
+    def _run(c: psycopg.Connection[Any]) -> None:
+        with c.transaction():
+            db.revoke_oauth_grant_by_token_hash(c, token_hash=tok_hash, revoked_at=now)
+
+    if conn is not None:
+        _run(conn)
+        return
+    with db.get_connection() as managed_conn:
+        _run(managed_conn)
+
+
 def get_workspace_for_member(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -830,7 +2125,13 @@ def _execute_save_campaign(
     config = params["config"]
     campaign_id: uuid.UUID | None = params["campaign_id"]
 
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="saving campaigns",
+    )
 
     clean_name = str(params["name"]).strip()
     if not clean_name:
@@ -976,7 +2277,13 @@ def _execute_save_brand(
     user_id: uuid.UUID,
     profile: BrandProfile | dict[str, Any],
 ) -> dict[str, Any]:
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="updating brand profile",
+    )
     validated = (
         profile if isinstance(profile, BrandProfile) else BrandProfile.model_validate(profile)
     )
@@ -1336,6 +2643,13 @@ def _execute_save_source(
     source_id: uuid.UUID | None = params["source_id"]
 
     workspace = _execute_get_workspace_for_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="saving sources",
+    )
     validated = _validate_source_fields(params)
 
     existing: dict[str, Any] | None = None
@@ -1421,7 +2735,13 @@ def _execute_set_source_enabled(
     source_id: uuid.UUID,
     enabled: bool,
 ) -> dict[str, Any]:
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="updating sources",
+    )
     existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
     if existing is None:
         msg = f"Source {source_id} not found in workspace {workspace_id}"
@@ -1987,7 +3307,13 @@ def _execute_save_integration(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
 ) -> dict[str, Any]:
-    require_member(conn, workspace_id=params["workspace_id"], user_id=params["user_id"])
+    _execute_require_role(
+        conn,
+        workspace_id=params["workspace_id"],
+        user_id=params["user_id"],
+        allowed_roles=("admin",),
+        action="managing integrations",
+    )
     with conn.transaction():
         return _upsert_integration_inside_tx(conn, params)
 
@@ -2030,7 +3356,13 @@ def _execute_apply_integration_preset(
 
     workspace_id: uuid.UUID = params["workspace_id"]
     user_id: uuid.UUID = params["user_id"]
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="applying integration presets",
+    )
     preset = get_preset(str(params["preset_name"]))
     overrides: dict[str, dict[str, Any]] = params["port_overrides"]
 
@@ -2099,7 +3431,13 @@ def _execute_test_integration(
     port: str,
     encryption_key: str | list[str] | None,
 ) -> dict[str, Any]:
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="testing integrations",
+    )
     plugin_cls, settings_instance = plugin_config(
         conn,
         workspace_id=workspace_id,
@@ -2151,7 +3489,13 @@ def run_now(
     from engine import scheduler
 
     if conn is not None:
-        require_member(conn, workspace_id=workspace_id, user_id=user_id)
+        _execute_require_role(
+            conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            allowed_roles=("admin", "editor"),
+            action="triggering campaign runs",
+        )
         return scheduler.trigger_campaign_run(
             conn,
             workspace_id=workspace_id,
@@ -2161,7 +3505,13 @@ def run_now(
         )
 
     with db.get_connection() as new_conn:
-        require_member(new_conn, workspace_id=workspace_id, user_id=user_id)
+        _execute_require_role(
+            new_conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            allowed_roles=("admin", "editor"),
+            action="triggering campaign runs",
+        )
         return scheduler.trigger_campaign_run(
             new_conn,
             workspace_id=workspace_id,
@@ -2188,6 +3538,7 @@ def list_runs(
         return db.list_runs(new_conn, workspace_id=workspace_id, campaign_id=campaign_id)
 
 
+@_authorized
 def execute_run_pipeline(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -2870,16 +4221,27 @@ def _validate_topic_approver(  # noqa: PLR0913
     user_id: uuid.UUID,
     campaign_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Verify user is an owner and matches campaign creator (ADR-013, F10 AC1, AC2)."""
-    role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
-        msg = f"User {user_id} with role '{role}' is forbidden from deciding topics"
-        raise PermissionError(msg)
+    """Verify approver role and creator lock unless team-collab is enabled (ADR-013, ADR-037)."""
+    raw_role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    norm_role = normalize_workspace_role(raw_role)
 
     campaign = db.get_campaign(conn, workspace_id=workspace_id, campaign_id=campaign_id)
     if not campaign:
         msg = f"Campaign {campaign_id} not found"
         raise ValueError(msg)
+
+    team_collab_enabled = "team-collab" in _execute_get_enabled_capabilities(
+        conn, workspace_id=workspace_id
+    )
+    if team_collab_enabled:
+        if norm_role not in ("admin", "editor"):
+            msg = f"User {user_id} with role '{raw_role}' is forbidden from deciding topics"
+            raise PermissionError(msg)
+        return campaign
+
+    if norm_role != "admin":
+        msg = f"User {user_id} with role '{raw_role}' is forbidden from deciding topics"
+        raise PermissionError(msg)
 
     creator_id = campaign.get("created_by")
     if str(user_id) != str(creator_id):
@@ -2986,6 +4348,7 @@ def _execute_decide_topic(  # noqa: PLR0913
     return updated_opp
 
 
+@_authorized
 def decide_topic(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -3072,6 +4435,7 @@ def _execute_bulk_reject_topics(  # noqa: PLR0913
     }
 
 
+@_authorized
 def bulk_reject_topics(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -3111,7 +4475,13 @@ def _execute_generate_brief(
     workspace_id: uuid.UUID = params["workspace_id"]
     opportunity_id: uuid.UUID = params["opportunity_id"]
     user_id: uuid.UUID = params["user_id"]
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin", "editor"),
+        action="generating briefs",
+    )
 
     return strategy.brief(
         opportunity_id,
@@ -3190,6 +4560,7 @@ def _execute_revise_brief(
     return _execute_generate_brief(conn, params_with_findings)
 
 
+@_authorized
 def revise_brief(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -3268,7 +4639,13 @@ def _execute_write_draft(
     workspace_id: uuid.UUID = params["workspace_id"]
     brief_id: uuid.UUID = params["brief_id"]
     user_id: uuid.UUID = params["user_id"]
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    _execute_require_role(
+        conn,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        allowed_roles=("admin", "editor"),
+        action="writing drafts",
+    )
 
     return writer_module.write(
         brief_id,
@@ -3331,6 +4708,7 @@ def _execute_revise_draft(
     return _execute_write_draft(conn, {**params, "findings": findings})
 
 
+@_authorized
 def revise_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -3356,6 +4734,71 @@ def revise_draft(  # noqa: PLR0913
         return _execute_revise_draft(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_revise_draft(managed_conn, params)
+
+
+EDITABLE_DRAFT_FIELDS = ("title", "meta_description", "body_md")
+
+
+def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -> dict[str, Any]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    draft_id: uuid.UUID = params["draft_id"]
+    changes: dict[str, Any] = params["changes"]
+    if not changes or set(changes) - set(EDITABLE_DRAFT_FIELDS):
+        msg = f"Only {', '.join(EDITABLE_DRAFT_FIELDS)} can be edited"
+        raise ValueError(msg)
+    if any(not isinstance(v, str) or not v.strip() for v in changes.values()):
+        msg = "Edited fields cannot be empty"
+        raise ValueError(msg)
+
+    with conn.transaction():
+        current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+        if current is None:
+            msg = f"Draft {draft_id} not found"
+            raise LookupError(msg)
+        if current["status"] not in db.EDITABLE_DRAFT_STATUSES:
+            msg = f"Draft {draft_id} in status '{current['status']}' cannot be edited"
+            raise ValueError(msg)
+        updated = db.update_draft_payload(
+            conn,
+            workspace_id=workspace_id,
+            draft_id=draft_id,
+            payload={**current["payload"], **changes},
+        )
+        if updated is None:
+            msg = f"Draft {draft_id} is not the latest revision or changed meanwhile"
+            raise ValueError(msg)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="draft.edited",
+            entity_type="draft",
+            entity_id=draft_id,
+            payload={"draft_id": str(draft_id), "fields": sorted(changes)},
+            actor_user_id=params["user_id"],
+        )
+    return updated
+
+
+@_authorized
+def edit_draft(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    changes: dict[str, Any],
+) -> dict[str, Any]:
+    """Save a human edit; the draft returns to 'draft' and needs a new quality check (M15-03)."""
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "changes": changes,
+    }
+    if conn is not None:
+        return _execute_edit_draft(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_edit_draft(managed_conn, params)
 
 
 def get_draft(
@@ -3447,6 +4890,7 @@ def _execute_evaluate_draft(
     return evaluate_persisted_draft(conn, spec)
 
 
+@_authorized
 def evaluate_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -3538,6 +4982,7 @@ def _execute_evaluate_and_route(
         current_draft_id = uuid.UUID(str(next_draft["id"]))
 
 
+@_authorized
 def evaluate_and_route_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -3902,6 +5347,7 @@ def _execute_decide_draft(  # noqa: PLR0913
     return {**updated, "publish_queued": publish_queued, "publication": publication}
 
 
+@_authorized
 def decide_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4180,6 +5626,7 @@ def _execute_publish_draft(
     return _record_successful_publication(conn, meta=meta, published=published)
 
 
+@_authorized
 def publish_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4207,6 +5654,7 @@ def publish_draft(  # noqa: PLR0913
         return _execute_publish_draft(managed_conn, params)
 
 
+@_authorized
 def retry_publication(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4270,7 +5718,7 @@ def _execute_save_subscription(
     is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
+    if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to manage webhooks"
         raise PermissionError(msg)
 
@@ -4342,7 +5790,7 @@ def delete_subscription(
     """Delete a webhook subscription and its delivery history."""
     if conn is not None:
         role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-        if role != "owner":
+        if normalize_workspace_role(role) != "admin":
             msg = f"User {user_id} must have owner role to delete webhooks"
             raise PermissionError(msg)
         return db.delete_webhook_subscription(
@@ -4350,7 +5798,7 @@ def delete_subscription(
         )
     with db.get_connection() as managed_conn:
         role = require_member(managed_conn, workspace_id=workspace_id, user_id=user_id)
-        if role != "owner":
+        if normalize_workspace_role(role) != "admin":
             msg = f"User {user_id} must have owner role to delete webhooks"
             raise PermissionError(msg)
         return db.delete_webhook_subscription(
@@ -4422,7 +5870,7 @@ def _execute_resend(
     is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
+    if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to re-send webhooks"
         raise PermissionError(msg)
 
@@ -4514,7 +5962,7 @@ def _execute_import_sitemap(
     is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
+    if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to import sitemaps"
         raise PermissionError(msg)
 
@@ -5163,6 +6611,7 @@ def _execute_run_mcp_research(
     }
 
 
+@_authorized
 def run_mcp_research(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5269,6 +6718,7 @@ def _execute_score_mcp_topics(  # noqa: PLR0913
     return _execute_report(conn, workspace_id=workspace_id, run_id=target_run_id)
 
 
+@_authorized
 def score_mcp_topics(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5485,6 +6935,7 @@ def _execute_verify_claims(
     }
 
 
+@_authorized
 def verify_claims(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5669,6 +7120,7 @@ def _execute_get_or_create_mcp_brief(
     }
 
 
+@_authorized
 def get_or_create_mcp_brief(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5745,6 +7197,7 @@ def _execute_generate_mcp_draft(
     return {**draft_row, "run_id": run_id, "claims": claims}
 
 
+@_authorized
 def generate_mcp_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5833,6 +7286,7 @@ def _execute_evaluate_mcp_draft(
     }
 
 
+@_authorized
 def evaluate_mcp_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5970,6 +7424,7 @@ def _persist_external_doc_and_record(
     return doc_id, uuid.UUID(str(rec_row["id"]))
 
 
+@_authorized
 def ingest_external_research(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6221,6 +7676,7 @@ def check_draft_stateless(  # noqa: PLR0913
     }
 
 
+@_authorized
 def import_external_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6272,6 +7728,7 @@ def _persist_url_audit(
     return db.insert_audit_page(conn, workspace_id=workspace_id, page=report)
 
 
+@_authorized
 def run_url_audit(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6321,6 +7778,7 @@ def _persist_site_crawl(
     return site_audit_id
 
 
+@_authorized
 def run_site_crawl(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6352,12 +7810,72 @@ def set_local_password(
     user_id: uuid.UUID,
     password: str,
 ) -> bool:
-    """Hash and persist a PBKDF2-HMAC-SHA256 local password for a user (ADR-030)."""
+    """Hash and persist a PBKDF2-HMAC-SHA256 local password; end the user's sessions (H1-06)."""
     pw_hash = passwords.hash_password(password)
+
+    def _run(c: psycopg.Connection[Any]) -> bool:
+        with c.transaction():
+            db.revoke_user_sessions(c, user_id=user_id, now=datetime.now(UTC))
+            return db.set_user_password_hash(c, user_id=user_id, password_hash=pw_hash)
+
     if conn is not None:
-        return db.set_user_password_hash(conn, user_id=user_id, password_hash=pw_hash)
+        return _run(conn)
     with db.get_connection() as managed_conn:
-        return db.set_user_password_hash(managed_conn, user_id=user_id, password_hash=pw_hash)
+        return _run(managed_conn)
+
+
+SESSION_TTL = timedelta(days=1)
+
+
+def create_user_session(conn: psycopg.Connection[Any] | None = None, *, user_id: uuid.UUID) -> str:
+    """Start a revocable Studio session; return the opaque cookie value (ADR-040, H1-06)."""
+    raw = f"macy_sess_{secrets.token_urlsafe(32)}"
+    expires_at = datetime.now(UTC) + SESSION_TTL
+
+    def _run(c: psycopg.Connection[Any]) -> str:
+        with c.transaction():
+            db.insert_user_session(
+                c, user_id=user_id, token_hash=_hash_invite_token(raw), expires_at=expires_at
+            )
+        return raw
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def resolve_user_session(
+    conn: psycopg.Connection[Any] | None = None, *, raw_token: str | None
+) -> dict[str, Any] | None:
+    """Return `{user_id, email}` for an active session cookie, else None."""
+    if not raw_token:
+        return None
+    token_hash = _hash_invite_token(raw_token)
+    now = datetime.now(UTC)
+    if conn is not None:
+        row = db.get_session_user(conn, token_hash=token_hash, now=now)
+    else:
+        with db.get_connection() as managed_conn:
+            row = db.get_session_user(managed_conn, token_hash=token_hash, now=now)
+    if row is None:
+        return None
+    return {"user_id": uuid.UUID(str(row["user_id"])), "email": str(row["email"])}
+
+
+def end_user_session(conn: psycopg.Connection[Any] | None = None, *, raw_token: str) -> None:
+    """Revoke one Studio session (sign-out)."""
+    token_hash = _hash_invite_token(raw_token)
+
+    def _run(c: psycopg.Connection[Any]) -> None:
+        with c.transaction():
+            db.revoke_user_sessions(c, token_hash=token_hash, now=datetime.now(UTC))
+
+    if conn is not None:
+        _run(conn)
+        return
+    with db.get_connection() as managed_conn:
+        _run(managed_conn)
 
 
 def _execute_authenticate_local_user(
@@ -6434,7 +7952,7 @@ def _execute_set_enabled_capabilities(
     enabled_capabilities: Sequence[str],
 ) -> list[str]:
     role = _execute_require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if role != "owner":
+    if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} with role '{role}' is forbidden from updating capabilities"
         raise PermissionError(msg)
     normalized = capabilities.normalize_enabled_capabilities(enabled_capabilities)
@@ -6651,6 +8169,7 @@ def _execute_autoseed_from_url(
     }
 
 
+@_authorized
 def autoseed_from_url(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6975,6 +8494,7 @@ def _execute_adapt_draft_for_workspace(
     }
 
 
+@_authorized
 def adapt_draft_for_workspace(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,

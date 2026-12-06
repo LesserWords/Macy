@@ -1,6 +1,32 @@
-# Runbook: staging and prod on the VPS (and local Docker Compose parity)
+# Runbook: Turnkey Team, Staging, and Production Operations
 
-Scope: deploy, rollback, logs, restart, backups, restore, retention, opt-in MCP service (`ADR-027`), and first-time VPS preparation. ADR-012, ADR-019, ADR-024, and ADR-027 explain the design; F20 and F21 hold the acceptance criteria. For day-to-day UI operations see [guides/user-guide.md](guides/user-guide.md); for CLI commands see [guides/developer-guide.md](guides/developer-guide.md); for AI client setup (`stdio` and HTTPS `streamable-http`) see [MCP.md](MCP.md); for where to obtain every env variable and external key see [guides/environment-and-credentials.md](guides/environment-and-credentials.md).
+Use this runbook to deploy, monitor, back up, and restore Macy across solo, team, staging, and production hosts.
+
+> **Reference:** [ADR-012](adr/ADR-012-docker-compose-and-hosting.md) · [ADR-030](adr/ADR-030-pocket-single-container-and-local-auth.md) · [ADR-039](adr/ADR-039-turnkey-team-deployment.md) · [F20](features/F20-operations.md) · [MCP Guide](MCP.md) · [M13 Plan](plans/M13.md)
+
+## Four-Tier Modular Deployment Matrix
+
+Pick the smallest tier that matches your team.
+
+```mermaid
+flowchart LR
+    T0["Tier 0: macy[core] --stateless\n0 Containers, 0 DB"] --> T1["Tier 1: compose.pocket.yaml\n2 Containers (db + macy)\nOptional: --profile mcp"]
+    T1 --> T2["Tier 2: compose.team.yaml\nCoolify / Dokploy VPS\nHTTPS + RBAC + MCP + Backups"]
+    T2 --> T3["Tier 3: compose.prod.yaml\nSplit Staging / Prod + CI Deploy"]
+```
+
+## Turnkey Team Deploy (Coolify or Dokploy on One 4 GB VPS)
+
+Deploy [infra/compose.team.yaml](../infra/compose.team.yaml) once so marketers use a single HTTPS bookmark with zero CLI or SSH work.
+
+1. Provision a 2 vCPU, 4 GB RAM Ubuntu VPS and install **Coolify** or **Dokploy**.
+2. Point your DNS `A` record (`macy.yourdomain.com`) to the VPS IP address.
+3. Create a **Docker Compose** resource in Coolify or Dokploy pointing to `infra/compose.team.yaml`.
+4. Set `DOMAIN=macy.yourdomain.com` (and optional `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) in the dashboard environment form.
+5. Click **Deploy** to start Caddy auto-HTTPS, PostgreSQL 18, auto-migrations, `team-collab`, `/mcp`, and daily backups.
+6. Open `https://macy.yourdomain.com`, complete the 3-step Setup Wizard, and invite teammates from **Team & Invites**.
+
+---
 
 ## Layout on the VPS (and local Compose parity)
 
@@ -164,6 +190,91 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 
 On the host: `dc ps --format '{{.Name}} {{.Ports}}'` must show published ports for `caddy` only.
 
+## Deployed-Shape Smoke Test (`H2-02`)
+
+CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, then probes each public route. Each probe checks that the service named in `ADR-041` answers. The job is green since `H1-04`; `H2-07` makes it a required check.
+
+```mermaid
+flowchart LR
+    Boot["docker compose up --wait"] --> Probe["scripts/stack_smoke.py"]
+    Probe -->|"/mcp, protected-resource metadata"| MCP["mcp"]
+    Probe -->|"/oauth/*, /api/*, /studio/, AS metadata"| Studio["studio"]
+    Probe -->|"/_stcore/health"| App["app (Streamlit)"]
+```
+
+Run it locally on free ports with an isolated project name:
+
+1. Set `APP_IMAGE=macy-smoke`, `CADDY_HTTP_PORT=18080`, and `CADDY_HTTPS_PORT=18443`.
+2. Run `docker compose -p macy-smoke -f infra/compose.team.yaml up -d --build --wait`.
+3. Run `uv run python scripts/stack_smoke.py team --url https://localhost:18443 --insecure`.
+4. Run `docker compose -p macy-smoke -f infra/compose.team.yaml down -v` to remove the throwaway stack.
+5. For Pocket, set `MACY_PORT=18501` and `MACY_MCP_PORT=18765`, boot `infra/compose.pocket.yaml --profile mcp`, then run `stack_smoke.py pocket --url http://localhost:18765`.
+
+## Branch Protection (`H2-07`)
+
+> **Reference:** [H2 plan](plans/H2.md#h2-07) · [CI workflow](../.github/workflows/ci.yml) · [ADR-043](adr/ADR-043-red-commit-evidence.md) · `tests/test_h2_07_branch_protection.py`
+
+Protect `dev` and `main` with the same settings. Only the product owner changes repository settings; an agent session does not.
+
+- **Required checks:** every job in `ci.yml`: `check`, `test`, `web`, `openspec-validate`, `compose-config`, `stack-smoke`, `red-evidence`, `squawk`. The branch must be up to date with its base (`strict`).
+- **Reviews:** 1 approving review; a new push dismisses old approvals.
+- **No force-push and no deletion.**
+- **Admins:** `enforce_admins` is `false`. A sole maintainer cannot approve their own PR, so the owner merges with `gh pr merge --admin` after all checks pass.
+
+Save this payload as `branch-protection.json`. The test fails when the check list and the `ci.yml` jobs differ, so add a new CI job here in the same PR.
+
+```json
+{
+  "required_status_checks": {
+    "strict": true,
+    "checks": [
+      {"context": "check"},
+      {"context": "test"},
+      {"context": "web"},
+      {"context": "openspec-validate"},
+      {"context": "compose-config"},
+      {"context": "stack-smoke"},
+      {"context": "red-evidence"},
+      {"context": "squawk"}
+    ]
+  },
+  "enforce_admins": false,
+  "required_pull_request_reviews": {
+    "required_approving_review_count": 1,
+    "dismiss_stale_reviews": true
+  },
+  "restrictions": null,
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}
+```
+
+Apply it, then read it back:
+
+```sh
+gh api -X PUT repos/LesserWords/Macy/branches/dev/protection --input branch-protection.json
+gh api -X PUT repos/LesserWords/Macy/branches/main/protection --input branch-protection.json
+gh api repos/LesserWords/Macy/branches/dev/protection --jq '.required_status_checks.checks[].context'
+```
+
+## Team Stack Boot Order (`H1-04`)
+
+> **Reference:** [ADR-041](adr/ADR-041-studio-serving-topology.md) · [H1-04](plans/H1.md#h1-04) · `infra/compose.team.yaml`
+
+```mermaid
+flowchart LR
+    DB["db"] --> App["app: migrations, then Streamlit"]
+    App -->|"healthy"| Worker["worker (--worker loop)"]
+    App -->|"healthy"| MCP["mcp (resource server)"]
+    App -->|"healthy"| Studio["studio (uvicorn, OAuth server)"]
+    App --> Caddy["caddy"]
+```
+
+1. `app` applies pending migrations (`python -m engine.migrations`, `AUTO_MIGRATE=true`) before Streamlit starts. The migrations create the `app` database role, so other services start only after `app` is healthy.
+2. `worker` runs `python -m engine --worker`. Without `--worker`, the process exits and no queued run is processed.
+3. `studio` serves `/api/*`, `/oauth/*`, `/studio/*`, and the authorization-server metadata. `mcp` serves `/mcp*` and the protected-resource metadata.
+4. Solo Pocket follows the same rule: `macy` migrates at boot, and `--profile mcp` waits until `macy` is healthy.
+
 ## MCP Server (`M5-06`, opt-in)
 
 The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-http --host 0.0.0.0 --port 8765` inside the internal Docker network, proxied at `/mcp*` by Caddy (`Caddyfile`). See [MCP.md](MCP.md) for AI client JSON snippets and error codes.
@@ -215,7 +326,7 @@ Both `macy-staging` and `macy-prod` share `compose.yaml` + `compose.prod.yaml` a
 
 ## Scheduled weekly runs and nightly purge (cron wiring)
 
-The `worker` container (`python -m engine`) polls PostgreSQL every `15 s` for queued manual runs (**Run now**), compiles reports, and delivers outbound webhooks, **but the container image does not bundle or start `supercronic`**. Generate schedule definitions with `macy crontab` and run them via host cron or an external Supercronic container:
+The `worker` container (`python -m engine --worker`) polls PostgreSQL every `15 s` for queued manual runs (**Run now**), compiles reports, and delivers outbound webhooks, **but the container image does not bundle or start `supercronic`**. Generate schedule definitions with `macy crontab` and run them via host cron or an external Supercronic container:
 
 ```sh
 # 1. Inspect generated cron entries (workspace-timezone campaign schedules + 02:00 UTC purge):
@@ -319,7 +430,7 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
 ## Known limitations (tracked)
 
-- **Scheduled cron daemon not bundled in `worker`:** `worker` (`python -m engine`) processes queued UI `Run now` runs and webhook deliveries; automatic `schedule_cron` and nightly `purge` require host cron or external Supercronic until a dedicated scheduler service is added.
+- **Scheduled cron daemon not bundled in `worker`:** `worker` (`python -m engine --worker`) processes queued UI `Run now` runs and webhook deliveries; automatic `schedule_cron` and nightly `purge` require host cron or external Supercronic until a dedicated scheduler service is added.
 - **Migration-default `readonly` password:** The `readonly` database role keeps its migration password until external BI reporting is enabled (port `5432` stays closed outside the Compose network).
 - **Live VPS & pilot pending:** Live VPS rollout (`v0.1.0` + `PROD_DEPLOY_ENABLED=true`) and the 4-week editorial pilot (`M5-02`) remain to be executed with real host, OAuth, and vendor credentials.
 

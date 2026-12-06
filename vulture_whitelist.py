@@ -4,6 +4,9 @@
 from typing import Any
 
 from engine import config, contracts, db, services
+from engine.api import app as api_app
+from engine.api import routes_audit, routes_auth, routes_editorial, routes_mcp
+from engine.mcp import oauth as mcp_oauth
 
 _: Any = None
 
@@ -144,12 +147,13 @@ _.normalize_score = contracts.SubScore.normalize_score
 _.report = services.report
 _.get_opportunity_report_items = db.get_opportunity_report_items
 
-from tests import test_live_e2e_j0_j4, test_post_deploy_smoke, test_webhooks
+from tests import conftest, test_live_e2e_j0_j4, test_post_deploy_smoke, test_webhooks
 
 _.do_GET = test_post_deploy_smoke._SmokeHandler.do_GET
 _.do_POST = test_webhooks.MockWebhookHandler.do_POST
 _.log_message = test_webhooks.MockWebhookHandler.log_message
 _.pytestmark = test_live_e2e_j0_j4.pytestmark
+_.pytest_configure = conftest.pytest_configure  # pytest hook (H2-01)
 
 # M6-02 HTMLParser hooks and Pydantic contract fields
 from engine.audit import page_checks
@@ -169,6 +173,32 @@ _.CoreComplianceCapability = cap_builtins.CoreComplianceCapability
 _.SeoAuditCapability = cap_builtins.SeoAuditCapability
 _.EditorialPipelineCapability = cap_builtins.EditorialPipelineCapability
 _.RouteMonitorsCapability = cap_builtins.RouteMonitorsCapability
+_.TeamCollabCapability = cap_builtins.TeamCollabCapability
+_.RemoteMcpCapability = cap_builtins.RemoteMcpCapability
+
+# M14-02 OAuthAuthorizationServerProvider protocol hooks
+_.get_client = mcp_oauth.MacyOAuthProvider.get_client
+_.authorize = mcp_oauth.MacyOAuthProvider.authorize
+_.revoke_token = mcp_oauth.MacyOAuthProvider.revoke_token
+
+# M15-01 FastAPI route handlers
+_.create_api_app = api_app.create_api_app
+_.login = routes_auth.login
+_.logout = routes_auth.logout
+_.me = routes_auth.me
+_.get_capabilities = routes_editorial.get_capabilities
+_.get_home = routes_editorial.get_home
+_.list_ideas = routes_editorial.list_ideas
+_.decide_idea = routes_editorial.decide_idea
+_.list_drafts = routes_editorial.list_drafts
+_.decide_draft = routes_editorial.decide_draft
+_.get_draft_studio = routes_editorial.get_draft_studio
+_.check_draft = routes_editorial.check_draft
+_.fix_draft = routes_editorial.fix_draft
+_.run_url_audit = routes_audit.run_url_audit
+_.list_tokens = routes_mcp.list_tokens
+_.create_token = routes_mcp.create_token
+_.revoke_token = routes_mcp.revoke_token
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit
@@ -181,3 +211,7 @@ _.intensity = contracts.DraftCTA.intensity
 _._coerce_legacy = contracts.FAQItem._coerce_legacy
 _._require_uuid_source = contracts.RequiredFact._require_uuid_source
 _._normalize_brief_funnel_stage = contracts.EditorialBrief._normalize_brief_funnel_stage
+_.providers = routes_auth.providers
+_.google_start = routes_auth.google_start
+_.google_callback = routes_auth.google_callback
+_.connect_info = routes_mcp.connect_info

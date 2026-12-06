@@ -13,6 +13,7 @@ from typing import Any, Literal, TextIO, cast
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -20,6 +21,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from engine import __version__, capabilities, services
 from engine.contracts import CrawlConfig
 from engine.mcp.auth import (
+    _HTTP_PAT_ACTOR,
     AdaptDraftRequest,
     BriefRequest,
     DraftDecisionRequest,
@@ -31,7 +33,9 @@ from engine.mcp.auth import (
     MCPStoreProtocol,
     PublishDraftRequest,
     ResearchRequest,
+    ResolvedActor,
     VerifyClaimsRequest,
+    extract_bearer_token,
     is_staging_environment,
     validate_http_startup_config,
     verify_bearer_token,
@@ -122,8 +126,8 @@ class ServiceStoreAdapter:
         *,
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
-        run_id: uuid.UUID | None = None,
         limit: int | None = None,
+        run_id: uuid.UUID | None = None,
     ) -> list[dict[str, Any]]:
         return services.list_topics_for_approval(
             workspace_id=workspace_id,
@@ -301,8 +305,8 @@ class ServiceStoreAdapter:
         workspace_id: uuid.UUID,
         user_id: uuid.UUID,
         start_url: str,
-        max_pages: int | None = None,
         plan: Literal["free", "paid"] = "free",
+        max_pages: int | None = None,
     ) -> dict[str, Any]:
         cfg = CrawlConfig(plan=plan, max_pages=max_pages)
         return services.run_site_crawl(
@@ -316,6 +320,14 @@ class ServiceStoreAdapter:
         """Return enabled capability slugs for a workspace via services."""
         return services.get_enabled_capabilities(workspace_id=workspace_id)
 
+    def verify_user_mcp_token(self, raw_token: str) -> dict[str, Any] | None:
+        """Verify a per-user macy_pat_... token via services."""
+        return services.verify_user_mcp_token(raw_token=raw_token)
+
+    def verify_oauth_access_token(self, raw_token: str) -> dict[str, Any] | None:
+        """Verify a macy_oauth_... access token via services."""
+        return services.verify_oauth_access_token(raw_token=raw_token)
+
 
 def _extract_header(headers: Iterable[tuple[bytes, bytes]], name: bytes) -> str | None:
     target = name.lower()
@@ -325,12 +337,65 @@ def _extract_header(headers: Iterable[tuple[bytes, bytes]], name: bytes) -> str 
     return None
 
 
-class BearerAuthASGIMiddleware:
-    """Fail-closed Bearer verifier guarding HTTP MCP routes while keeping /healthz public."""
+def _is_public_http_route(path: str, method: str) -> bool:
+    if path == "/healthz" and method in ("GET", "HEAD"):
+        return True
+    return path.startswith("/.well-known/oauth-protected-resource") and method in (
+        "GET",
+        "HEAD",
+        "OPTIONS",
+    )
 
-    def __init__(self, app: ASGIApp, *, expected_token: str) -> None:
+
+class BearerAuthASGIMiddleware:
+    """Fail-closed Bearer verifier guarding HTTP MCP routes; /healthz & RFC 9728 stay public."""
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        expected_token: str,
+        token_verifier: Any = None,
+        oauth_verifier: Any = None,
+        resource_metadata_url: str | None = None,
+    ) -> None:
         self.app = app
         self.expected_token = expected_token
+        self.token_verifier = token_verifier
+        self.oauth_verifier = oauth_verifier
+        self.resource_metadata_url = resource_metadata_url
+
+    async def _resolve_pat_actor(self, auth_header: str | None) -> ResolvedActor | None:
+        raw_token = extract_bearer_token(auth_header)
+        if not raw_token:
+            return None
+        for source_name, verifier in (
+            ("user_pat", self.token_verifier),
+            ("oauth2", self.oauth_verifier),
+        ):
+            if verifier is None:
+                continue
+            verified = await run_in_threadpool(verifier, raw_token)  # DB I/O off the loop (H1-06)
+            if verified is not None:
+                return ResolvedActor(
+                    user_id=uuid.UUID(str(verified["user_id"])),
+                    email=str(verified["email"]),
+                    source=source_name,
+                    workspace_id=uuid.UUID(str(verified["workspace_id"])),
+                )
+        return None
+
+    def _unauthorized_response(self) -> JSONResponse:
+        challenge = (
+            f'Bearer resource_metadata="{self.resource_metadata_url}"'
+            if self.resource_metadata_url
+            else "Bearer"
+        )
+        return JSONResponse(
+            {"error": "unauthorized", "detail": "Valid Bearer token required"},
+            status_code=401,
+            headers={"WWW-Authenticate": challenge},
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http":
@@ -339,21 +404,25 @@ class BearerAuthASGIMiddleware:
 
         path = str(scope.get("path") or "")
         method = str(scope.get("method") or "GET").upper()
-        if path == "/healthz" and method in ("GET", "HEAD"):
+        if _is_public_http_route(path, method):
             await self.app(scope, receive, send)
             return
 
         auth_header = _extract_header(scope.get("headers") or (), b"authorization")
-        if not verify_bearer_token(auth_header, self.expected_token):
-            resp = JSONResponse(
-                {"error": "unauthorized", "detail": "Valid Bearer token required"},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-            await resp(scope, receive, send)
+        if verify_bearer_token(auth_header, self.expected_token):
+            await self.app(scope, receive, send)
             return
 
-        await self.app(scope, receive, send)
+        pat_actor = await self._resolve_pat_actor(auth_header)
+        if pat_actor is not None:
+            ctx_token = _HTTP_PAT_ACTOR.set(pat_actor)
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                _HTTP_PAT_ACTOR.reset(ctx_token)
+            return
+
+        await self._unauthorized_response()(scope, receive, send)
 
 
 @dataclass
@@ -370,11 +439,21 @@ class MacyMCPBundle:
     stateless: bool = False
 
     def create_http_app(self, *, host: str = "127.0.0.1") -> ASGIApp:
-        """Build the Starlette Streamable HTTP ASGI app wrapped in fail-closed Bearer auth."""
+        """Build the Streamable HTTP ASGI app: OAuth resource server + Bearer auth (ADR-040)."""
+        from engine.mcp.oauth import build_protected_resource_routes, resolve_issuer
+
+        issuer = resolve_issuer(os.environ if self.env is None else self.env)
         starlette_app = self.mcp.streamable_http_app(host=host)
+        resource_metadata_url = None
+        if issuer:
+            prm_routes, resource_metadata_url = build_protected_resource_routes(issuer)
+            starlette_app.router.routes[:0] = prm_routes
         return BearerAuthASGIMiddleware(
             starlette_app,
             expected_token=self.auth_config.auth_token,
+            token_verifier=getattr(self.store, "verify_user_mcp_token", None),
+            oauth_verifier=getattr(self.store, "verify_oauth_access_token", None),
+            resource_metadata_url=resource_metadata_url,
         )
 
 
@@ -463,6 +542,7 @@ def create_mcp_server(  # noqa: PLR0913
 ) -> MacyMCPBundle:
     """Build and validate the Macy MCP server bundle (no silent DB->mock fallback)."""
     source_env = os.environ if env is None else env
+    capabilities.check_default_capabilities(source_env)
     use_stateless = stateless or source_env.get("MACY_STATELESS", "").strip().lower() in {
         "1",
         "true",

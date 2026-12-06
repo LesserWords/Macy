@@ -106,6 +106,8 @@ def _render_sidebar(
         "webhooks": _("Webhooks"),
         "runs": _("Runs"),
         "audit": "SEO & GEO Audit",
+        "team": _("Team & Invites"),
+        "connect_ai": _("Connect Your AI"),
     }
     raw_caps = (workspace.get("config") or {}).get("enabled_capabilities")
     enabled_caps = raw_caps if isinstance(raw_caps, list) else None
@@ -2246,6 +2248,253 @@ def _render_audit(
         st.json(crawl_res)
 
 
+def _render_team_admin_controls(user: dict[str, Any], workspace: dict[str, Any]) -> None:
+    ws_id = workspace["workspace_id"]
+    user_id = user["user_id"]
+    st.subheader(_("Invite Teammate"))
+    with st.form("team_invite_form"):
+        inv_email = st.text_input(_("Teammate Email"), key="team_invite_email")
+        inv_role = st.selectbox(
+            _("Role"),
+            options=["editor", "viewer", "admin"],
+            key="team_invite_role",
+        )
+        submitted = st.form_submit_button(_("Generate Invite Link"))
+
+    if submitted:
+        try:
+            created = services.create_workspace_invite(
+                workspace_id=ws_id,
+                actor_user_id=user_id,
+                email=inv_email,
+                role=str(inv_role),
+            )
+            st.success(_("Invite link generated (valid for 7 days):"))
+            st.code(f"?invite={created['token']}")
+        except (ValueError, PermissionError) as exc:
+            st.error(str(exc))
+
+    invites = services.list_workspace_invites(workspace_id=ws_id, user_id=user_id)
+    pending = [i for i in invites if not i.get("accepted_at") and not i.get("revoked_at")]
+    if pending:
+        st.subheader(_("Pending Invitations"))
+        for inv in pending:
+            cols = st.columns([3, 2, 1])
+            cols[0].write(f"**{inv['email']}** (`{inv['role']}`)")
+            cols[1].caption(str(inv["expires_at"])[:19])
+            if cols[2].button(_("Revoke"), key=f"revoke_inv_{inv['id']}"):
+                services.revoke_workspace_invite(
+                    workspace_id=ws_id,
+                    actor_user_id=user_id,
+                    invite_id=inv["id"],
+                )
+                st.rerun()
+
+
+def _render_team(user: dict[str, Any], workspace: dict[str, Any]) -> None:
+    """Render capability-gated Team & Invites workspace screen (ADR-037)."""
+    st.header(_("Team & Invites"))
+    ws_id = workspace["workspace_id"]
+    user_id = user["user_id"]
+    members = services.list_workspace_members(workspace_id=ws_id, user_id=user_id)
+    caller_role = next(
+        (str(m["normalized_role"]) for m in members if m["user_id"] == user_id),
+        "viewer",
+    )
+
+    st.subheader(_("Workspace Members"))
+    for mem in members:
+        cols = st.columns([3, 2, 1])
+        cols[0].write(f"**{mem['email']}**")
+        cols[1].write(f"`{mem['normalized_role']}`")
+        if (
+            caller_role == "admin"
+            and mem["user_id"] != user_id
+            and cols[2].button(_("Remove"), key=f"rm_mem_{mem['user_id']}")
+        ):
+            try:
+                services.remove_workspace_member(
+                    workspace_id=ws_id,
+                    actor_user_id=user_id,
+                    target_user_id=mem["user_id"],
+                )
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
+    if caller_role == "admin":
+        st.divider()
+        _render_team_admin_controls(user, workspace)
+
+
+def _render_invite_acceptance(token: str) -> None:
+    """Render Magic Invite Link redemption view for invited teammates (ADR-037)."""
+    st.title(_("Join Workspace"))
+    try:
+        info = services.inspect_workspace_invite(token=token)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+
+    st.info(
+        _("You were invited to join {workspace} as {role} ({email}).").format(
+            workspace=info["workspace_name"],
+            role=info["role"],
+            email=info["email"],
+        )
+    )
+    with st.form("accept_invite_form"):
+        name = st.text_input(_("Your Name"), key="accept_inv_name")
+        password = st.text_input(
+            _("Choose Password"),
+            type="password",
+            key="accept_inv_password",
+        )
+        st.caption(_("Already have an account? Enter your current password or sign in first."))
+        submitted = st.form_submit_button(_("Accept Invitation"))
+
+    if submitted:
+        try:
+            accepted = services.accept_workspace_invite(
+                token=token,
+                email=str(info["email"]),
+                password=password or None,
+                name=name or None,
+                authenticated_email=auth.get_authenticated_email(),
+            )
+        except (ValueError, PermissionError) as exc:
+            st.error(str(exc))
+            return
+        if hasattr(st, "query_params"):
+            st.query_params.clear()
+        # H1-01: open a session only for a proven identity, never from the token alone.
+        if not accepted["authenticated"]:
+            st.success(_("Invitation accepted. Sign in to continue."))
+            return
+        st.session_state["local_auth_email"] = str(info["email"])
+        st.session_state["active_workspace_id"] = str(info["workspace_id"])
+        st.rerun()
+
+
+def build_connect_ai_view_model(
+    *,
+    enabled_capabilities: list[str] | None,
+    mcp_public_url: str,
+    workspace_slug: str,
+) -> dict[str, Any]:
+    """Build capability-aware Connect Your AI view state (ADR-038)."""
+    active = set(capabilities.normalize_enabled_capabilities(enabled_capabilities))
+    starter_prompts = [
+        {
+            "title": _("Audit a webpage"),
+            "prompt": (
+                f"Audit https://example.com in workspace '{workspace_slug}' and list top fixes."
+            ),
+        },
+        {
+            "title": _("Review topics awaiting approval"),
+            "prompt": (
+                f"List scored topics awaiting Gate 1 approval in workspace '{workspace_slug}'."
+            ),
+        },
+        {
+            "title": _("Evaluate a draft"),
+            "prompt": (
+                f"Evaluate my latest draft in workspace '{workspace_slug}' against brand rules."
+            ),
+        },
+    ]
+    if "remote-mcp" not in active:
+        return {
+            "mode": "stdio",
+            "stdio_command": "macy mcp --transport stdio",
+            "tabs": [],
+            "starter_prompts": starter_prompts,
+        }
+    base = mcp_public_url.strip().rstrip("/") or "https://mcp.example.com"
+    return {
+        "mode": "remote",
+        "mcp_url": f"{base}/mcp",
+        "tabs": [
+            {"key": "claude_chatgpt", "title": _("Claude / ChatGPT URL")},
+            {"key": "ide_token", "title": _("Antigravity / Cursor Token")},
+            {"key": "starter_prompts", "title": _("Starter Prompts")},
+        ],
+        "starter_prompts": starter_prompts,
+    }
+
+
+def _render_connect_ai_tokens(
+    user: dict[str, Any], workspace: dict[str, Any], mcp_url: str
+) -> None:
+    ws_id = workspace["workspace_id"]
+    user_id = user["user_id"]
+    with st.form("create_mcp_pat_form"):
+        tok_name = st.text_input(_("Token Name"), value="Cursor / Antigravity")
+        if st.form_submit_button(_("Create Personal Token"), type="primary"):
+            try:
+                created = services.create_user_mcp_token(
+                    workspace_id=ws_id,
+                    user_id=user_id,
+                    name=tok_name,
+                    actor_user_id=user_id,
+                )
+                st.success(_("Copy this token now. It will not be shown again."))
+                st.code(str(created["token"]), language="text")
+                st.code(
+                    json.dumps(
+                        {
+                            "mcpServers": {
+                                "macy": {
+                                    "serverUrl": mcp_url,
+                                    "headers": {"Authorization": f"Bearer {created['token']}"},
+                                }
+                            }
+                        },
+                        indent=2,
+                    ),
+                    language="json",
+                )
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
+    for tok in services.list_user_mcp_tokens(workspace_id=ws_id, user_id=user_id):
+        cols = st.columns([3, 2, 1])
+        cols[0].write(f"**{tok['name']}** (`{tok['token_prefix']}...`)")
+        cols[1].write(_("Revoked") if tok.get("revoked_at") else _("Active"))
+        if not tok.get("revoked_at") and cols[2].button(_("Revoke"), key=f"rev_{tok['id']}"):
+            services.revoke_user_mcp_token(
+                workspace_id=ws_id, token_id=tok["id"], actor_user_id=user_id
+            )
+            st.rerun()
+
+
+def _render_connect_ai(user: dict[str, Any], workspace: dict[str, Any]) -> None:
+    st.title(_("Connect Your AI"))
+    raw_caps = (workspace.get("config") or {}).get("enabled_capabilities")
+    enabled_caps = raw_caps if isinstance(raw_caps, list) else None
+    vm = build_connect_ai_view_model(
+        enabled_capabilities=enabled_caps,
+        mcp_public_url=os.environ.get("MCP_PUBLIC_URL", "https://mcp.example.com"),
+        workspace_slug=str(workspace["slug"]),
+    )
+    if vm["mode"] == "stdio":
+        st.info(_("Remote MCP is disabled. Use local stdio mode or enable remote-mcp in Settings."))
+        st.code(str(vm["stdio_command"]), language="bash")
+        return
+
+    tab_claude, tab_ide, tab_prompts = st.tabs([t["title"] for t in vm["tabs"]])
+    with tab_claude:
+        st.write(_("Paste this URL into Claude.ai, Claude Desktop, or ChatGPT Custom Connectors:"))
+        st.code(str(vm["mcp_url"]), language="text")
+    with tab_ide:
+        _render_connect_ai_tokens(user, workspace, str(vm["mcp_url"]))
+    with tab_prompts:
+        for item in vm["starter_prompts"]:
+            st.markdown(f"**{item['title']}**")
+            st.code(str(item["prompt"]), language="text")
+
+
 def _render_selected_page(
     selected_page: str,
     user: dict[str, Any],
@@ -2261,6 +2510,8 @@ def _render_selected_page(
         "webhooks": _render_webhooks,
         "runs": _render_runs,
         "audit": _render_audit,
+        "team": _render_team,
+        "connect_ai": _render_connect_ai,
     }
     renderer = page_renderers.get(selected_page)
     if renderer is not None:
@@ -2472,6 +2723,11 @@ def main() -> None:
     observability.ensure_sentry_initialized()
     if services.needs_first_boot_wizard():
         _render_setup_wizard()
+        return
+    raw_invite = getattr(st, "query_params", {}).get("invite", "")
+    invite_token = str(raw_invite).strip() if raw_invite else ""
+    if invite_token:
+        _render_invite_acceptance(invite_token)
         return
     identity = auth.get_current_identity()
     if identity is None:

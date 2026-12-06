@@ -1139,5 +1139,98 @@ msgstr "Encontrados / Meta de Temas"
 msgid "Research Depth"
 msgstr "Profundidade de Pesquisa"
 
+msgid "Team & Invites"
+msgstr "Equipe e Convites"
+
+msgid "Invite Teammate"
+msgstr "Convidar Membro"
+
+msgid "Teammate Email"
+msgstr "E-mail do Membro"
+
+msgid "Role"
+msgstr "Função"
+
+msgid "Generate Invite Link"
+msgstr "Gerar Link de Convite"
+
+msgid "Invite link generated (valid for 7 days):"
+msgstr "Link de convite gerado (válido por 7 dias):"
+
+msgid "Pending Invitations"
+msgstr "Convites Pendentes"
+
+msgid "Revoke"
+msgstr "Revogar"
+
+msgid "Workspace Members"
+msgstr "Membros do Espaço de Trabalho"
+
+msgid "Remove"
+msgstr "Remover"
+
+msgid "Join Workspace"
+msgstr "Entrar no Espaço de Trabalho"
+
+msgid "You were invited to join {workspace} as {role} ({email})."
+msgstr "Você foi convidado para entrar em {workspace} como {role} ({email})."
+
+msgid "Your Name"
+msgstr "Seu Nome"
+
+msgid "Choose Password"
+msgstr "Escolha uma Senha"
+
+msgid "Accept Invitation"
+msgstr "Aceitar Convite"
+
+msgid "Already have an account? Enter your current password or sign in first."
+msgstr "Já tem uma conta? Digite sua senha atual ou entre primeiro."
+
+msgid "Invitation accepted. Sign in to continue."
+msgstr "Convite aceito. Entre para continuar."
+
+msgid "Connect Your AI"
+msgstr "Conectar sua IA"
+
+msgid "Audit a webpage"
+msgstr "Auditar uma página"
+
+msgid "Review topics awaiting approval"
+msgstr "Revisar tópicos aguardando aprovação"
+
+msgid "Evaluate a draft"
+msgstr "Avaliar um rascunho"
+
+msgid "Claude / ChatGPT URL"
+msgstr "URL do Claude / ChatGPT"
+
+msgid "Antigravity / Cursor Token"
+msgstr "Token do Antigravity / Cursor"
+
+msgid "Starter Prompts"
+msgstr "Prompts Iniciais"
+
+msgid "Token Name"
+msgstr "Nome do Token"
+
+msgid "Create Personal Token"
+msgstr "Criar Token Pessoal"
+
+msgid "Copy this token now. It will not be shown again."
+msgstr "Copie este token agora. Ele não será exibido novamente."
+
+msgid "Active"
+msgstr "Ativo"
+
+msgid "Revoked"
+msgstr "Revogado"
+
+msgid "Remote MCP is disabled. Use local stdio mode or enable remote-mcp in Settings."
+msgstr "O MCP remoto está desativado. Use o modo stdio local ou ative remote-mcp em Configurações."
+
+msgid "Paste this URL into Claude.ai, Claude Desktop, or ChatGPT Custom Connectors:"
+msgstr "Cole esta URL no Claude.ai, Claude Desktop ou Conectores Personalizados do ChatGPT:"
+
 #~ msgid "Add New Source"
 #~ msgstr "Adicionar Nova Fonte"

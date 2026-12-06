@@ -1,0 +1,254 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { AppShell, type StudioTab } from "./components/AppShell";
+import { ConnectAIDrawer } from "./components/ConnectAIDrawer";
+import { SignIn } from "./components/SignIn";
+import { ApiError, apiFetch, safeNext } from "./lib/api";
+import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
+import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
+import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
+import { Home } from "./pages/Home";
+import { SeoHealth, type AuditReport } from "./pages/SeoHealth";
+
+interface AuthMeResponse {
+  user: { user_id: string; email: string };
+  workspaces: Array<{ workspace_id: string; slug: string; name: string; role?: string }>;
+}
+
+interface HomeResponse {
+  workspace: { workspace_id: string; slug: string; name: string };
+  status: {
+    gate1_awaiting_count?: number;
+    gate2_awaiting_count?: number;
+    monthly_spent_usd?: number;
+    monthly_cap_usd?: number;
+  };
+  enabled_capabilities: string[];
+}
+
+export function App() {
+  const { t, i18n } = useTranslation();
+  const [me, setMe] = useState<AuthMeResponse | null>(null);
+  const [home, setHome] = useState<HomeResponse | null>(null);
+  const [ideas, setIdeas] = useState<ContentIdeaItem[]>([]);
+  const [tab, setTab] = useState<StudioTab>("home");
+  const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
+  const [studio, setStudio] = useState<StudioDraft | null>(null);
+  const [studioError, setStudioError] = useState<ApiError | null>(null);
+  const [google, setGoogle] = useState(false);
+  const [mcpUrl, setMcpUrl] = useState<string | null>(null);
+  const [audit, setAudit] = useState<AuditReport | null>(null);
+  const [auditBusy, setAuditBusy] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadWorkspace = async (workspaceId: string) => {
+    const homeData = await apiFetch<HomeResponse>(`/api/v1/home?workspace_id=${workspaceId}`);
+    setHome(homeData);
+    const draftData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
+      `/api/v1/drafts?workspace_id=${workspaceId}`,
+    );
+    setDrafts(
+      draftData.items.map((item) => ({
+        id: String(item.id ?? ""),
+        title: String((item.payload as { title?: string } | undefined)?.title ?? ""),
+        status: String(item.status ?? ""),
+      })),
+    );
+    const ideaData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
+      `/api/v1/ideas?workspace_id=${workspaceId}`,
+    );
+    setIdeas(
+      ideaData.items.map((item) => ({
+        id: String(item.id ?? ""),
+        title: String(item.angle ?? item.primary_keyword ?? "Content Idea"),
+        primaryKeyword: String(item.primary_keyword ?? ""),
+        score: Number(item.total ?? 0),
+        funnelStage: String(item.funnel_stage ?? "tofu"),
+        angle: String(item.angle ?? ""),
+      })),
+    );
+  };
+
+  useEffect(() => {
+    apiFetch<{ mcp_url: string | null }>("/api/v1/mcp/connect")
+      .then((c) => setMcpUrl(c.mcp_url))
+      .catch(() => setMcpUrl(null));
+    apiFetch<{ google: boolean }>("/api/v1/auth/providers")
+      .then((p) => setGoogle(p.google))
+      .catch(() => setGoogle(false));
+    apiFetch<AuthMeResponse>("/api/v1/auth/me")
+      .then((data) => {
+        const next = safeNext(window.location.search);
+        if (next) return window.location.assign(next);
+        setMe(data);
+        if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
+      })
+      .catch(() => setMe(null));
+  }, []);
+
+  if (!me) {
+    return (
+      <SignIn
+        google={google}
+        search={window.location.search}
+        error={error}
+        onLogin={async (email, password) => {
+          setError(null);
+          try {
+            const res = await apiFetch<AuthMeResponse>("/api/v1/auth/login", {
+              method: "POST",
+              body: JSON.stringify({ email, password }),
+            });
+            const next = safeNext(window.location.search);
+            if (next) return window.location.assign(next);
+            setMe(res);
+            if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Login failed");
+          }
+        }}
+      />
+    );
+  }
+
+  const ws = me.workspaces[0];
+
+  async function openDraft(workspaceId: string, draftId: string) {
+    setStudioError(null);
+    try {
+      setStudio(await apiFetch<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`));
+    } catch (err) {
+      setStudioError(err instanceof ApiError ? err : null);
+    }
+  }
+
+  function studioActions(workspaceId: string, draftId: string) {
+    const run = (path: string, method: string, extra: Record<string, unknown> = {}) => async () => {
+      setStudioError(null);
+      try {
+        await apiFetch(`/api/v1/drafts/${draftId}${path}`, {
+          method,
+          body: JSON.stringify({ workspace_id: workspaceId, ...extra }),
+        });
+        await openDraft(workspaceId, draftId);
+        await loadWorkspace(workspaceId);
+      } catch (err) {
+        if (err instanceof ApiError) setStudioError(err);
+      }
+    };
+    return {
+      onSave: (changes: Record<string, string>) => void run("", "PATCH", changes)(),
+      onCheck: () => void run("/check", "POST")(),
+      onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
+      onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
+      onPublish: () => void run("/publish", "POST")(),
+    };
+  }
+  const role = (ws?.role === "editor" || ws?.role === "viewer" ? ws.role : "admin") as
+    | "admin"
+    | "editor"
+    | "viewer";
+
+  return (
+    <AppShell
+      workspaceName={ws?.name ?? "Workspace"}
+      role={role}
+      enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
+      activeTab={tab}
+      onSelectTab={setTab}
+      onToggleLocale={() => {
+        void i18n.changeLanguage(i18n.language === "pt-BR" ? "en-US" : "pt-BR");
+      }}
+    >
+      {tab === "connect_ai" && ws && (
+        <ConnectAIDrawer
+          enabledCapabilities={home?.enabled_capabilities ?? []}
+          mcpUrl={mcpUrl}
+          workspaceSlug={ws.slug}
+          onClose={() => setTab("home")}
+          onCreateToken={async (name) => {
+            const res = await apiFetch<{ token: { token: string } }>("/api/v1/mcp/tokens", {
+              method: "POST",
+              body: JSON.stringify({ workspace_id: ws.workspace_id, name }),
+            });
+            return res.token.token;
+          }}
+        />
+      )}
+      {tab === "seo" && ws ? (
+        <SeoHealth
+          report={audit}
+          busy={auditBusy}
+          error={auditError}
+          onAudit={async (url) => {
+            setAuditBusy(true);
+            setAuditError(null);
+            try {
+              setAudit(
+                await apiFetch<AuditReport>("/api/v1/audits/url", {
+                  method: "POST",
+                  body: JSON.stringify({ workspace_id: ws.workspace_id, url }),
+                }),
+              );
+            } catch (err) {
+              setAuditError(err instanceof Error ? err.message : String(err));
+            } finally {
+              setAuditBusy(false);
+            }
+          }}
+        />
+      ) : tab === "drafts" && ws ? (
+        studio ? (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setStudio(null)}
+              className="text-sm text-slate-600 underline"
+            >
+              {t("studio.back")}
+            </button>
+            <DraftStudio
+              key={`${studio.draft.id}-${studio.draft.status}-${studio.draft.revision}`}
+              data={studio}
+              error={studioError}
+              {...studioActions(ws.workspace_id, studio.draft.id)}
+            />
+          </div>
+        ) : (
+          <DraftQueue items={drafts} onOpen={(id) => void openDraft(ws.workspace_id, id)} />
+        )
+      ) : tab === "ideas" ? (
+        <ContentIdeas
+          items={ideas}
+          onDecide={async (id, decision) => {
+            if (!ws) return;
+            await apiFetch(`/api/v1/ideas/${id}/decide`, {
+              method: "POST",
+              body: JSON.stringify({ workspace_id: ws.workspace_id, decision }),
+            });
+            await loadWorkspace(ws.workspace_id);
+          }}
+          onBulkSkip={async (ids) => {
+            if (!ws) return;
+            for (const id of ids) {
+              await apiFetch(`/api/v1/ideas/${id}/decide`, {
+                method: "POST",
+                body: JSON.stringify({ workspace_id: ws.workspace_id, decision: "rejected" }),
+              });
+            }
+            await loadWorkspace(ws.workspace_id);
+          }}
+        />
+      ) : (
+        <Home
+          pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}
+          pendingDraftsCount={home?.status.gate2_awaiting_count ?? 0}
+          monthlySpentUsd={Number(home?.status.monthly_spent_usd ?? 0)}
+          monthlyCapUsd={Number(home?.status.monthly_cap_usd ?? 25)}
+          onNavigate={setTab}
+        />
+      )}
+    </AppShell>
+  );
+}

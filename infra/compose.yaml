@@ -76,13 +76,23 @@ services:
 
   worker:
     <<: *engine-service
-    command: ["python", "-m", "engine"]
+    command: ["python", "-m", "engine", "--worker"]
     healthcheck:
       test: ["CMD", "python", "-c", "import engine"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 5s
+
+  studio:
+    <<: *engine-service
+    command: ["uvicorn", "engine.api.app:create_api_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
   mcp:
     <<: *engine-service
