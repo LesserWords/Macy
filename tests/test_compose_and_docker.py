@@ -288,3 +288,18 @@ def test_compose_pocket_zero_env_stack() -> None:
         check=False,
     )
     assert proc_ctx.returncode == 0, proc_ctx.stderr
+
+
+def test_documented_e2e_stack_uses_its_own_project_name() -> None:
+    """`infra/compose.yaml` sets `name: macy`; an E2E `up` without `-p` replaces the dev stack."""
+    import re
+
+    docs = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+    offenders = [
+        f"{path.relative_to(ROOT).as_posix()}: {line.strip()}"
+        for path in docs
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if re.search(r"docker compose .*compose\.e2e\.yaml.*\bup\b", line)
+        and not re.search(r"\s-p\s", line)
+    ]
+    assert offenders == []
