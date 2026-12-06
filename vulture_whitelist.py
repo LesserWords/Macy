@@ -211,3 +211,6 @@ _.intensity = contracts.DraftCTA.intensity
 _._coerce_legacy = contracts.FAQItem._coerce_legacy
 _._require_uuid_source = contracts.RequiredFact._require_uuid_source
 _._normalize_brief_funnel_stage = contracts.EditorialBrief._normalize_brief_funnel_stage
+_.providers = routes_auth.providers
+_.google_start = routes_auth.google_start
+_.google_callback = routes_auth.google_callback

@@ -69,9 +69,8 @@ def _fake_google(token_claims: Callable[[str], dict[str, Any]], key: RSAKey) -> 
 
 
 def _client(env: dict[str, str], http: httpx.Client | None = None) -> TestClient:
-    from engine.api.google_oidc import http_client  # type: ignore[import-untyped]
-
     from engine.api.app import create_api_app
+    from engine.api.google_oidc import http_client
 
     app = create_api_app(env=env)
     if http is not None:
@@ -94,7 +93,7 @@ def _start(client: TestClient, next_url: str | None = None) -> dict[str, str]:
     return query
 
 
-def _claims(email: str, nonce: str, **over: Any) -> dict[str, Any]:
+def _claims(email: str, nonce: str, over: dict[str, Any] | None = None) -> dict[str, Any]:
     now = int(time.time())
     return {
         "iss": METADATA["issuer"],
@@ -105,7 +104,7 @@ def _claims(email: str, nonce: str, **over: Any) -> dict[str, Any]:
         "nonce": nonce,
         "iat": now,
         "exp": now + 300,
-    } | over
+    } | (over or {})
 
 
 def test_google_sign_in_opens_session(db_conn: psycopg.Connection[Any]) -> None:
@@ -172,7 +171,7 @@ def test_google_sign_in_refuses_bad_flow(
     key = OTHER_KEY if case == "signature" else GOOGLE_KEY
 
     def claims(_challenge: str) -> dict[str, Any]:
-        return _claims(email, flow["nonce"], **over)
+        return _claims(email, flow["nonce"], over)
 
     with _client(GOOGLE_ENV, _fake_google(claims, key)) as client:
         flow |= _start(client)

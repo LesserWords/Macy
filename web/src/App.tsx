@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, type StudioTab } from "./components/AppShell";
+import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
@@ -32,8 +33,7 @@ export function App() {
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [google, setGoogle] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadWorkspace = async (workspaceId: string) => {
@@ -65,6 +65,9 @@ export function App() {
   };
 
   useEffect(() => {
+    apiFetch<{ google: boolean }>("/api/v1/auth/providers")
+      .then((p) => setGoogle(p.google))
+      .catch(() => setGoogle(false));
     apiFetch<AuthMeResponse>("/api/v1/auth/me")
       .then((data) => {
         const next = safeNext(window.location.search);
@@ -77,52 +80,26 @@ export function App() {
 
   if (!me) {
     return (
-      <div className="mx-auto mt-20 max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-        <h1 className="text-lg font-semibold text-slate-900">{t("auth.signInTitle")}</h1>
-        {error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
-        <form
-          className="mt-4 space-y-3"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setError(null);
-            try {
-              const res = await apiFetch<AuthMeResponse>("/api/v1/auth/login", {
-                method: "POST",
-                body: JSON.stringify({ email, password }),
-              });
-              const next = safeNext(window.location.search);
-              if (next) return window.location.assign(next);
-              setMe(res);
-              if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "Login failed");
-            }
-          }}
-        >
-          <input
-            type="email"
-            placeholder={t("auth.email")}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-          <input
-            type="password"
-            placeholder={t("auth.password")}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-slate-900 py-2 text-sm font-medium text-white"
-          >
-            {t("auth.signIn")}
-          </button>
-        </form>
-      </div>
+      <SignIn
+        google={google}
+        search={window.location.search}
+        error={error}
+        onLogin={async (email, password) => {
+          setError(null);
+          try {
+            const res = await apiFetch<AuthMeResponse>("/api/v1/auth/login", {
+              method: "POST",
+              body: JSON.stringify({ email, password }),
+            });
+            const next = safeNext(window.location.search);
+            if (next) return window.location.assign(next);
+            setMe(res);
+            if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Login failed");
+          }
+        }}
+      />
     );
   }
 

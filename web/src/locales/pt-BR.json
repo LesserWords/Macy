@@ -33,7 +33,12 @@
     "email": "E-mail",
     "password": "Senha",
     "signIn": "Entrar",
-    "signOut": "Sair"
+    "signOut": "Sair",
+    "google": "Continuar com o Google",
+    "errors": {
+      "google_failed": "O login com o Google não terminou. Tente de novo ou entre com sua senha.",
+      "google_no_account": "Nenhuma conta do Macy usa este e-mail do Google. Peça um convite a um admin."
+    }
   },
   "studio": {
     "queueTitle": "Rascunhos para revisar",

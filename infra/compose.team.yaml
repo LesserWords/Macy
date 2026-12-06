@@ -113,6 +113,9 @@ services:
       <<: *team-env
       DOMAIN: ${DOMAIN:-localhost}
       MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-}
     command: ["uvicorn", "engine.api.app:create_api_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
