@@ -2,14 +2,14 @@
 
 ## Vertical Slices (`Red → Green → Refactor`)
 
-- [ ] **1. OpenSpec Proposal & Validation**
+- [x] **1. OpenSpec Proposal & Validation**
   - Propose `2026-12-06-m15-04-seo-health-and-connect-ai` (`admin-ui` delta) and run `openspec validate --all --strict --no-interactive`.
 
-- [ ] **2. Slice 1 — SEO Health screen**
+- [x] **2. Slice 1 — SEO Health screen**
   - **Test:** `web/src/__tests__/SeoHealth.test.tsx`.
   - **Code:** `web/src/pages/SeoHealth.tsx`, locale keys.
 
-- [ ] **3. Slice 2 — Connect AI drawer**
+- [x] **3. Slice 2 — Connect AI drawer**
   - **Test:** `web/src/__tests__/ConnectAI.test.tsx`, `tests/test_m15_04_connect_info.py`.
   - **Code:** `web/src/components/ConnectAIDrawer.tsx`, `GET /api/v1/mcp/connect`.
 

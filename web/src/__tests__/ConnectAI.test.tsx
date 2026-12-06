@@ -22,7 +22,7 @@ describe("ConnectAIDrawer", () => {
     expect(onCreateToken).toHaveBeenCalledWith("Cursor / Antigravity");
     expect(await screen.findByText("macy_pat_secret123")).toBeInTheDocument();
     expect(screen.getByText(/"serverUrl": "https:\/\/studio.example.com\/mcp"/)).toBeInTheDocument();
-    expect(screen.getByText(/workspace 'acme'/, { selector: "code" })).toBeInTheDocument();
+    expect(screen.getByText(/^Audit https:\/\/example\.com in workspace 'acme'/)).toBeInTheDocument();
   });
 
   it("falls back to stdio with a note when remote-mcp has no public address", () => {

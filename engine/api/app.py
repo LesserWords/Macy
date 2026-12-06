@@ -32,6 +32,7 @@ def create_api_app(
     issuer = resolve_issuer(source)
     app = FastAPI(title="Macy Studio API", version=__version__)
     app.state.google = load_google_config(source)
+    app.state.issuer = issuer
     for exc_type in (
         PlainAPIError,
         *services.MCP_BUDGET_EXCEPTIONS,

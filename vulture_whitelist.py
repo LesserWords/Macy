@@ -214,3 +214,4 @@ _._normalize_brief_funnel_stage = contracts.EditorialBrief._normalize_brief_funn
 _.providers = routes_auth.providers
 _.google_start = routes_auth.google_start
 _.google_callback = routes_auth.google_callback
+_.connect_info = routes_mcp.connect_info

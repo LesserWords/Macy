@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from engine import services
@@ -20,6 +20,13 @@ class CreatePatRequest(BaseModel):
     workspace_id: uuid.UUID
     name: str
     expires_in_days: int | None = None
+
+
+@router.get("/connect")
+def connect_info(request: Request) -> dict[str, str | None]:
+    """Public MCP URL for the Connect AI drawer; None without a public origin (ADR-041 §5)."""
+    issuer: str | None = request.app.state.issuer
+    return {"mcp_url": f"{issuer}/mcp" if issuer else None}
 
 
 @router.get("/tokens")

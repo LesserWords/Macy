@@ -95,5 +95,48 @@
       "declined": "Declined",
       "published": "Published"
     }
+  },
+  "seo": {
+    "title": "Site & SEO Health",
+    "url": "Page address",
+    "check": "Check page",
+    "checking": "Checking…",
+    "grade": "Grade",
+    "topFixes": "Top 3 fixes",
+    "categories": {
+      "onpage": "Page content",
+      "performance": "Speed",
+      "usability": "Usability",
+      "security": "Security",
+      "links": "Links",
+      "social": "Social",
+      "ai": "AI search"
+    }
+  },
+  "connect": {
+    "title": "Connect AI",
+    "close": "Close",
+    "urlTitle": "Claude and ChatGPT",
+    "urlHelp": "Paste this address into a custom connector in Claude or ChatGPT. You approve the connection in Studio.",
+    "tokenTitle": "Cursor, Antigravity, and other tools",
+    "createToken": "Create personal token",
+    "tokenOnce": "Copy this token now. It does not show again.",
+    "stdioHelp": "Remote AI access is off. Run this command to connect an AI tool on this computer:",
+    "noPublicUrl": "Remote AI access is on, but Studio has no public address. Ask your admin to set the domain. Until then, use the local command:",
+    "promptsTitle": "Starter prompts",
+    "prompts": {
+      "audit": {
+        "title": "Audit a webpage",
+        "text": "Audit https://example.com in workspace '{{workspace}}' and list top fixes."
+      },
+      "topics": {
+        "title": "Review topics awaiting approval",
+        "text": "List scored topics awaiting Gate 1 approval in workspace '{{workspace}}'."
+      },
+      "draft": {
+        "title": "Evaluate a draft",
+        "text": "Evaluate my latest draft in workspace '{{workspace}}' against brand rules."
+      }
+    }
   }
 }
