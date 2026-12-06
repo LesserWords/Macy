@@ -51,9 +51,9 @@ flowchart LR
 | 16 | `M15-04` — Site & SEO Health, Connect AI drawer, `J-STUDIO` *(Done)* | Feature | `M15-03`, ADR-041 | [M15.md](M15.md) | #27 |
 | 17 | `M15-05` — Google sign-in in the Studio API (exit-review A1, owner decision 2026-12-06) *(Done)* | Feature | `M15-03`, ADR-040 | [M15.md](M15.md) | #27 |
 | 18 | Release `v0.5.0` (`dev` → `main`) *(Done)* | Release | `M15` exit gate | [README.md](README.md) | — |
-| 19 | `M16-01` — Admin Settings API and Capability Switchboard | Feature | `M15`, ADR-042 | [M16.md](M16.md) | #28 |
-| 20 | `M16-02` — Connected Apps, Webhooks, Onboarding Wizard | Feature | `M16-01` | [M16.md](M16.md) | #28 |
-| 21 | `M16-03` — Streamlit sunset | Feature | `M16-02`, `M15-05` | [M16.md](M16.md) | #28 |
+| 19 | `M16-01` — Admin Settings API, Capability Switchboard, ADR-042 enforcement, workspace switcher | Feature | `M15`, ADR-042 | [M16.md](M16.md) | #28 |
+| 20 | `M16-02` — Connected Apps, Webhooks, Onboarding Wizard, Runs, Site Crawl, Join page | Feature | `M16-01` | [M16.md](M16.md) | #28 |
+| 21 | `M16-03` — Streamlit sunset (parity gate, Pocket Studio + worker, Studio at `/`) | Feature | `M16-02`, `M15-05` | [M16.md](M16.md) | #28 |
 | 22 | `M17-01` to `M17-03` — UX polish, Railway check, handoff | Verification | `M16` | [M17.md](M17.md) | #29 |
 
 ---
@@ -65,8 +65,8 @@ flowchart LR
 | `M15-03` | Build new draft endpoints on the `H1-02` policy table. Do not add ad hoc role checks. |
 | `M15-04` | Serve the API per ADR-041 before the `J-STUDIO` Playwright journey. Web CI moves earlier into `H1-07`. |
 | `M16-01` | Enforce capabilities in services per ADR-042, not only in navigation. |
-| `M16-03` | Remove Streamlit only after Google OIDC works in `engine/api/` (ADR-040, done in `M15-05`). |
-| `M17-02` | Railway template reuses the `H1-04` `MCP_PUBLIC_URL` derivation and boot smoke test. |
+| `M16-03` | Remove Streamlit only after Google OIDC works in `engine/api/` (ADR-040, done in `M15-05`) and every page in the [M16 parity table](M16.md#streamlit--studio-parity-recheck-2026-12-06) has a Studio screen. Pocket must run Studio and the embedded worker. |
+| `M17-02` | Railway template reuses the `H1-04` `MCP_PUBLIC_URL` derivation and boot smoke test. Decide the Railway topology first: Railway has no Caddy path routing (`ADR-041`). |
 
 ---
 
@@ -77,8 +77,7 @@ flowchart LR
 | Connection pool for `engine.db.get_connection` | Small teams stay under limits | Team stack exceeds ~20 concurrent MCP clients |
 | Down-migration for `memberships_role_check` fails when `editor`/`viewer` rows exist | Down-migrations run only in dev | Next role-schema change |
 | Rate limit on open RFC 7591 client registration | Low abuse risk on self-hosted installs | First public multi-tenant deployment |
-| Shared login rate-limit store across `app` and `studio` (exit-review S3, `ADR-030`) | Counter is in memory per process | `M16` Streamlit sunset (one sign-in process) or first public deployment |
-| Studio workspace switcher; default unknown role to `viewer` in SPA navigation (M15 exit review A2, A3) | UI only; server enforces roles | `M16-01` |
+| Shared login rate-limit store across `app` and `studio` (exit-review S3, `ADR-030`) | Counter is in memory per process | Closes in `M16-03` (one sign-in process); revisit for multi-replica deployments |
 | Cache Google discovery metadata in Studio sign-in (M15 exit review A5) | One outbound request per sign-in start | Sign-in volume grows |
 | Five open Dependabot PRs on `main` (#20–#24) | `sentry-sdk` 3.x and `openai` 3.60 need review | Before release `v0.5.0` |
 
