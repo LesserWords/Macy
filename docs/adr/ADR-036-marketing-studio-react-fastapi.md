@@ -56,8 +56,8 @@ flowchart TD
 Macy serves public, unauthenticated SEO-indexed pages from the same web app (requiring SSR).
 
 ## Action items
-- [ ] `M15-01` — Create `engine/api/` under `macy[ui]`, enforce `import-linter`, and verify `macy[core]` zero-web-import isolation
+- [x] `M15-01` — Create `engine/api/` under `macy[ui]`, enforce `import-linter`, and verify `macy[core]` zero-web-import isolation
 - [x] `M15-02` — Scaffold `web/` (Tailwind CSS; `shadcn/ui` not adopted yet, `pt-BR`/`en-US`), **Home**, **Content Ideas**, and capability-aware navigation
-- [ ] `M15-03` — Build **Draft Studio** (inline edit, Fact Check sources, Quality Checklist, Publish modal)
-- [ ] `M15-04` — Build **Site & SEO Health**, **Connect AI** drawer, and Playwright E2E (`J-STUDIO`)
+- [x] `M15-03` — Build **Draft Studio** (inline edit, Fact Check sources, Quality Checklist, Publish modal)
+- [x] `M15-04` — Build **Site & SEO Health**, **Connect AI** drawer, and Playwright E2E (`J-STUDIO`)
 - [ ] `M16-01`–`M16-03` — Migrate Admin Settings, add 3-step Guided Onboarding, and remove `app.py` / `streamlit`

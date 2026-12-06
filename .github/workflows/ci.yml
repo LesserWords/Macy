@@ -63,6 +63,15 @@ jobs:
       - run: uv sync --locked
       - name: Install Playwright Chromium
         run: uv run playwright install --with-deps chromium
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build Studio SPA for J-STUDIO
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - run: uv run complexipy engine --max-complexity-allowed 15 --output-format json --output artifacts/complexipy.json
       - run: uv run pytest
       - run: uv run diff-cover coverage.xml --compare-branch="origin/${{ github.base_ref || github.ref_name }}" --fail-under=100

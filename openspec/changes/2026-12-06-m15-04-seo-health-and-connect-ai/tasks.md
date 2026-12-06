@@ -13,6 +13,6 @@
   - **Test:** `web/src/__tests__/ConnectAI.test.tsx`, `tests/test_m15_04_connect_info.py`.
   - **Code:** `web/src/components/ConnectAIDrawer.tsx`, `GET /api/v1/mcp/connect`.
 
-- [ ] **4. Slice 3 — `J-STUDIO` journey and exit review** (second PR)
+- [x] **4. Slice 3 — `J-STUDIO` journey**
   - **Test:** `tests/e2e/test_marketing_studio_e2e.py`.
-  - **Code:** CI wiring; user guide, `F19`, `ADR-036`; M15 exit review.
+  - **Code:** CI SPA build; user guide, `F19`, `ADR-036`.

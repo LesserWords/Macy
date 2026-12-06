@@ -182,6 +182,22 @@ flowchart LR
     Approve --> Publish["Publish"]
 ```
 
+#### Site & SEO Health and Connect AI (Marketing Studio, `M15-04`)
+- **Site & SEO Health:** Open **Site & SEO Health** in the Studio sidebar. Paste one page address and click **Check page**. Studio shows the grade (`A+` to `F`), a score for each category, and the **Top 3 fixes**. Errors come before warnings. Macy does not check private or local addresses; Studio shows a plain message for them.
+- **Connect AI:** Click **Connect AI** in the sidebar. A drawer opens.
+  - With `remote-mcp` on, the drawer shows the connector address for Claude and ChatGPT. Click **Create personal token** for Cursor, Antigravity, or another tool. Copy the token at once, because it does not show again.
+  - With `remote-mcp` off, the drawer shows the local command `macy mcp --transport stdio`.
+  - Starter prompts show in both modes.
+
+```mermaid
+flowchart LR
+    Nav["Studio sidebar"] --> Seo["Site & SEO Health"]
+    Seo --> Grade["Grade + Top 3 fixes"]
+    Nav --> Drawer["Connect AI drawer"]
+    Drawer -->|remote-mcp on| Url["Connector URL + personal token"]
+    Drawer -->|remote-mcp off| Stdio["macy mcp --transport stdio"]
+```
+
 ### D. Running Single-URL & Site SEO/GEO Audits (`SEO & GEO Audit`)
 Open **SEO & GEO Audit** in the sidebar to audit any public blog post, landing page, or website across WordPress, Webflow, headless CMSs, or custom stacks:
 1. Enter a public `URL` (`https://...`), choose your **Plan Tier** (`free` or `paid`), and set **Max Pages** (default `20` on free, up to `50` on paid plans, hard ceiling `200`).

@@ -16,7 +16,7 @@ Studio has nav entries for **Site & SEO Health** and **Connect AI**, but both op
   - without `remote-mcp`: the local `stdio` command;
   - with `remote-mcp`: the connector URL for Claude and ChatGPT (OAuth), a personal token generator with an IDE config snippet, and starter prompts.
 - New route `GET /api/v1/mcp/connect` returns the public MCP URL (`<origin>/mcp`, `ADR-041` §5), or `null` when the Studio has no public origin.
-- `J-STUDIO` Playwright journey and the M15 exit review follow in the second PR of this item.
+- `J-STUDIO` Playwright journey (Team editor and Solo Pocket) and an SPA build in the CI `test` job.
 
 ## Out of Scope
 
