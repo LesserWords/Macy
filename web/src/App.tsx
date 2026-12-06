@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, type StudioTab } from "./components/AppShell";
-import { apiFetch, safeNext } from "./lib/api";
+import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
+import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
+import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
 
 interface AuthMeResponse {
@@ -27,6 +29,9 @@ export function App() {
   const [home, setHome] = useState<HomeResponse | null>(null);
   const [ideas, setIdeas] = useState<ContentIdeaItem[]>([]);
   const [tab, setTab] = useState<StudioTab>("home");
+  const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
+  const [studio, setStudio] = useState<StudioDraft | null>(null);
+  const [studioError, setStudioError] = useState<ApiError | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +39,16 @@ export function App() {
   const loadWorkspace = async (workspaceId: string) => {
     const homeData = await apiFetch<HomeResponse>(`/api/v1/home?workspace_id=${workspaceId}`);
     setHome(homeData);
+    const draftData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
+      `/api/v1/drafts?workspace_id=${workspaceId}`,
+    );
+    setDrafts(
+      draftData.items.map((item) => ({
+        id: String(item.id ?? ""),
+        title: String((item.payload as { title?: string } | undefined)?.title ?? ""),
+        status: String(item.status ?? ""),
+      })),
+    );
     const ideaData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
       `/api/v1/ideas?workspace_id=${workspaceId}`,
     );
@@ -112,6 +127,38 @@ export function App() {
   }
 
   const ws = me.workspaces[0];
+
+  async function openDraft(workspaceId: string, draftId: string) {
+    setStudioError(null);
+    try {
+      setStudio(await apiFetch<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`));
+    } catch (err) {
+      setStudioError(err instanceof ApiError ? err : null);
+    }
+  }
+
+  function studioActions(workspaceId: string, draftId: string) {
+    const run = (path: string, method: string, extra: Record<string, unknown> = {}) => async () => {
+      setStudioError(null);
+      try {
+        await apiFetch(`/api/v1/drafts/${draftId}${path}`, {
+          method,
+          body: JSON.stringify({ workspace_id: workspaceId, ...extra }),
+        });
+        await openDraft(workspaceId, draftId);
+        await loadWorkspace(workspaceId);
+      } catch (err) {
+        if (err instanceof ApiError) setStudioError(err);
+      }
+    };
+    return {
+      onSave: (changes: Record<string, string>) => void run("", "PATCH", changes)(),
+      onCheck: () => void run("/check", "POST")(),
+      onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
+      onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
+      onPublish: () => void run("/publish", "POST")(),
+    };
+  }
   const role = (ws?.role === "editor" || ws?.role === "viewer" ? ws.role : "admin") as
     | "admin"
     | "editor"
@@ -128,7 +175,27 @@ export function App() {
         void i18n.changeLanguage(i18n.language === "pt-BR" ? "en-US" : "pt-BR");
       }}
     >
-      {tab === "ideas" ? (
+      {tab === "drafts" && ws ? (
+        studio ? (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setStudio(null)}
+              className="text-sm text-slate-600 underline"
+            >
+              {t("studio.back")}
+            </button>
+            <DraftStudio
+              key={`${studio.draft.id}-${studio.draft.status}-${studio.draft.revision}`}
+              data={studio}
+              error={studioError}
+              {...studioActions(ws.workspace_id, studio.draft.id)}
+            />
+          </div>
+        ) : (
+          <DraftQueue items={drafts} onOpen={(id) => void openDraft(ws.workspace_id, id)} />
+        )
+      ) : tab === "ideas" ? (
         <ContentIdeas
           items={ideas}
           onDecide={async (id, decision) => {

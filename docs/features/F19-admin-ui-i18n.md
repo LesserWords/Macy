@@ -25,6 +25,7 @@ As a user, I use the admin interface in Portuguese (Brazil) or English, and my c
 - **AC4** WHEN dates and money are shown, THEN they are formatted for the UI locale (e.g. `03/11/2026` and `R$`-style separators for pt-BR, while amounts stay in USD).
 - **AC5** WHEN the UI language differs from the campaign locale, THEN generated content stays in the campaign locale.
 - **AC6 (`M13-02`, `ADR-037`)** WHEN `team-collab` is enabled, THEN **Team & Invites** (`pt-BR` / `en-US`) appears in the sidebar and `?invite=<token>` renders the Magic Invite redemption view; WHEN `team-collab` is disabled (Solo Pocket default), THEN **Team & Invites** stays hidden.
+- **AC7 (`M15-03`, `ADR-036`)** WHEN a user opens **Draft Studio**, THEN the editor shows title, search description, and body without YAML frontmatter; the inspector has **Fact Check**, **Quality Checklist**, and **Publish** tabs; and API errors (for example `BUDGET_CAP_EXCEEDED`) show as plain-language banners in `pt-BR` and `en-US`.
 
 ## Data
 `users.ui_locale`

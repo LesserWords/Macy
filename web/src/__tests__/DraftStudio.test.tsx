@@ -1,0 +1,99 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import "../i18n";
+import { ApiError } from "../lib/api";
+import { DraftStudio, type StudioDraft } from "../pages/DraftStudio";
+
+const DRAFT: StudioDraft = {
+  draft: {
+    id: "d-1",
+    revision: 0,
+    status: "pass",
+    title: "Optical retail guide",
+    meta_description: "How optical stores grow margin.",
+    slug: "optical-retail-guide",
+    body_md: "# Optical retail guide\n\nThe market grew 8% in Q3.",
+  },
+  claims: [
+    { idx: 0, text: "The market grew 8% in Q3.", document_title: "Retail report", document_url: "https://example.com/r" },
+    { idx: 1, text: "Digital lenses raise ticket size.", document_title: null, document_url: null },
+  ],
+  checklist: {
+    verdict: "pass",
+    score: 91.5,
+    checks: { language_match: { passed: true }, word_count: { passed: false } },
+    findings: [{ criterion: "clarity_and_structure", severity: "minor", detail: "Tighten the intro." }],
+  },
+  can_ask_ai_fix: true,
+  publication: null,
+  has_publisher: true,
+};
+
+function renderStudio(overrides: Partial<StudioDraft> = {}, error: ApiError | null = null) {
+  const handlers = { onSave: vi.fn(), onCheck: vi.fn(), onFix: vi.fn(), onApprove: vi.fn(), onPublish: vi.fn() };
+  render(<DraftStudio data={{ ...DRAFT, ...overrides }} error={error} {...handlers} />);
+  return handlers;
+}
+
+describe("DraftStudio", () => {
+  it("edits title, meta, and body inline without YAML frontmatter and saves only changes", () => {
+    const { onSave } = renderStudio();
+    const body = screen.getByLabelText("Article body") as HTMLTextAreaElement;
+    expect(body.value.startsWith("---")).toBe(false);
+    expect(screen.queryByText(/^slug:/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(onSave).toHaveBeenCalledWith({ title: "New title" });
+    expect(screen.getByText(/needs a new quality check/i)).toBeInTheDocument();
+  });
+
+  it("shows a check-again action when the draft is back in status draft", () => {
+    const { onCheck } = renderStudio({ draft: { ...DRAFT.draft, status: "draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(onCheck).toHaveBeenCalled();
+  });
+
+  it("renders Fact Check source badges, Quality Checklist with Ask AI to Fix, and Publish confirm", () => {
+    const { onFix, onPublish } = renderStudio({ draft: { ...DRAFT.draft, status: "approved" } });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Fact Check" }));
+    expect(screen.getByText("Verified source")).toBeInTheDocument();
+    expect(screen.getByText("No source")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Retail report" })).toHaveAttribute("href", "https://example.com/r");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
+    expect(screen.getByText("Language matches the campaign")).toBeInTheDocument();
+    expect(screen.getByText("Clear structure")).toBeInTheDocument();
+    expect(screen.getByText("Tighten the intro.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ask AI to Fix" }));
+    expect(onFix).toHaveBeenCalledWith(["clarity_and_structure"]);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = screen.getByRole("dialog");
+    expect(onPublish).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Yes, publish" }));
+    expect(onPublish).toHaveBeenCalled();
+  });
+
+  it("disables Ask AI to Fix after the last AI revision and Publish before approval", () => {
+    const { onApprove } = renderStudio({ can_ask_ai_fix: false });
+    fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
+    expect(screen.getByRole("button", { name: "Ask AI to Fix" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("tab", { name: "Publish" }));
+    expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApprove).toHaveBeenCalled();
+  });
+
+  it("shows budget errors as a friendly banner with no technical details", () => {
+    const err = new ApiError(402, "BUDGET_CAP_EXCEEDED", "Run abc cap exceeded: 2.0000 USD", "Raise your cap.");
+    renderStudio({}, err);
+    const banner = screen.getByRole("alert");
+    expect(banner).toHaveTextContent("You reached your spending limit");
+    expect(banner).toHaveTextContent("Raise your cap.");
+    expect(banner).not.toHaveTextContent("USD");
+    expect(banner).not.toHaveTextContent("Traceback");
+  });
+});

@@ -34,5 +34,61 @@
     "password": "Password",
     "signIn": "Sign in",
     "signOut": "Sign out"
+  },
+  "studio": {
+    "queueTitle": "Drafts to review",
+    "queueEmpty": "No drafts are waiting. New drafts show here after the quality check.",
+    "back": "Back to drafts",
+    "fields": {
+      "title": "Title",
+      "meta_description": "Search description",
+      "body_md": "Article body"
+    },
+    "save": "Save changes",
+    "checkAgain": "Check again",
+    "needsCheck": "Your edit needs a new quality check before approval.",
+    "tabs": {
+      "facts": "Fact Check",
+      "quality": "Quality Checklist",
+      "publish": "Publish"
+    },
+    "verifiedSource": "Verified source",
+    "noSource": "No source",
+    "checks": {
+      "language_match": "Language matches the campaign"
+    },
+    "criteria": {
+      "clarity_and_structure": "Clear structure",
+      "factual_accuracy": "Facts match the sources",
+      "audience_relevance": "Fits the audience",
+      "brand_voice_alignment": "Sounds like your brand",
+      "editorial_review": "Editorial review",
+      "overall_quality": "Overall quality"
+    },
+    "askAiFix": "Ask AI to Fix",
+    "fixRewrites": "AI writes a new version from the brief. It does not keep your manual edits.",
+    "fixLimit": "This draft used its 2 AI rewrites. Edit it by hand instead.",
+    "publishReady": "This draft is approved and ready to publish.",
+    "publishNotReady": "Approve the draft and connect a publisher first.",
+    "publish": "Publish",
+    "publishConfirm": "Publish \"{{title}}\" now?",
+    "publishYes": "Yes, publish",
+    "cancel": "Cancel",
+    "errors": {
+      "BUDGET_CAP_EXCEEDED": "You reached your spending limit.",
+      "PERMISSION_DENIED": "Your role cannot do this.",
+      "NOT_FOUND": "This draft is no longer available."
+    },
+    "approve": "Approve",
+    "status": {
+      "draft": "Needs a quality check",
+      "evaluating": "Checking",
+      "pass": "Ready for review",
+      "revision": "Needs changes",
+      "reject": "Did not pass",
+      "approved": "Approved",
+      "declined": "Declined",
+      "published": "Published"
+    }
   }
 }

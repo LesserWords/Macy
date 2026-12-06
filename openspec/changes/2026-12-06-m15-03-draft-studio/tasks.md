@@ -13,10 +13,10 @@
   - **Test:** `test_draft_studio_routes_roundtrip`, `test_viewer_cannot_change_draft`, `test_budget_cap_is_plain_language`.
   - **Code:** `engine/api/routes_editorial.py`.
 
-- [ ] **4. Slice 3 — Draft Studio screen**
+- [x] **4. Slice 3 — Draft Studio screen**
   - **Test:** `web/src/__tests__/DraftStudio.test.tsx`.
-  - **Code:** `web/src/pages/DraftStudio.tsx`, locale keys.
+  - **Code:** `web/src/pages/DraftStudio.tsx`, `DraftQueue.tsx`, `ApiError` in `lib/api.ts`, locale keys.
 
-- [ ] **5. Docs & Quality Gate**
+- [x] **5. Docs & Quality Gate**
   - Tick `M15-03` in `M15.md` and `ROADMAP.md`; update `F15`, `F19`, user guide.
   - Pass `sh scripts/check.sh`, `npm --prefix web test`, `npm --prefix web run typecheck`.

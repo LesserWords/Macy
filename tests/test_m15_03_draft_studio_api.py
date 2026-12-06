@@ -155,6 +155,7 @@ def test_draft_studio_routes_roundtrip(
         assert "---" not in body["draft"]["body_md"].split("\n", 1)[0]
         assert body["claims"][0]["text"]
         assert body["checklist"]["findings"][0]["criterion"] == "clarity_and_structure"
+        assert body["checklist"]["checks"]["language_match"]["passed"] is True
         assert body["can_ask_ai_fix"] is True
 
         patch_body = {"workspace_id": ws_id, "title": "Título novo"}
