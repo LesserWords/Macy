@@ -4345,6 +4345,44 @@ def decide_draft(  # noqa: PLR0913
         return dict(row) if row is not None else None
 
 
+EDITABLE_DRAFT_STATUSES = ("draft", "pass", "revision", "reject")
+
+
+def update_draft_payload(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Save an edited payload on the latest editable revision and reset status to 'draft'."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE drafts AS d
+            SET payload = %(payload)s, status = 'draft'
+            WHERE d.workspace_id = %(workspace_id)s
+              AND d.id = %(draft_id)s
+              AND d.status = ANY(%(editable)s)
+              AND d.revision = (
+                  SELECT max(revision) FROM drafts
+                  WHERE workspace_id = d.workspace_id AND brief_id = d.brief_id
+              )
+            RETURNING workspace_id, id, brief_id, revision, status,
+                      prompt_version, schema_version, payload,
+                      decision_note, decided_by, decided_at, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "payload": Jsonb(payload),
+                "editable": list(EDITABLE_DRAFT_STATUSES),
+            },
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
 def mark_draft_published(
     conn: psycopg.Connection[Any],
     *,

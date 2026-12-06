@@ -159,6 +159,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "adapt_draft_for_workspace",
             "bulk_reject_topics",
             "decide_draft",
+            "edit_draft",
             "decide_topic",
             "evaluate_and_route_draft",
             "evaluate_draft",
@@ -4733,6 +4734,71 @@ def revise_draft(  # noqa: PLR0913
         return _execute_revise_draft(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_revise_draft(managed_conn, params)
+
+
+EDITABLE_DRAFT_FIELDS = ("title", "meta_description", "body_md")
+
+
+def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -> dict[str, Any]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    draft_id: uuid.UUID = params["draft_id"]
+    changes: dict[str, Any] = params["changes"]
+    if not changes or set(changes) - set(EDITABLE_DRAFT_FIELDS):
+        msg = f"Only {', '.join(EDITABLE_DRAFT_FIELDS)} can be edited"
+        raise ValueError(msg)
+    if any(not isinstance(v, str) or not v.strip() for v in changes.values()):
+        msg = "Edited fields cannot be empty"
+        raise ValueError(msg)
+
+    with conn.transaction():
+        current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+        if current is None:
+            msg = f"Draft {draft_id} not found"
+            raise LookupError(msg)
+        if current["status"] not in db.EDITABLE_DRAFT_STATUSES:
+            msg = f"Draft {draft_id} in status '{current['status']}' cannot be edited"
+            raise ValueError(msg)
+        updated = db.update_draft_payload(
+            conn,
+            workspace_id=workspace_id,
+            draft_id=draft_id,
+            payload={**current["payload"], **changes},
+        )
+        if updated is None:
+            msg = f"Draft {draft_id} is not the latest revision or changed meanwhile"
+            raise ValueError(msg)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="draft.edited",
+            entity_type="draft",
+            entity_id=draft_id,
+            payload={"draft_id": str(draft_id), "fields": sorted(changes)},
+            actor_user_id=params["user_id"],
+        )
+    return updated
+
+
+@_authorized
+def edit_draft(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    changes: dict[str, Any],
+) -> dict[str, Any]:
+    """Save a human edit; the draft returns to 'draft' and needs a new quality check (M15-03)."""
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "changes": changes,
+    }
+    if conn is not None:
+        return _execute_edit_draft(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_edit_draft(managed_conn, params)
 
 
 def get_draft(
