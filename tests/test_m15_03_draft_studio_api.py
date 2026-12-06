@@ -52,7 +52,7 @@ def test_edit_returns_draft_to_quality_check(db_conn: psycopg.Connection[Any]) -
     ws_id, draft_id = bed["workspace_id"], bed["draft"]["id"]
     before = bed["draft"]["payload"]
 
-    out = services.edit_draft(  # type: ignore[attr-defined]
+    out = services.edit_draft(
         db_conn,
         workspace_id=ws_id,
         draft_id=draft_id,
@@ -85,7 +85,7 @@ def test_edit_refuses_final_older_or_empty(db_conn: psycopg.Connection[Any], sta
     editor = bed["editor"]["user_id"]
 
     with pytest.raises(ValueError, match="cannot be edited"):
-        services.edit_draft(  # type: ignore[attr-defined]
+        services.edit_draft(
             db_conn,
             workspace_id=ws_id,
             draft_id=draft["id"],
@@ -101,7 +101,7 @@ def test_edit_refuses_final_older_or_empty(db_conn: psycopg.Connection[Any], sta
     )
     for changes in ({"title": "  "}, {}, {"slug": "nope"}):
         with pytest.raises(ValueError):
-            services.edit_draft(  # type: ignore[attr-defined]
+            services.edit_draft(
                 db_conn, workspace_id=ws_id, draft_id=draft["id"], user_id=editor, changes=changes
             )
     db.create_next_draft_revision(
@@ -116,7 +116,7 @@ def test_edit_refuses_final_older_or_empty(db_conn: psycopg.Connection[Any], sta
         revision=1,
     )
     with pytest.raises(ValueError, match="latest revision"):
-        services.edit_draft(  # type: ignore[attr-defined]
+        services.edit_draft(
             db_conn,
             workspace_id=ws_id,
             draft_id=draft["id"],
