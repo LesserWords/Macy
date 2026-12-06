@@ -223,9 +223,11 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
   ```
 - **Offline E2E stack (`infra/compose.e2e.yaml`):**
   ```sh
-  docker compose -f infra/compose.yaml -f infra/compose.e2e.yaml --profile mcp up -d --wait
+  docker compose -p macy-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --profile mcp up -d --wait
   uv run pytest tests/test_journey_*.py
+  docker compose -p macy-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --profile mcp down -v
   ```
+  `infra/compose.yaml` sets `name: macy`. Always pass `-p <name>` for a throwaway stack. Without it, Compose replaces your dev containers (`macy-db-1`).
 - **Live E2E Journeys J0–J8 (Playwright against running app, budget-capped by `BudgetGuard`):**
   ```sh
   uv run playwright install chromium
