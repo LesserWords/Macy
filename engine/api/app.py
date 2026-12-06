@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from engine import __version__, bootstrap, capabilities, services
 from engine.api.consent import CONSENT_ROUTES
 from engine.api.errors import PlainAPIError, plain_error_handler
+from engine.api.google_oidc import load_google_config
 from engine.api.routes_audit import router as audit_router
 from engine.api.routes_auth import router as auth_router
 from engine.api.routes_editorial import router as editorial_router
@@ -30,6 +31,7 @@ def create_api_app(
     capabilities.check_default_capabilities(source)
     issuer = resolve_issuer(source)
     app = FastAPI(title="Macy Studio API", version=__version__)
+    app.state.google = load_google_config(source)
     for exc_type in (
         PlainAPIError,
         *services.MCP_BUDGET_EXCEPTIONS,

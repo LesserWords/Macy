@@ -43,6 +43,8 @@ editorial = [
 ui = [
     "babel>=2.18.0",
     "fastapi>=0.115",
+    "httpx>=0.28",
+    "joserfc>=1.0",
     "streamlit[auth]>=1.66.1",
     "uvicorn[standard]>=0.32",
 ]

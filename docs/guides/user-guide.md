@@ -15,6 +15,7 @@ This guide explains how workspace owners and editors configure **Macy** and run 
 
 ### Authentication
 - **Staging & Production (`APP_ENV=staging` or `production`):** Click **Sign in with Google** (`st.login("google")`). Your Google account email must already hold an `owner` membership in a workspace (seeded by an operator with `macy add-owner <workspace-slug> <email>`). Accounts without membership see an access-denied message and zero workspace data.
+- **Marketing Studio (`/studio/`, `M15-05`):** Click **Continue with Google**, or type your email and password. Google sign-in works only for an email that already has a Macy account. If Studio shows *No Macy account uses this Google email*, ask an admin for an invite. The button shows only when the operator sets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and a public origin (see [environment-and-credentials.md](environment-and-credentials.md)).
 - **Local Development / Testing (`APP_ENV=development` or `test`):** Set `MACY_TEST_USER_EMAIL=<email>` in your environment before launching the UI to bypass OIDC locally. This test identity is strictly refused when `APP_ENV` / `ENV` is `production` or `prod`.
 
 ### Join a Workspace from an Invite Link (`team-collab`)

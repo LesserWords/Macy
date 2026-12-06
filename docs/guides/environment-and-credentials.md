@@ -58,7 +58,7 @@ Required for `APP_ENV=staging` and `production` (`engine/auth.py` renders `/tmp/
 | Variable | Purpose | Where to Get / How to Configure |
 |---|---|---|
 | `AUTH_COOKIE_SECRET` | Signs Streamlit's encrypted session cookie (`st.login`). | Generate locally with `openssl rand -hex 32`. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth 2.0 Web Client credentials used by `st.login("google")`. | See step-by-step Google Cloud Console instructions below. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth 2.0 Web Client credentials. Streamlit uses them for `st.login("google")`. The Studio API uses them for **Continue with Google** (`M15-05`) when `MCP_PUBLIC_URL` or `DOMAIN` gives a public origin. | See step-by-step Google Cloud Console instructions below. |
 | `AUTH_REDIRECT_URI` | Optional explicit callback URL override. | Leave **empty** to auto-derive `https://<DOMAIN>[:<CADDY_HTTPS_PORT>]/oauth2callback`. |
 | `GOOGLE_SERVER_METADATA_URL` | Google OIDC discovery endpoint. | Keep default `https://accounts.google.com/.well-known/openid-configuration`. |
 | `MACY_TEST_USER_EMAIL` | Local dev/test bypass email (`development` / `test` only). | Set only in local dev; **never** set in staging or production (`FakeIdentityForbiddenError` refuses it). |
@@ -75,6 +75,7 @@ Required for `APP_ENV=staging` and `production` (`engine/auth.py` renders `/tmp/
    - Production VPS (`443`): `https://macy.<yourdomain>/oauth2callback`
    - Staging VPS (`443`): `https://staging.<yourdomain>/oauth2callback`
    - Local prod/Caddy test (`8443`): `https://localhost:8443/oauth2callback`
+   - Studio sign-in (`M15-05`): `<origin>/api/v1/auth/google/callback`, for example `https://macy.<yourdomain>/api/v1/auth/google/callback`. The origin is `MCP_PUBLIC_URL`, else `https://<DOMAIN>`. With a non-443 port, set `MCP_PUBLIC_URL` (for example `https://localhost:8443`).
 6. Click **Create** and copy **Client ID** and **Client Secret** into `.env` (`.env.staging` / `.env.prod`). Remember every signing user must also exist via `macy add-owner <workspace-slug> <google-email>`.
 
 ---
