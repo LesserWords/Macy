@@ -34,5 +34,61 @@
     "password": "Senha",
     "signIn": "Entrar",
     "signOut": "Sair"
+  },
+  "studio": {
+    "queueTitle": "Rascunhos para revisar",
+    "queueEmpty": "Nenhum rascunho aguardando. Novos rascunhos aparecem aqui após a verificação de qualidade.",
+    "back": "Voltar aos rascunhos",
+    "fields": {
+      "title": "Título",
+      "meta_description": "Descrição para buscadores",
+      "body_md": "Texto do artigo"
+    },
+    "save": "Salvar alterações",
+    "checkAgain": "Verificar de novo",
+    "needsCheck": "Sua edição precisa de uma nova verificação de qualidade antes da aprovação.",
+    "tabs": {
+      "facts": "Checagem de fatos",
+      "quality": "Lista de qualidade",
+      "publish": "Publicar"
+    },
+    "verifiedSource": "Fonte verificada",
+    "noSource": "Sem fonte",
+    "checks": {
+      "language_match": "Idioma igual ao da campanha"
+    },
+    "criteria": {
+      "clarity_and_structure": "Estrutura clara",
+      "factual_accuracy": "Fatos batem com as fontes",
+      "audience_relevance": "Adequado ao público",
+      "brand_voice_alignment": "Tom da sua marca",
+      "editorial_review": "Revisão editorial",
+      "overall_quality": "Qualidade geral"
+    },
+    "askAiFix": "Pedir à IA para corrigir",
+    "fixRewrites": "A IA escreve uma nova versão a partir do briefing. Ela não mantém suas edições manuais.",
+    "fixLimit": "Este rascunho já usou as 2 reescritas da IA. Edite à mão.",
+    "publishReady": "Este rascunho está aprovado e pronto para publicar.",
+    "publishNotReady": "Aprove o rascunho e conecte um publicador primeiro.",
+    "publish": "Publicar",
+    "publishConfirm": "Publicar \"{{title}}\" agora?",
+    "publishYes": "Sim, publicar",
+    "cancel": "Cancelar",
+    "errors": {
+      "BUDGET_CAP_EXCEEDED": "Você atingiu seu limite de gastos.",
+      "PERMISSION_DENIED": "Seu papel não permite esta ação.",
+      "NOT_FOUND": "Este rascunho não está mais disponível."
+    },
+    "approve": "Aprovar",
+    "status": {
+      "draft": "Precisa de verificação",
+      "evaluating": "Verificando",
+      "pass": "Pronto para revisão",
+      "revision": "Precisa de ajustes",
+      "reject": "Não passou",
+      "approved": "Aprovado",
+      "declined": "Recusado",
+      "published": "Publicado"
+    }
   }
 }

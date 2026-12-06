@@ -174,6 +174,7 @@ def get_draft_studio(
         "checklist": {
             "verdict": report.get("verdict"),
             "score": report.get("score"),
+            "checks": report.get("checks") or {},
             "findings": report.get("findings") or [],
         },
         "can_ask_ai_fix": bundle["draft"]["revision"] < 2,  # noqa: PLR2004 - F13 AC3 cap

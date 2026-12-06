@@ -3,6 +3,18 @@ function readCsrfCookie(): string {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+/** Plain-language API error envelope (`engine/api/errors.py`). */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly recoveryHint: string,
+  ) {
+    super(message);
+  }
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
@@ -14,9 +26,18 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     if (csrf) headers.set("X-CSRF-Token", csrf);
   }
   const resp = await fetch(path, { ...init, credentials: "include", headers });
-  const data = (await resp.json()) as T & { user_message?: string };
+  const data = (await resp.json()) as T & {
+    code?: string;
+    user_message?: string;
+    recovery_hint?: string;
+  };
   if (!resp.ok) {
-    throw new Error(data.user_message || `Request failed (${resp.status})`);
+    throw new ApiError(
+      resp.status,
+      data.code ?? "UNKNOWN",
+      data.user_message || `Request failed (${resp.status})`,
+      data.recovery_hint ?? "",
+    );
   }
   return data;
 }

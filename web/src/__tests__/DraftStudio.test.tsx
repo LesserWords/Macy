@@ -30,7 +30,7 @@ const DRAFT: StudioDraft = {
 };
 
 function renderStudio(overrides: Partial<StudioDraft> = {}, error: ApiError | null = null) {
-  const handlers = { onSave: vi.fn(), onCheck: vi.fn(), onFix: vi.fn(), onPublish: vi.fn() };
+  const handlers = { onSave: vi.fn(), onCheck: vi.fn(), onFix: vi.fn(), onApprove: vi.fn(), onPublish: vi.fn() };
   render(<DraftStudio data={{ ...DRAFT, ...overrides }} error={error} {...handlers} />);
   return handlers;
 }
@@ -78,11 +78,13 @@ describe("DraftStudio", () => {
   });
 
   it("disables Ask AI to Fix after the last AI revision and Publish before approval", () => {
-    renderStudio({ can_ask_ai_fix: false });
+    const { onApprove } = renderStudio({ can_ask_ai_fix: false });
     fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
     expect(screen.getByRole("button", { name: "Ask AI to Fix" })).toBeDisabled();
     fireEvent.click(screen.getByRole("tab", { name: "Publish" }));
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApprove).toHaveBeenCalled();
   });
 
   it("shows budget errors as a friendly banner with no technical details", () => {

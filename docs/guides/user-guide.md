@@ -164,6 +164,23 @@ The **Draft Review** screen shows status counters (`Awaiting Approval`, `Approve
 5. **Revision History & Run Cost Breakdown:** Every draft revision (`r0`, `r1`, `r2`), linked brief version, verdict/score, and stage-by-stage token + USD cost breakdown.
 6. **Adapt for Another Workspace (`ADR-034`):** Export the draft by value (Markdown + source URL provenance) and stage a persona-adapted version (`macy adapt-draft` CLI or `macy_adapt_draft` MCP) into any sibling workspace with anti-cannibalization uniqueness checking (`max_similarity <= 0.65`) and zero cross-workspace DB coupling (`~$0.13/post` in Balanced Cloud).
 
+#### Draft Studio (Marketing Studio, `M15-03`)
+Open **Draft Studio** in the Studio sidebar (`/studio/`). Select a draft from the list.
+1. **Edit:** Change the **Title**, **Search description**, or **Article body** in place. Click **Save changes**. The draft goes back to *Needs a quality check*. Click **Check again** before you approve it.
+2. **Fact Check:** Each claim shows *Verified source* with a link, or *No source*.
+3. **Quality Checklist:** Each check shows pass or fix. Click **Ask AI to Fix** on an item to get a new AI version (maximum 2). The AI writes from the brief, so it does not keep your manual edits.
+4. **Publish:** Click **Approve**, then **Publish**. Confirm in the dialog. You need an `admin` or `editor` role; a `viewer` can only read.
+5. **Errors:** Studio shows problems in plain words, for example *"You reached your spending limit."* with the next step.
+
+```mermaid
+flowchart LR
+    Edit["Save changes"] --> Check["Check again"]
+    Check -->|pass| Approve["Approve"]
+    Check -->|needs changes| Fix["Ask AI to Fix"]
+    Fix --> Check
+    Approve --> Publish["Publish"]
+```
+
 ### D. Running Single-URL & Site SEO/GEO Audits (`SEO & GEO Audit`)
 Open **SEO & GEO Audit** in the sidebar to audit any public blog post, landing page, or website across WordPress, Webflow, headless CMSs, or custom stacks:
 1. Enter a public `URL` (`https://...`), choose your **Plan Tier** (`free` or `paid`), and set **Max Pages** (default `20` on free, up to `50` on paid plans, hard ceiling `200`).
