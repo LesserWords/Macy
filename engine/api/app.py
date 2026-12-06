@@ -10,7 +10,7 @@ from typing import cast
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from engine import __version__, bootstrap, services
+from engine import __version__, bootstrap, capabilities, services
 from engine.api.consent import CONSENT_ROUTES
 from engine.api.errors import PlainAPIError, plain_error_handler
 from engine.api.routes_audit import router as audit_router
@@ -26,7 +26,9 @@ def create_api_app(
     """Create the FastAPI application wired strictly to engine.services."""
     if env is None:  # Team stack: share the Pocket-mode secrets file with Streamlit.
         bootstrap.ensure_pocket_secrets()
-    issuer = resolve_issuer(os.environ if env is None else env)
+    source = os.environ if env is None else env
+    capabilities.check_default_capabilities(source)
+    issuer = resolve_issuer(source)
     app = FastAPI(title="Macy Studio API", version=__version__)
     for exc_type in (
         PlainAPIError,
