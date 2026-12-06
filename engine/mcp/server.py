@@ -542,6 +542,7 @@ def create_mcp_server(  # noqa: PLR0913
 ) -> MacyMCPBundle:
     """Build and validate the Macy MCP server bundle (no silent DB->mock fallback)."""
     source_env = os.environ if env is None else env
+    capabilities.check_default_capabilities(source_env)
     use_stateless = stateless or source_env.get("MACY_STATELESS", "").strip().lower() in {
         "1",
         "true",

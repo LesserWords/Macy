@@ -77,7 +77,6 @@ flowchart LR
 | Down-migration for `memberships_role_check` fails when `editor`/`viewer` rows exist | Down-migrations run only in dev | Next role-schema change |
 | Rate limit on open RFC 7591 client registration | Low abuse risk on self-hosted installs | First public multi-tenant deployment |
 | Google OIDC sign-in in `engine/api/` (`ADR-040`, exit-review finding A1) | Not in the `H1-06` checklist; needs a plan item or an ADR-040 amendment | Owner decision, before `M16` Streamlit sunset |
-| Check `MACY_DEFAULT_CAPABILITIES` slugs at boot (exit-review S2) | A misspelled slug fails each MCP token check at request time | Next `engine/capabilities` change |
 | Shared login rate-limit store across `app` and `studio` (exit-review S3, `ADR-030`) | Counter is in memory per process | `M16` Streamlit sunset (one sign-in process) or first public deployment |
 | Five open Dependabot PRs on `main` (#20–#24) | `sentry-sdk` 3.x and `openai` 3.60 need review | Before release `v0.5.0` |
 
