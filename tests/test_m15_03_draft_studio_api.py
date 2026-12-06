@@ -151,6 +151,11 @@ def test_draft_studio_routes_roundtrip(
 
         patch_body = {"workspace_id": ws_id, "title": "Título novo"}
         assert client.patch(f"/api/v1/drafts/{draft_id}", json=patch_body).status_code == 403
+        too_long = {"workspace_id": ws_id, "title": "x" * 301}
+        assert (
+            client.patch(f"/api/v1/drafts/{draft_id}", headers=hdrs, json=too_long).status_code
+            == 422
+        )
         edited = client.patch(f"/api/v1/drafts/{draft_id}", headers=hdrs, json=patch_body)
         assert edited.status_code == 200
         assert edited.json()["draft"]["status"] == "draft"

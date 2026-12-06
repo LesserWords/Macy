@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from engine import capabilities, services
 from engine.api.deps import get_current_user, require_csrf
@@ -132,9 +132,9 @@ class WorkspaceRequest(BaseModel):
 class DraftEditRequest(WorkspaceRequest):
     """Inline Draft Studio edit; omitted fields stay unchanged."""
 
-    title: str | None = None
-    meta_description: str | None = None
-    body_md: str | None = None
+    title: str | None = Field(default=None, max_length=300)
+    meta_description: str | None = Field(default=None, max_length=500)
+    body_md: str | None = Field(default=None, max_length=200_000)
 
 
 class DraftFixRequest(WorkspaceRequest):
