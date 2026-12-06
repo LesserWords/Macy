@@ -78,6 +78,8 @@ flowchart LR
 | Down-migration for `memberships_role_check` fails when `editor`/`viewer` rows exist | Down-migrations run only in dev | Next role-schema change |
 | Rate limit on open RFC 7591 client registration | Low abuse risk on self-hosted installs | First public multi-tenant deployment |
 | Shared login rate-limit store across `app` and `studio` (exit-review S3, `ADR-030`) | Counter is in memory per process | `M16` Streamlit sunset (one sign-in process) or first public deployment |
+| Studio workspace switcher; default unknown role to `viewer` in SPA navigation (M15 exit review A2, A3) | UI only; server enforces roles | `M16-01` |
+| Cache Google discovery metadata in Studio sign-in (M15 exit review A5) | One outbound request per sign-in start | Sign-in volume grows |
 | Five open Dependabot PRs on `main` (#20–#24) | `sentry-sdk` 3.x and `openai` 3.60 need review | Before release `v0.5.0` |
 
 ---

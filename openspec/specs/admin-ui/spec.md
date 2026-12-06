@@ -66,3 +66,42 @@ The Admin UI SHALL render a bilingual (`pt-BR` and `en-US`) **Team & Invites** p
 #### Scenario: Navigation adapts to capabilities/role and Home/Ideas render plain-language controls
 - **WHEN** `seo-audit` or `editorial-pipeline` is disabled or the signed-in role is `editor` or `viewer`
 - **THEN** disabled capability tabs and **Workspace Settings** are omitted, `pt-BR.json` and `en-US.json` share identical keys, **Home** displays budget & action cards, and **Content Ideas** supports 1-click **Approve**, **Skip**, and bulk-skip
+
+### Requirement: Draft Studio screen with inline edit and 3-tab inspector
+`web/` SHALL provide a **Draft Studio** screen that edits title, meta description, and body without showing YAML frontmatter, and an inspector with **Fact Check** (source badge per claim), **Quality Checklist** (plain-language items and **Ask AI to Fix**), and **Publish** (confirmation dialog). `engine/api` SHALL serve `GET`/`PATCH /api/v1/drafts/{id}` and `POST /api/v1/drafts/{id}/check`, `/fix`, `/publish`, each calling one `engine.services` function (`ADR-036`).
+
+#### Scenario: Draft routes read, edit, check, fix, and publish through services
+- **WHEN** a signed-in `editor` opens, edits, checks, fixes, and publishes a draft through `/api/v1/drafts/{id}`
+- **THEN** each route returns the service result, writes need the CSRF header, and the read view holds no YAML frontmatter
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_draft_studio_routes_roundtrip`
+
+#### Scenario: Viewer cannot change a draft
+- **WHEN** a `viewer` calls edit, check, fix, or publish
+- **THEN** the API returns `403` `PERMISSION_DENIED` and the draft does not change
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_viewer_cannot_change_draft`
+
+#### Scenario: Budget errors show as plain language
+- **WHEN** a fix or check stops on a budget cap
+- **THEN** the API returns `402` `BUDGET_CAP_EXCEEDED` with a recovery hint and no stack trace
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_budget_cap_is_plain_language`
+
+### Requirement: Site & SEO Health screen
+The Studio SHALL audit one URL from a single input and show the `A+..F` grade and the three most important fixes, errors before warnings (`F08`, `F19`).
+
+#### Scenario: Marketer audits a page
+- **WHEN** a member types a URL and runs the check
+- **THEN** the screen shows the grade, a score per category, and **Top 3 fixes** in priority order
+- **Tests:** `web/src/__tests__/SeoHealth.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_team_editor_and_solo_pocket`
+
+### Requirement: Capability-aware Connect AI drawer
+The Studio SHALL show the local `stdio` command when `remote-mcp` is off, and the connector URL, a personal token generator, and starter prompts when it is on (`F21`, `F22`, `ADR-038`).
+
+#### Scenario: Solo mode shows stdio
+- **WHEN** `remote-mcp` is not enabled
+- **THEN** the drawer shows `macy mcp --transport stdio` and no connector URL
+- **Tests:** `web/src/__tests__/ConnectAI.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_team_editor_and_solo_pocket`
+
+#### Scenario: Team mode connects remote clients
+- **WHEN** `remote-mcp` is enabled and the Studio has a public origin
+- **THEN** the drawer shows `<origin>/mcp`, creates a personal token with an IDE config snippet, and lists starter prompts
+- **Tests:** `web/src/__tests__/ConnectAI.test.tsx`, `tests/test_m15_04_connect_info.py::test_connect_info_uses_public_origin`
