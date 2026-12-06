@@ -48,7 +48,7 @@ flowchart LR
 | 13 | `H2-05` — Spec and ADR traceability check *(Done)* | Verification | `H1-07` | [H2.md](H2.md#h2-05) | #43 |
 | 14 | `H2-07` — CI required checks and branch protection runbook *(Done; owner applies settings)* | Process | `H2-02` green, `H1-07` | [H2.md](H2.md#h2-07) | #43 |
 | 15 | `M15-03` — Draft Studio (Done) | Feature | `H1` and `H2` exit gates | [M15.md](M15.md) | #27 |
-| 16 | `M15-04` — Site & SEO Health, Connect AI drawer, `J-STUDIO` | Feature | `M15-03`, ADR-041 | [M15.md](M15.md) | #27 |
+| 16 | `M15-04` — Site & SEO Health, Connect AI drawer, `J-STUDIO` *(Done)* | Feature | `M15-03`, ADR-041 | [M15.md](M15.md) | #27 |
 | 17 | `M15-05` — Google sign-in in the Studio API (exit-review A1, owner decision 2026-12-06) *(Done)* | Feature | `M15-03`, ADR-040 | [M15.md](M15.md) | #27 |
 | 18 | Release `v0.5.0` (`dev` → `main`) | Release | `M15` exit gate | [README.md](README.md) | — |
 | 19 | `M16-01` — Admin Settings API and Capability Switchboard | Feature | `M15`, ADR-042 | [M16.md](M16.md) | #28 |

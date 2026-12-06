@@ -95,5 +95,48 @@
       "declined": "Recusado",
       "published": "Publicado"
     }
+  },
+  "seo": {
+    "title": "Saúde do site e SEO",
+    "url": "Endereço da página",
+    "check": "Verificar página",
+    "checking": "Verificando…",
+    "grade": "Nota",
+    "topFixes": "3 principais correções",
+    "categories": {
+      "onpage": "Conteúdo da página",
+      "performance": "Velocidade",
+      "usability": "Usabilidade",
+      "security": "Segurança",
+      "links": "Links",
+      "social": "Social",
+      "ai": "Busca por IA"
+    }
+  },
+  "connect": {
+    "title": "Conectar IA",
+    "close": "Fechar",
+    "urlTitle": "Claude e ChatGPT",
+    "urlHelp": "Cole este endereço em um conector personalizado no Claude ou no ChatGPT. Você aprova a conexão no Studio.",
+    "tokenTitle": "Cursor, Antigravity e outras ferramentas",
+    "createToken": "Criar token pessoal",
+    "tokenOnce": "Copie este token agora. Ele não aparece de novo.",
+    "stdioHelp": "O acesso remoto de IA está desligado. Rode este comando para conectar uma ferramenta de IA neste computador:",
+    "noPublicUrl": "O acesso remoto de IA está ligado, mas o Studio não tem endereço público. Peça ao admin para configurar o domínio. Até lá, use o comando local:",
+    "promptsTitle": "Prompts iniciais",
+    "prompts": {
+      "audit": {
+        "title": "Auditar uma página",
+        "text": "Audite https://example.com no workspace '{{workspace}}' e liste as principais correções."
+      },
+      "topics": {
+        "title": "Revisar temas aguardando aprovação",
+        "text": "Liste os temas pontuados aguardando aprovação no Gate 1 no workspace '{{workspace}}'."
+      },
+      "draft": {
+        "title": "Avaliar um rascunho",
+        "text": "Avalie meu último rascunho no workspace '{{workspace}}' com as regras da marca."
+      }
+    }
   }
 }

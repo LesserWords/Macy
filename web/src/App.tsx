@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, type StudioTab } from "./components/AppShell";
+import { ConnectAIDrawer } from "./components/ConnectAIDrawer";
 import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
+import { SeoHealth, type AuditReport } from "./pages/SeoHealth";
 
 interface AuthMeResponse {
   user: { user_id: string; email: string };
@@ -34,6 +36,10 @@ export function App() {
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
   const [google, setGoogle] = useState(false);
+  const [mcpUrl, setMcpUrl] = useState<string | null>(null);
+  const [audit, setAudit] = useState<AuditReport | null>(null);
+  const [auditBusy, setAuditBusy] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadWorkspace = async (workspaceId: string) => {
@@ -65,6 +71,9 @@ export function App() {
   };
 
   useEffect(() => {
+    apiFetch<{ mcp_url: string | null }>("/api/v1/mcp/connect")
+      .then((c) => setMcpUrl(c.mcp_url))
+      .catch(() => setMcpUrl(null));
     apiFetch<{ google: boolean }>("/api/v1/auth/providers")
       .then((p) => setGoogle(p.google))
       .catch(() => setGoogle(false));
@@ -152,7 +161,44 @@ export function App() {
         void i18n.changeLanguage(i18n.language === "pt-BR" ? "en-US" : "pt-BR");
       }}
     >
-      {tab === "drafts" && ws ? (
+      {tab === "connect_ai" && ws && (
+        <ConnectAIDrawer
+          enabledCapabilities={home?.enabled_capabilities ?? []}
+          mcpUrl={mcpUrl}
+          workspaceSlug={ws.slug}
+          onClose={() => setTab("home")}
+          onCreateToken={async (name) => {
+            const res = await apiFetch<{ token: { token: string } }>("/api/v1/mcp/tokens", {
+              method: "POST",
+              body: JSON.stringify({ workspace_id: ws.workspace_id, name }),
+            });
+            return res.token.token;
+          }}
+        />
+      )}
+      {tab === "seo" && ws ? (
+        <SeoHealth
+          report={audit}
+          busy={auditBusy}
+          error={auditError}
+          onAudit={async (url) => {
+            setAuditBusy(true);
+            setAuditError(null);
+            try {
+              setAudit(
+                await apiFetch<AuditReport>("/api/v1/audits/url", {
+                  method: "POST",
+                  body: JSON.stringify({ workspace_id: ws.workspace_id, url }),
+                }),
+              );
+            } catch (err) {
+              setAuditError(err instanceof Error ? err.message : String(err));
+            } finally {
+              setAuditBusy(false);
+            }
+          }}
+        />
+      ) : tab === "drafts" && ws ? (
         studio ? (
           <div className="space-y-3">
             <button
