@@ -653,3 +653,8 @@ def test_oauth_provider_edge_cases(db_conn: psycopg.Connection[Any]) -> None:
                 ["mcp:tools"],
             )
         )
+
+
+def test_revoke_unknown_oauth_token_with_managed_connection_is_a_no_op() -> None:
+    """Revoking an unknown token through the managed-connection path changes nothing."""
+    services.revoke_oauth_token(raw_token=f"macy_at_unknown_{uuid.uuid4().hex}")

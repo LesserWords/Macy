@@ -573,3 +573,21 @@ def test_editor_and_viewer_guardrails_fail_closed(
             user_id=viewer_id,
             offline=True,
         )
+
+
+def test_topic_approver_check_refuses_viewer_behind_the_policy_table(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    """Defense in depth: the approver check refuses a viewer even if a caller skips ACTION_ROLES."""
+    bed = _seed_rbac_bed(db_conn, "approver-viewer")
+    ws_id, admin_id, _editor_id, viewer_id = _assign_editor_and_viewer(db_conn, bed)
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_id,
+        user_id=admin_id,
+        enabled_capabilities=["core-compliance", "team-collab"],
+    )
+    with pytest.raises(PermissionError, match="forbidden from deciding topics"):
+        services._validate_topic_approver(
+            db_conn, workspace_id=ws_id, user_id=viewer_id, campaign_id=bed["campaign_id"]
+        )
