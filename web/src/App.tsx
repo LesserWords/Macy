@@ -55,9 +55,12 @@ export function App() {
         status: String(item.status ?? ""),
       })),
     );
-    const ideaData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
-      `/api/v1/ideas?workspace_id=${workspaceId}`,
-    );
+    // ADR-042: the API refuses Gate 1 reads when editorial-pipeline is off.
+    const ideaData = homeData.enabled_capabilities.includes("editorial-pipeline")
+      ? await apiFetch<{ items: Array<Record<string, unknown>> }>(
+          `/api/v1/ideas?workspace_id=${workspaceId}`,
+        )
+      : { items: [] };
     setIdeas(
       ideaData.items.map((item) => ({
         id: String(item.id ?? ""),

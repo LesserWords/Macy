@@ -945,6 +945,9 @@ def test_workspace_invites_cross_tenant_isolation(db_conn: psycopg.Connection[An
         db_conn, workspace_slug=slug_b, email=f"inv-b-{uuid.uuid4().hex[:6]}@example.com"
     )["user"]["user_id"]
 
+    services.set_enabled_capabilities(
+        db_conn, workspace_id=ws_b, user_id=admin_b, enabled_capabilities=["team-collab"]
+    )
     inv_b = services.create_workspace_invite(
         db_conn,
         workspace_id=ws_b,

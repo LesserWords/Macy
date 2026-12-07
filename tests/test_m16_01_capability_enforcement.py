@@ -34,9 +34,9 @@ def test_every_owned_service_has_one_capability_entry() -> None:
     owned = {
         service: slug
         for slug, manifest in registry.discover_capabilities().items()
-        for service in manifest.services  # type: ignore[attr-defined]
+        for service in manifest.services
     }
-    assert owned == services.ACTION_CAPABILITY  # type: ignore[attr-defined]
+    assert owned == services.ACTION_CAPABILITY
     assert set(owned) <= set(services.ACTION_ROLES)
     expected = {
         "run_url_audit": "seo-audit",
@@ -70,12 +70,12 @@ def test_admin_is_denied_every_owned_service_when_capability_is_off(
 ) -> None:
     ws = _workspace(db_conn, ["core-compliance"])
     actions = workspace_actions()
-    assert services.ACTION_CAPABILITY  # type: ignore[attr-defined]
+    assert services.ACTION_CAPABILITY
     leaked = []
-    for action in services.ACTION_CAPABILITY:  # type: ignore[attr-defined]
+    for action in services.ACTION_CAPABILITY:
         try:
             call_as(actions[action], db_conn, ws["workspace_id"], ws["admin"])
-        except services.CapabilityDisabled:  # type: ignore[attr-defined]
+        except services.CapabilityDisabled:
             continue
         except Exception as exc:  # noqa: BLE001 - any other outcome means work ran first
             leaked.append(f"{action}: {type(exc).__name__}")
@@ -88,10 +88,10 @@ def test_capability_on_does_not_deny_owned_services(db_conn: psycopg.Connection[
     ws = _workspace(db_conn, ALL_CAPS)
     actions = workspace_actions()
     blocked = []
-    for action in services.ACTION_CAPABILITY:  # type: ignore[attr-defined]
+    for action in services.ACTION_CAPABILITY:
         try:
             call_as(actions[action], db_conn, ws["workspace_id"], ws["admin"])
-        except services.CapabilityDisabled as exc:  # type: ignore[attr-defined]
+        except services.CapabilityDisabled as exc:
             blocked.append(f"{action}: {exc}")
         except Exception:  # noqa: BLE001, S112 - dummy inputs may fail after authorization
             continue
@@ -121,6 +121,6 @@ def test_studio_api_returns_403_capability_disabled(
 def test_mcp_maps_capability_disabled() -> None:
     from engine.mcp.errors import format_exception_error
 
-    err = services.CapabilityDisabled("Capability 'seo-audit' is disabled")  # type: ignore[attr-defined]
+    err = services.CapabilityDisabled("Capability 'seo-audit' is disabled")
     assert isinstance(err, PermissionError)
     assert format_exception_error(err)["error"] == "CAPABILITY_DISABLED"

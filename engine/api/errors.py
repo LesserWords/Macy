@@ -47,6 +47,13 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             user_message="Your monthly or run budget cap has been reached.",
             recovery_hint="Raise your campaign budget cap in Settings or wait for the next cycle.",
         )
+    if isinstance(exc, services.CapabilityDisabled):
+        return PlainAPIError(
+            status_code=403,
+            code="CAPABILITY_DISABLED",
+            user_message="This feature is switched off for your workspace.",
+            recovery_hint="Ask a workspace admin to turn it on in Settings.",
+        )
     if isinstance(exc, PermissionError):
         return PlainAPIError(
             status_code=403,

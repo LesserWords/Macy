@@ -55,6 +55,7 @@ class SeoAuditCapability:
             ui_screens=("audit",),
             cli_commands=("audit",),
             mcp_tools=("macy_audit_url", "macy_crawl_site"),
+            services=("run_url_audit", "run_site_crawl"),
         )
 
 
@@ -92,6 +93,28 @@ class EditorialPipelineCapability:
                 "macy_decide_draft",
                 "macy_publish_draft",
             ),
+            # Draft review and publish also serve the core Draft Studio, so they stay ungated.
+            services=(
+                "ingest_external_research",
+                "run_mcp_research",
+                "score_mcp_topics",
+                "list_topics_for_approval",
+                "decide_topic",
+                "bulk_reject_topics",
+                "get_or_create_mcp_brief",
+                "generate_brief",
+                "revise_brief",
+                "generate_mcp_draft",
+                "write_draft",
+                "produce_and_evaluate_draft",
+                "verify_claims",
+                "run_now",
+                "execute_run_pipeline",
+                "save_campaign",
+                "save_source",
+                "set_source_enabled",
+                "import_sitemap",
+            ),
         )
 
 
@@ -125,6 +148,8 @@ class TeamCollabCapability:
             ui_screens=("team",),
             cli_commands=("invite",),
             mcp_tools=(),
+            # Clean-up (revoke invites, remove members) stays open when the capability is off.
+            services=("create_workspace_invite", "set_workspace_member_role"),
         )
 
 
@@ -142,4 +167,5 @@ class RemoteMcpCapability:
             ui_screens=(),
             cli_commands=(),
             mcp_tools=(),
+            services=("create_user_mcp_token",),  # list and revoke stay open
         )
