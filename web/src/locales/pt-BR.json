@@ -169,6 +169,36 @@
       "route-monitors": "Monitores de Rotas & GSC",
       "team-collab": "Colaboração em Equipe & RBAC",
       "remote-mcp": "MCP Remoto & Conectores de IA"
+    },
+    "campaign": {
+      "title": "Campanha",
+      "days": "Dias de publicação",
+      "time": "Horário",
+      "every": "Toda(s) {{days}} às {{time}}",
+      "custom": "Agenda personalizada ({{cron}}). Escolha dias para substituir.",
+      "perWeek": "Artigos por semana",
+      "monthlyCap": "Limite de gasto mensal (USD)",
+      "runCap": "Limite de gasto por execução (USD)",
+      "strategy": "Estratégia",
+      "keepStrategy": "Manter estratégia atual",
+      "save": "Salvar campanha",
+      "presets": {
+        "growth_seo": "Crescimento / SEO",
+        "thought_leadership": "Liderança de Pensamento",
+        "product_led": "Guiada pelo Produto"
+      }
+    },
+    "brand": {
+      "title": "Voz da Marca",
+      "voice": "Voz",
+      "positioning": "Posicionamento",
+      "addChip": "Adicionar palavra proibida",
+      "removeChip": "Remover {{word}}",
+      "save": "Salvar marca",
+      "advanced": "Avançado",
+      "exportYaml": "Exportar YAML",
+      "importYaml": "Importar YAML",
+      "yaml": "YAML da marca"
     }
   }
 }

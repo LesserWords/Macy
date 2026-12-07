@@ -189,6 +189,8 @@ flowchart LR
 #### Workspace Settings (Marketing Studio, `M16-01`, admins only)
 - **Capabilities:** Tick or clear a capability to turn it on or off. The sidebar changes at once. **Content Compliance & JSON-LD** always stays on.
 - **Team** (shows when **Team Collaboration & RBAC** is on): Type an email, pick a role, and click **Send invite**. Copy the link and send it to the person, because it does not show again. Change a member's role in the list, or click **Remove**. Click **Revoke** to cancel a pending invite.
+- **Campaign** (shows when **Editorial Pipeline** is on): Tick the publishing days and set the time. Studio shows the result, for example "Every Monday at 09:00". Set articles per week and the spend caps. Pick a **Strategy** (**Growth / SEO**, **Thought Leadership**, or **Product-Led**), or keep the current one. Click **Save campaign**.
+- **Brand Voice:** Edit the voice and positioning. Type a banned word and press **Enter** to add it; click **×** to remove it. Click **Save brand**. Under **Advanced**, click **Export YAML** to get the profile as text, or paste YAML and click **Import YAML**.
 
 #### Site & SEO Health and Connect AI (Marketing Studio, `M15-04`)
 - **Site & SEO Health:** Open **Site & SEO Health** in the Studio sidebar. Paste one page address and click **Check page**. Studio shows the grade (`A+` to `F`), a score for each category, and the **Top 3 fixes**. Errors come before warnings. Macy does not check private or local addresses; Studio shows a plain message for them.

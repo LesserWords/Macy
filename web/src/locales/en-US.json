@@ -169,6 +169,36 @@
       "route-monitors": "Route Monitors & GSC",
       "team-collab": "Team Collaboration & RBAC",
       "remote-mcp": "Remote MCP & AI Connectors"
+    },
+    "campaign": {
+      "title": "Campaign",
+      "days": "Publishing days",
+      "time": "Time",
+      "every": "Every {{days}} at {{time}}",
+      "custom": "Custom schedule ({{cron}}). Pick days to replace it.",
+      "perWeek": "Articles per week",
+      "monthlyCap": "Monthly spend cap (USD)",
+      "runCap": "Spend cap per run (USD)",
+      "strategy": "Strategy",
+      "keepStrategy": "Keep current strategy",
+      "save": "Save campaign",
+      "presets": {
+        "growth_seo": "Growth / SEO",
+        "thought_leadership": "Thought Leadership",
+        "product_led": "Product-Led"
+      }
+    },
+    "brand": {
+      "title": "Brand Voice",
+      "voice": "Voice",
+      "positioning": "Positioning",
+      "addChip": "Add a banned word",
+      "removeChip": "Remove {{word}}",
+      "save": "Save brand",
+      "advanced": "Advanced",
+      "exportYaml": "Export YAML",
+      "importYaml": "Import YAML",
+      "yaml": "Brand YAML"
     }
   }
 }

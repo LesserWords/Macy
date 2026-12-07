@@ -10,6 +10,8 @@ import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
 import { SeoHealth, type AuditReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
+import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
+import { CampaignSettings, type Campaign } from "./pages/settings/CampaignSettings";
 
 interface AuthMeResponse {
   user: { user_id: string; email: string };
@@ -50,6 +52,8 @@ export function App() {
     invites: [],
   });
   const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const loadSettings = async (workspaceId: string) => {
@@ -58,6 +62,9 @@ export function App() {
       `/api/v1/capabilities?${q}`,
     );
     const team = caps.enabled_capabilities.includes("team-collab");
+    const editorial = caps.enabled_capabilities.includes("editorial-pipeline");
+    setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
+    setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
     setAdmin({
       available: caps.available_capabilities,
       members: (await apiFetch<{ items: SettingsProps["members"] }>(`/api/v1/members?${q}`)).items,
@@ -209,8 +216,14 @@ export function App() {
       onSetRole: (userId: string, role: string) =>
         void run(`/api/v1/admin/members/${userId}/role`, "PUT", { role }),
       onRemoveMember: (userId: string) => void run(`/api/v1/admin/members/${userId}${q}`, "DELETE"),
+      onSaveCampaign: (payload: Record<string, unknown>) => void run("/api/v1/admin/campaign", "PUT", payload),
+      onSaveBrand: (profile: BrandProfile) => void run("/api/v1/admin/brand", "PUT", { profile }),
+      onImportYaml: (yamlText: string) => void run("/api/v1/admin/brand/yaml", "POST", { yaml_text: yamlText }),
+      onExportYaml: async () => (await apiFetch<{ yaml: string }>(`/api/v1/brand/yaml${q}`)).yaml,
     };
   }
+
+  const actions = ws ? settingsActions(ws.workspace_id) : null;
 
   return (
     <AppShell
@@ -257,7 +270,7 @@ export function App() {
           }}
         />
       )}
-      {tab === "settings" && ws ? (
+      {tab === "settings" && actions ? (
         <>
           {settingsError && (
             <p role="alert" className="mb-3 text-sm text-red-700">
@@ -269,8 +282,24 @@ export function App() {
             enabled={home?.enabled_capabilities ?? []}
             inviteLink={inviteLink}
             currentUserId={me.user.user_id}
-            {...settingsActions(ws.workspace_id)}
+            {...actions}
           />
+          <div className="mt-6 space-y-6">
+            {home?.enabled_capabilities.includes("editorial-pipeline") && (
+              <CampaignSettings
+                key={JSON.stringify(campaign)}
+                campaign={campaign}
+                onSave={actions.onSaveCampaign}
+              />
+            )}
+            <BrandSettings
+              key={JSON.stringify(brand)}
+              brand={brand}
+              onSave={actions.onSaveBrand}
+              onExportYaml={actions.onExportYaml}
+              onImportYaml={actions.onImportYaml}
+            />
+          </div>
         </>
       ) : tab === "seo" && ws ? (
         <SeoHealth

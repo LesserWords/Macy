@@ -40,6 +40,26 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
             f"/api/v1/admin/members/{target}{q}",
             {},
         ),
+        ("PUT", "/api/v1/admin/campaign"): (
+            "/api/v1/admin/campaign",
+            {
+                "workspace_id": ws_id,
+                "locale": "en-US",
+                "market": "US",
+                "articles_per_week": 1,
+                "schedule_cron": "0 9 * * 1",
+                "monthly_cap_usd": 1,
+                "run_cap_usd": 1,
+            },
+        ),
+        ("PUT", "/api/v1/admin/brand"): (
+            "/api/v1/admin/brand",
+            {"workspace_id": ws_id, "profile": {"voice": "x", "positioning": "y"}},
+        ),
+        ("POST", "/api/v1/admin/brand/yaml"): (
+            "/api/v1/admin/brand/yaml",
+            {"workspace_id": ws_id, "yaml_text": "voice: x\npositioning: y\n"},
+        ),
     }
 
 
