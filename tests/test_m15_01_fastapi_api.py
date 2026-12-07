@@ -237,6 +237,7 @@ def test_fastapi_session_lookup_guards(db_conn: psycopg.Connection[Any]) -> None
     assert services.resolve_user_session(db_conn, raw_token=live) == {
         "user_id": bed["user_id"],
         "email": bed["email"],
+        "ui_locale": "pt-BR",
     }
     services.end_user_session(db_conn, raw_token=live)
     assert services.resolve_user_session(db_conn, raw_token=live) is None

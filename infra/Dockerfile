@@ -43,7 +43,6 @@ COPY --chown=appuser:appuser engine ./engine
 # Startup migrations (AUTO_MIGRATE, H1-04) read db/migrations.
 COPY --chown=appuser:appuser db/migrations ./db/migrations
 COPY --chown=appuser:appuser fixtures ./fixtures
-COPY --chown=appuser:appuser locales ./locales
 COPY --chown=appuser:appuser packs ./packs
 COPY --chown=appuser:appuser prompts ./prompts
 

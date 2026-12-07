@@ -2001,7 +2001,6 @@ name = "macy"
 version = "0.5.0"
 source = { editable = "." }
 dependencies = [
-    { name = "babel" },
     { name = "cryptography" },
     { name = "defusedxml" },
     { name = "feedparser" },
@@ -2045,7 +2044,6 @@ editorial = [
 ]
 full = [
     { name = "axe-playwright-python" },
-    { name = "babel" },
     { name = "cryptography" },
     { name = "defusedxml" },
     { name = "fastapi" },
@@ -2065,7 +2063,6 @@ full = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 ui = [
-    { name = "babel" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "joserfc" },
@@ -2100,8 +2097,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "axe-playwright-python", marker = "extra == 'audit-browser'", specifier = ">=0.1.5" },
-    { name = "babel", specifier = ">=2.18.0" },
-    { name = "babel", marker = "extra == 'ui'", specifier = ">=2.18.0" },
     { name = "cryptography", specifier = ">=44.0" },
     { name = "cryptography", marker = "extra == 'core'", specifier = ">=44.0" },
     { name = "defusedxml", specifier = ">=0.7.1" },

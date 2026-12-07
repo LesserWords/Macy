@@ -13,7 +13,6 @@ def test_dockerfile_structure_and_security() -> None:
     assert "USER appuser" in content or "USER nobody" in content or "useradd" in content
     assert "uvicorn" in content
     assert "fixtures" in content
-    assert "locales" in content
     assert "packs" in content
     assert "prompts" in content
 

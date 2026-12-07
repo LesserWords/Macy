@@ -4,7 +4,6 @@ version = "0.5.0"
 description = "Content Intelligence Engine: research, score, brief, write and evaluate sourced articles"
 requires-python = ">=3.12"
 dependencies = [
-    "babel>=2.18.0",
     "cryptography>=44.0",
     "defusedxml>=0.7.1",
     "feedparser>=6.0.14",
@@ -40,7 +39,6 @@ editorial = [
     "trafilatura>=2.3.1",
 ]
 ui = [
-    "babel>=2.18.0",
     "fastapi>=0.115",
     "httpx>=0.28",
     "joserfc>=1.0",
@@ -242,7 +240,6 @@ addopts = "-q -m 'not eval and not live_e2e' --cov=engine --cov-branch --cov-rep
 [tool.coverage.run]
 branch = true
 source = ["engine"]
-omit = ["engine/app.py"]
 
 [tool.coverage.report]
 fail_under = 90

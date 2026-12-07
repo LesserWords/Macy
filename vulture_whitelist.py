@@ -187,6 +187,7 @@ _.old_studio_path  # FastAPI route registered inside create_api_app (M16-03)
 _.login = routes_auth.login
 _.logout = routes_auth.logout
 _.me = routes_auth.me
+_.save_locale = routes_auth.save_locale
 _.get_capabilities = routes_editorial.get_capabilities
 _.get_home = routes_editorial.get_home
 _.list_ideas = routes_editorial.list_ideas

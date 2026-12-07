@@ -30,7 +30,7 @@ def test_start_embedded_worker_idempotent_and_advisory_locked(monkeypatch: Any) 
     fake_thread.is_alive.return_value = True
     with patch("engine.__main__.threading.Thread", return_value=fake_thread) as mock_thread:
         assert start_embedded_worker() is True
-        # Subsequent Streamlit rerun sees alive thread and does not spawn a second one
+        # A second call sees the alive thread and does not spawn another one
         assert start_embedded_worker() is False
         mock_thread.assert_called_once()
         fake_thread.start.assert_called_once()

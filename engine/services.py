@@ -7877,7 +7877,7 @@ def create_user_session(conn: psycopg.Connection[Any] | None = None, *, user_id:
 def resolve_user_session(
     conn: psycopg.Connection[Any] | None = None, *, raw_token: str | None
 ) -> dict[str, Any] | None:
-    """Return `{user_id, email}` for an active session cookie, else None."""
+    """Return `{user_id, email, ui_locale}` for an active session cookie, else None."""
     if not raw_token:
         return None
     token_hash = _hash_invite_token(raw_token)
@@ -7889,7 +7889,11 @@ def resolve_user_session(
             row = db.get_session_user(managed_conn, token_hash=token_hash, now=now)
     if row is None:
         return None
-    return {"user_id": uuid.UUID(str(row["user_id"])), "email": str(row["email"])}
+    return {
+        "user_id": uuid.UUID(str(row["user_id"])),
+        "email": str(row["email"]),
+        "ui_locale": str(row["ui_locale"]),
+    }
 
 
 def end_user_session(conn: psycopg.Connection[Any] | None = None, *, raw_token: str) -> None:

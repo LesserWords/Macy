@@ -45,7 +45,7 @@ As an operator, solo creator, or developer installing Macy, I want both **Path B
 | Capability Registry, Switchboard, Filtering & Path B Stateless CLI/MCP | `tests/test_capabilities.py`, `tests/test_stateless_cli_mcp.py`, `tests/test_mcp_capabilities.py` | Path B stateless smoke |
 | Pocket Bootstrap, Python Migrations, Local Auth, Embedded Worker & Compose | `tests/test_pocket_bootstrap.py`, `tests/test_local_auth.py`, `tests/test_embedded_worker.py`, `tests/test_compose_and_docker.py` | — |
 | Zero-Key Adapters & Stack Presets | `tests/test_zero_key_llm_adapters.py`, `tests/test_gnews_rss.py`, `tests/test_autocomplete_keywords.py`, `tests/test_integration_presets.py` | — |
-| Onboarding, URL Auto-Seed & Bilingual Setup Wizard | `tests/test_onboarding.py`, `scripts/check_translations.py` | `tests/e2e/test_j_pocket_onboarding.py` (`J-POCKET`) |
+| Onboarding, URL Auto-Seed & Bilingual Setup Wizard | `tests/test_onboarding.py`, `tests/test_m16_02_onboarding_api.py` | `tests/e2e/test_j_pocket_onboarding.py` (`J-POCKET`) |
 
 ## Dependencies
 `F01`, `F03`, `F04`, `F05`, `F07`, `F08`, `F11`, `F13`, `F14`, `F18`, `F19`, `F20`, `F21`, and `M6-01`–`M6-03`.

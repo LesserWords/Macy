@@ -12,7 +12,6 @@ import psycopg
 import pytest
 
 from engine import cli, db, services
-from scripts import check_translations
 
 
 def _seed_invite_workspace(conn: psycopg.Connection[Any], tag: str) -> dict[str, Any]:
@@ -217,13 +216,11 @@ def test_invite_expiry_revocation_managed_conns_and_member_removal(
     )
 
 
-def test_cli_invite_subcommands_and_translations(
+def test_cli_invite_subcommands(
     db_conn: psycopg.Connection[Any],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Slice 2: CLI `macy invite {create,list,revoke}` and translation completeness check."""
-    assert check_translations.main() == 0
-    capsys.readouterr()
+    """Slice 2: CLI `macy invite {create,list,revoke}`."""
 
     bed = _seed_invite_workspace(db_conn, "cli")
     slug = bed["slug"]

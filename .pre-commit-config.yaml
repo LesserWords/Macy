@@ -53,8 +53,3 @@ repos:
         language: system
         files: ^db/migrations/.*\.sql$
         pass_filenames: true
-      - id: check-translations
-        name: check-translations
-        entry: uv run python scripts/check_translations.py
-        language: system
-        pass_filenames: false

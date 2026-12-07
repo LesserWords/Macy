@@ -1,4 +1,4 @@
-"""Tests for M6-02 D4 service, Streamlit UI, and MCP audit/crawl wiring."""
+"""Tests for M6-02 D4 service and MCP audit/crawl wiring."""
 
 from __future__ import annotations
 

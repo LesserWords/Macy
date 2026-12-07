@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.live_e2e]
 
-DEFAULT_STAGING_URL = "http://localhost:8501"
+DEFAULT_STAGING_URL = "http://localhost:8000"
 
 
 class BudgetOverrunError(Exception):
@@ -121,7 +121,7 @@ def live_app_url() -> str:
     url = os.environ.get("STAGING_APP_URL", DEFAULT_STAGING_URL).rstrip("/")
     if os.environ.get("REQUIRE_LIVE_SERVER") != "true":
         try:
-            with urllib.request.urlopen(f"{url}/_stcore/health", timeout=3):  # noqa: S310
+            with urllib.request.urlopen(f"{url}/healthz", timeout=3):  # noqa: S310
                 pass
         except Exception as exc:
             pytest.skip(
@@ -162,7 +162,7 @@ def test_journey_j0_live_auth_and_isolation(
     page = authenticated_context.new_page()
     page.goto(live_app_url, timeout=30000)
 
-    # In a live running instance, the page responds with 200 and loads Streamlit chrome
+    # In a live running instance, the page responds with 200 and loads the Studio shell
     page.wait_for_load_state("domcontentloaded")
     assert page.title() != "" or page.url.startswith(live_app_url)
 
