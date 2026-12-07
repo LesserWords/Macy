@@ -217,7 +217,7 @@ jobs:
         id: prev
         run: |
           prev_tag="$(ssh prod "cd '$REMOTE_DIR' 2>/dev/null && \
-            cid=\$(docker compose -p macy-prod --env-file .env -f infra/compose.yaml -f infra/compose.prod.yaml ps -q app 2>/dev/null | head -n 1 || true); \
+            cid=\$(docker compose -p macy-prod --env-file .env -f infra/compose.yaml -f infra/compose.prod.yaml ps -q studio 2>/dev/null | head -n 1 || true); \
             if [ -n \"\$cid\" ]; then docker inspect -f '{{.Config.Image}}' \"\$cid\" | awk -F: '{print \$NF}'; fi" 2>/dev/null || true)"
           echo "tag=${prev_tag}" >> "$GITHUB_OUTPUT"
 

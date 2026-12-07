@@ -53,7 +53,7 @@ def http_client() -> Iterator[httpx.Client]:
 
 
 def _safe_next(next_url: str) -> str:
-    return next_url if _CONSENT_NEXT.match(next_url) else "/studio/"
+    return next_url if _CONSENT_NEXT.match(next_url) else "/"
 
 
 def _challenge(verifier: str) -> str:

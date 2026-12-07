@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import cast
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from engine import __main__ as engine_main
 from engine import __version__, bootstrap, capabilities, services
 from engine.api.consent import CONSENT_ROUTES
 from engine.api.errors import PlainAPIError, plain_error_handler
@@ -32,7 +35,13 @@ def create_api_app(
     source = os.environ if env is None else env
     capabilities.check_default_capabilities(source)
     issuer = resolve_issuer(source)
-    app = FastAPI(title="Macy Studio API", version=__version__)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        engine_main.start_embedded_worker()  # no-op unless EMBEDDED_WORKER=true (Pocket)
+        yield
+
+    app = FastAPI(title="Macy Studio API", version=__version__, lifespan=lifespan)
     app.state.google = load_google_config(source)
     app.state.issuer = issuer
     for exc_type in (
@@ -57,9 +66,15 @@ def create_api_app(
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/studio", include_in_schema=False)
+    @app.get("/studio/{_rest:path}", include_in_schema=False)
+    def old_studio_path(request: Request) -> RedirectResponse:
+        """Links made before M16-03 (`/studio/?invite=…`) keep working at `/`."""
+        query = request.url.query
+        return RedirectResponse(f"/?{query}" if query else "/", status_code=308)
+
     web_dist = static_dir or (Path(__file__).resolve().parents[2] / "web" / "dist")
-    if web_dist.is_dir():
-        # SPA under /studio/ until M16-03 (ADR-041 §3).
-        app.mount("/studio", StaticFiles(directory=str(web_dist), html=True), name="studio-spa")
+    if web_dist.is_dir():  # mounted last: API, OAuth, and health routes win (ADR-041 §3 ended)
+        app.mount("/", StaticFiles(directory=str(web_dist), html=True), name="studio-spa")
 
     return app

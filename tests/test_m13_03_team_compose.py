@@ -31,7 +31,7 @@ def test_team_compose_enforces_security_auto_migrate_and_backups() -> None:
     team = yaml.safe_load(team_text)
 
     services = team["services"]
-    assert {"db", "app", "mcp", "worker", "caddy", "backup"} <= set(services.keys())
+    assert {"db", "studio", "mcp", "worker", "caddy", "backup"} <= set(services.keys())
 
     # Database and worker must never publish host ports
     assert not services["db"].get("ports")
@@ -44,7 +44,7 @@ def test_team_compose_enforces_security_auto_migrate_and_backups() -> None:
     assert any(":443" in p for p in caddy_ports)
 
     # Auto-migrations, Pocket secret bootstrap, and team-collab enabled by default
-    app_env = services["app"]["environment"]
+    app_env = services["studio"]["environment"]
     assert str(app_env.get("AUTO_MIGRATE")).lower() == "true"
     assert str(app_env.get("POCKET_MODE")).lower() == "true"
     assert "team-collab" in str(app_env.get("MACY_DEFAULT_CAPABILITIES", ""))
@@ -59,7 +59,7 @@ def test_caddyfile_ci_and_runbook_cover_team_deployment() -> None:
     caddyfile = (INFRA / "Caddyfile").read_text(encoding="utf-8")
     assert "@mcp path /mcp* /.well-known/oauth-protected-resource*" in caddyfile
     assert "reverse_proxy mcp:8765" in caddyfile
-    assert "reverse_proxy app:8501" in caddyfile
+    assert "reverse_proxy studio:8000" in caddyfile
 
     ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "compose.team.yaml" in ci_yml

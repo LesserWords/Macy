@@ -36,7 +36,7 @@ services:
   macy:
     <<: *pocket-base
     ports:
-      - "${MACY_PORT:-8501}:8501"
+      - "${MACY_PORT:-8000}:8000"
     environment:
       APP_ENV: ${APP_ENV:-development}
       ENVIRONMENT: ${ENVIRONMENT:-development}
@@ -57,13 +57,13 @@ services:
       - sh
       - -c
       - >-
-        python -m engine.migrations && exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false
+        python -m engine.migrations && exec uvicorn engine.api.app:create_api_app --factory --host 0.0.0.0 --port 8000
     healthcheck:
       test:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"
       interval: 10s
       timeout: 5s
       retries: 6

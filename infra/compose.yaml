@@ -46,34 +46,6 @@ services:
       - ../db:/db
     command: up
 
-  app:
-    <<: *engine-service
-    environment:
-      <<: *engine-env
-      DOMAIN: ${DOMAIN:-localhost}
-      CADDY_HTTPS_PORT: ${CADDY_HTTPS_PORT:-443}
-      AUTH_COOKIE_SECRET: ${AUTH_COOKIE_SECRET:-}
-      AUTH_REDIRECT_URI: ${AUTH_REDIRECT_URI:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-https://accounts.google.com/.well-known/openid-configuration}
-    command:
-      - sh
-      - -c
-      - >-
-        python -m engine.auth --output /tmp/macy/secrets.toml &&
-        exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 15s
-
   worker:
     <<: *engine-service
     command: ["python", "-m", "engine", "--worker"]
@@ -86,6 +58,12 @@ services:
 
   studio:
     <<: *engine-service
+    environment:
+      <<: *engine-env
+      DOMAIN: ${DOMAIN:-localhost}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-}
     command: ["uvicorn", "engine.api.app:create_api_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"]

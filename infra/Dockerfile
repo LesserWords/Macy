@@ -24,7 +24,7 @@ COPY engine ./engine
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --extra ui
 
-# Final runtime image (shared by app and worker)
+# Final runtime image (shared by studio, worker, and mcp)
 FROM python:3.12-slim-bookworm AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
@@ -42,8 +42,6 @@ COPY --from=web-builder --chown=appuser:appuser /web/dist ./web/dist
 COPY --chown=appuser:appuser engine ./engine
 # Startup migrations (AUTO_MIGRATE, H1-04) read db/migrations.
 COPY --chown=appuser:appuser db/migrations ./db/migrations
-COPY --chown=appuser:appuser app.py ./app.py
-COPY --chown=appuser:appuser .streamlit ./.streamlit
 COPY --chown=appuser:appuser fixtures ./fixtures
 COPY --chown=appuser:appuser locales ./locales
 COPY --chown=appuser:appuser packs ./packs
@@ -51,6 +49,6 @@ COPY --chown=appuser:appuser prompts ./prompts
 
 USER appuser
 
-EXPOSE 8501
+EXPOSE 8000
 
-CMD ["python", "-m", "engine"]
+CMD ["uvicorn", "engine.api.app:create_api_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

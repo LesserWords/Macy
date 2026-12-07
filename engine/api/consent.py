@@ -83,7 +83,7 @@ def consent_get(request: Request) -> Response:
     if user is None:
         back = f"{CONSENT_PATH}?{urlencode({'request_id': request_id})}"
         return RedirectResponse(
-            f"/studio/?{urlencode({'next': back})}", status_code=302, headers=_NO_FRAMES
+            f"/?{urlencode({'next': back})}", status_code=302, headers=_NO_FRAMES
         )
     csrf = request.cookies.get(CSRF_COOKIE_NAME) or secrets.token_urlsafe(24)
     response = _consent_page(request_id, csrf, user, None, 200)

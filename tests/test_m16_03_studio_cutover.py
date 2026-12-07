@@ -24,8 +24,16 @@ COMPOSE_FILES = (
 )
 
 
+class _ComposeLoader(yaml.SafeLoader):
+    """Reads Compose `!reset` tags (compose.prod.yaml) as null."""
+
+
+_ComposeLoader.add_constructor("!reset", lambda _loader, _node: None)
+
+
 def _services(name: str) -> dict[str, Any]:
-    return dict(yaml.safe_load((INFRA / name).read_text(encoding="utf-8"))["services"])
+    text = (INFRA / name).read_text(encoding="utf-8")
+    return dict(yaml.load(text, Loader=_ComposeLoader)["services"])  # noqa: S506 - SafeLoader subclass
 
 
 def _command(service: dict[str, Any]) -> str:
