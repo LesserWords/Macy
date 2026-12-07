@@ -38,7 +38,7 @@ using the subscription secret (`whsec_...`).
 
 ## 3. Configuring the Subscription in Macy
 
-1. In the Macy Admin UI, navigate to the **Webhooks** section in the sidebar.
+1. In Macy Studio, open **Workspace Settings** and click the **Webhooks** tile.
 2. Under **Add Webhook Subscription**, enter your n8n Webhook node URL:
    - *Example:* `https://n8n.example.com/webhook/macy-events`
 3. Select the event types your n8n workflow should listen to.

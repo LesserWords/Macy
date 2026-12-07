@@ -1,3 +1,14 @@
+import {
+  FileText,
+  Gauge,
+  History,
+  Languages,
+  LayoutDashboard,
+  Lightbulb,
+  Plug,
+  Settings as SettingsIcon,
+  type LucideIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -19,8 +30,12 @@ interface AppShellProps {
   activeTab: StudioTab;
   onSelectTab: (tab: StudioTab) => void;
   onToggleLocale?: () => void;
+  /** Items waiting for the user, shown as a dot count on the tab. */
+  counts?: Partial<Record<StudioTab, number>>;
   children: ReactNode;
 }
+
+const WIDE: StudioTab[] = ["home", "ideas", "drafts"];
 
 export function AppShell({
   workspaceName,
@@ -32,34 +47,36 @@ export function AppShell({
   activeTab,
   onSelectTab,
   onToggleLocale,
+  counts = {},
   children,
 }: AppShellProps) {
   const { t, i18n } = useTranslation();
   const caps = new Set(enabledCapabilities);
 
-  const navItems: Array<{ id: StudioTab; label: string; visible: boolean }> = [
-    { id: "home", label: t("nav.home"), visible: true },
-    { id: "ideas", label: t("nav.ideas"), visible: caps.has("editorial-pipeline") },
-    { id: "drafts", label: t("nav.drafts"), visible: true },
-    { id: "runs", label: t("nav.runs"), visible: caps.has("editorial-pipeline") },
-    { id: "seo", label: t("nav.seoHealth"), visible: caps.has("seo-audit") },
-    { id: "connect_ai", label: t("nav.connectAi"), visible: true },
-    { id: "settings", label: t("nav.settings"), visible: role === "admin" },
+  const navItems: Array<{ id: StudioTab; label: string; icon: LucideIcon; visible: boolean }> = [
+    { id: "home", label: t("nav.home"), icon: LayoutDashboard, visible: true },
+    { id: "ideas", label: t("nav.ideas"), icon: Lightbulb, visible: caps.has("editorial-pipeline") },
+    { id: "drafts", label: t("nav.drafts"), icon: FileText, visible: true },
+    { id: "runs", label: t("nav.runs"), icon: History, visible: caps.has("editorial-pipeline") },
+    { id: "seo", label: t("nav.seoHealth"), icon: Gauge, visible: caps.has("seo-audit") },
+    { id: "connect_ai", label: t("nav.connectAi"), icon: Plug, visible: true },
+    { id: "settings", label: t("nav.settings"), icon: SettingsIcon, visible: role === "admin" },
   ];
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      <aside className="w-64 border-r border-slate-200 bg-white p-5 flex flex-col justify-between">
-        <div>
-          <div className="mb-6">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Macy</p>
-            <h1 className="text-base font-semibold text-slate-900 truncate">{workspaceName}</h1>
-            {workspaces.length > 1 && onSwitchWorkspace && (
+    <div className="min-h-screen bg-neutral text-on-surface">
+      <header className="sticky top-0 z-20 border-b border-rule bg-neutral/90 backdrop-blur">
+        <div className="mx-auto flex max-w-[96rem] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 md:flex-nowrap md:px-8">
+          <div className="flex min-w-0 shrink-0 items-center gap-2">
+            <span aria-hidden className="grid h-7 w-7 place-items-center rounded-md bg-on-surface font-serif text-base font-semibold text-neutral">
+              M
+            </span>
+            {workspaces.length > 1 && onSwitchWorkspace ? (
               <select
                 aria-label={t("nav.workspace")}
                 value={activeWorkspaceId}
                 onChange={(e) => onSwitchWorkspace(e.target.value)}
-                className="mt-2 w-full rounded-lg border border-slate-200 px-2 py-1 text-sm"
+                className="max-w-44 truncate rounded-sm border border-transparent bg-transparent py-1 font-serif text-base font-semibold hover:border-rule"
               >
                 {workspaces.map((w) => (
                   <option key={w.workspace_id} value={w.workspace_id}>
@@ -67,38 +84,54 @@ export function AppShell({
                   </option>
                 ))}
               </select>
+            ) : (
+              <h1 className="max-w-44 truncate text-base font-semibold">{workspaceName}</h1>
             )}
           </div>
-          <nav className="space-y-1" aria-label="Main navigation">
+
+          <nav aria-label="Main navigation" className="order-last -mx-1 flex w-full min-w-0 gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] md:order-none md:-my-2 md:mx-0 md:w-auto md:flex-1 md:px-0 md:py-2">
             {navItems
               .filter((item) => item.visible)
-              .map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectTab(item.id)}
-                  className={`w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
-                    activeTab === item.id
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+              .map(({ id, label, icon: Icon }) => {
+                const active = activeTab === id;
+                const count = counts[id] ?? 0;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => onSelectTab(id)}
+                    className={`relative flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-[var(--dur-state)] ${
+                      active ? "bg-surface text-on-surface ring-1 ring-rule" : "text-on-surface-muted hover:text-on-surface"
+                    }`}
+                  >
+                    <Icon aria-hidden size={15} />
+                    {label}
+                    {count > 0 && (
+                      <span aria-hidden className="rounded-full bg-query px-1.5 text-[11px] leading-4 font-semibold text-on-primary">
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
           </nav>
+
+          {onToggleLocale && (
+            <button
+              type="button"
+              onClick={onToggleLocale}
+              className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-meta text-on-surface-muted hover:text-on-surface"
+            >
+              <Languages aria-hidden size={14} />
+              {i18n.language === "pt-BR" ? "Português (BR)" : "English (US)"}
+            </button>
+          )}
         </div>
-        {onToggleLocale && (
-          <button
-            type="button"
-            onClick={onToggleLocale}
-            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-          >
-            {i18n.language === "pt-BR" ? "Português (BR)" : "English (US)"}
-          </button>
-        )}
-      </aside>
-      <main className="flex-1 p-8 max-w-5xl">{children}</main>
+      </header>
+      <main className={`mx-auto w-full px-4 py-6 md:px-8 ${WIDE.includes(activeTab) ? "max-w-[96rem]" : "max-w-5xl"}`}>
+        {children}
+      </main>
     </div>
   );
 }

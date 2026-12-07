@@ -10,6 +10,8 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,93 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+CRITERIA = ("novelty", "audience_fit", "brand_fit", "competitor_gap", "trend", "urgency")
+
+
+def _seed_ideas(conn: psycopg.Connection[Any], ws_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """Three scored ideas with the six-criteria breakdown that Content Ideas shows (M17-01)."""
+    now = datetime.now(UTC)
+    camp = services.save_campaign(
+        conn,
+        workspace_id=ws_id,
+        user_id=user_id,
+        name="Desk Campaign",
+        locale="en-US",
+        market="US",
+        articles_per_week=1,
+        schedule_cron="0 9 * * 1",
+        monthly_cap_usd=Decimal("50.00"),
+        run_cap_usd=Decimal("10.00"),
+    )
+    run_id = db.create_run(
+        conn,
+        workspace_id=ws_id,
+        campaign_id=camp["id"],
+        trigger="manual",
+        status="completed",
+        window_start=now - timedelta(days=7),
+        window_end=now,
+        run_cap_usd=Decimal("10.00"),
+        code_version="v0.6.0",
+        pack_version="general-v1",
+        created_by=user_id,
+    )
+    src = db.create_source(
+        conn,
+        workspace_id=ws_id,
+        industry_pack="general",
+        name="Desk Source",
+        domain="desk.example.com",
+        url="https://desk.example.com",
+        fetch_mode="feed",
+        feed_url="https://desk.example.com/rss",
+        tier=1,
+        role="news",
+        locales=["en-US"],
+        topics=["marketing"],
+        enabled=True,
+    )
+    for idx, total in enumerate((88, 70, 52), start=1):
+        url = f"https://desk.example.com/item-{idx}"
+        doc = db.upsert_document(
+            conn,
+            workspace_id=ws_id,
+            source_id=src["id"],
+            url=url,
+            canonical_url=url,
+            title=f"Desk Item {idx}",
+            date_status="verified",
+            fetch_status="ok",
+            meta={"source_role": "news"},
+        )
+        rr = db.upsert_research_record(
+            conn,
+            workspace_id=ws_id,
+            run_id=run_id,
+            document_id=doc["id"],
+            status="verified",
+            schema_version=1,
+            payload={"headline": f"Desk Idea {idx}", "summary": f"Why idea {idx} matters."},
+        )
+        scores = {
+            name: {"score": total // 10, "evidence": f"{name} evidence {idx}", "is_estimate": False}
+            for name in CRITERIA
+        }
+        db.upsert_opportunity(
+            conn,
+            workspace_id=ws_id,
+            run_id=run_id,
+            record_id=rr["id"],
+            scores=scores,
+            total=Decimal(total),
+            rank=idx,
+            funnel_stage="tofu",
+            confidence="high",
+            angle=f"Angle {idx}",
+            status="scored",
+        )
+
+
 def _seed(db_url: str) -> dict[str, Any]:
     with psycopg.connect(db_url) as conn:
         bed = _bed(conn, "jstudio")
@@ -41,6 +130,7 @@ def _seed(db_url: str) -> dict[str, Any]:
             user_id=bed["creator_id"],
             enabled_capabilities=TEAM_CAPS,
         )
+        _seed_ideas(conn, bed["workspace_id"], bed["creator_id"])
         solo_slug = f"solo-{uuid.uuid4().hex[:6]}"
         solo_email = f"solo-{uuid.uuid4().hex[:6]}@example.com"
         services.create_workspace(conn, slug=solo_slug, name="Solo Pocket")
@@ -55,15 +145,21 @@ def _seed(db_url: str) -> dict[str, Any]:
             conn, user_id=solo["user"]["user_id"], password_hash=passwords.hash_password(PASSWORD)
         )
         conn.commit()
-    return {"editor": bed["editor"]["email"], "solo": solo_email}
+    return {
+        "editor": bed["editor"]["email"],
+        "solo": solo_email,
+        "db_url": db_url,
+        "workspace_id": str(bed["workspace_id"]),
+    }
 
 
-@pytest.fixture
-def studio(tmp_path: Path) -> Generator[tuple[str, dict[str, Any]], None, None]:
-    """Run the Studio API with the built SPA on an isolated database."""
+@pytest.fixture(scope="module")
+def studio_origin(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Generator[tuple[str, str], None, None]:
+    """One Studio API (built SPA) and one isolated database for every journey in this file."""
     assert (WEB_DIST / "index.html").is_file(), "Build the SPA first: npm --prefix web run build"
     with create_isolated_modes_db() as db_url:
-        users = _seed(db_url)
         port = _free_port()
         base = f"http://127.0.0.1:{port}"
         env = os.environ.copy()
@@ -72,7 +168,7 @@ def studio(tmp_path: Path) -> Generator[tuple[str, dict[str, Any]], None, None]:
                 "APP_ENV": "test",
                 "DATABASE_URL": db_url,
                 "MCP_PUBLIC_URL": base,
-                "MACY_DATA_DIR": str(tmp_path),
+                "MACY_DATA_DIR": str(tmp_path_factory.mktemp("studio")),
             }
         )
         proc = subprocess.Popen(  # noqa: S603
@@ -85,11 +181,18 @@ def studio(tmp_path: Path) -> Generator[tuple[str, dict[str, Any]], None, None]:
         )
         try:
             _wait_for_http(f"{base}/healthz")
-            yield base, users
+            yield base, db_url
         finally:
             proc.terminate()
             with contextlib.suppress(Exception):
                 proc.wait(timeout=10)
+
+
+@pytest.fixture
+def studio(studio_origin: tuple[str, str]) -> tuple[str, dict[str, Any]]:
+    """Fresh workspaces and users per journey: seeds use unique slugs, so data never overlaps."""
+    base, db_url = studio_origin
+    return base, _seed(db_url)
 
 
 def _sign_in(page: Page, base: str, email: str) -> None:
@@ -116,6 +219,9 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
         _sign_in(page, base, users["editor"])
         _nav(page, "Draft Studio|Estúdio")
         page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        # M17-01: drafts open for reading; fields appear only after "Edit text".
+        expect(page.get_by_role("article").get_by_role("heading", level=1)).to_be_visible()
+        page.get_by_role("button", name=re.compile("Edit text|Editar texto")).click()
         title = page.get_by_label(re.compile("^(Title|Título)"))
         title.fill("Varejo: guia de lentes digitais")
         page.get_by_role("button", name=re.compile("Save changes|Salvar")).click()
@@ -164,9 +270,124 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
     assert page_errors == []
 
 
+def _serious_axe_violations(page: Page, view: str) -> list[str]:
+    from axe_playwright_python.sync_playwright import Axe
+
+    results = Axe().run(page)
+    violations = dict(getattr(results, "response", results)).get("violations", [])
+    return [
+        f"{view}: {v['id']} ({v['impact']})"
+        for v in violations
+        if v.get("impact") in {"serious", "critical"}
+    ]
+
+
+def test_j_studio_views_have_no_serious_axe_violations(studio: tuple[str, dict[str, Any]]) -> None:
+    """M17-01 accessibility gate: Desk, Ideas, Draft Studio, SEO, and Connect AI pass axe (#98)."""
+    base, users = studio
+    found: list[str] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        # Reduced motion so axe never scans a view mid-transition.
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["editor"])
+        found += _serious_axe_violations(page, "Desk")
+        _nav(page, "Content Ideas|Ideias")
+        found += _serious_axe_violations(page, "Content Ideas")
+        _nav(page, "Draft Studio|Estúdio")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        expect(page.get_by_role("article")).to_be_visible()
+        found += _serious_axe_violations(page, "Draft Studio")
+        _nav(page, "SEO")
+        found += _serious_axe_violations(page, "Site & SEO Health")
+        _nav(page, "Connect AI|Conectar IA")
+        expect(page.get_by_role("dialog")).to_be_visible()
+        found += _serious_axe_violations(page, "Connect AI")
+        browser.close()
+    assert found == []
+
+
 def test_ci_builds_studio_spa_before_python_tests() -> None:
     """CI `test` job builds web/dist so J-STUDIO runs against the real SPA (M15-04)."""
     ci = (ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     test_job = ci.split("\n  test:\n", 1)[1].split("\n  web:\n", 1)[0]
     build = test_job.index("npm --prefix web run build")
     assert test_job.index("npm --prefix web ci") < build < test_job.index("run: uv run pytest")
+
+
+def _check_desk_and_motion(page: Page) -> None:
+    for lane in ("Ideas|Ideias", "Your review|Sua revisão", "Ready|Prontos"):
+        expect(page.get_by_role("region", name=re.compile(lane))).to_be_visible()
+    review = page.get_by_role("region", name=re.compile("Your review|Sua revisão"))
+    expect(review.get_by_text("Varejo Optico")).to_be_visible()
+    # Reduced motion: navigation never starts a view transition.
+    page.evaluate(
+        "() => { window.__vt = 0; const vt = document.startViewTransition?.bind(document);"
+        " if (vt) document.startViewTransition = (f) => { window.__vt += 1; return vt(f); }; }"
+    )
+    _nav(page, "Content Ideas|Ideias")
+    assert page.evaluate("() => window.__vt") == 0
+
+
+def _check_gate1(page: Page) -> None:
+    cards = page.locator("[data-idea]")
+    expect(cards).to_have_count(3)
+    first = cards.first
+    first.get_by_text(re.compile("Why this score|Por que esta nota")).click()
+    expect(first.get_by_text(re.compile("Novelty|Novidade"))).to_be_visible()
+    expect(first.get_by_text("novelty evidence 1")).to_be_visible()
+    cards.last.focus()
+    page.keyboard.press("s")
+    expect(cards).to_have_count(2)
+    recommended = page.get_by_role(
+        "button", name=re.compile("Approve recommended|Aprovar recomendadas")
+    )
+    count = int(re.findall(r"\d+", recommended.inner_text())[-1])
+    assert count >= 1
+    recommended.click()
+    expect(cards).to_have_count(2 - count)
+
+
+def _check_gate2_and_connect(page: Page) -> None:
+    _nav(page, "Draft Studio|Estúdio")
+    page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+    expect(page.get_by_role("article").get_by_role("heading", level=1)).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("^(Publish|Publicar)$"))).to_be_visible()
+    page.get_by_role("button", name=re.compile("^(Approve|Aprovar)$")).click()
+    expect(page.get_by_text(re.compile("^(Approved|Aprovado)$")).first).to_be_visible()
+    _nav(page, "Connect AI|Conectar IA")
+    drawer = page.get_by_role("dialog")
+    steps = drawer.get_by_role("list", name=re.compile("Steps|Passos")).locator("> li")
+    expect(steps).to_have_count(3)
+    drawer.get_by_role("button", name=re.compile("^(Copy|Copiar)$")).first.click()
+    expect(drawer.get_by_role("status")).to_have_text(re.compile("Copied|Copiado"))
+    drawer.get_by_role("button", name=re.compile("Close|Fechar")).click()
+
+
+def _check_runs_refresh(page: Page, db_url: str, workspace_id: str) -> None:
+    _nav(page, "Runs|Execuções")
+    page.get_by_role("button", name=re.compile("Run now|Executar agora")).click()
+    table = page.get_by_role("table")
+    expect(table).to_contain_text(re.compile("Queued|Na fila"))
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "UPDATE runs SET status = 'running' WHERE status = 'queued' AND workspace_id = %s",
+            (workspace_id,),
+        )
+    expect(table).to_contain_text(re.compile("Running|Em execução"), timeout=10_000)
+
+
+def test_j_studio_reader_desk_journey(studio: tuple[str, dict[str, Any]]) -> None:
+    """M17-01 reader desk in a browser: Desk, Gate 1, Gate 2, Connect AI, motion, Runs (#98)."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(locale="en-US", reduced_motion="reduce")
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+        page = context.new_page()
+        _sign_in(page, base, users["editor"])
+        _check_desk_and_motion(page)
+        _check_gate1(page)
+        _check_gate2_and_connect(page)
+        _check_runs_refresh(page, users["db_url"], users["workspace_id"])
+        browser.close()

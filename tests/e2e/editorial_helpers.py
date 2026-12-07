@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import json
 import os
@@ -47,26 +48,49 @@ def _swap_db_name(db_url: str, db_name: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, f"/{db_name}", parsed.query, parsed.fragment))
 
 
+_template_db: str | None = None
+
+
+def _drop_db(base_owner_url: str, name: str) -> None:
+    with psycopg.connect(base_owner_url, autocommit=True) as admin_conn:
+        admin_conn.execute(
+            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+        )
+
+
+def _migrated_template(base_owner_url: str) -> str:
+    """Migrate one template database per test process; later databases copy it in about 1 s."""
+    global _template_db  # noqa: PLW0603
+    if _template_db is None:
+        name = f"macy_modes_tpl_{uuid.uuid4().hex[:8]}"
+        with psycopg.connect(base_owner_url, autocommit=True) as admin_conn:
+            admin_conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        url = _swap_db_name(base_owner_url, name)
+        run_startup_migrations(env={"AUTO_MIGRATE": "true", "MIGRATION_DATABASE_URL": url})
+        atexit.register(_drop_db, base_owner_url, name)
+        _template_db = name
+    return _template_db
+
+
 @contextlib.contextmanager
 def create_isolated_modes_db() -> Generator[str, None, None]:
     """Create a blank migrated temporary database for multi-mode E2E tests."""
     base_owner_url = os.environ["OWNER_DATABASE_URL"]
+    template = _migrated_template(base_owner_url)
     tmp_db_name = f"macy_modes_{uuid.uuid4().hex[:8]}"
     tmp_url = _swap_db_name(base_owner_url, tmp_db_name)
 
     with psycopg.connect(base_owner_url, autocommit=True) as admin_conn:
-        admin_conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(tmp_db_name)))
+        admin_conn.execute(
+            sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                sql.Identifier(tmp_db_name), sql.Identifier(template)
+            )
+        )
 
     try:
-        run_startup_migrations(env={"AUTO_MIGRATE": "true", "MIGRATION_DATABASE_URL": tmp_url})
         yield tmp_url
     finally:
-        with psycopg.connect(base_owner_url, autocommit=True) as admin_conn:
-            admin_conn.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
-                    sql.Identifier(tmp_db_name)
-                )
-            )
+        _drop_db(base_owner_url, tmp_db_name)
 
 
 @contextlib.contextmanager

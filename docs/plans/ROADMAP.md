@@ -5,7 +5,7 @@
 > **Reference:** [Delivery Plan](README.md) · [H1 Plan](H1.md) · [H2 Plan](H2.md) · [M15 Plan](M15.md) · [M16 Plan](M16.md) · [M17 Plan](M17.md) · [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md) · [Security Policy](../../SECURITY.md)
 
 ## Quick Summary
-- `M13`, `M14`, `M15`, `H1`, and `H2` are complete. `v0.5.0` promotes them to `main`. `M16` is complete on `dev` (exit review in #28). Next: `M17`.
+- `M13`, `M14`, `M15`, `H1`, and `H2` are complete. `v0.5.0` promotes them to `main`. `M16` is complete (exit review in #28); `v0.6.0` promotes it to `main`. Next: `M17`.
 - A post-`M14` architecture review (`2026-12-05`) found defects in access control, remote MCP deployment, and sign-in topology.
 - A follow-up analysis found why tests and CI missed them. `H2` closes those verification gaps (#43). `H2-01` and `H2-02` land before `H1-04`.
 - Run the **`H1` hardening milestone first**. Then resume `M15-03`.
@@ -51,10 +51,11 @@ flowchart LR
 | 16 | `M15-04` — Site & SEO Health, Connect AI drawer, `J-STUDIO` *(Done)* | Feature | `M15-03`, ADR-041 | [M15.md](M15.md) | #27 |
 | 17 | `M15-05` — Google sign-in in the Studio API (exit-review A1, owner decision 2026-12-06) *(Done)* | Feature | `M15-03`, ADR-040 | [M15.md](M15.md) | #27 |
 | 18 | Release `v0.5.0` (`dev` → `main`) *(Done)* | Release | `M15` exit gate | [README.md](README.md) | — |
-| 19 | `M16-01` — Admin Settings API, Capability Switchboard, ADR-042 enforcement, workspace switcher | Feature | `M15`, ADR-042 | [M16.md](M16.md) | #28 |
-| 20 | `M16-02` — Connected Apps, Webhooks, Onboarding Wizard, Runs, Site Crawl, Join page | Feature | `M16-01` | [M16.md](M16.md) | #28 |
-| 21 | `M16-03` — Streamlit sunset (parity gate, Pocket Studio + worker, Studio at `/`) | Feature | `M16-02`, `M15-05` | [M16.md](M16.md) | #28 |
-| 22 | `M17-01` to `M17-03` — UX polish, Railway check, handoff | Verification | `M16` | [M17.md](M17.md) | #29 |
+| 19 | `M16-01` — Admin Settings API, Capability Switchboard, ADR-042 enforcement, workspace switcher *(Done)* | Feature | `M15`, ADR-042 | [M16.md](M16.md) | #28 |
+| 20 | `M16-02` — Connected Apps, Webhooks, Onboarding Wizard, Runs, Site Crawl, Join page *(Done)* | Feature | `M16-01` | [M16.md](M16.md) | #28 |
+| 21 | `M16-03` — Streamlit sunset (parity gate, Pocket Studio + worker, Studio at `/`) *(Done)* | Feature | `M16-02`, `M15-05` | [M16.md](M16.md) | #28 |
+| 22 | Release `v0.6.0` (`dev` → `main`) | Release | `M16` exit gate | [README.md](README.md) | — |
+| 23 | `M17-01` to `M17-03` — UX polish, Railway check, handoff | Verification | `v0.6.0` | [M17.md](M17.md) | #29 |
 
 ---
 

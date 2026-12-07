@@ -23,32 +23,39 @@ const SAMPLE_IDEAS: ContentIdeaItem[] = [
 ];
 
 describe("ContentIdeas", () => {
-  it("renders traffic-light badges, 1-click approve/skip, bulk skip, and collapsed details", () => {
+  it("renders match badges and bulk-skips selected cards", () => {
     const onDecide = vi.fn();
-    const onBulkSkip = vi.fn();
+    const onBulkDecide = vi.fn();
     render(
       <ContentIdeas
         items={SAMPLE_IDEAS}
         onDecide={onDecide}
-        onBulkSkip={onBulkSkip}
+        onBulkDecide={onBulkDecide}
       />,
     );
 
     expect(screen.getByText("High match")).toBeInTheDocument();
     expect(screen.getByText("Medium match")).toBeInTheDocument();
 
-    const approveButtons = screen.getAllByRole("button", { name: "Approve" });
-    fireEvent.click(approveButtons[0]);
-    expect(onDecide).toHaveBeenCalledWith("idea-1", "approved");
-
-    const skipButtons = screen.getAllByRole("button", { name: "Skip" });
-    fireEvent.click(skipButtons[1]);
-    expect(onDecide).toHaveBeenCalledWith("idea-2", "rejected");
-
     const checkboxes = screen.getAllByRole("checkbox");
     fireEvent.click(checkboxes[0]);
     fireEvent.click(checkboxes[1]);
     fireEvent.click(screen.getByRole("button", { name: /Skip selected/i }));
-    expect(onBulkSkip).toHaveBeenCalledWith(["idea-1", "idea-2"]);
+    expect(onBulkDecide).toHaveBeenCalledWith(["idea-1", "idea-2"], "rejected");
+    expect(screen.queryByText("B2B Content Ops Checklist")).toBeNull();
+    expect(screen.getByText("No new ideas waiting right now.")).toBeInTheDocument();
+  });
+
+  it("decides one card in one click and takes it off the list", () => {
+    const onDecide = vi.fn();
+    render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={onDecide} onBulkDecide={vi.fn()} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    expect(onDecide).toHaveBeenCalledWith("idea-1", "approved");
+    expect(screen.queryByText("B2B Content Ops Checklist")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(onDecide).toHaveBeenCalledWith("idea-2", "rejected");
+    expect(screen.queryByText("Quick SEO Glossary")).toBeNull();
   });
 });

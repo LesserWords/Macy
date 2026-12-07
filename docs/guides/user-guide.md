@@ -2,7 +2,7 @@
 
 Use this guide to set up a workspace in **Macy Studio** and run the weekly content workflow: ideas, briefs, drafts, and publishing.
 
-> **Reference:** [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-040](../adr/ADR-040-unified-identity-and-oauth-authorization-server.md) · [F19](../features/F19-admin-ui-i18n.md) · [F22](../features/F22-pocket-and-modular-capabilities.md) · [Plan M16](../plans/M16.md) · [Developer Guide](developer-guide.md)
+> **Reference:** [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-040](../adr/ADR-040-unified-identity-and-oauth-authorization-server.md) · [ADR-044](../adr/ADR-044-open-design-system-design-md.md) · [F19](../features/F19-admin-ui-i18n.md) · [F22](../features/F22-pocket-and-modular-capabilities.md) · [Plan M16](../plans/M16.md) · [Developer Guide](developer-guide.md)
 
 > **Related guides:**
 > - API keys, Google sign-in, and env variables → [Environment Variables & External Credentials Guide](environment-and-credentials.md)
@@ -39,13 +39,13 @@ flowchart LR
     Fix --> Check
 ```
 
-The sidebar shows only the screens that your role and the workspace capabilities allow.
+The top bar shows only the screens that your role and the workspace capabilities allow. A number next to **Content Ideas** or **Draft Studio** tells you how many items wait for you. Studio is made for reading: forms open only when you ask for them.
 
 | Screen | What you do there | Needs |
 |---|---|---|
-| **Home** | See ideas and drafts that wait for you and the monthly budget | — |
+| **Home** (Desk) | See every idea and draft as a card in lanes (Ideas, Writing, Your review, Ready, Published), approve or skip ideas in one click, and see the monthly budget | — |
 | **Content Ideas** | Approve or skip scored ideas (Gate 1) | `editorial-pipeline` |
-| **Draft Studio** | Edit, check, approve, and publish drafts (Gate 2) | `editorial-pipeline` |
+| **Draft Studio** | Read, check, approve, and publish drafts (Gate 2) | `editorial-pipeline` |
 | **Runs** | See run history and start a run | `editorial-pipeline` |
 | **Site & SEO Health** | Check one page or a whole site | `seo-audit` |
 | **Connect AI** | Connect Claude, ChatGPT, Cursor, or another AI tool | — |
@@ -102,7 +102,7 @@ flowchart LR
 > The invite never changes the password of an existing account. It never lowers a role that you already hold (`H1-01`).
 
 **Change the language**
-1. Click the language button at the bottom of the sidebar (**Português (BR)** or **English (US)**).
+1. Click the language button at the right end of the top bar (**Português (BR)** or **English (US)**).
 2. Studio changes the labels at once and saves your choice to your profile.
 3. The language of reports, briefs, and articles stays the campaign language. Change it in the campaign, not here.
 
@@ -111,10 +111,10 @@ flowchart LR
 <details>
 <summary><strong>Workflow B — Set up the workspace (admins)</strong></summary>
 
-Open **Workspace Settings**. Each section shows only when its capability is on.
+Open **Workspace Settings**. Each section is a tile with a one-line summary, for example "2 articles a week". Click a tile to open its form. One form opens at a time. A tile shows only when its capability is on.
 
-1. **Capabilities:** Tick or clear a capability. The sidebar changes at once.
-2. **Team** (`team-collab`): Type an email, pick a role, and click **Send invite**. Copy the link at once, because it does not show again. Change a member's role in the list, or click **Remove**. Click **Revoke** to cancel a pending invite.
+1. **Features and team → Capabilities:** Tick or clear a capability. The top bar changes at once.
+2. **Features and team → Team** (`team-collab`): Type an email, pick a role, and click **Send invite**. Copy the link at once, because it does not show again. Change a member's role in the list, or click **Remove**. Click **Revoke** to cancel a pending invite.
 3. **Campaign** (`editorial-pipeline`):
    - Tick the **Publishing days** and set the **Time**. Studio shows the result, for example "Every Monday at 09:00".
    - Set **Articles per week**, **Monthly spend cap (USD)**, and **Spend cap per run (USD)**. The run cap must not be more than the monthly cap.
@@ -147,20 +147,24 @@ Open **Workspace Settings**. Each section shows only when its capability is on.
 **Start a run**
 1. Open **Runs**. Click **Run now**.
 2. If a run is already queued or running, Studio tells you to wait.
-3. The table shows the start time, trigger, status, stage, and cost of each run.
+3. The table shows the start time, trigger, status, stage, and cost of each run. While a run is queued or running, the table updates every 5 seconds.
 
 **Gate 1 — Content Ideas**
-1. Open **Content Ideas** (or click **Review ideas** on **Home**).
-2. Each idea shows a match level (**High**, **Medium**, or **Low**). Click **Advanced details** for scores and sources.
-3. Click **Approve** for each idea you want written. Click **Skip**, or tick several and click **Skip selected**, for the rest.
-4. After you approve an idea, Macy writes its brief when the workspace has a brand profile. If the brief fails, the idea stays approved.
+1. Open **Content Ideas**, or approve and skip ideas directly in the **Ideas** lane on **Home**.
+2. Each idea card shows the headline, a short summary, the angle, the keyword, the funnel stage, the source, the date, and a match level (**High**, **Medium**, or **Low**). If Macy cannot confirm the date, the card says so.
+3. Click **Why this score?** to see the six criteria (novelty, audience fit, brand fit, competitor gap, trend, urgency), each with a score from 0 to 10 and its evidence.
+4. Click **Approve recommended** to approve every idea that Macy recommends for this week. Or tick several ideas and click **Approve selected** or **Skip selected**. Or click the check mark (approve) or the cross (skip) on one card.
+5. Keyboard: `J` and `K` move between cards, `A` approves, and `S` skips the card that has focus.
+6. After you approve an idea, Macy writes its brief when the workspace has a brand profile. If the brief fails, the idea stays approved.
 
 **Gate 2 — Draft Studio**
-1. Open **Draft Studio** and pick a draft.
-2. **Edit:** Change the **Title**, **Search description**, or **Article body**. Click **Save changes**, then **Check again**.
+1. Open **Draft Studio** and pick a draft card, or click a draft card on **Home**.
+2. **Read:** The draft opens as an article. A small number after a claim links to its source in **Fact Check**. A `?` marks a claim with no source. The bar at the top shows the status, the quality score, how many facts have a source, and the reading time.
 3. **Fact Check:** Each claim shows **Verified source** with a link, or **No source**.
-4. **Quality Checklist:** Each check shows pass or fix. Click **Ask AI to Fix** for a new AI version (maximum 2). The AI writes from the brief, so it does not keep your manual edits.
-5. **Publish:** Click **Approve**, then **Publish**, then **Yes, publish**. You need a publisher in **Connected Apps**.
+4. **Quality Checklist:** Each check shows pass or fix. Click **Ask AI to Fix** for one item, or **Ask AI to fix all** for every item, for a new AI version (maximum 2). The AI writes from the brief, so it does not keep your manual edits.
+5. **Edit (optional):** Click **Edit text** to change the **Title**, **Search description**, or **Article body**. Click **Save changes**, then **Check again**. Click **Back to reading** to close the fields.
+6. **Approve:** Click **Approve**, or **Approve & next** to open the next draft that waits for review.
+7. **Publish:** Click **Publish**, then **Yes, publish**. Press `Escape` to cancel. You need a publisher in **Connected Apps**.
 
 > **Staging rule:** With `APP_ENV=staging`, Macy always publishes in draft mode.
 
@@ -181,7 +185,7 @@ flowchart LR
 1. Open **Site & SEO Health**.
 2. Under **What to check**, pick **This page** or **Whole site (up to 20 pages)**.
 3. Paste the address and click **Check page** or **Check site**.
-4. A page check shows the **Grade** (`A+` to `F`), a score per category, and the **Top 3 fixes**. Errors come before warnings.
+4. A page check shows the **Grade** (`A+` to `F`), the **Top 3 fixes**, and then a meter per category. Errors come before warnings.
 5. A site check also shows broken internal links, repeated page titles, and pages with no links to them.
 
 Macy does not check private or local addresses.
@@ -200,7 +204,7 @@ flowchart LR
     Client -- "Cursor / Antigravity" --> PAT["Create personal token"]
 ```
 
-1. Click **Connect AI** in the sidebar.
+1. Click **Connect AI** in the top bar. The drawer shows three numbered steps. Each copy button shows **Copied** when the value is on your clipboard.
 2. **Remote access on:** Copy the address for Claude or ChatGPT. For Cursor, Antigravity, or another tool, click **Create personal token** and copy it at once. Click **Revoke** to end a token.
 3. **Remote access off:** Copy the command `macy mcp --transport stdio`.
 4. Copy a **Starter prompt** to run your first audit or idea review. See [MCP Guide](../MCP.md).
@@ -221,7 +225,7 @@ Check that your workspace works: open **Runs**, click **Run now**, and wait unti
 | *You reached your spending limit* | Spend reached the monthly or per-run cap | Raise the cap in **Campaign**, or wait for the next month |
 | Run status shows **Blocked** | A needed app (`llm` or `news_search`) is missing, or the run reached its cap | Add the app in **Connected Apps** and click **Test**, or raise the run cap |
 | **Publish** stays off | The draft is not approved, or no publisher is connected | Approve the draft and save a **Publishing** app |
-| A screen is missing from the sidebar | Its capability is off, or your role does not allow it | Turn the capability on in **Workspace Settings → Capabilities** |
+| A screen is missing from the top bar | Its capability is off, or your role does not allow it | Turn the capability on in **Workspace Settings → Features and team** |
 | *Destination reported content live while mode is 'draft'* | The CMS or n8n flow published a draft as live | Fix the flow per [n8n CMS Publishing Guide](n8n-publish.md) and publish again |
 
 ---

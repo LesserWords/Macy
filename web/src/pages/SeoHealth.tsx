@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
 type Status = "pass" | "warning" | "error" | "info";
@@ -41,13 +41,30 @@ interface SeoHealthProps {
 
 function GradeCard({ grade, score }: { grade: string; score: number }) {
   const { t } = useTranslation();
+  const mark = score >= 80 ? "text-sourced" : score >= 55 ? "text-query" : "text-strike";
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 text-center">
-      <p className="text-xs text-slate-500">{t("seo.grade")}</p>
-      <p aria-label={t("seo.grade")} className="text-4xl font-bold text-slate-900">
+    <div className="card mark-work self-start text-center" style={{ "--fill": score / 100 } as CSSProperties}>
+      <p className="text-meta text-on-surface-muted">{t("seo.grade")}</p>
+      <p aria-label={t("seo.grade")} className={`count text-[56px] ${mark}`}>
         {grade}
       </p>
-      <p className="text-xs text-slate-500">{Math.round(score)} / 100</p>
+      <p className="text-meta text-on-surface-muted">{Math.round(score)} / 100</p>
+    </div>
+  );
+}
+
+function Meter({ label, value }: { label: string; value: number }) {
+  const v = Math.round(value);
+  const tone = v >= 80 ? "bg-sourced" : v >= 55 ? "bg-query" : "bg-strike";
+  return (
+    <div>
+      <div className="flex justify-between text-meta">
+        <span className="text-on-surface">{label}</span>
+        <span className="text-on-surface-muted">{v}</span>
+      </div>
+      <div role="meter" aria-label={label} aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-sunk">
+        <div className={`h-full ${tone}`} style={{ width: `${v}%` }} />
+      </div>
     </div>
   );
 }
@@ -74,87 +91,89 @@ export function SeoHealth({ report, crawl, busy, error, onAudit, onCrawl }: SeoH
   const [site, setSite] = useState(false);
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-lg font-semibold text-slate-900">{t("seo.title")}</h2>
-      <fieldset className="flex gap-4 text-sm text-slate-700">
-        <legend className="sr-only">{t("seo.mode")}</legend>
-        <label className="flex items-center gap-1">
-          <input type="radio" name="seo-mode" checked={!site} onChange={() => setSite(false)} />
-          {t("seo.modePage")}
-        </label>
-        <label className="flex items-center gap-1">
-          <input type="radio" name="seo-mode" checked={site} onChange={() => setSite(true)} />
-          {t("seo.modeSite")}
-        </label>
-      </fieldset>
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          (site ? onCrawl : onAudit)(url);
-        }}
-      >
-        <label className="flex-1 text-sm font-medium text-slate-700">
-          {t("seo.url")}
-          <input
-            type="url"
-            required
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="self-end rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+    <div className="space-y-5">
+      <h2 className="text-display text-on-surface">{t("seo.title")}</h2>
+      <div className="card space-y-3 p-4">
+        <fieldset className="flex gap-4 text-sm text-on-surface">
+          <legend className="sr-only">{t("seo.mode")}</legend>
+          <label className="flex items-center gap-1.5">
+            <input type="radio" name="seo-mode" checked={!site} onChange={() => setSite(false)} className="accent-[var(--color-primary)]" />
+            {t("seo.modePage")}
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="radio" name="seo-mode" checked={site} onChange={() => setSite(true)} className="accent-[var(--color-primary)]" />
+            {t("seo.modeSite")}
+          </label>
+        </fieldset>
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            (site ? onCrawl : onAudit)(url);
+          }}
         >
-          {busy ? t("seo.checking") : site ? t("seo.checkSite") : t("seo.check")}
-        </button>
-      </form>
+          <label className="min-w-60 flex-1 text-label text-on-surface">
+            {t("seo.url")}
+            <input
+              type="url"
+              required
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://"
+              className="mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body"
+            />
+          </label>
+          <button type="submit" disabled={busy} className="btn btn-primary self-end py-2">
+            {busy ? t("seo.checking") : site ? t("seo.checkSite") : t("seo.check")}
+          </button>
+        </form>
+      </div>
       {error && (
-        <p role="alert" className="text-sm text-rose-600">
+        <p role="alert" className="rounded-lg bg-strike-soft px-4 py-3 text-strike">
           {error}
         </p>
       )}
       {site && crawl && (
-        <div className="grid gap-4 md:grid-cols-[10rem_1fr]">
+        <div className="grid gap-4 md:grid-cols-[11rem_1fr]">
           <GradeCard grade={crawl.grade} score={crawl.overall_score} />
-          <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
-            <p className="font-semibold">{t("seo.pagesChecked", { count: crawl.pages_crawled })}</p>
-            <ul aria-label={t("seo.siteFindings")} className="space-y-1">
-              <li>{t("seo.brokenLinks", { count: crawl.broken_internal_links.length })}</li>
-              <li>{t("seo.duplicateTitles", { count: Object.keys(crawl.duplicate_titles).length })}</li>
-              <li>{t("seo.orphanPages", { count: crawl.orphan_pages.length })}</li>
-            </ul>
-            <ul aria-label={t("seo.pages")} className="space-y-1 text-xs text-slate-600">
-              {crawl.pages.map((page) => (
-                <li key={page.url}>
-                  {page.url}: {Math.round(page.overall_score)}
+          <div className="card space-y-4 p-5">
+            <p className="text-headline font-semibold font-serif">{t("seo.pagesChecked", { count: crawl.pages_crawled })}</p>
+            <ul aria-label={t("seo.siteFindings")} className="grid gap-2 sm:grid-cols-3">
+              {[
+                [t("seo.brokenLinks", { count: crawl.broken_internal_links.length }), crawl.broken_internal_links.length],
+                [t("seo.duplicateTitles", { count: Object.keys(crawl.duplicate_titles).length }), Object.keys(crawl.duplicate_titles).length],
+                [t("seo.orphanPages", { count: crawl.orphan_pages.length }), crawl.orphan_pages.length],
+              ].map(([text, n]) => (
+                <li key={String(text)} className={`chip ${n ? "mark-query" : "mark-sourced"} justify-self-start`}>
+                  {text}
                 </li>
               ))}
             </ul>
+            <div aria-label={t("seo.pages")} role="group" className="space-y-2">
+              {crawl.pages.map((page) => (
+                <Meter key={page.url} label={page.url} value={page.overall_score} />
+              ))}
+            </div>
           </div>
         </div>
       )}
       {!site && report && (
-        <div className="grid gap-4 md:grid-cols-[10rem_1fr]">
+        <div className="grid gap-4 md:grid-cols-[11rem_1fr]">
           <GradeCard grade={report.grade} score={report.overall_score} />
-          <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
-            <h3 className="font-semibold">{t("seo.topFixes")}</h3>
-            <ol aria-label={t("seo.topFixes")} className="list-decimal space-y-1 pl-5">
-              {topFixes(report).map((fix) => (
-                <li key={fix}>{fix}</li>
-              ))}
-            </ol>
-            <ul className="grid grid-cols-2 gap-1 text-xs text-slate-600">
+          <div className="space-y-4">
+            <section className="card mark-query p-5">
+              <h3 className="text-headline font-semibold">{t("seo.topFixes")}</h3>
+              <ol aria-label={t("seo.topFixes")} className="reading mt-2 list-decimal space-y-2 pl-5 text-[17px]">
+                {topFixes(report).map((fix) => (
+                  <li key={fix}>{fix}</li>
+                ))}
+              </ol>
+            </section>
+            <div className="card grid gap-3 p-5 sm:grid-cols-2">
               {Object.values(report.categories).map((c) => (
-                <li key={c.category}>
-                  {t(`seo.categories.${c.category}`, { defaultValue: c.category })}: {Math.round(c.score)}
-                </li>
+                <Meter key={c.category} label={t(`seo.categories.${c.category}`, { defaultValue: c.category })} value={c.score} />
               ))}
-            </ul>
+            </div>
           </div>
         </div>
       )}

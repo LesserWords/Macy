@@ -10,7 +10,7 @@
     "runs": "Execuções"
   },
   "home": {
-    "welcome": "Resumo de Hoje",
+    "welcome": "Sua mesa",
     "ideasWaiting": "Ideias aguardando revisão",
     "draftsWaiting": "Rascunhos prontos para revisão",
     "reviewIdeas": "Revisar ideias",
@@ -27,8 +27,24 @@
     "approve": "Aprovar",
     "skip": "Pular",
     "skipSelected": "Pular selecionadas ({{count}})",
-    "advancedDetails": "Detalhes avançados",
-    "empty": "Nenhuma nova ideia aguardando no momento."
+    "empty": "Nenhuma nova ideia aguardando no momento.",
+    "select": "Selecionar {{title}}",
+    "whyScore": "Por que esta nota?",
+    "approveRecommended": "Aprovar recomendadas ({{count}})",
+    "approveSelected": "Aprovar selecionadas ({{count}})",
+    "keysHint": "Teclado: J e K movem entre os cartões, A aprova, S pula.",
+    "dateUnverified": "Data não verificada: {{date}}",
+    "noBreakdown": "Nota total {{score}} de 100. Sem detalhamento para esta ideia.",
+    "criteria": {
+      "novelty": "Novidade",
+      "audience_fit": "Encaixe no público",
+      "brand_fit": "Encaixe na marca",
+      "competitor_gap": "Lacuna dos concorrentes",
+      "trend": "Tendência",
+      "urgency": "Urgência"
+    },
+    "keyword": "Palavra-chave: {{keyword}}",
+    "stage": "Etapa: {{stage}}"
   },
   "auth": {
     "signInTitle": "Entrar no Macy Studio",
@@ -57,8 +73,7 @@
     "needsCheck": "Sua edição precisa de uma nova verificação de qualidade antes da aprovação.",
     "tabs": {
       "facts": "Checagem de fatos",
-      "quality": "Lista de qualidade",
-      "publish": "Publicar"
+      "quality": "Lista de qualidade"
     },
     "verifiedSource": "Fonte verificada",
     "noSource": "Sem fonte",
@@ -97,7 +112,16 @@
       "approved": "Aprovado",
       "declined": "Recusado",
       "published": "Publicado"
-    }
+    },
+    "edit": "Editar texto",
+    "doneEditing": "Voltar à leitura",
+    "quality": "Qualidade",
+    "facts": "Fatos com fonte",
+    "factsOf": "{{sourced}} de {{total}}",
+    "approveNext": "Aprovar e próximo ({{count}})",
+    "askAiFixAll": "Pedir à IA para corrigir tudo",
+    "sourceN": "Fonte {{n}}",
+    "readTime": "{{count}} min de leitura"
   },
   "seo": {
     "title": "Saúde do site e SEO",
@@ -129,14 +153,12 @@
   "connect": {
     "title": "Conectar IA",
     "close": "Fechar",
-    "urlTitle": "Claude e ChatGPT",
     "urlHelp": "Cole este endereço em um conector personalizado no Claude ou no ChatGPT. Você aprova a conexão no Studio.",
     "tokenTitle": "Cursor, Antigravity e outras ferramentas",
     "createToken": "Criar token pessoal",
     "tokenOnce": "Copie este token agora. Ele não aparece de novo.",
     "stdioHelp": "O acesso remoto de IA está desligado. Rode este comando para conectar uma ferramenta de IA neste computador:",
     "noPublicUrl": "O acesso remoto de IA está ligado, mas o Studio não tem endereço público. Peça ao admin para configurar o domínio. Até lá, use o comando local:",
-    "promptsTitle": "Prompts iniciais",
     "prompts": {
       "audit": {
         "title": "Auditar uma página",
@@ -153,7 +175,18 @@
     },
     "tokensTitle": "Seus tokens pessoais",
     "revoke": "Revogar",
-    "revokeToken": "Revogar {{name}}"
+    "revokeToken": "Revogar {{name}}",
+    "stepsLabel": "Passos",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "steps": {
+      "url": "Copie o endereço do conector",
+      "token": "Crie um token para ferramentas de IDE",
+      "prompts": "Teste um prompt inicial",
+      "command": "Copie o comando local",
+      "addTool": "Adicione na sua ferramenta de IA",
+      "addToolHelp": "Abra as configurações de MCP da sua ferramenta de IA, adicione um servidor e cole o comando."
+    }
   },
   "settings": {
     "capabilities": "Recursos",
@@ -243,7 +276,15 @@
       "locales": "Idiomas (separados por vírgula)",
       "save": "Salvar fonte",
       "cancel": "Cancelar edição"
-    }
+    },
+    "features": "Recursos e equipe",
+    "featuresOn": "{{count}} recursos ativos",
+    "campaignSummary": "{{count}} artigos por semana",
+    "sourcesSummary": "{{count}} fontes",
+    "appsSummary": "{{count}} apps conectados",
+    "hooksSummary": "{{count}} endpoints de notificação",
+    "brandSet": "Voz da marca definida",
+    "brandUnset": "Sem voz da marca ainda"
   },
   "runs": {
     "title": "Execuções",
@@ -345,5 +386,41 @@
     "next": "Avançar",
     "finish": "Concluir configuração",
     "seedFailed": "A configuração terminou, mas a Macy não conseguiu ler o seu site: {{error}}. Preencha a sua marca em Configurações."
+  },
+  "desk": {
+    "summary": "Esperando por você: {{ideas}} ideias e {{drafts}} rascunhos.",
+    "more": "Mostrar mais {{count}}",
+    "lanes": {
+      "ideas": "Ideias",
+      "writing": "Escrevendo",
+      "review": "Sua revisão",
+      "ready": "Prontos",
+      "published": "Publicados"
+    },
+    "empty": {
+      "ideas": "Nenhum tema para escolher.",
+      "writing": "Nada sendo escrito.",
+      "review": "Tudo em dia.",
+      "ready": "Nada para publicar ainda.",
+      "published": "Nada publicado ainda."
+    },
+    "firstRun": {
+      "title": "Comece sua primeira execução",
+      "text": "A Macy lê suas fontes confiáveis, pontua os temas e preenche esta mesa. Suas ideias aparecem aqui em poucos minutos."
+    }
+  },
+  "presetNames": {
+    "pocket_free": {
+      "label": "Pocket Grátis (sem chaves)",
+      "description": "Sem chaves de API: Google News RSS, autocompletar público, feeds RSS, o leitor de artigos e exportação em Markdown."
+    },
+    "local_ollama": {
+      "label": "Ollama Local + Stack Grátis",
+      "description": "Um modelo Ollama na sua máquina, mais os apps sem chave de notícias, palavras-chave, feeds, leitura e exportação em Markdown."
+    },
+    "pro_cloud": {
+      "label": "Pro na Nuvem",
+      "description": "APIs na nuvem: OpenRouter, Brave Search, DataForSEO, feeds RSS, o leitor de artigos e publicação por webhook HTTP."
+    }
   }
 }
