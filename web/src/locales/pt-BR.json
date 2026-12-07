@@ -199,6 +199,38 @@
       "exportYaml": "Exportar YAML",
       "importYaml": "Importar YAML",
       "yaml": "YAML da marca"
+    },
+    "sources": {
+      "title": "Fontes Confiáveis",
+      "help": "Fontes de notícias e de empresas sugerem temas. Fontes de dados e de gestão trazem fatos e números para as pautas.",
+      "list": "Fontes confiáveis",
+      "use": "Usar {{name}}",
+      "edit": "Editar {{name}}",
+      "editShort": "Editar",
+      "name": "Nome da fonte",
+      "url": "Endereço",
+      "fetchMode": "Como a Macy lê",
+      "modes": {
+        "feed": "Feed de notícias (RSS)",
+        "site_search": "Busca no site"
+      },
+      "feedUrl": "Endereço do feed",
+      "tier": "Nível de confiança",
+      "tiers": {
+        "1": "1 — mais confiável",
+        "2": "2 — confiável",
+        "3": "3 — usar com cuidado"
+      },
+      "role": "Papel da fonte",
+      "roles": {
+        "news": "Notícias",
+        "company": "Empresa",
+        "data": "Dados",
+        "management": "Gestão"
+      },
+      "locales": "Idiomas (separados por vírgula)",
+      "save": "Salvar fonte",
+      "cancel": "Cancelar edição"
     }
   }
 }

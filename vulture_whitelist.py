@@ -228,3 +228,6 @@ _.get_brand = routes_admin.get_brand
 _.export_brand_yaml = routes_admin.export_brand_yaml
 _.save_brand = routes_admin.save_brand
 _.import_brand_yaml = routes_admin.import_brand_yaml
+_.list_sources = routes_admin.list_sources
+_.save_source = routes_admin.save_source
+_.set_source_enabled = routes_admin.set_source_enabled

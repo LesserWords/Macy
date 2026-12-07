@@ -228,3 +228,65 @@ def import_brand_yaml(
         workspace_id=payload.workspace_id, user_id=user["user_id"], yaml_text=payload.yaml_text
     )
     return {"brand": brand}
+
+
+class SourceRequest(BaseModel):
+    """Add a trusted source, or edit one when `source_id` is set."""
+
+    workspace_id: uuid.UUID
+    name: str
+    domain: str
+    url: str
+    fetch_mode: str
+    tier: int | None
+    role: str | None
+    locales: list[str]
+    feed_url: str | None = None
+    topics: list[str] | None = None
+    enabled: bool = True
+    source_id: uuid.UUID | None = None
+
+
+class EnabledRequest(BaseModel):
+    """Switch a source on or off."""
+
+    workspace_id: uuid.UUID
+    enabled: bool
+
+
+@router.get("/sources")
+def list_sources(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List trusted sources for the workspace."""
+    return {"items": services.list_sources(workspace_id=workspace_id, user_id=user["user_id"])}
+
+
+@router.post("/admin/sources", status_code=201, dependencies=_CSRF)
+def save_source(
+    payload: SourceRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Add or edit a trusted source."""
+    fields = payload.model_dump(exclude={"workspace_id"})
+    source = services.save_source(
+        workspace_id=payload.workspace_id, user_id=user["user_id"], **fields
+    )
+    return {"source": source}
+
+
+@router.put("/admin/sources/{source_id}/enabled", dependencies=_CSRF)
+def set_source_enabled(
+    source_id: uuid.UUID,
+    payload: EnabledRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Switch a trusted source on or off."""
+    source = services.set_source_enabled(
+        workspace_id=payload.workspace_id,
+        user_id=user["user_id"],
+        source_id=source_id,
+        enabled=payload.enabled,
+    )
+    return {"source": source}
