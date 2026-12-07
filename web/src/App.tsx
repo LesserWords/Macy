@@ -12,6 +12,7 @@ import { SeoHealth, type AuditReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
 import { CampaignSettings, type Campaign } from "./pages/settings/CampaignSettings";
+import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
 
 interface AuthMeResponse {
   user: { user_id: string; email: string };
@@ -54,6 +55,7 @@ export function App() {
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [brand, setBrand] = useState<BrandProfile | null>(null);
+  const [sources, setSources] = useState<Source[]>([]);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const loadSettings = async (workspaceId: string) => {
@@ -64,6 +66,7 @@ export function App() {
     const team = caps.enabled_capabilities.includes("team-collab");
     const editorial = caps.enabled_capabilities.includes("editorial-pipeline");
     setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
+    setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
     setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
     setAdmin({
       available: caps.available_capabilities,
@@ -217,6 +220,9 @@ export function App() {
         void run(`/api/v1/admin/members/${userId}/role`, "PUT", { role }),
       onRemoveMember: (userId: string) => void run(`/api/v1/admin/members/${userId}${q}`, "DELETE"),
       onSaveCampaign: (payload: Record<string, unknown>) => void run("/api/v1/admin/campaign", "PUT", payload),
+      onSaveSource: (payload: Record<string, unknown>) => void run("/api/v1/admin/sources", "POST", payload),
+      onToggleSource: (id: string, enabled: boolean) =>
+        void run(`/api/v1/admin/sources/${id}/enabled`, "PUT", { enabled }),
       onSaveBrand: (profile: BrandProfile) => void run("/api/v1/admin/brand", "PUT", { profile }),
       onImportYaml: (yamlText: string) => void run("/api/v1/admin/brand/yaml", "POST", { yaml_text: yamlText }),
       onExportYaml: async () => (await apiFetch<{ yaml: string }>(`/api/v1/brand/yaml${q}`)).yaml,
@@ -291,6 +297,9 @@ export function App() {
                 campaign={campaign}
                 onSave={actions.onSaveCampaign}
               />
+            )}
+            {home?.enabled_capabilities.includes("editorial-pipeline") && (
+              <SourcesSettings sources={sources} onSave={actions.onSaveSource} onToggle={actions.onToggleSource} />
             )}
             <BrandSettings
               key={JSON.stringify(brand)}

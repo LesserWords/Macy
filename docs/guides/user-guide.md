@@ -190,6 +190,7 @@ flowchart LR
 - **Capabilities:** Tick or clear a capability to turn it on or off. The sidebar changes at once. **Content Compliance & JSON-LD** always stays on.
 - **Team** (shows when **Team Collaboration & RBAC** is on): Type an email, pick a role, and click **Send invite**. Copy the link and send it to the person, because it does not show again. Change a member's role in the list, or click **Remove**. Click **Revoke** to cancel a pending invite.
 - **Campaign** (shows when **Editorial Pipeline** is on): Tick the publishing days and set the time. Studio shows the result, for example "Every Monday at 09:00". Set articles per week and the spend caps. Pick a **Strategy** (**Growth / SEO**, **Thought Leadership**, or **Product-Led**), or keep the current one. Click **Save campaign**.
+- **Trusted Sources** (shows when **Editorial Pipeline** is on): Clear the box next to a source to stop using it. To add a source, type its name and address, pick how Macy reads it, its trust level, and its role, then click **Save source**. Click **Edit** to change a source.
 - **Brand Voice:** Edit the voice and positioning. Type a banned word and press **Enter** to add it; click **×** to remove it. Click **Save brand**. Under **Advanced**, click **Export YAML** to get the profile as text, or paste YAML and click **Import YAML**.
 
 #### Site & SEO Health and Connect AI (Marketing Studio, `M15-04`)

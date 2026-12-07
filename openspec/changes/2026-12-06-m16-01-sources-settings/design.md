@@ -1,6 +1,6 @@
 # Design — `M16-01` Sources Settings
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-01) · [F04](../../../docs/features/F04-sources.md)
+> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-01) · [F04](../../../docs/features/F04-source-management.md)
 
 ```mermaid
 flowchart LR

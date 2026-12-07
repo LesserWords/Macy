@@ -22,8 +22,7 @@ def test_admin_adds_edits_and_toggles_sources(
         "name": "Shop News",
         "domain": domain,
         "url": f"https://{domain}/",
-        "fetch_mode": "feed",
-        "feed_url": f"https://{domain}/feed.xml",
+        "fetch_mode": "site_search",  # "feed" probes the feed URL over the network
         "tier": 2,
         "role": "news",
         "locales": ["en-US"],

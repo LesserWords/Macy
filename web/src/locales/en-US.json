@@ -199,6 +199,38 @@
       "exportYaml": "Export YAML",
       "importYaml": "Import YAML",
       "yaml": "Brand YAML"
+    },
+    "sources": {
+      "title": "Trusted Sources",
+      "help": "News and company sources suggest topics. Data and management sources add facts and figures to briefs.",
+      "list": "Trusted sources",
+      "use": "Use {{name}}",
+      "edit": "Edit {{name}}",
+      "editShort": "Edit",
+      "name": "Source name",
+      "url": "Address",
+      "fetchMode": "How Macy reads it",
+      "modes": {
+        "feed": "News feed (RSS)",
+        "site_search": "Site search"
+      },
+      "feedUrl": "Feed address",
+      "tier": "Trust level",
+      "tiers": {
+        "1": "1 — most trusted",
+        "2": "2 — trusted",
+        "3": "3 — use with care"
+      },
+      "role": "Source role",
+      "roles": {
+        "news": "News",
+        "company": "Company",
+        "data": "Data",
+        "management": "Management"
+      },
+      "locales": "Languages (comma-separated)",
+      "save": "Save source",
+      "cancel": "Cancel edit"
     }
   }
 }
