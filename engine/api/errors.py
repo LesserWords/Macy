@@ -8,6 +8,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from engine import services
+from engine.pipeline import ActiveRunExistsError
 
 
 class PlainAPIError(Exception):
@@ -46,6 +47,20 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             code="BUDGET_CAP_EXCEEDED",
             user_message="Your monthly or run budget cap has been reached.",
             recovery_hint="Raise your campaign budget cap in Settings or wait for the next cycle.",
+        )
+    if isinstance(exc, ActiveRunExistsError):
+        return PlainAPIError(
+            status_code=409,
+            code="RUN_ALREADY_ACTIVE",
+            user_message="A run is already queued or running for this campaign.",
+            recovery_hint="Wait for it to finish, then start a new run.",
+        )
+    if isinstance(exc, services.CapabilityDisabled):
+        return PlainAPIError(
+            status_code=403,
+            code="CAPABILITY_DISABLED",
+            user_message="This feature is switched off for your workspace.",
+            recovery_hint="Ask a workspace admin to turn it on in Settings.",
         )
     if isinstance(exc, PermissionError):
         return PlainAPIError(

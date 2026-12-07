@@ -37,8 +37,8 @@ flowchart TD
 |---|---|---|---|---|
 | **Tier 0 — Stateless** | `macy[core] --stateless` | `0` | `core-compliance`, `seo-audit` | `< 150 MB` |
 | **Tier 1 — Solo Pocket** | `infra/compose.pocket.yaml` | `2` (`db`, `macy`; optional `--profile local-llm`, `--profile mcp`) | Solo presets (`team-collab` & `remote-mcp` off) | `~1–2 GB` |
-| **Tier 2 — Turnkey Team** | `infra/compose.team.yaml` or `railway.toml` | `7` (`db`, `app`, `studio`, `mcp`, `worker`, `backup`, `caddy`; `app` runs migrations at boot) | Full + `team-collab` + `remote-mcp` (on by default, `MACY_DEFAULT_CAPABILITIES`) | `2–4 GB` |
-| **Tier 3 — Custom Prod** | `compose.yaml` + `compose.prod.yaml` | `6` (`db`, `app`, `studio`, `worker`, `backup`, `caddy`) + one-shot `migrate` + optional `mcp` (`--profile mcp`; explicit `.env` + external secrets) | Operator-defined | `4 GB+` |
+| **Tier 2 — Turnkey Team** | `infra/compose.team.yaml` or `railway.toml` | `6` (`db`, `studio`, `mcp`, `worker`, `backup`, `caddy`; `studio` runs migrations at boot) | Full + `team-collab` + `remote-mcp` (on by default, `MACY_DEFAULT_CAPABILITIES`) | `2–4 GB` |
+| **Tier 3 — Custom Prod** | `compose.yaml` + `compose.prod.yaml` | `5` (`db`, `studio`, `worker`, `backup`, `caddy`) + one-shot `migrate` + optional `mcp` (`--profile mcp`; explicit `.env` + external secrets) | Operator-defined | `4 GB+` |
 
 ### Checked claims (`H2-05`)
 
@@ -47,7 +47,7 @@ flowchart TD
 ```macy-claims
 containers:
   pocket: [db, macy]
-  team: [app, backup, caddy, db, mcp, studio, worker]
+  team: [backup, caddy, db, mcp, studio, worker]
 remote_mcp_default:
   pocket: false
   team: true

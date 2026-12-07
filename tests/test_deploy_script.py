@@ -79,7 +79,6 @@ def _run_preflight(
     env = dict(os.environ)
     env["ENV_FILE"] = str(env_file)
     env["SKIP_ENV_MODE_CHECK"] = "1"
-    env.pop("STREAMLIT_SECRETS_FILE", None)
     if allow_placeholders is not None:
         env["ALLOW_PLACEHOLDER_SECRETS"] = allow_placeholders
     if extra_env:
@@ -111,7 +110,6 @@ def _make_env_file(
         "POSTGRES_PASSWORD=my_strong_db_pw",
         f"APP_DB_PASSWORD={app_pw}",
         "APP_ENCRYPTION_KEY=fernet_key",
-        "AUTH_COOKIE_SECRET=test_cookie_key_for_preflight_only",
         "GOOGLE_CLIENT_ID=test-client.apps.googleusercontent.com",
         f"GOOGLE_CLIENT_SECRET={oidc_client_credential}",
     ]
@@ -144,23 +142,6 @@ def test_deploy_preflight_success_with_valid_env_only(tmp_path: Path) -> None:
     res = _run_preflight(env_file)
     assert res.returncode == 0
     assert "preflight ok" in res.stderr
-
-
-def test_deploy_preflight_optional_secrets_file_checked(tmp_path: Path) -> None:
-    """If STREAMLIT_SECRETS_FILE is explicitly provided, deploy.sh validates it."""
-    env_file = tmp_path / ".env.test"
-    _make_env_file(env_file)
-
-    secrets_file = tmp_path / "secrets.toml"
-    secrets_file.write_text("[auth]\ncookie_secret = 'CHANGE_ME'\n", encoding="utf-8")
-
-    res = _run_preflight(
-        env_file,
-        allow_placeholders="0",
-        extra_env={"STREAMLIT_SECRETS_FILE": str(secrets_file)},
-    )
-    assert res.returncode != 0
-    assert "CHANGE_ME" in res.stderr
 
 
 def test_backup_script_once_and_retention_pruning(tmp_path: Path) -> None:
@@ -382,7 +363,7 @@ def _write_fake_docker_and_curl(
         "    esac\n"
         "  done\n"
         '  if [ "${1:-}" = "ps" ]; then\n'
-        '    printf "fake-app-cid\\n"\n'
+        '    printf "fake-studio-cid\\n"\n'
         "    exit 0\n"
         "  fi\n"
         '  if [ "${1:-}" = "exec" ]; then\n'
@@ -402,7 +383,7 @@ def _write_fake_docker_and_curl(
             f'printf "curl %s\\n" "$*" >> "{log_file.as_posix()}"\n'
             'case "$*" in\n'
             '  */mcp*) printf "HTTP/1.1 401 Unauthorized\\r\\n\\r\\n"; exit 0 ;;\n'
-            '  *) printf "ok"; exit 0 ;;\n'
+            '  *) printf %s \'{"status":"ok"}\'; exit 0 ;;\n'
             "esac\n"
         )
     else:
@@ -411,7 +392,7 @@ def _write_fake_docker_and_curl(
             f'printf "curl %s\\n" "$*" >> "{log_file.as_posix()}"\n'
             'case "$*" in\n'
             '  */mcp*) printf "HTTP/1.1 200 OK\\r\\n\\r\\n"; exit 0 ;;\n'
-            '  *) printf "ok"; exit 0 ;;\n'
+            '  *) printf %s \'{"status":"ok"}\'; exit 0 ;;\n'
             "esac\n"
         )
     curl_bin.write_text(curl_script, encoding="utf-8")
@@ -466,7 +447,7 @@ def test_deploy_and_rollback_manage_mcp_without_rerunning_migrations(tmp_path: P
             "MCP_ENABLED=true\n"
             "MCP_AUTH_TOKEN=valid-runtime-secret-token\n"
             "MCP_ACTOR_EMAIL=owner@example.test\n"
-            "SMOKE_URL=https://localhost:8443/_stcore/health\n"
+            "SMOKE_URL=https://localhost:8443/healthz\n"
         )
 
     base_env = {
@@ -480,18 +461,18 @@ def test_deploy_and_rollback_manage_mcp_without_rerunning_migrations(tmp_path: P
     res_deploy = _run_deploy_sh([], base_env)
     assert res_deploy.returncode == 0, res_deploy.stderr
     deploy_log = log_file.read_text(encoding="utf-8")
-    assert "pull app worker caddy db migrate backup mcp" in deploy_log
+    assert "pull studio worker caddy db migrate backup mcp" in deploy_log
     assert "run --rm migrate" in deploy_log
-    assert "app worker caddy backup mcp" in deploy_log
+    assert "studio worker caddy backup mcp" in deploy_log
 
-    # Explicit --rollback restores app, worker, and mcp without running migrations
+    # Explicit --rollback restores studio, worker, and mcp without running migrations
     log_file.write_text("", encoding="utf-8")
     res_rb = _run_deploy_sh(["--rollback", "0.0.9-prev"], base_env)
     assert res_rb.returncode == 0, res_rb.stderr
     rb_log = log_file.read_text(encoding="utf-8")
     assert "migrate" not in rb_log
     assert "up -d --no-build --wait" in rb_log
-    assert "app worker mcp" in rb_log
+    assert "studio worker mcp" in rb_log
 
     # Smoke failure on unauthenticated /mcp triggers automatic rollback including mcp
     _write_fake_docker_and_curl(bin_dir, log_file, curl_behavior="mcp_open")
@@ -501,11 +482,11 @@ def test_deploy_and_rollback_manage_mcp_without_rerunning_migrations(tmp_path: P
     fail_log = log_file.read_text(encoding="utf-8")
     assert "rolling back" in res_fail.stderr
     assert "up -d --no-build --wait" in fail_log
-    assert "app worker mcp" in fail_log
+    assert "studio worker mcp" in fail_log
 
 
 def test_deploy_real_curl_smoke_mcp_401_with_crlf_env(tmp_path: Path) -> None:
-    """deploy.sh smoke passes with real curl against HTTP /_stcore/health + 401 /mcp."""
+    """deploy.sh smoke passes with real curl against HTTP /healthz + 401 /mcp."""
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -520,10 +501,10 @@ def test_deploy_real_curl_smoke_mcp_401_with_crlf_env(tmp_path: Path) -> None:
     class _SmokeHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             seen.append(("GET", self.path))
-            if self.path == "/_stcore/health":
+            if self.path == "/healthz":
                 self.send_response(200)
                 self.end_headers()
-                self.wfile.write(b"ok")
+                self.wfile.write(b'{"status":"ok"}')
                 return
             self.send_response(404)
             self.end_headers()
@@ -562,7 +543,7 @@ def test_deploy_real_curl_smoke_mcp_401_with_crlf_env(tmp_path: Path) -> None:
                 "MCP_ENABLED=true\r\n"
                 "MCP_AUTH_TOKEN=valid-runtime-secret-token\r\n"
                 "MCP_ACTOR_EMAIL=owner@example.test\r\n"
-                f"SMOKE_URL=http://127.0.0.1:{port}/_stcore/health\r\n"
+                f"SMOKE_URL=http://127.0.0.1:{port}/healthz\r\n"
             )
 
         env = {
@@ -579,9 +560,9 @@ def test_deploy_real_curl_smoke_mcp_401_with_crlf_env(tmp_path: Path) -> None:
         res = _run_deploy_sh([], env)
         assert res.returncode == 0, res.stderr
         assert "smoke ok" in res.stderr
-        assert ("GET", "/_stcore/health") in seen
+        assert ("GET", "/healthz") in seen
         assert ("POST", "/mcp") in seen
-        assert "app worker caddy backup mcp" in log_file.read_text(encoding="utf-8")
+        assert "studio worker caddy backup mcp" in log_file.read_text(encoding="utf-8")
     finally:
         server.shutdown()
         server.server_close()

@@ -150,40 +150,6 @@ def test_switchboard_persists_capabilities_and_protects_core(db_conn: object) ->
         db.update_workspace_config(conn, workspace_id=uuid.uuid4(), config={})
 
 
-def test_app_sidebar_filters_screens_by_enabled_capabilities() -> None:
-    """D3: Admin UI sidebar omits editorial screens when editorial-pipeline is disabled."""
-    import app as macy_app
-
-    full_nav = {
-        "dashboard": "Dashboard",
-        "report": "Weekly Report",
-        "draft_review": "Draft Review",
-        "campaigns": "Campaigns",
-        "brand_profile": "Brand Profile",
-        "sources": "Sources",
-        "integrations": "Integrations",
-        "webhooks": "Webhooks",
-        "runs": "Runs",
-        "audit": "SEO & GEO Audit",
-    }
-    filtered = macy_app.filter_nav_labels(
-        full_nav,
-        enabled_capabilities=["core-compliance", "seo-audit"],
-    )
-    assert set(filtered.keys()) == {
-        "dashboard",
-        "brand_profile",
-        "integrations",
-        "webhooks",
-        "audit",
-    }
-    assert "report" not in filtered
-    assert "draft_review" not in filtered
-    assert "campaigns" not in filtered
-    assert "sources" not in filtered
-    assert "runs" not in filtered
-
-
 def test_cli_capabilities_list_enable_disable(
     db_conn: object,
     capsys: object,

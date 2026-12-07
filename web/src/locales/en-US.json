@@ -5,7 +5,9 @@
     "drafts": "Draft Studio",
     "seoHealth": "Site & SEO Health",
     "connectAi": "Connect AI",
-    "settings": "Workspace Settings"
+    "settings": "Workspace Settings",
+    "workspace": "Workspace",
+    "runs": "Runs"
   },
   "home": {
     "welcome": "Today's Workspace Hub",
@@ -37,7 +39,8 @@
     "google": "Continue with Google",
     "errors": {
       "google_failed": "Google sign-in did not finish. Try again, or sign in with your password.",
-      "google_no_account": "No Macy account uses this Google email. Ask an admin for an invite."
+      "google_no_account": "No Macy account uses this Google email. Ask an admin for an invite.",
+      "invite_failed": "This invite link did not work with that Google account. Use the invited email, or ask for a new link."
     }
   },
   "studio": {
@@ -111,7 +114,17 @@
       "links": "Links",
       "social": "Social",
       "ai": "AI search"
-    }
+    },
+    "mode": "What to check",
+    "modePage": "This page",
+    "modeSite": "Whole site (up to 20 pages)",
+    "checkSite": "Check site",
+    "pagesChecked": "{{count}} pages checked",
+    "siteFindings": "Site findings",
+    "brokenLinks": "Broken internal links: {{count}}",
+    "duplicateTitles": "Repeated page titles: {{count}}",
+    "orphanPages": "Pages with no links to them: {{count}}",
+    "pages": "Pages checked"
   },
   "connect": {
     "title": "Connect AI",
@@ -137,6 +150,200 @@
         "title": "Evaluate a draft",
         "text": "Evaluate my latest draft in workspace '{{workspace}}' against brand rules."
       }
+    },
+    "tokensTitle": "Your personal tokens",
+    "revoke": "Revoke",
+    "revokeToken": "Revoke {{name}}"
+  },
+  "settings": {
+    "capabilities": "Capabilities",
+    "capabilitiesHelp": "Turn features on or off for this workspace. Changes apply at once.",
+    "team": "Team",
+    "members": "Members",
+    "roleFor": "Role for {{email}}",
+    "removeMember": "Remove {{email}}",
+    "remove": "Remove",
+    "inviteEmail": "Email to invite",
+    "inviteRole": "Role for the invite",
+    "sendInvite": "Send invite",
+    "inviteOnce": "Send this link to the person you invited. It does not show again.",
+    "pendingInvites": "Pending invites",
+    "revokeInvite": "Revoke invite for {{email}}",
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "viewer": "Viewer"
+    },
+    "caps": {
+      "core-compliance": "Content Compliance & JSON-LD",
+      "seo-audit": "SEO & GEO Audit",
+      "editorial-pipeline": "Editorial Pipeline",
+      "route-monitors": "Route Monitors & GSC",
+      "team-collab": "Team Collaboration & RBAC",
+      "remote-mcp": "Remote MCP & AI Connectors"
+    },
+    "campaign": {
+      "title": "Campaign",
+      "days": "Publishing days",
+      "time": "Time",
+      "every": "Every {{days}} at {{time}}",
+      "custom": "Custom schedule ({{cron}}). Pick days to replace it.",
+      "perWeek": "Articles per week",
+      "monthlyCap": "Monthly spend cap (USD)",
+      "runCap": "Spend cap per run (USD)",
+      "strategy": "Strategy",
+      "keepStrategy": "Keep current strategy",
+      "save": "Save campaign",
+      "presets": {
+        "growth_seo": "Growth / SEO",
+        "thought_leadership": "Thought Leadership",
+        "product_led": "Product-Led"
+      }
+    },
+    "brand": {
+      "title": "Brand Voice",
+      "voice": "Voice",
+      "positioning": "Positioning",
+      "addChip": "Add a banned word",
+      "removeChip": "Remove {{word}}",
+      "save": "Save brand",
+      "advanced": "Advanced",
+      "exportYaml": "Export YAML",
+      "importYaml": "Import YAML",
+      "yaml": "Brand YAML"
+    },
+    "sources": {
+      "title": "Trusted Sources",
+      "help": "News and company sources suggest topics. Data and management sources add facts and figures to briefs.",
+      "list": "Trusted sources",
+      "use": "Use {{name}}",
+      "edit": "Edit {{name}}",
+      "editShort": "Edit",
+      "name": "Source name",
+      "url": "Address",
+      "fetchMode": "How Macy reads it",
+      "modes": {
+        "feed": "News feed (RSS)",
+        "site_search": "Site search"
+      },
+      "feedUrl": "Feed address",
+      "tier": "Trust level",
+      "tiers": {
+        "1": "1 — most trusted",
+        "2": "2 — trusted",
+        "3": "3 — use with care"
+      },
+      "role": "Source role",
+      "roles": {
+        "news": "News",
+        "company": "Company",
+        "data": "Data",
+        "management": "Management"
+      },
+      "locales": "Languages (comma-separated)",
+      "save": "Save source",
+      "cancel": "Cancel edit"
     }
+  },
+  "runs": {
+    "title": "Runs",
+    "runNow": "Run now",
+    "starting": "Starting…",
+    "history": "Run history",
+    "empty": "No runs yet.",
+    "started": "Started",
+    "trigger": "Trigger",
+    "statusLabel": "Status",
+    "stage": "Stage",
+    "cost": "Cost",
+    "triggers": {
+      "manual": "Manual",
+      "scheduled": "Scheduled"
+    },
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "blocked": "Blocked",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    }
+  },
+  "apps": {
+    "title": "Connected Apps",
+    "preset": "Quick setup",
+    "applyPreset": "Apply preset",
+    "list": "Connected apps",
+    "ok": "Connected",
+    "failed": "Could not connect",
+    "untested": "Not tested",
+    "test": "Test {{app}}",
+    "testShort": "Test",
+    "port": "Service type",
+    "plugin": "App",
+    "save": "Save app",
+    "secretSaved": "Saved (leave empty to keep)",
+    "ports": {
+      "llm": "AI writing model",
+      "news_search": "News search",
+      "keyword_provider": "Keyword data",
+      "feed_source": "Feeds",
+      "extractor": "Article reader",
+      "publisher": "Publishing",
+      "analytics_source": "Analytics"
+    }
+  },
+  "hooks": {
+    "title": "Webhooks",
+    "url": "Address that receives events",
+    "add": "Add webhook",
+    "list": "Webhooks",
+    "delete": "Delete {{url}}",
+    "deleteShort": "Delete",
+    "log": "Delivery log",
+    "resend": "Resend",
+    "secretOnce": "Copy this signing secret now. It does not show again.",
+    "saved": "I saved it",
+    "status": {
+      "pending": "Waiting",
+      "delivered": "Delivered",
+      "retrying": "Retrying",
+      "dead": "Gave up"
+    },
+    "events": {
+      "title": "Events to send",
+      "topics.awaiting_approval": "Ideas wait for review",
+      "topic.decided": "An idea was decided",
+      "brief.created": "A brief was written",
+      "run.completed": "A run finished",
+      "run.failed": "A run failed",
+      "budget.cap_reached": "Spend limit reached",
+      "draft.awaiting_approval": "A draft waits for review",
+      "draft.decided": "A draft was decided",
+      "article.published": "An article was published"
+    }
+  },
+  "join": {
+    "title": "Join {{workspace}}",
+    "details": "Invite for {{email}} as {{role}}.",
+    "accept": "Join workspace",
+    "passwordHint": "New to Macy? Choose a password. Already have an account? Type your password."
+  },
+  "wizard": {
+    "title": "Set up Macy",
+    "step": "Step {{step}} of {{total}}",
+    "accountHint": "Create the first admin account and name your workspace.",
+    "workspace": "Workspace name",
+    "features": "Features",
+    "preset": "Quick setup",
+    "baseUrl": "Local AI address",
+    "apiKey": "AI API key (optional)",
+    "apiKeyHint": "Leave empty to start without paid AI. You can add it later in Connected apps.",
+    "site": "Your website (optional)",
+    "siteHint": "Macy reads your home page to fill in your brand. You can edit it later.",
+    "back": "Back",
+    "next": "Next",
+    "finish": "Finish setup",
+    "seedFailed": "Setup is done, but Macy could not read your website: {{error}}. Fill in your brand in Settings."
   }
 }

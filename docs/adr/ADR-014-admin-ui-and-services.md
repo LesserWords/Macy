@@ -1,6 +1,6 @@
 # ADR-014: Admin UI — Streamlit over a services layer, bilingual (pt-BR / en-US)
 
-**Status:** Accepted · **Date:** 2026-11-03 · **Deciders:** Product owner
+**Status:** Superseded by [ADR-036](ADR-036-marketing-studio-react-fastapi.md) (`M16-03`, Streamlit removed) · **Date:** 2026-11-03 · **Deciders:** Product owner
 **Related:** F01–F06, F09, F10, F15, F17, F19, ADR-009 · PRD §6
 
 ## Context

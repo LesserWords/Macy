@@ -7,14 +7,11 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import MagicMock, patch
 
 import psycopg
 import pytest
 
-import app as macy_app
-from engine import capabilities, cli, db, services
-from scripts import check_translations
+from engine import cli, db, services
 
 
 def _seed_invite_workspace(conn: psycopg.Connection[Any], tag: str) -> dict[str, Any]:
@@ -36,36 +33,6 @@ def _seed_invite_workspace(conn: psycopg.Connection[Any], tag: str) -> dict[str,
         "admin_id": admin_id,
         "admin_email": admin_email,
     }
-
-
-def test_team_collab_surface_bindings_hide_team_ui_when_disabled() -> None:
-    """Slice 2 (Pocket zero-bloat): team screen is omitted unless team-collab is enabled."""
-    team_cap = capabilities.get_capability("team-collab")
-    assert team_cap.default_enabled is False
-    assert "team" in team_cap.ui_screens
-    assert "invite" in team_cap.cli_commands
-
-    nav = {
-        "dashboard": "Dashboard",
-        "team": "Team & Invites",
-        "audit": "SEO & GEO Audit",
-    }
-    # Default (Solo Pocket / unset): team omitted
-    filtered_default = macy_app.filter_nav_labels(nav, enabled_capabilities=None)
-    assert "team" not in filtered_default
-    assert "dashboard" in filtered_default
-
-    # Explicit Solo Pocket capabilities: team omitted
-    filtered_solo = macy_app.filter_nav_labels(
-        nav, enabled_capabilities=["core-compliance", "seo-audit"]
-    )
-    assert "team" not in filtered_solo
-
-    # Team stack with team-collab enabled: team included
-    filtered_team = macy_app.filter_nav_labels(
-        nav, enabled_capabilities=["core-compliance", "team-collab"]
-    )
-    assert filtered_team["team"] == "Team & Invites"
 
 
 def test_workspace_invite_lifecycle_hashing_and_single_use_redemption(
@@ -249,13 +216,11 @@ def test_invite_expiry_revocation_managed_conns_and_member_removal(
     )
 
 
-def test_cli_invite_subcommands_and_translations(
+def test_cli_invite_subcommands(
     db_conn: psycopg.Connection[Any],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Slice 2: CLI `macy invite {create,list,revoke}` and translation completeness check."""
-    assert check_translations.main() == 0
-    capsys.readouterr()
+    """Slice 2: CLI `macy invite {create,list,revoke}`."""
 
     bed = _seed_invite_workspace(db_conn, "cli")
     slug = bed["slug"]
@@ -305,53 +270,3 @@ def test_cli_invite_subcommands_and_translations(
     capsys.readouterr()
     assert cli.main(["invite", "create", "--workspace", slug, "--email", "invalid"]) == 1
     assert cli.main(["invite", "list", "--workspace", "missing-ws-slug"]) == 1
-
-
-def test_ui_team_and_invite_acceptance_helpers(
-    db_conn: psycopg.Connection[Any],
-) -> None:
-    """Slice 2: Exercise app._render_team and app._render_invite_acceptance UI helpers."""
-    bed = _seed_invite_workspace(db_conn, "ui")
-    ws = services.get_workspace_for_member(
-        db_conn, workspace_id=bed["workspace_id"], user_id=bed["admin_id"]
-    )
-    admin_user = services.get_user_by_id(db_conn, user_id=bed["admin_id"])
-    assert admin_user is not None
-
-    fake_st = MagicMock()
-    fake_st.session_state = {}
-    fake_st.query_params = {}
-    fake_st.text_input.side_effect = ["ui-invitee@example.com"]
-    fake_st.selectbox.return_value = "editor"
-    fake_st.form_submit_button.return_value = True
-    fake_st.button.return_value = False
-    fake_st.columns.side_effect = lambda spec: [
-        MagicMock() for _ in range(len(spec) if isinstance(spec, (list, tuple)) else int(spec))
-    ]
-
-    with patch.object(macy_app, "st", fake_st):
-        macy_app._render_team(admin_user, ws)
-
-    invites = services.list_workspace_invites(
-        db_conn, workspace_id=bed["workspace_id"], user_id=bed["admin_id"]
-    )
-    assert any(i["email"] == "ui-invitee@example.com" for i in invites)
-
-    # Also cover empty token hash & sole-admin self-invite preservation edge cases
-    blank_tok = "   "
-    with pytest.raises(ValueError, match="Invalid or unknown invite"):
-        services.inspect_workspace_invite(db_conn, token=blank_tok)
-    self_inv = services.create_workspace_invite(
-        db_conn,
-        workspace_id=bed["workspace_id"],
-        actor_user_id=bed["admin_id"],
-        email=bed["admin_email"],
-        role="editor",
-    )
-    self_acc = services.accept_workspace_invite(
-        db_conn,
-        token=self_inv["token"],
-        email=bed["admin_email"],
-        authenticated_email=bed["admin_email"],
-    )
-    assert self_acc["membership"]["role"] == "admin"

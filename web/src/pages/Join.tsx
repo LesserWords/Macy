@@ -1,0 +1,77 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+
+export interface InviteInfo {
+  workspace_name: string;
+  email: string;
+  role: string;
+}
+
+export interface JoinProps {
+  invite: InviteInfo | null;
+  error: string | null;
+  google: boolean;
+  token: string;
+  signedInEmail: string | null;
+  onAccept: (password?: string) => void;
+}
+
+export function Join({ invite, error, google, token, signedInEmail, onAccept }: JoinProps) {
+  const { t } = useTranslation();
+  const [password, setPassword] = useState("");
+  const asInvitee = invite !== null && signedInEmail?.toLowerCase() === invite.email.toLowerCase();
+
+  return (
+    <div className="mx-auto mt-20 max-w-sm space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+      {invite && (
+        <>
+          <h1 className="text-lg font-semibold text-slate-900">{t("join.title", { workspace: invite.workspace_name })}</h1>
+          <p className="text-sm text-slate-600">
+            {t("join.details", { email: invite.email, role: t(`settings.roles.${invite.role}`, { defaultValue: invite.role }) })}
+          </p>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-rose-600">
+          {error}
+        </p>
+      )}
+      {invite && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onAccept(asInvitee ? undefined : password);
+          }}
+        >
+          {!asInvitee && (
+            <>
+              {google && (
+                <a
+                  href={`/api/v1/auth/google/start?invite=${encodeURIComponent(token)}`}
+                  className="block w-full rounded-lg border border-slate-300 py-2 text-center text-sm font-medium text-slate-900"
+                >
+                  {t("auth.google")}
+                </a>
+              )}
+              <label className="block text-sm font-medium text-slate-700">
+                {t("auth.password")}
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </label>
+              <p className="text-xs text-slate-500">{t("join.passwordHint")}</p>
+            </>
+          )}
+          <button type="submit" className="w-full rounded-lg bg-slate-900 py-2 text-sm font-medium text-white">
+            {t("join.accept")}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

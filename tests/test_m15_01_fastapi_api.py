@@ -13,7 +13,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from engine.mcp.server import create_mcp_server
 
 
@@ -25,7 +25,9 @@ def _seed_studio_workspace(conn: psycopg.Connection[Any], tag: str) -> dict[str,
         "user_id"
     ]
     password = "StudioPass!2026"  # noqa: S105
-    db.set_user_password_hash(conn, user_id=user_id, password_hash=auth.hash_password(password))
+    db.set_user_password_hash(
+        conn, user_id=user_id, password_hash=passwords.hash_password(password)
+    )
     services.set_enabled_capabilities(
         conn,
         workspace_id=ws_id,
@@ -235,6 +237,7 @@ def test_fastapi_session_lookup_guards(db_conn: psycopg.Connection[Any]) -> None
     assert services.resolve_user_session(db_conn, raw_token=live) == {
         "user_id": bed["user_id"],
         "email": bed["email"],
+        "ui_locale": "pt-BR",
     }
     services.end_user_session(db_conn, raw_token=live)
     assert services.resolve_user_session(db_conn, raw_token=live) is None
@@ -262,6 +265,6 @@ def test_static_web_dist_and_dockerfile_multi_stage(tmp_path: Path) -> None:
     dist_dir.mkdir()
     (dist_dir / "index.html").write_text('<html><body><div id="root"></div></body></html>')
     with TestClient(create_api_app(static_dir=dist_dir)) as client:
-        resp = client.get("/studio/")  # ADR-041 §3
+        resp = client.get("/")  # ADR-041 §3 ended in M16-03
         assert resp.status_code == 200
         assert '<div id="root">' in resp.text

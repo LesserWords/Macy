@@ -4,13 +4,11 @@ services:
     ports:
       - "5432:5432"
 
-  app:
+  studio:
     ports:
-      - "8501:8501"
+      - "8000:8000"
     volumes:
       - ../engine:/app/engine:ro
-      - ../app.py:/app/app.py:ro
-      - ../.streamlit:/app/.streamlit:ro
     environment:
       ENVIRONMENT: dev
       APP_ENV: development

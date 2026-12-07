@@ -212,6 +212,18 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
 }
 
 
+class CapabilityDisabled(PermissionError):  # noqa: N818 - name fixed by ADR-042
+    """The workspace has the capability that owns this action switched off (ADR-042)."""
+
+
+# ADR-042: service -> owning capability, from the manifests. Core services have no entry.
+ACTION_CAPABILITY: dict[str, str] = {
+    service: slug
+    for slug, manifest in capabilities.discover_capabilities().items()
+    for service in manifest.services
+}
+
+
 def _authorize(
     conn: psycopg.Connection[Any],
     action: str,
@@ -219,14 +231,19 @@ def _authorize(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> WorkspaceRole:
-    """Authorize the acting member for `action` via ACTION_ROLES before any work (H1-02)."""
-    return _execute_require_role(
+    """Authorize `action`: role via ACTION_ROLES (H1-02), then capability (ADR-042)."""
+    role = _execute_require_role(
         conn,
         workspace_id=workspace_id,
         user_id=user_id,
         allowed_roles=ACTION_ROLES[action],
         action=action,
     )
+    slug = ACTION_CAPABILITY.get(action)
+    if slug and slug not in _execute_get_enabled_capabilities(conn, workspace_id=workspace_id):
+        msg = f"Capability '{slug}' is disabled for this workspace"
+        raise CapabilityDisabled(msg)
+    return role
 
 
 def _authorized[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
@@ -726,6 +743,7 @@ def _execute_set_workspace_member_role(
     return saved
 
 
+@_authorized
 def set_workspace_member_role(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -923,6 +941,7 @@ def _execute_create_workspace_invite(
     return {**saved, "token": raw_token}
 
 
+@_authorized
 def create_workspace_invite(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -1260,6 +1279,7 @@ def _execute_create_user_mcp_token(
     return {**saved, "token": raw_token}
 
 
+@_authorized
 def create_user_mcp_token(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -2060,6 +2080,7 @@ def _execute_get_active_campaign(
     return campaigns[0] if campaigns else None
 
 
+@_authorized
 def save_campaign(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -2595,6 +2616,7 @@ def _execute_list_sources(
     )
 
 
+@_authorized
 def save_source(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -2700,6 +2722,7 @@ def _execute_save_source(
     return saved
 
 
+@_authorized
 def set_source_enabled(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -3478,6 +3501,7 @@ def _execute_test_integration(
     }
 
 
+@_authorized
 def run_now(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4500,6 +4524,7 @@ def _execute_generate_brief(
     )
 
 
+@_authorized
 def generate_brief(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -4659,6 +4684,7 @@ def _execute_write_draft(
     )
 
 
+@_authorized
 def write_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5027,6 +5053,7 @@ def _execute_produce_and_evaluate_draft(
     )
 
 
+@_authorized
 def produce_and_evaluate_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -5925,6 +5952,7 @@ def deliver_webhooks(  # noqa: PLR0913
     )
 
 
+@_authorized
 def import_sitemap(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6394,6 +6422,7 @@ def _execute_list_topics_for_approval(
     return items
 
 
+@_authorized
 def list_topics_for_approval(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -7848,7 +7877,7 @@ def create_user_session(conn: psycopg.Connection[Any] | None = None, *, user_id:
 def resolve_user_session(
     conn: psycopg.Connection[Any] | None = None, *, raw_token: str | None
 ) -> dict[str, Any] | None:
-    """Return `{user_id, email}` for an active session cookie, else None."""
+    """Return `{user_id, email, ui_locale}` for an active session cookie, else None."""
     if not raw_token:
         return None
     token_hash = _hash_invite_token(raw_token)
@@ -7860,7 +7889,11 @@ def resolve_user_session(
             row = db.get_session_user(managed_conn, token_hash=token_hash, now=now)
     if row is None:
         return None
-    return {"user_id": uuid.UUID(str(row["user_id"])), "email": str(row["email"])}
+    return {
+        "user_id": uuid.UUID(str(row["user_id"])),
+        "email": str(row["email"]),
+        "ui_locale": str(row["ui_locale"]),
+    }
 
 
 def end_user_session(conn: psycopg.Connection[Any] | None = None, *, raw_token: str) -> None:
@@ -8008,6 +8041,7 @@ def _execute_bootstrap_onboarding(
     params: dict[str, Any],
 ) -> dict[str, Any]:
     with conn.transaction():
+        db.lock_first_boot(conn)  # two first-boot requests cannot both see zero workspaces
         if db.list_workspaces(conn):
             msg = "Initial onboarding is disabled because a workspace already exists."
             raise PermissionError(msg)

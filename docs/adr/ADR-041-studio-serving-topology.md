@@ -47,5 +47,5 @@ Macy serves the Studio from a CDN or needs separate scaling for API and SPA.
 
 ## Action items
 - [x] `H1-04` — Add `studio` service and Caddy routes; issuer from the public HTTPS origin; Team stack boot smoke in CI
-- [ ] `M15-03` — Build SPA with base `/studio/`
-- [ ] `M16-03` — Mount SPA at `/`, remove `app` service and Streamlit
+- [x] `M15-03` — Build SPA with base `/studio/`
+- [x] `M16-03` — Mount SPA at `/`, remove `app` service and Streamlit (#79, #80; `/studio/*` redirects to `/`)

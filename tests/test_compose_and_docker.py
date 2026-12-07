@@ -11,26 +11,10 @@ def test_dockerfile_structure_and_security() -> None:
     content = dockerfile_path.read_text(encoding="utf-8")
     assert "ghcr.io/astral-sh/uv:" in content or "FROM python:" in content
     assert "USER appuser" in content or "USER nobody" in content or "useradd" in content
-    assert '"-m"' in content or "streamlit" in content
-    assert "app.py" in content
-    assert ".streamlit" in content
+    assert "uvicorn" in content
     assert "fixtures" in content
-    assert "locales" in content
     assert "packs" in content
     assert "prompts" in content
-
-    pyproject_text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "streamlit[auth]" in pyproject_text
-
-    st_config_path = ROOT / ".streamlit" / "config.toml"
-    assert st_config_path.is_file(), ".streamlit/config.toml must exist"
-    st_config_text = st_config_path.read_text(encoding="utf-8")
-    assert "[secrets]" in st_config_text
-    assert "/tmp/macy/secrets.toml" in st_config_text  # noqa: S108
-    assert ".streamlit/secrets.toml" in st_config_text
-
-    dockerignore_text = (ROOT / ".dockerignore").read_text(encoding="utf-8")
-    assert ".streamlit/secrets.toml" in dockerignore_text
 
 
 def test_compose_files_exist_and_define_services() -> None:
@@ -44,7 +28,7 @@ def test_compose_files_exist_and_define_services() -> None:
         assert file_path.is_file(), f"{file_path.name} must exist"
 
     base_yaml = (INFRA / "compose.yaml").read_text(encoding="utf-8")
-    for service in ("db:", "migrate:", "app:", "worker:"):
+    for service in ("db:", "migrate:", "studio:", "worker:"):
         assert service in base_yaml, f"Base compose.yaml must define {service}"
     assert "postgres:" in base_yaml
     assert "dbmate" in base_yaml
@@ -59,34 +43,26 @@ def test_compose_files_exist_and_define_services() -> None:
 
 def test_compose_prod_healthchecks_and_no_test_identities() -> None:
     base_yaml = (INFRA / "compose.yaml").read_text(encoding="utf-8")
-    assert "python -m engine.auth" in base_yaml
     assert "GOOGLE_CLIENT_ID" in base_yaml
 
     prod_yaml = (INFRA / "compose.prod.yaml").read_text(encoding="utf-8")
     assert "healthcheck:" in prod_yaml
     assert "MACY_TEST_USER_EMAIL" not in prod_yaml
-    assert "AUTH_COOKIE_SECRET:" in prod_yaml
     assert "GOOGLE_CLIENT_ID:" in prod_yaml
     assert "GOOGLE_CLIENT_SECRET:" in prod_yaml
     # Worker service must not inherit Google OAuth client secrets via x-app-env
     x_app_env_block = prod_yaml.split("services:", maxsplit=1)[0]
     assert "GOOGLE_CLIENT_SECRET" not in x_app_env_block
-    assert "AUTH_COOKIE_SECRET" not in x_app_env_block
-    # No mandatory host secrets.toml bind-mount (Docker would create a directory if missing)
-    assert ":/app/.streamlit/secrets.toml" not in prod_yaml
 
 
 def test_baselines_and_runbook_exist() -> None:
     assert (ROOT / ".env.example").is_file()
     assert (ROOT / ".env.staging.example").is_file()
     assert (ROOT / ".env.prod.example").is_file()
-    assert (INFRA / "deploy" / "staging" / "secrets.toml.example").is_file()
-    assert (INFRA / "deploy" / "prod" / "secrets.toml.example").is_file()
     assert (ROOT / "scripts" / "backup.sh").is_file()
     assert (ROOT / "docs" / "runbook.md").is_file()
 
     staging_env_text = (ROOT / ".env.staging.example").read_text(encoding="utf-8")
-    assert "AUTH_COOKIE_SECRET=" in staging_env_text
     assert "GOOGLE_CLIENT_ID=" in staging_env_text
     assert "GOOGLE_CLIENT_SECRET=" in staging_env_text
     assert "BACKUP_HEARTBEAT_URL=" in staging_env_text
@@ -95,18 +71,13 @@ def test_baselines_and_runbook_exist() -> None:
     prod_env_text = (ROOT / ".env.prod.example").read_text(encoding="utf-8")
     assert "APP_ENV=production" in prod_env_text
     assert "COMPOSE_PROJECT_NAME=macy-prod" in prod_env_text
-    assert "AUTH_COOKIE_SECRET=" in prod_env_text
     assert "GOOGLE_CLIENT_ID=" in prod_env_text
     assert "GOOGLE_CLIENT_SECRET=" in prod_env_text
     assert "RETENTION_DB_PASSWORD=" in prod_env_text
     assert "BACKUP_HEARTBEAT_URL=" in prod_env_text
     assert "BACKUP_ALERT_URL=" in prod_env_text
 
-    prod_secrets_text = (INFRA / "deploy" / "prod" / "secrets.toml.example").read_text(
-        encoding="utf-8"
-    )
-    assert "redirect_uri" in prod_secrets_text
-    assert "oauth2callback" in prod_secrets_text
+    assert "/api/v1/auth/google/callback" in prod_env_text
 
     prod_yaml = (INFRA / "compose.prod.yaml").read_text(encoding="utf-8")
     assert "scripts/backup.sh" in prod_yaml
@@ -218,7 +189,7 @@ def test_compose_prod_mcp_isolation_and_healthcheck() -> None:
     caddyfile = (INFRA / "Caddyfile").read_text(encoding="utf-8")
     assert "/mcp*" in caddyfile
     assert "reverse_proxy mcp:8765" in caddyfile
-    assert caddyfile.index("/mcp*") < caddyfile.index("reverse_proxy app:8501")
+    assert caddyfile.index("/mcp*") < caddyfile.index("reverse_proxy studio:8000")
 
     for env_name in (".env.staging.example", ".env.prod.example"):
         env_text = (ROOT / env_name).read_text(encoding="utf-8")
@@ -248,7 +219,6 @@ def test_compose_pocket_zero_env_stack() -> None:
     assert env["POCKET_MODE"] == "true"
     assert env["AUTO_MIGRATE"] == "true"
     assert env["EMBEDDED_WORKER"] == "true"
-    assert "auto" in str(env["AUTH_MODE"])
     assert "healthcheck" in macy_svc
     assert "healthcheck" in svcs["db"]
     assert any(str(v).endswith(":/data") for v in macy_svc["volumes"])

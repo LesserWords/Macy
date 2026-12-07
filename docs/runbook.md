@@ -4,6 +4,12 @@ Use this runbook to deploy, monitor, back up, and restore Macy across solo, team
 
 > **Reference:** [ADR-012](adr/ADR-012-docker-compose-and-hosting.md) · [ADR-030](adr/ADR-030-pocket-single-container-and-local-auth.md) · [ADR-039](adr/ADR-039-turnkey-team-deployment.md) · [F20](features/F20-operations.md) · [MCP Guide](MCP.md) · [M13 Plan](plans/M13.md)
 
+## Quick Summary
+
+- **One app service:** `studio` (Pocket: `macy`) runs the Studio API and SPA on port `8000`; Caddy sends `/mcp*` to `mcp` and everything else to `studio`. `/healthz` reports health.
+- **Deploys are safe by default:** `scripts/deploy.sh` migrates once, probes `/healthz`, and rolls `studio`, `worker`, and `mcp` back on failure.
+- **Recommended path:** Solo users run `compose.pocket.yaml`; teams run `compose.team.yaml`; staging and production use `compose.yaml` + `compose.prod.yaml`.
+
 ## Four-Tier Modular Deployment Matrix
 
 Pick the smallest tier that matches your team.
@@ -71,22 +77,22 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
    ```
 
    Replace every `CHANGE_ME` placeholder before running `scripts/deploy.sh`:
-   - `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `RETENTION_DB_PASSWORD`, `AUTH_COOKIE_SECRET`: `openssl rand -hex 32` (distinct values per environment)
+   - `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `RETENTION_DB_PASSWORD`: `openssl rand -hex 32` (distinct values per environment)
    - `APP_ENCRYPTION_KEY`: `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
-   - `DOMAIN=staging.<domain>`, `SMOKE_URL=https://staging.<domain>/_stcore/health`, `APP_IMAGE=ghcr.io/<owner-lowercase>/macy`
+   - `DOMAIN=staging.<domain>`, `SMOKE_URL=https://staging.<domain>/healthz`, `APP_IMAGE=ghcr.io/<owner-lowercase>/macy`
    - If enabling the opt-in MCP HTTP server (`MCP_ENABLED=true`, `COMPOSE_PROFILES=mcp`): set `MCP_AUTH_TOKEN` (`openssl rand -hex 32`, minimum 32 chars) and `MCP_ACTOR_EMAIL` (pinned Macy owner email provisioned via `add-owner`)
 
 6. **Google OAuth & Workspace Bootstrap.**
-   - In Google Cloud Console, create a Web OAuth client with authorized redirect URI `https://<DOMAIN>[:<CADDY_HTTPS_PORT>]/oauth2callback`.
-   - Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` into `.env`. No manual `secrets.toml` file is required: at container startup `python -m engine.auth` renders `/tmp/macy/secrets.toml` from `.env` (loaded via `.streamlit/config.toml` `[secrets]`), and derives `AUTH_REDIRECT_URI` automatically when left blank.
+   - Optional Google sign-in: in Google Cloud Console, create a Web OAuth client with authorized redirect URI `https://<DOMAIN>/api/v1/auth/google/callback` (with a non-443 port, set `MCP_PUBLIC_URL=https://<DOMAIN>:<CADDY_HTTPS_PORT>` and use that origin).
+   - Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` into `.env`. Studio reads them at startup and shows **Continue with Google**.
    - Bootstrap the workspace, owner, brand profile, and shared sources via CLI:
 
    ```sh
-   dc run --rm --no-deps app macy create-workspace acme-demo \
+   dc run --rm --no-deps studio macy create-workspace acme-demo \
      --name "Acme Demo" --pack general --timezone America/Sao_Paulo
-   dc run --rm --no-deps app macy add-owner acme-demo <owner-google-email>
-   dc run --rm --no-deps app macy seed-brand acme-demo
-   dc run --rm --no-deps app macy seed-sources --pack general
+   dc run --rm --no-deps studio macy add-owner acme-demo <owner-google-email>
+   dc run --rm --no-deps studio macy seed-brand acme-demo
+   dc run --rm --no-deps studio macy seed-sources --pack general
    ```
 
    Optionally import an existing blog archive so weekly reports flag covered topics (`macy import-sitemap <sitemap-url> --workspace acme-demo`; see [guides/developer-guide.md](guides/developer-guide.md)).
@@ -111,10 +117,10 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
 - **Staging (automatic):** Merge to `main`. `.github/workflows/deploy.yml` builds `ghcr.io/<owner>/macy:<git-sha>` (plus `:staging`), ships the release bundle to `/opt/macy/staging`, and runs `scripts/deploy.sh` over SSH.
 - **Production (tag-triggered, `M5-01` / `F20 AC3`):** Push a `v*` tag (e.g., `git tag v0.1.0 && git push origin v0.1.0`) or trigger `workflow_dispatch` with `target=production`.
   1. `build-prod` pushes `:<tag>`, `:<git-sha>`, and `:prod`.
-  2. `deploy-prod` deploys `/opt/macy/prod` via `scripts/deploy.sh`, then runs `uv run python scripts/post_deploy_smoke.py --url "$PROD_APP_URL"` (`--require-auth` when `PROD_PLAYWRIGHT_STORAGE_STATE` is set) to verify `/_stcore/health` and read-only **Campaigns** (J1) rendering.
+  2. `deploy-prod` deploys `/opt/macy/prod` via `scripts/deploy.sh`, then runs `uv run python scripts/post_deploy_smoke.py --url "$PROD_APP_URL"` (`--require-auth` when `PROD_PLAYWRIGHT_STORAGE_STATE` is set) to verify Studio `/healthz` and read-only **Workspace Settings → Campaign** (J1) rendering.
   3. If post-deploy smoke fails and a previous image tag was recorded, `deploy-prod` re-deploys that previous tag and marks the workflow run as failed.
 
-`scripts/deploy.sh` executes in order: preflight (env mode `600`, required variables, no `CHANGE_ME`) → image pull → start `db` → **migrate once** → apply `app`/`retention` DB role passwords → recreate `app`, `worker`, `caddy`, `backup` → probe `/_stcore/health` through Caddy → roll back on failure.
+`scripts/deploy.sh` executes in order: preflight (env mode `600`, required variables, no `CHANGE_ME`) → image pull → start `db` → **migrate once** → apply `app`/`retention` DB role passwords → recreate `studio`, `worker`, `caddy`, `backup` → probe Studio `/healthz` through Caddy → roll back on failure.
 
 Manual deploy of a specific tag from the VPS:
 
@@ -133,18 +139,18 @@ Exit status `0` means the new version is healthy; non-zero means failure (inspec
 |---|---|
 | Preflight (missing file, wrong mode, placeholder) | Exits before touching containers |
 | Image pull fails | Exits before touching containers |
-| Migration fails | Exits; running `app`/`worker`/`caddy` stay on old version |
-| New containers unhealthy, or smoke test fails | `app` and `worker` roll back to previous tag; exits non-zero |
+| Migration fails | Exits; running `studio`/`worker`/`caddy` stay on old version |
+| New containers unhealthy, or smoke test fails | `studio` and `worker` (and `mcp` when enabled) roll back to previous tag; exits non-zero |
 | First deploy fails | Nothing to restore; stack remains up for inspection |
 
 Migrations are forward-only. A rollback restores the previous application image, not the schema, so migrations must remain backward-compatible with the prior release (`squawk` enforces non-blocking DDL; avoid dropping or renaming columns in the same release that stops reading them).
 
 ## Rollback
 
-Redeploy a known-good tag (already-applied migrations are a no-op), or use `--rollback` to restore `app`, `worker`, and `mcp` (when `MCP_ENABLED=true`) without re-running `migrate`:
+Redeploy a known-good tag (already-applied migrations are a no-op), or use `--rollback` to restore `studio`, `worker`, and `mcp` (when `MCP_ENABLED=true`) without re-running `migrate`:
 
 ```sh
-dc images app                           # show current tag
+dc images studio                        # show current tag
 docker image ls 'ghcr.io/<owner>/macy'  # inspect cached tags on host
 APP_TAG=<previous-git-sha> sh scripts/deploy.sh          # full deploy path
 sh scripts/deploy.sh --rollback <previous-git-sha>       # targeted rollback (skips migrate)
@@ -152,13 +158,13 @@ sh scripts/deploy.sh --rollback <previous-git-sha>       # targeted rollback (sk
 
 - **Live VPS rollback rehearsal:** _not yet rehearsed on the live VPS_.
 - **Local `macy-prod` Compose rehearsal (`2026-11-10`):** Verified automatic failed-smoke rollback (`0.1.0` → `0.0.9-prev`), `scripts/post_deploy_smoke.py --url https://localhost:8443 --insecure`, workspace bootstrap CLI, scrubbed Sentry envelope capture, and `scripts/backup.sh` failure alert webhook (see [docs/plans/M5.md](plans/M5.md) and `M2-06` in [docs/plans/M2.md](plans/M2.md)).
-- **Local `macy-prod` + MCP Compose rehearsal (`2026-11-11`):** Verified `MCP_ENABLED=true` preflight (`CHANGE_ME` rejection + positive validation), isolated `compose.yaml` + `compose.prod.yaml` deploy (`0.0.9-prev` -> `0.1.0-mcp`) exposing only Caddy host ports, seeded Postgres workspace RBAC over HTTPS `/mcp` (`post_deploy_smoke.py --insecure --check-mcp`), automatic failed-smoke rollback across `app`/`worker`/`mcp`, and migration-free `--rollback 0.0.9-prev`.
+- **Local `macy-prod` + MCP Compose rehearsal (`2026-11-11`):** Verified `MCP_ENABLED=true` preflight (`CHANGE_ME` rejection + positive validation), isolated `compose.yaml` + `compose.prod.yaml` deploy (`0.0.9-prev` -> `0.1.0-mcp`) exposing only Caddy host ports, seeded Postgres workspace RBAC over HTTPS `/mcp` (`post_deploy_smoke.py --insecure --check-mcp`), automatic failed-smoke rollback across the app, `worker`, and `mcp` services, and migration-free `--rollback 0.0.9-prev`.
 
 ## Logs
 
 ```sh
 dc ps                          # state and health of every service
-dc logs -f --tail=200 app      # Streamlit UI
+dc logs -f --tail=200 studio   # Studio API + SPA
 dc logs -f --tail=200 worker   # queue & webhook worker
 dc logs --tail=200 caddy       # TLS and reverse proxy
 dc logs --tail=200 db          # PostgreSQL logs
@@ -168,7 +174,7 @@ journalctl -u docker --since "1 hour ago"
 ## Restart
 
 ```sh
-dc restart app            # UI only
+dc restart studio         # Studio only
 dc restart worker
 dc up -d --no-build       # reconcile containers to current compose files
 dc down                   # stop containers while preserving DB and TLS volumes
@@ -181,8 +187,8 @@ Never run `dc down -v` on a host with data you need: it deletes database and Cad
 From an external machine:
 
 ```sh
-nmap -Pn -p 22,80,443,5432,8501,8765 staging.<domain>   # expect 5432, 8501, and 8765 closed/filtered
-curl -sI https://staging.<domain>/_stcore/health        # expect HTTP 200 over HTTPS
+nmap -Pn -p 22,80,443,5432,8000,8765 staging.<domain>   # expect 5432, 8000, and 8765 closed/filtered
+curl -sI https://staging.<domain>/healthz                # expect HTTP 200 over HTTPS
 curl -s -o /dev/null -w '%{http_code}\n' -X POST \
   -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' \
   https://staging.<domain>/mcp                          # expect HTTP 401 when MCP_ENABLED=true
@@ -198,8 +204,7 @@ CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, 
 flowchart LR
     Boot["docker compose up --wait"] --> Probe["scripts/stack_smoke.py"]
     Probe -->|"/mcp, protected-resource metadata"| MCP["mcp"]
-    Probe -->|"/oauth/*, /api/*, /studio/, AS metadata"| Studio["studio"]
-    Probe -->|"/_stcore/health"| App["app (Streamlit)"]
+    Probe -->|"/, /oauth/*, /api/*, AS metadata"| Studio["studio"]
 ```
 
 Run it locally on free ports with an isolated project name:
@@ -208,7 +213,7 @@ Run it locally on free ports with an isolated project name:
 2. Run `docker compose -p macy-smoke -f infra/compose.team.yaml up -d --build --wait`.
 3. Run `uv run python scripts/stack_smoke.py team --url https://localhost:18443 --insecure`.
 4. Run `docker compose -p macy-smoke -f infra/compose.team.yaml down -v` to remove the throwaway stack.
-5. For Pocket, set `MACY_PORT=18501` and `MACY_MCP_PORT=18765`, boot `infra/compose.pocket.yaml --profile mcp`, then run `stack_smoke.py pocket --url http://localhost:18765`.
+5. For Pocket, set `MACY_PORT=18000` and `MACY_MCP_PORT=18765`, boot `infra/compose.pocket.yaml --profile mcp`, then run `stack_smoke.py pocket --url http://localhost:18765` and `stack_smoke.py pocket-studio --url http://localhost:18000`.
 
 ## Branch Protection (`H2-07`)
 
@@ -263,16 +268,15 @@ gh api repos/LesserWords/Macy/branches/dev/protection --jq '.required_status_che
 
 ```mermaid
 flowchart LR
-    DB["db"] --> App["app: migrations, then Streamlit"]
-    App -->|"healthy"| Worker["worker (--worker loop)"]
-    App -->|"healthy"| MCP["mcp (resource server)"]
-    App -->|"healthy"| Studio["studio (uvicorn, OAuth server)"]
-    App --> Caddy["caddy"]
+    DB["db"] --> Studio["studio: migrations, then uvicorn"]
+    Studio -->|"healthy"| Worker["worker (--worker loop)"]
+    Studio -->|"healthy"| MCP["mcp (resource server)"]
+    Studio -->|"healthy"| Caddy["caddy"]
 ```
 
-1. `app` applies pending migrations (`python -m engine.migrations`, `AUTO_MIGRATE=true`) before Streamlit starts. The migrations create the `app` database role, so other services start only after `app` is healthy.
+1. `studio` applies pending migrations (`python -m engine.migrations`) before uvicorn starts. The migrations create the `app` database role, so other services start only after `studio` is healthy.
 2. `worker` runs `python -m engine --worker`. Without `--worker`, the process exits and no queued run is processed.
-3. `studio` serves `/api/*`, `/oauth/*`, `/studio/*`, and the authorization-server metadata. `mcp` serves `/mcp*` and the protected-resource metadata.
+3. `studio` serves `/api/*`, `/oauth/*`, `/healthz`, the SPA at `/`, and the authorization-server metadata. `mcp` serves `/mcp*` and the protected-resource metadata.
 4. Solo Pocket follows the same rule: `macy` migrates at boot, and `--profile mcp` waits until `macy` is healthy.
 
 ## MCP Server (`M5-06`, opt-in)
@@ -281,7 +285,7 @@ The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-ht
 
 1. **Enable on staging or prod:**
    - Generate a bearer token (`openssl rand -hex 32`) and set `MCP_ENABLED=true`, `COMPOSE_PROFILES=mcp`, `MCP_AUTH_TOKEN=<token>`, and `MCP_ACTOR_EMAIL=<owner-email>` in `/opt/macy/<env>/.env` (`chmod 600 .env`).
-   - Confirm `<owner-email>` exists in `users` with workspace membership (`dc exec -T app macy add-owner acme-demo <owner-email>`).
+   - Confirm `<owner-email>` exists in `users` with workspace membership (`dc exec -T studio macy add-owner acme-demo <owner-email>`).
    - Set GitHub Actions variable `MCP_ENABLED=true` and environment secret `STAGING_MCP_AUTH_TOKEN` / `PROD_MCP_AUTH_TOKEN` so `deploy.yml` and `e2e-live.yml` execute `--check-mcp` and live MCP smoke tests automatically.
    - Deploy (`APP_TAG=<tag> sh scripts/deploy.sh`): preflight rejects empty/`CHANGE_ME` `MCP_AUTH_TOKEN` or missing `MCP_ACTOR_EMAIL` before touching containers, starts `mcp`, and checks unauthenticated `POST /mcp -> 401`.
 2. **Smoke check & inspect logs:**
@@ -300,27 +304,27 @@ The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-ht
    ```sh
    sh scripts/deploy.sh --rollback <previous-tag>
    ```
-   When `MCP_ENABLED=true`, `--rollback` restores `app`, `worker`, and `mcp` to `<previous-tag>`, skips migrations, and re-runs the `/_stcore/health` + `/mcp -> 401` smoke check.
+   When `MCP_ENABLED=true`, `--rollback` restores `studio`, `worker`, and `mcp` to `<previous-tag>`, skips migrations, and re-runs the `/healthz` + `/mcp -> 401` smoke check.
 
 ## Secrets and rotation
 
-- `.env` (and any optional `.streamlit/secrets.toml` override) exist only on the host (mode `600`) and in your password manager.
-- Google OIDC secrets live in `.env` (`AUTH_COOKIE_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, optional `AUTH_REDIRECT_URI`) and render into container-local `/tmp/macy/secrets.toml` at `app` startup; `.streamlit/config.toml` (`[secrets]`) allows `.streamlit/secrets.toml` to override them if explicitly mounted.
+- `.env` exists only on the host (mode `600`) and in your password manager.
+- Google sign-in secrets (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) live in `.env` and reach only the `studio` service.
 - `APP_ENCRYPTION_KEY` accepts a comma-separated key list for zero-downtime rotation:
   1. Prepend the new key alongside the old one (`"<new>,<old>"`), deploy, and run:
      ```sh
-     dc run --rm --no-deps app macy rotate-key --current-keys "<old>,<new>" --new-key "<new>"
+     dc run --rm --no-deps studio macy rotate-key --current-keys "<old>,<new>" --new-key "<new>"
      ```
   2. Drop `<old>` from `.env` and redeploy.
 - The GHCR pull token in CI is the workflow's short-lived `GITHUB_TOKEN` piped over SSH stdin; no long-lived registry credentials are stored on the host.
-- Staging and production never receive `MACY_TEST_USER_EMAIL`; authentication is Google OIDC only.
+- Staging and production never receive `MACY_TEST_USER_EMAIL`; users sign in to Studio with a password or Google.
 
 ## Two projects on one host
 
 Both `macy-staging` and `macy-prod` share `compose.yaml` + `compose.prod.yaml` and run cleanly side by side locally or on a single VPS:
 
-- Each project uses its own env file (`COMPOSE_PROJECT_NAME=macy-staging` vs `macy-prod`), database (`macy` vs `macy_prod`), volumes (`macy-staging_db_data` vs `macy-prod_db_data`), and Google OIDC credentials.
-- Neither project exposes PostgreSQL (`5432`) or raw Streamlit (`8501`).
+- Each project uses its own env file (`COMPOSE_PROJECT_NAME=macy-staging` vs `macy-prod`), database (`macy` vs `macy_prod`), volumes (`macy-staging_db_data` vs `macy-prod_db_data`), and Google sign-in credentials.
+- Neither project exposes PostgreSQL (`5432`) or raw Studio (`8000`).
 - Assign distinct `CADDY_HTTP_PORT`/`CADDY_HTTPS_PORT` values when sharing one host (for example `80`/`443` for staging and `8080`/`8443` for local prod testing, or route both domains through an edge proxy).
 - When running `scripts/deploy.sh` locally with a prebuilt image and Caddy's self-signed localhost certificate, pass `SKIP_PULL=1 SMOKE_INSECURE=1`.
 
@@ -330,18 +334,18 @@ The `worker` container (`python -m engine --worker`) polls PostgreSQL every `15 
 
 ```sh
 # 1. Inspect generated cron entries (workspace-timezone campaign schedules + 02:00 UTC purge):
-dc_prod exec -T app macy crontab
+dc_prod exec -T studio macy crontab
 
 # 2. Example host crontab entries for /opt/macy/prod:
 # Weekly Monday 09:00 workspace time:
 0 9 * * 1 cd /opt/macy/prod && \
   docker compose -p macy-prod --env-file .env -f compose.yaml -f compose.prod.yaml \
-  exec -T app macy run-week --workspace acme-demo
+  exec -T studio macy run-week --workspace acme-demo
 
 # Nightly 02:00 UTC retention purge (container already injects RETENTION_DATABASE_URL):
 0 2 * * * cd /opt/macy/prod && \
   docker compose -p macy-prod --env-file .env -f compose.yaml -f compose.prod.yaml \
-  exec -T app macy purge
+  exec -T studio macy purge
 ```
 
 ## Backups and restore (M4-06, F20 AC4)
@@ -391,16 +395,16 @@ dc exec -T db psql -U owner -d macy_restore_scratch -c "$ROW_COUNT_SQL"
 
 ## Data retention and LGPD user anonymisation (M4-06, ADR-024, F20 AC7–AC8)
 
-- **Nightly retention purge (`macy purge`):** Runs under the least-privilege `retention` database role (`RETENTION_DATABASE_URL`, pre-configured on `app` in `compose.prod.yaml`). Deletes `llm_payloads` `>90` days (retaining `usage_ledger`), nulls `documents.extracted_text` + stamps `text_purged_at` `>365` days (retaining metadata/hash), deletes `delivered`/`dead` `webhook_deliveries` `>30` days, and deletes `events` `>24` months:
+- **Nightly retention purge (`macy purge`):** Runs under the least-privilege `retention` database role (`RETENTION_DATABASE_URL`, pre-configured in `compose.prod.yaml`). Deletes `llm_payloads` `>90` days (retaining `usage_ledger`), nulls `documents.extracted_text` + stamps `text_purged_at` `>365` days (retaining metadata/hash), deletes `delivered`/`dead` `webhook_deliveries` `>30` days, and deletes `events` `>24` months:
 
   ```sh
-  dc run --rm --no-deps app macy purge
+  dc run --rm --no-deps studio macy purge
   ```
 
 - **LGPD user deletion (`macy anonymise-user <email>`):** Replaces `users.email` with `deleted-<user_id>@anonymised.invalid`, clears `users.name`, removes `memberships`, and scrubs personal email/name keys from `events.payload` while preserving opaque `actor_user_id`:
 
   ```sh
-  dc run --rm --no-deps app macy anonymise-user user@example.com
+  dc run --rm --no-deps studio macy anonymise-user user@example.com
   ```
 
 ## Live E2E testing (M2-07)
@@ -408,21 +412,21 @@ dc exec -T db psql -U owner -d macy_restore_scratch -c "$ROW_COUNT_SQL"
 Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys when configured) against a live Macy instance:
 
 - **Nightly CI:** `.github/workflows/e2e-live.yml` runs at `03:00 UTC` when repository variable `LIVE_E2E_ENABLED=true`, or manually via `workflow_dispatch`.
-- **Auth:** Provide Google OIDC session JSON in secret `PLAYWRIGHT_STORAGE_STATE` (or `MACY_TEST_USER_EMAIL` in non-prod dev/test).
+- **Auth:** Provide a Studio session (Playwright storage state JSON) in secret `PLAYWRIGHT_STORAGE_STATE`.
 - **Budget & diagnostics:** `BudgetGuard` aborts on cap overrun; each journey retries once (`--reruns 1`) and saves failure traces/screenshots to `artifacts/playwright-results/`.
 - **Run locally:**
 
   ```sh
   uv run playwright install chromium
-  uv run pytest tests/test_live_e2e_j0_j4.py -m live_e2e --tracing retain-on-failure --screenshot only-on-failure
+  STAGING_APP_URL=http://localhost:8000 uv run pytest tests/test_live_e2e_j0_j4.py -m live_e2e --tracing retain-on-failure --screenshot only-on-failure
   ```
 
 ## Monitoring and failure alerts (`M5-01`, `ADR-023`, `F20 AC5–AC6`)
 
-- **Sentry (`SENTRY_DSN`):** `app.py`, CLI, and worker initialize Sentry automatically when `SENTRY_DSN` is set, tagging events with `workspace_id`, `run_id`, and release (`APP_TAG` or package version) while scrubbing DSN passwords, `Bearer` tokens, query secrets, secret prefixes, and sensitive keys. Verify delivery after deploy:
+- **Sentry (`SENTRY_DSN`):** Studio API, CLI, and worker initialize Sentry automatically when `SENTRY_DSN` is set, tagging events with `workspace_id`, `run_id`, and release (`APP_TAG` or package version) while scrubbing DSN passwords, `Bearer` tokens, query secrets, secret prefixes, and sensitive keys. Verify delivery after deploy:
 
   ```sh
-  dc_prod exec app macy test-sentry
+  dc_prod exec studio macy test-sentry
   ```
 
 - **Weekly pipeline heartbeat (`HEARTBEAT_URL`):** `execute_run` sends `GET $HEARTBEAT_URL` on completion and `GET ${HEARTBEAT_URL%/}/fail` on failure or `blocked(integration_missing)` (HTTPS required in production).
@@ -430,7 +434,7 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
 ## Known limitations (tracked)
 
-- **Scheduled cron daemon not bundled in `worker`:** `worker` (`python -m engine --worker`) processes queued UI `Run now` runs and webhook deliveries; automatic `schedule_cron` and nightly `purge` require host cron or external Supercronic until a dedicated scheduler service is added.
+- **Scheduled cron daemon not bundled in `worker`:** `worker` (`python -m engine --worker`) processes queued Studio `Run now` runs and webhook deliveries; automatic `schedule_cron` and nightly `purge` require host cron or external Supercronic until a dedicated scheduler service is added.
 - **Migration-default `readonly` password:** The `readonly` database role keeps its migration password until external BI reporting is enabled (port `5432` stays closed outside the Compose network).
 - **Live VPS & pilot pending:** Live VPS rollout (`v0.1.0` + `PROD_DEPLOY_ENABLED=true`) and the 4-week editorial pilot (`M5-02`) remain to be executed with real host, OAuth, and vendor credentials.
 
@@ -438,7 +442,7 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
 ### Path A — Pocket Single-Container Runtime (`infra/compose.pocket.yaml`)
 
-1. Start the zero-`.env` stack (App + Embedded Worker + Postgres, plus optional `ollama` profile):
+1. Start the zero-`.env` stack (Studio + Embedded Worker + Postgres, plus optional `ollama` profile):
 
    ```sh
    docker compose -f infra/compose.pocket.yaml up -d
@@ -446,11 +450,11 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
    docker compose -f infra/compose.pocket.yaml --profile local-llm up -d
    ```
 
-2. Open `http://localhost:8501` — on an empty database, the 3-step Setup Wizard creates the local PBKDF2 admin owner (`AUTH_MODE=auto` switches between local auth and Google OIDC when `GOOGLE_CLIENT_ID` is set), configures capabilities (`core-compliance`, `seo-audit`, `editorial-pipeline`, `route-monitors`), applies an integration stack preset (`pocket_free`, `local_ollama`, `pro_cloud`), and auto-seeds brand/source/sitemap metadata from a website URL.
+2. Open `http://localhost:8000` (set `MACY_PORT` for another host port). On an empty database, the 3-step Onboarding Wizard creates the admin (password sign-in; Google sign-in also works when `GOOGLE_CLIENT_ID` is set), configures capabilities (`core-compliance`, `seo-audit`, `editorial-pipeline`, `route-monitors`), applies an integration stack preset (`pocket_free`, `local_ollama`, `pro_cloud`), and auto-seeds brand/source/sitemap metadata from a website URL.
 3. For unattended provisioning, run:
 
    ```sh
-   docker compose -f infra/compose.pocket.yaml exec app \
+   docker compose -f infra/compose.pocket.yaml exec macy \
      macy init --email admin@example.com --password '<secret>' \
      --slug my-ws --name "My Workspace" --preset pocket_free --non-interactive
    ```
@@ -506,3 +510,14 @@ macy mcp --transport stdio --stateless --check
 1. Regenerate host crontabs via `macy crontab --workspace <slug>` so scheduled commands invoke `macy run-week` and `macy purge`.
 2. Update local/remote AI client MCP configs (Antigravity, Claude Desktop, Claude Code, Cursor) to invoke `macy mcp`.
 3. Pin `APP_IMAGE` explicitly in existing VPS `.env` files if pulling a historical pre-M9 container image tag.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `deploy:` preflight exits before any container change | `.env` is missing, not mode `600`, or still has `CHANGE_ME` | Fix `.env`, run `chmod 600 .env`, and deploy again |
+| Smoke check fails on `/healthz` and the deploy rolls back | `studio` did not start, or Caddy cannot reach it | Run `dc logs --tail=200 studio caddy`, fix the cause, and redeploy |
+| `worker`, `mcp`, or `caddy` stays in `Created` | `studio` is not healthy yet (it runs migrations first) | Run `dc logs studio`; fix the failed migration or database password |
+| **Continue with Google** is missing in Studio | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, or a public origin (`MCP_PUBLIC_URL` / `DOMAIN`) is not set | Set all three in `.env` and restart `studio` |
+| Google returns `redirect_uri_mismatch` | The OAuth client does not list `<origin>/api/v1/auth/google/callback` | Add that exact URI in Google Cloud Console |
+| Pocket Studio does not open on `http://localhost:8000` | Another program uses port `8000` | Set `MACY_PORT=<free-port>` and run `docker compose -f infra/compose.pocket.yaml up -d` again |

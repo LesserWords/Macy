@@ -1,11 +1,20 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-export type StudioTab = "home" | "ideas" | "drafts" | "seo" | "connect_ai" | "settings";
+export type StudioTab = "home" | "ideas" | "drafts" | "runs" | "seo" | "connect_ai" | "settings";
+export type StudioRole = "admin" | "editor" | "viewer";
+
+/** Any role other than admin or editor gets the least access (M15 exit review A3). */
+export function studioRole(role: string | undefined): StudioRole {
+  return role === "admin" || role === "editor" ? role : "viewer";
+}
 
 interface AppShellProps {
   workspaceName: string;
-  role: "admin" | "editor" | "viewer";
+  role: StudioRole;
+  workspaces?: Array<{ workspace_id: string; name: string }>;
+  activeWorkspaceId?: string;
+  onSwitchWorkspace?: (workspaceId: string) => void;
   enabledCapabilities: string[];
   activeTab: StudioTab;
   onSelectTab: (tab: StudioTab) => void;
@@ -16,6 +25,9 @@ interface AppShellProps {
 export function AppShell({
   workspaceName,
   role,
+  workspaces = [],
+  activeWorkspaceId,
+  onSwitchWorkspace,
   enabledCapabilities,
   activeTab,
   onSelectTab,
@@ -29,6 +41,7 @@ export function AppShell({
     { id: "home", label: t("nav.home"), visible: true },
     { id: "ideas", label: t("nav.ideas"), visible: caps.has("editorial-pipeline") },
     { id: "drafts", label: t("nav.drafts"), visible: true },
+    { id: "runs", label: t("nav.runs"), visible: caps.has("editorial-pipeline") },
     { id: "seo", label: t("nav.seoHealth"), visible: caps.has("seo-audit") },
     { id: "connect_ai", label: t("nav.connectAi"), visible: true },
     { id: "settings", label: t("nav.settings"), visible: role === "admin" },
@@ -41,6 +54,20 @@ export function AppShell({
           <div className="mb-6">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Macy</p>
             <h1 className="text-base font-semibold text-slate-900 truncate">{workspaceName}</h1>
+            {workspaces.length > 1 && onSwitchWorkspace && (
+              <select
+                aria-label={t("nav.workspace")}
+                value={activeWorkspaceId}
+                onChange={(e) => onSwitchWorkspace(e.target.value)}
+                className="mt-2 w-full rounded-lg border border-slate-200 px-2 py-1 text-sm"
+              >
+                {workspaces.map((w) => (
+                  <option key={w.workspace_id} value={w.workspace_id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <nav className="space-y-1" aria-label="Main navigation">
             {navItems

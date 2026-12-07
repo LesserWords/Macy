@@ -17,7 +17,7 @@ import psycopg
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
 from tests.test_m15_03_draft_studio_api import PASSWORD, _bed
 
@@ -52,7 +52,7 @@ def _seed(db_url: str) -> dict[str, Any]:
             enabled_capabilities=["core-compliance"],
         )
         db.set_user_password_hash(
-            conn, user_id=solo["user"]["user_id"], password_hash=auth.hash_password(PASSWORD)
+            conn, user_id=solo["user"]["user_id"], password_hash=passwords.hash_password(PASSWORD)
         )
         conn.commit()
     return {"editor": bed["editor"]["email"], "solo": solo_email}
@@ -93,7 +93,7 @@ def studio(tmp_path: Path) -> Generator[tuple[str, dict[str, Any]], None, None]:
 
 
 def _sign_in(page: Page, base: str, email: str) -> None:
-    page.goto(f"{base}/studio/")
+    page.goto(f"{base}/")
     page.get_by_placeholder(re.compile("Email|E-mail")).fill(email)
     page.get_by_placeholder(re.compile("Password|Senha")).fill(PASSWORD)
     page.get_by_role("button", name=re.compile("^(Sign in|Entrar)$")).click()
@@ -136,7 +136,12 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
         drawer = page.get_by_role("dialog")
         expect(drawer.get_by_text(f"{base}/mcp", exact=True)).to_be_visible()
         drawer.get_by_role("button", name=re.compile("Create personal token|Criar token")).click()
-        expect(drawer.get_by_text(re.compile(r"^macy_pat_"))).to_be_visible()
+        expect(drawer.locator("code").filter(has_text=re.compile(r"^macy_pat_"))).to_be_visible()
+        # Token list: the new token is listed and Revoke removes it (M16-01).
+        tokens = drawer.get_by_role("list", name=re.compile("personal tokens|tokens pessoais"))
+        expect(tokens).to_contain_text("Cursor / Antigravity")
+        drawer.get_by_role("button", name=re.compile("(Revoke|Revogar) Cursor")).click()
+        expect(tokens).not_to_contain_text("Cursor / Antigravity")
         drawer.get_by_role("button", name=re.compile("Close|Fechar")).click()
 
         # Language toggle switches the whole Studio.

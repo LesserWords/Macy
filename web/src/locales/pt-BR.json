@@ -5,7 +5,9 @@
     "drafts": "Estúdio de Rascunhos",
     "seoHealth": "Saúde do Site & SEO",
     "connectAi": "Conectar IA",
-    "settings": "Configurações do Workspace"
+    "settings": "Configurações do Workspace",
+    "workspace": "Espaço de trabalho",
+    "runs": "Execuções"
   },
   "home": {
     "welcome": "Resumo de Hoje",
@@ -37,7 +39,8 @@
     "google": "Continuar com o Google",
     "errors": {
       "google_failed": "O login com o Google não terminou. Tente de novo ou entre com sua senha.",
-      "google_no_account": "Nenhuma conta do Macy usa este e-mail do Google. Peça um convite a um admin."
+      "google_no_account": "Nenhuma conta do Macy usa este e-mail do Google. Peça um convite a um admin.",
+      "invite_failed": "Este link de convite não funcionou com essa conta Google. Use o e-mail convidado ou peça um novo link."
     }
   },
   "studio": {
@@ -111,7 +114,17 @@
       "links": "Links",
       "social": "Social",
       "ai": "Busca por IA"
-    }
+    },
+    "mode": "O que verificar",
+    "modePage": "Esta página",
+    "modeSite": "Site inteiro (até 20 páginas)",
+    "checkSite": "Verificar site",
+    "pagesChecked": "{{count}} páginas verificadas",
+    "siteFindings": "Achados do site",
+    "brokenLinks": "Links internos quebrados: {{count}}",
+    "duplicateTitles": "Títulos de página repetidos: {{count}}",
+    "orphanPages": "Páginas sem links para elas: {{count}}",
+    "pages": "Páginas verificadas"
   },
   "connect": {
     "title": "Conectar IA",
@@ -137,6 +150,200 @@
         "title": "Avaliar um rascunho",
         "text": "Avalie meu último rascunho no workspace '{{workspace}}' com as regras da marca."
       }
+    },
+    "tokensTitle": "Seus tokens pessoais",
+    "revoke": "Revogar",
+    "revokeToken": "Revogar {{name}}"
+  },
+  "settings": {
+    "capabilities": "Recursos",
+    "capabilitiesHelp": "Ligue ou desligue recursos deste espaço de trabalho. As mudanças valem na hora.",
+    "team": "Equipe",
+    "members": "Membros",
+    "roleFor": "Papel de {{email}}",
+    "removeMember": "Remover {{email}}",
+    "remove": "Remover",
+    "inviteEmail": "E-mail para convidar",
+    "inviteRole": "Papel do convite",
+    "sendInvite": "Enviar convite",
+    "inviteOnce": "Envie este link para a pessoa convidada. Ele não aparece de novo.",
+    "pendingInvites": "Convites pendentes",
+    "revokeInvite": "Revogar convite de {{email}}",
+    "roles": {
+      "admin": "Administrador",
+      "editor": "Editor",
+      "viewer": "Leitor"
+    },
+    "caps": {
+      "core-compliance": "Conformidade de Conteúdo & JSON-LD",
+      "seo-audit": "Auditoria SEO & GEO",
+      "editorial-pipeline": "Pipeline Editorial",
+      "route-monitors": "Monitores de Rotas & GSC",
+      "team-collab": "Colaboração em Equipe & RBAC",
+      "remote-mcp": "MCP Remoto & Conectores de IA"
+    },
+    "campaign": {
+      "title": "Campanha",
+      "days": "Dias de publicação",
+      "time": "Horário",
+      "every": "Toda(s) {{days}} às {{time}}",
+      "custom": "Agenda personalizada ({{cron}}). Escolha dias para substituir.",
+      "perWeek": "Artigos por semana",
+      "monthlyCap": "Limite de gasto mensal (USD)",
+      "runCap": "Limite de gasto por execução (USD)",
+      "strategy": "Estratégia",
+      "keepStrategy": "Manter estratégia atual",
+      "save": "Salvar campanha",
+      "presets": {
+        "growth_seo": "Crescimento / SEO",
+        "thought_leadership": "Liderança de Pensamento",
+        "product_led": "Guiada pelo Produto"
+      }
+    },
+    "brand": {
+      "title": "Voz da Marca",
+      "voice": "Voz",
+      "positioning": "Posicionamento",
+      "addChip": "Adicionar palavra proibida",
+      "removeChip": "Remover {{word}}",
+      "save": "Salvar marca",
+      "advanced": "Avançado",
+      "exportYaml": "Exportar YAML",
+      "importYaml": "Importar YAML",
+      "yaml": "YAML da marca"
+    },
+    "sources": {
+      "title": "Fontes Confiáveis",
+      "help": "Fontes de notícias e de empresas sugerem temas. Fontes de dados e de gestão trazem fatos e números para as pautas.",
+      "list": "Fontes confiáveis",
+      "use": "Usar {{name}}",
+      "edit": "Editar {{name}}",
+      "editShort": "Editar",
+      "name": "Nome da fonte",
+      "url": "Endereço",
+      "fetchMode": "Como a Macy lê",
+      "modes": {
+        "feed": "Feed de notícias (RSS)",
+        "site_search": "Busca no site"
+      },
+      "feedUrl": "Endereço do feed",
+      "tier": "Nível de confiança",
+      "tiers": {
+        "1": "1 — mais confiável",
+        "2": "2 — confiável",
+        "3": "3 — usar com cuidado"
+      },
+      "role": "Papel da fonte",
+      "roles": {
+        "news": "Notícias",
+        "company": "Empresa",
+        "data": "Dados",
+        "management": "Gestão"
+      },
+      "locales": "Idiomas (separados por vírgula)",
+      "save": "Salvar fonte",
+      "cancel": "Cancelar edição"
     }
+  },
+  "runs": {
+    "title": "Execuções",
+    "runNow": "Executar agora",
+    "starting": "Iniciando…",
+    "history": "Histórico de execuções",
+    "empty": "Nenhuma execução ainda.",
+    "started": "Início",
+    "trigger": "Origem",
+    "statusLabel": "Status",
+    "stage": "Etapa",
+    "cost": "Custo",
+    "triggers": {
+      "manual": "Manual",
+      "scheduled": "Agendada"
+    },
+    "status": {
+      "queued": "Na fila",
+      "running": "Em execução",
+      "blocked": "Bloqueada",
+      "completed": "Concluída",
+      "failed": "Falhou",
+      "cancelled": "Cancelada"
+    }
+  },
+  "apps": {
+    "title": "Apps conectados",
+    "preset": "Configuração rápida",
+    "applyPreset": "Aplicar pacote",
+    "list": "Apps conectados",
+    "ok": "Conectado",
+    "failed": "Não conectou",
+    "untested": "Não testado",
+    "test": "Testar {{app}}",
+    "testShort": "Testar",
+    "port": "Tipo de serviço",
+    "plugin": "App",
+    "save": "Salvar app",
+    "secretSaved": "Salvo (deixe vazio para manter)",
+    "ports": {
+      "llm": "Modelo de IA para escrita",
+      "news_search": "Busca de notícias",
+      "keyword_provider": "Dados de palavras-chave",
+      "feed_source": "Feeds",
+      "extractor": "Leitor de artigos",
+      "publisher": "Publicação",
+      "analytics_source": "Análises"
+    }
+  },
+  "hooks": {
+    "title": "Webhooks",
+    "url": "Endereço que recebe os eventos",
+    "add": "Adicionar webhook",
+    "list": "Webhooks",
+    "delete": "Excluir {{url}}",
+    "deleteShort": "Excluir",
+    "log": "Registro de entregas",
+    "resend": "Reenviar",
+    "secretOnce": "Copie esta chave de assinatura agora. Ela não aparece de novo.",
+    "saved": "Já salvei",
+    "status": {
+      "pending": "Aguardando",
+      "delivered": "Entregue",
+      "retrying": "Tentando de novo",
+      "dead": "Desistiu"
+    },
+    "events": {
+      "title": "Eventos a enviar",
+      "topics.awaiting_approval": "Ideias aguardam revisão",
+      "topic.decided": "Uma ideia foi decidida",
+      "brief.created": "Um briefing foi escrito",
+      "run.completed": "Uma execução terminou",
+      "run.failed": "Uma execução falhou",
+      "budget.cap_reached": "Limite de gastos atingido",
+      "draft.awaiting_approval": "Um rascunho aguarda revisão",
+      "draft.decided": "Um rascunho foi decidido",
+      "article.published": "Um artigo foi publicado"
+    }
+  },
+  "join": {
+    "title": "Entrar em {{workspace}}",
+    "details": "Convite para {{email}} como {{role}}.",
+    "accept": "Entrar no espaço de trabalho",
+    "passwordHint": "Novo no Macy? Escolha uma senha. Já tem conta? Digite sua senha."
+  },
+  "wizard": {
+    "title": "Configurar a Macy",
+    "step": "Passo {{step}} de {{total}}",
+    "accountHint": "Crie a primeira conta de administrador e dê um nome ao seu espaço de trabalho.",
+    "workspace": "Nome do espaço de trabalho",
+    "features": "Recursos",
+    "preset": "Configuração rápida",
+    "baseUrl": "Endereço da IA local",
+    "apiKey": "Chave de API de IA (opcional)",
+    "apiKeyHint": "Deixe vazio para começar sem IA paga. Você pode adicionar depois em Apps conectados.",
+    "site": "Seu site (opcional)",
+    "siteHint": "A Macy lê a página inicial do seu site para preencher a sua marca. Você pode editar depois.",
+    "back": "Voltar",
+    "next": "Avançar",
+    "finish": "Concluir configuração",
+    "seedFailed": "A configuração terminou, mas a Macy não conseguiu ler o seu site: {{error}}. Preencha a sua marca em Configurações."
   }
 }

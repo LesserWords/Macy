@@ -24,7 +24,7 @@ Macy follows spec-driven, test-first development:
   sh scripts/check.sh
   ```
   This enforces `ruff` (lint & format), `mypy --strict`, `complexipy` (`<= 15`), `vulture`, `lint-imports`, `jscpd`, `squawk-cli`, `pytest` (`>= 90%` branch coverage), `100%` `diff-cover`, `scripts/check_oss_hygiene.py`, and `openspec validate --all --strict --no-interactive`.
-- **Translations:** If you add or change user-facing strings wrapped in `_("...")`, update `locales/pt_BR/LC_MESSAGES/messages.po` and `locales/en_US/LC_MESSAGES/messages.po`, compile with `uv run pybabel compile -d locales`, and verify `uv run python scripts/check_translations.py`.
+- **Translations:** If you add or change a Studio string, add the key to both `web/src/locales/pt-BR.json` and `web/src/locales/en-US.json`. `npm --prefix web test` fails when a key is missing or empty.
 
 ## Authoring Custom Packs & Brand Fixtures
 

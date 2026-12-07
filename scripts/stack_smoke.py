@@ -104,14 +104,19 @@ TEAM_PROBES = (
           _json_keys(200, "issuer", "registration_endpoint", https_key="issuer")),
     Probe("studio: oauth register", "POST", "/oauth/register", _json_status(400, 201)),
     Probe("studio: api", "GET", "/api/v1/auth/me", _json_status(401)),
-    Probe("studio: spa", "GET", "/studio/", _html("<title>Macy Studio</title>")),
-    Probe("app: streamlit", "GET", "/_stcore/health", _text(200, "ok")),
+    Probe("studio: spa", "GET", "/", _html("<title>Macy Studio</title>")),
 )  # fmt: skip
 
 POCKET_PROBES = (
     Probe("mcp: health", "GET", "/healthz", _text(200, "ok")),
     Probe("mcp: 401 challenge", "POST", "/mcp", _challenge(rfc9728=False)),
 )
+
+POCKET_STUDIO_PROBES = (
+    Probe("studio: spa", "GET", "/", _html("<title>Macy Studio</title>")),
+    Probe("studio: setup api", "GET", "/api/v1/auth/setup", _json_status(200)),
+)
+STACKS = {"team": TEAM_PROBES, "pocket": POCKET_PROBES, "pocket-studio": POCKET_STUDIO_PROBES}
 
 
 def fetch(url: str, method: str, *, insecure: bool = False, timeout: float = 10.0) -> Response:
@@ -156,12 +161,14 @@ def run_probes(probes: tuple[Probe, ...], base_url: str, *, insecure: bool = Fal
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stack", choices=("team", "pocket"))
-    parser.add_argument("--url", required=True, help="Team: Caddy origin. Pocket: MCP origin.")
+    parser.add_argument("stack", choices=tuple(STACKS))
+    parser.add_argument(
+        "--url", required=True, help="Team: Caddy. Pocket: MCP. Pocket-studio: Studio origin."
+    )
     parser.add_argument("--insecure", action="store_true", help="Accept Caddy's local CA.")
     parser.add_argument("--attempts", type=int, default=1, help="Retry the suite while warming.")
     args = parser.parse_args(argv)
-    probes = TEAM_PROBES if args.stack == "team" else POCKET_PROBES
+    probes = STACKS[args.stack]
     failures: list[str] = []
     for attempt in range(max(args.attempts, 1)):
         if attempt:

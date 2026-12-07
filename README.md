@@ -77,7 +77,7 @@ Git Packs (industry, format, prompts) + Postgres Workspace Config (brand, campai
 - **Source-grounded claims:** Every factual claim in a draft (`kind='fact'`) is stored in `draft_claims` with a PostgreSQL foreign key to a fetched `documents` row; unverified publication dates are never labeled as verified.
 - **Two-layer quality assurance:** Deterministic checks (`lingua-py` language match, source freshness, cited URL status, keyword placement/density, subheading density, bilingual Flesch readability, FormatPack `word_count`, meta/slug format, brand regex prohibitions, CTA intensity) run before any LLM evaluation call.
 - **Swappable integrations (`Protocol` ports):** Configure plugins, credentials, and per-stage LLM models in the Admin UI (`workspace_integrations`, Fernet-encrypted at rest). No vendor keys are baked into code or Compose files.
-- **Bilingual (`pt-BR` / `en-US`):** Both the Streamlit Admin UI (`gettext` / Babel) and content/readability pipelines support Portuguese (Brazil) and English (US) independently.
+- **Bilingual (`pt-BR` / `en-US`):** Macy Studio (React, `react-i18next`) and the content/readability pipelines support Portuguese (Brazil) and English (US) independently. Studio saves each user's language.
 - **Multi-workspace isolation & USD cost caps:** Every tenant table carries `workspace_id` with composite foreign keys, every LLM/API call records exact USD cost in `usage_ledger`, and per-run/monthly caps halt execution before overrun.
 - **Outbound Standard Webhooks & MCP server:** Transactional outbox (`events` + `webhook_deliveries`) signs lifecycle and route-monitor alerts with HMAC-SHA256, alongside a fail-closed dual-transport MCP server (`17` tools, `3` resources, `1` prompt).
 
@@ -98,10 +98,10 @@ docker compose -f infra/compose.pocket.yaml --profile mcp up -d
 
 For multi-user marketing teams on a VPS (Coolify / Dokploy) with automatic Caddy HTTPS, `team-collab` RBAC, remote `/mcp`, and daily backups, deploy `infra/compose.team.yaml` (see [Operations Runbook](docs/runbook.md)).
 
-Open [http://localhost:8501](http://localhost:8501) to walk through the 3-step Setup Wizard (owner account, capability switchboard, integration preset `pocket_free`/`local_ollama`/`pro_cloud`, and website URL auto-seed), or initialize unattended:
+Open Macy Studio at [http://localhost:8000](http://localhost:8000) to walk through the 3-step Onboarding Wizard (owner account, capability switchboard, integration preset `pocket_free`/`local_ollama`/`pro_cloud`, and website URL auto-seed), or initialize unattended:
 
 ```sh
-docker compose -f infra/compose.pocket.yaml exec app \
+docker compose -f infra/compose.pocket.yaml exec macy \
   macy init --email admin@example.com --password '<secret>' \
   --slug my-ws --name "My Workspace" --preset pocket_free --non-interactive
 ```
@@ -128,60 +128,58 @@ docker compose -f infra/compose.yaml -f infra/compose.override.yaml up -d
 This starts:
 - **`db`**: PostgreSQL 18 (`pg_trgm` enabled) with persistent volume (`db_data`) and port `5432` exposed in dev (`infra/compose.override.yaml`).
 - **`migrate`**: `dbmate` one-shot container applying all SQL migrations in `db/migrations/`.
-- **`app`**: Streamlit Admin UI at [http://localhost:8501](http://localhost:8501) with `./engine`, `./app.py`, and `./.streamlit` bind-mounted.
+- **`studio`**: Macy Studio (SPA + API) at [http://localhost:8000](http://localhost:8000) with `./engine` bind-mounted.
 - **`worker`**: Background container service (`python -m engine`) executing queued runs and delivering webhooks.
 
 ### Bootstrap a Local Workspace & Run an Offline Cycle
 
 Database migrations create the schema and roles without seeding tenant rows. To set up your first local workspace and run an offline end-to-end test cycle (`$0` API spend using `Fake*` adapters):
 
-1. **Create a workspace, add an owner, and seed brand + sources:**
+1. **Create the first workspace and admin, then seed brand + sources:**
 
    ```sh
-   docker compose exec app macy create-workspace acme-demo --name "Acme Demo" --pack general --timezone America/Sao_Paulo
-   docker compose exec app macy add-owner acme-demo editor@example.com
-   docker compose exec app macy seed-brand acme-demo
-   docker compose exec app macy seed-sources --pack general
+   docker compose exec studio macy init --email editor@example.com --password '<secret>'      --slug acme-demo --name "Acme Demo" --preset pocket_free --non-interactive
+   docker compose exec studio macy seed-brand acme-demo
+   docker compose exec studio macy seed-sources --pack general
    ```
 
-2. **Sign in to the Admin UI:**
-   - **Local dev/test (`APP_ENV=development` / `test`):** Set `MACY_TEST_USER_EMAIL=editor@example.com` and open [http://localhost:8501](http://localhost:8501) (**strictly refused in production**).
-   - **Staging/production (`APP_ENV=staging` / `production`):** Uses **Google OIDC** (`st.login("google")`).
+   Or open [http://localhost:8000](http://localhost:8000) on an empty database and use the Onboarding Wizard.
+
+2. **Sign in to Macy Studio** at [http://localhost:8000](http://localhost:8000) with the email and password, or with **Continue with Google** when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
 
 3. **Run an offline editorial cycle:**
    - Save a campaign under **Campaigns** (e.g., `pt-BR`, `BR`, `1` article/week, caps `25.00` / `150.00`).
    - Run research & scoring:
 
      ```sh
-     docker compose exec app macy run-week acme-demo --offline --window-days 7
+     docker compose exec studio macy run-week acme-demo --offline --window-days 7
      ```
 
    - Review **Weekly Report** (Gate 1 approve), generate the brief + draft, inspect **Draft Review** (Gate 2 approve + publish), or test single-URL audits under **SEO & GEO Audit** (`macy audit https://example.com`).
 
-> See the **[User & Editorial Guide](docs/guides/user-guide.md)** for all 10 Admin UI screens and **[Developer & CLI Guide](docs/guides/developer-guide.md)** for all 20 CLI commands, tests, and plugin authoring.
+> See the **[User & Editorial Guide](docs/guides/user-guide.md)** for every Studio screen and **[Developer & CLI Guide](docs/guides/developer-guide.md)** for all 20 CLI commands, tests, and plugin authoring.
 
 ---
 
-## Surfaces: Admin UI, CLI & MCP
+## Surfaces: Studio, CLI & MCP
 
-### Admin UI (`app.py`)
+### Macy Studio (`engine/api` + `web/`)
+
+Studio is a React app served by the FastAPI API at `/` (port `8000`). Every screen calls `engine.services` through the API.
 
 | Sidebar Section | Purpose |
 |---|---|
-| **Dashboard** | Workspace overview, date, and monthly/run/article cost summary |
-| **Weekly Report** | Top 10 scored opportunities, recommendations, Gate 1 Approve/Reject, brief panel, and **Write & Evaluate Draft** trigger |
-| **Draft Review** | Gate 2 review: Markdown preview, FAQ/CTA, **Claims & Sources** provenance table, deterministic checks & LLM findings, revision history, Approve/Decline, and Publish |
-| **Campaigns** | Locale, target market, articles/week (`1–20`), cron schedule, scoring weights (sum = 100), goal, spend caps, and live monthly cost estimate |
-| **Brand Profile** | Versioned (`v1`, `v2`, ...) brand voice, positioning, capabilities, prohibited claims, regex prohibited phrases, and CTA rules |
-| **Sources** | Shared and workspace-private trusted sources (`news`, `company`, `data`, `management`; tiers `1–3`; `feed` / `site_search`) |
-| **Integrations** | Configure plugins per port (`llm` per-stage models, `feed_source`, `news_search`, `extractor`, `keyword_provider`, `publisher`, `analytics_source`), encrypted secrets, and **Test Connection** |
-| **Webhooks** | Create Standard Webhooks subscriptions (one-time `whsec_...` secret), inspect Delivery Log, and **Re-send** |
-| **Runs** | View run history, queue manual runs (`Run now`), jump to Weekly Report, and inspect **Cost & Spend Overview** |
-| **SEO & GEO Audit** | Run 7-category single-URL SEO+GEO audits and bounded site crawls (`free`/`paid` tiers, `max_pages` up to `200`) |
+| **Home** | Workspace status, items that wait for you, and monthly cost |
+| **Content Ideas** | Gate 1: review scored ideas, approve or reject, and write the brief |
+| **Draft Studio** | Gate 2: edit, fact check, quality checklist, **Ask AI to Fix**, approve, and publish |
+| **Runs** | Run history, stage, cost, and **Run now** |
+| **Site & SEO Health** | Single-page grade with the top 3 fixes, or a whole-site check (up to 20 pages) |
+| **Connect AI** | Connector address for Claude and ChatGPT, personal tokens, or the local `macy mcp` command |
+| **Workspace Settings** | Admins only: capabilities, team and invites, campaign, trusted sources, brand voice, connected apps, and webhooks |
 
 ### CLI (`macy`)
 
-Run via `docker compose exec app macy <command>` or `uv run macy <command>`:
+Run via `docker compose exec studio macy <command>` or `uv run macy <command>`:
 
 - **Bootstrap & Sources:** `init`, `create-workspace`, `add-owner`, `seed-brand`, `seed-sources`, `verify-sources`, `import-sitemap`
 - **Capabilities & Compliance / SEO Audits:** `capabilities {list,enable,disable}`, `import-draft [--stateless]`, `adapt-draft [--stateless]`, `audit [--stateless]`
@@ -210,7 +208,7 @@ Macy exposes **18 MCP tools**, **3 JSON resources**, and **1 review prompt** ove
 | `analytics_source` (`AnalyticsSourcePort`) | `gsc`, `fake` | Google Search Console (`service_account` / `oauth2`) analytics + 12h-cached URL inspection |
 
 Modular capability and optional audit/rank-tracking layers:
-- **`CapabilityPlugin`** (`macy.capabilities`): `core-compliance`, `seo-audit`, `editorial-pipeline`, and `route-monitors` dynamically filter Admin UI sidebar, CLI, and MCP tools per workspace (`workspaces.config.enabled_capabilities`).
+- **`CapabilityPlugin`** (`macy.capabilities`): `core-compliance`, `seo-audit`, `editorial-pipeline`, and `route-monitors` filter the Studio sidebar, CLI, and MCP tools per workspace (`workspaces.config.enabled_capabilities`).
 - **Package Extras (`pyproject.toml`):** `[core]`, `[editorial]`, `[ui]`, `[audit-browser]` (Playwright + `axe-core`), and `[full]`.
 - **`BrowserAuditPort` / `PageSpeedPort` / `RankTrackerPort`:** optional accessibility/rendering, Google PSI, and paid-plan SERP tracking.
 
@@ -218,19 +216,18 @@ Modular capability and optional audit/rank-tracking layers:
 
 ```text
 macy/
-├── app.py                  # Streamlit Admin UI (imports engine.services + engine.contracts only)
+├── web/                    # Macy Studio React SPA (Vite + Tailwind; built into the image)
 ├── engine/                 # Modular monolith (audit, crawl, monitors, mcp, research, strategy, seo, production, quality, integrations)
 ├── packs/                  # Built-in OSS packs (industries/{general,b2b-saas}, formats/{blog,blog-short,blog-long} + rubric)
 ├── prompts/                # Versioned domain-agnostic LLM prompts (extract_research, score, brief, write_blog, rewrite_draft, evaluate)
 ├── fixtures/               # Neutral starter brand fixture (seed_example.yaml)
 ├── context/                # Git-ignored private overlay drop-in (packs/industries/*, fixtures/seed_*.yaml)
-├── locales/                # Bilingual gettext/Babel UI catalogs (pt_BR, en_US)
 ├── db/                     # dbmate SQL migrations + committed db/schema.sql
 ├── evals/                  # Regression evaluation cases (cases 01–07) & pytest -m eval suite
 ├── tests/                  # Unit, contract, schema constraint, tenant scoping, overlay smoke & Playwright E2E suites
 ├── openspec/               # Capability specs (specs/) and sanitized archived PR changes (changes/archive/)
 ├── docs/                   # PRD, ADRs (001–032), features (F01–F23), guides, runbook, milestone plans (M0–M8)
-├── scripts/                # Quality gate runner (check.sh), OSS hygiene audit (check_oss_hygiene.py), deploy, backup, i18n checks
+├── scripts/                # Quality gate runner (check.sh), OSS hygiene audit (check_oss_hygiene.py), deploy, backup, stack smoke
 ├── infra/                  # Compose stacks (compose.yaml, compose.pocket.yaml, compose.context.example.yaml, compose.{override,e2e}.yaml)
 ├── LICENSE                 # Apache License 2.0
 ├── CONTRIBUTING.md         # Local dev setup, quality gates, and custom pack authoring guide

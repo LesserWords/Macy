@@ -17,7 +17,7 @@ One file per decision. Template: [../templates/adr.md](../templates/adr.md). To 
 | [011](ADR-011-postgres-and-migrations.md) | PostgreSQL 19 (18 until GA) + dbmate + squawk | Accepted | — |
 | [012](ADR-012-docker-compose-and-hosting.md) | Docker Compose everywhere; existing VPS + Caddy | Accepted | F20 |
 | [013](ADR-013-auth-and-approver.md) | Google OIDC + memberships; approver = campaign creator | Accepted | F01, F10, F15 |
-| [014](ADR-014-admin-ui-and-services.md) | Streamlit over services layer; pt-BR/en-US UI | Accepted | F19 + all screens |
+| [014](ADR-014-admin-ui-and-services.md) | Streamlit over services layer; pt-BR/en-US UI | Superseded by ADR-036 | F19 + all screens |
 | [015](ADR-015-locale-runtime-setting.md) | Locale and market as runtime settings; pt-BR + en-US first | Accepted | F02 |
 | [016](ADR-016-spend-control.md) | User-set spend caps + usage ledger | Accepted | F17 |
 | [017](ADR-017-webhooks.md) | Standard Webhooks + transactional outbox | Accepted | F06 |

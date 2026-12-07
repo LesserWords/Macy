@@ -22,9 +22,7 @@ def test_ensure_pocket_secrets_generates_persists_and_reuses_keys(tmp_path: Path
     secrets_file = tmp_path / SECRETS_FILENAME
     assert secrets_file.is_file()
     Fernet(first["APP_ENCRYPTION_KEY"].encode("ascii"))
-    assert len(first["AUTH_COOKIE_SECRET"]) == 64
     assert env["APP_ENCRYPTION_KEY"] == first["APP_ENCRYPTION_KEY"]
-    assert env["AUTH_COOKIE_SECRET"] == first["AUTH_COOKIE_SECRET"]
 
     if os.name != "nt":
         assert (secrets_file.stat().st_mode & 0o777) == 0o600
@@ -48,11 +46,9 @@ def test_ensure_pocket_secrets_skips_when_non_pocket_or_preset(tmp_path: Path) -
     env_preset: dict[str, str] = {
         "POCKET_MODE": "true",
         "APP_ENCRYPTION_KEY": explicit_key,
-        "AUTH_COOKIE_SECRET": "b" * 64,
     }
     res = ensure_pocket_secrets(data_dir=tmp_path, env=env_preset)
     assert res["APP_ENCRYPTION_KEY"] == explicit_key
-    assert res["AUTH_COOKIE_SECRET"] == "b" * 64
     persisted = json.loads((tmp_path / SECRETS_FILENAME).read_text(encoding="utf-8"))
     assert persisted["APP_ENCRYPTION_KEY"] == explicit_key
 

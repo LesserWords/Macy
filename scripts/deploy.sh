@@ -3,11 +3,11 @@
 #
 # Usage (from the release directory that holds compose files, db/ and the env file):
 #   APP_TAG=<git-sha> sh scripts/deploy.sh            # deploy / roll back to a tag
-#   sh scripts/deploy.sh --rollback <git-sha>         # restore app/worker/mcp without migrating
+#   sh scripts/deploy.sh --rollback <git-sha>         # restore studio/worker/mcp without migrating
 #   sh scripts/deploy.sh --preflight-only             # validate configuration, touch nothing
 #
 # Sequence: preflight -> pull -> db up -> migrate once -> set app role password ->
-#           recreate app/worker/caddy -> smoke test -> roll back to the previous tag on failure.
+#           recreate studio/worker/caddy -> smoke test -> roll back to the previous tag on failure.
 # A failing migration aborts before any running service is recreated.
 #
 # Local rehearsal only (never on a real host):
@@ -19,7 +19,7 @@ set -eu
 
 ENV_FILE="${ENV_FILE:-.env}"
 COMPOSE_FILES="${COMPOSE_FILES:--f infra/compose.yaml -f infra/compose.prod.yaml}"
-REQUIRED_VARS="APP_ENV COMPOSE_PROJECT_NAME DOMAIN APP_IMAGE APP_TAG POSTGRES_PASSWORD APP_DB_PASSWORD APP_ENCRYPTION_KEY AUTH_COOKIE_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET"
+REQUIRED_VARS="APP_ENV COMPOSE_PROJECT_NAME DOMAIN APP_IMAGE APP_TAG POSTGRES_PASSWORD APP_DB_PASSWORD APP_ENCRYPTION_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET"
 SMOKE_RETRIES="${SMOKE_RETRIES:-10}"
 SMOKE_DELAY="${SMOKE_DELAY:-3}"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-180}"
@@ -135,18 +135,6 @@ preflight() {
 
     validate_mcp_preflight
 
-    secrets_file="$(get_var STREAMLIT_SECRETS_FILE)"
-    if [ -n "$secrets_file" ]; then
-        [ -f "$secrets_file" ] || die "Streamlit secrets file '$secrets_file' not found"
-        if grep -v '^[[:space:]]*#' "$secrets_file" | grep -q 'CHANGE_ME'; then
-            if [ "${ALLOW_PLACEHOLDER_SECRETS:-0}" = "1" ]; then
-                log "WARNING: $secrets_file still has placeholders (allowed by ALLOW_PLACEHOLDER_SECRETS)"
-            else
-                die "$secrets_file still has CHANGE_ME placeholders"
-            fi
-        fi
-    fi
-
     command -v docker >/dev/null 2>&1 || die "docker is not installed"
     command -v curl >/dev/null 2>&1 || die "curl is not installed (needed for the smoke test)"
     log "preflight ok"
@@ -161,31 +149,31 @@ dc() {
 
 pull_services() {
     if mcp_enabled; then
-        printf '%s' "app worker caddy db migrate backup mcp"
+        printf '%s' "studio worker caddy db migrate backup mcp"
     else
-        printf '%s' "app worker caddy db migrate backup"
+        printf '%s' "studio worker caddy db migrate backup"
     fi
 }
 
 runtime_services() {
     if mcp_enabled; then
-        printf '%s' "app worker caddy backup mcp"
+        printf '%s' "studio worker caddy backup mcp"
     else
-        printf '%s' "app worker caddy backup"
+        printf '%s' "studio worker caddy backup"
     fi
 }
 
 rollback_services() {
     if mcp_enabled; then
-        printf '%s' "app worker mcp"
+        printf '%s' "studio worker mcp"
     else
-        printf '%s' "app worker"
+        printf '%s' "studio worker"
     fi
 }
 
-# Tag of the image the running app container uses; empty on first deploy.
+# Tag of the image the running studio container uses; empty on first deploy.
 current_tag() {
-    cid="$(dc ps -q app 2>/dev/null | head -n 1 || true)"
+    cid="$(dc ps -q studio 2>/dev/null | head -n 1 || true)"
     [ -n "$cid" ] || return 0
     ref="$(docker inspect -f '{{.Config.Image}}' "$cid" 2>/dev/null || true)"
     [ -n "$ref" ] || return 0
@@ -208,13 +196,13 @@ smoke_mcp_401() {
 
 smoke() {
     url="$(get_var SMOKE_URL)"
-    [ -n "$url" ] || url="https://$(get_var DOMAIN)/_stcore/health"
+    [ -n "$url" ] || url="https://$(get_var DOMAIN)/healthz"
     insecure=""
     [ "${SMOKE_INSECURE:-0}" = "1" ] && insecure="-k"
     i=1
     while [ "$i" -le "$SMOKE_RETRIES" ]; do
         # shellcheck disable=SC2086
-        if body="$(curl -fsS $insecure --max-time 10 "$url" 2>/dev/null)" && [ "$body" = "ok" ] && smoke_mcp_401 "$url" "$insecure"; then
+        if body="$(curl -fsS $insecure --max-time 10 "$url" 2>/dev/null)" && [ "$body" = '{"status":"ok"}' ] && smoke_mcp_401 "$url" "$insecure"; then
             log "smoke ok ($url)"
             return 0
         fi

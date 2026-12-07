@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from tests.oauth_stack import approve_consent, caddy_stack
 from tests.test_m14_02_mcp_oauth21 import _extract_mcp_result, _pkce_pair
 
@@ -80,7 +80,7 @@ def test_remote_mcp_oauth_pkce_to_audit_url_as_editor(
     db.create_membership(db_conn, workspace_id=ws_id, user_id=editor_id, role="editor")
     password = "MarketerPass!2026"  # noqa: S105
     db.set_user_password_hash(
-        db_conn, user_id=editor_id, password_hash=auth.hash_password(password)
+        db_conn, user_id=editor_id, password_hash=passwords.hash_password(password)
     )
     services.set_enabled_capabilities(
         db_conn,

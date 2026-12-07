@@ -8,9 +8,9 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from engine import services
+from engine import capabilities, services
 from engine.api import google_oidc
 from engine.api.deps import (
     CSRF_COOKIE_NAME,
@@ -20,6 +20,7 @@ from engine.api.deps import (
     require_csrf,
 )
 from engine.api.errors import PlainAPIError
+from engine.contracts import normalize_workspace_role
 from engine.passwords import AuthError
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -27,6 +28,14 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 GOOGLE_FLOW_COOKIE = "macy_google_flow"
 GOOGLE_FLOW_PATH = "/api/v1/auth/google"
+
+
+def _workspaces(user_id: Any) -> list[dict[str, Any]]:
+    """Accessible workspaces with roles as admin, editor, or viewer (owner -> admin)."""
+    return [
+        {**ws, "role": normalize_workspace_role(str(ws["role"]))}
+        for ws in services.list_accessible_workspaces(user_id=user_id)
+    ]
 
 
 def _open_session(response: Response, user_id: Any) -> None:
@@ -71,7 +80,7 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
         ) from exc
 
     _open_session(response, user["user_id"])
-    workspaces = services.list_accessible_workspaces(user_id=user["user_id"])
+    workspaces = _workspaces(user["user_id"])
     return {
         "ok": True,
         "user": {
@@ -98,11 +107,29 @@ def logout(request: Request, response: Response) -> dict[str, bool]:
 @router.get("/me")
 def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:  # noqa: B008
     """Return active user identity and accessible workspaces."""
-    workspaces = services.list_accessible_workspaces(user_id=user["user_id"])
+    workspaces = _workspaces(user["user_id"])
     return {
-        "user": {"user_id": str(user["user_id"]), "email": user["email"]},
+        "user": {
+            "user_id": str(user["user_id"]),
+            "email": user["email"],
+            "ui_locale": user["ui_locale"],
+        },
         "workspaces": workspaces,
     }
+
+
+class LocaleRequest(BaseModel):
+    ui_locale: str
+
+
+@router.put("/me/locale", dependencies=[Depends(require_csrf)])
+def save_locale(
+    body: LocaleRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, str]:
+    """Save the Studio UI language for the signed-in user."""
+    services.set_user_ui_locale(user_id=user["user_id"], ui_locale=body.ui_locale)
+    return {"ui_locale": body.ui_locale}
 
 
 @router.get("/providers")
@@ -123,10 +150,11 @@ def _google_config(request: Request) -> google_oidc.GoogleConfig:
 def google_start(
     request: Request,
     next_url: str = Query("", alias="next"),
+    invite: str = "",
     http: httpx.Client = Depends(google_oidc.http_client),  # noqa: B008
 ) -> RedirectResponse:
     """Send the browser to Google with state, nonce, and PKCE (ADR-040, M15-05)."""
-    url, flow = google_oidc.start(_google_config(request), http, next_url)
+    url, flow = google_oidc.start(_google_config(request), http, next_url, invite)
     response = RedirectResponse(url, status_code=302)
     response.set_cookie(
         GOOGLE_FLOW_COOKIE,
@@ -147,21 +175,121 @@ def google_callback(
     state: str = "",
     http: httpx.Client = Depends(google_oidc.http_client),  # noqa: B008
 ) -> RedirectResponse:
-    """Verify the Google ID token and open a session for an existing user."""
+    """Verify the Google ID token; redeem a carried invite; open a session for the user."""
     cfg = _google_config(request)
     error = "google_failed"
     try:
-        email, next_url = google_oidc.finish(
+        email, next_url, invite = google_oidc.finish(
             cfg, http, cookie=request.cookies.get(GOOGLE_FLOW_COOKIE, ""), code=code, state=state
         )
+        error = "invite_failed"
+        if invite:  # Google verified the email, so it proves the invitee (H1-01).
+            services.accept_workspace_invite(token=invite, email=email, authenticated_email=email)
         user = services.get_user_by_email(email=email)
         error = "google_no_account" if user is None else ""
-    except google_oidc.FLOW_ERRORS:
+    except (*google_oidc.FLOW_ERRORS, PermissionError):
         user = None
     response = RedirectResponse(
-        f"/studio/?login_error={error}" if user is None else next_url, status_code=302
+        f"/?login_error={error}" if user is None else next_url, status_code=302
     )
     if user is not None:
         _open_session(response, user["user_id"])
     response.delete_cookie(GOOGLE_FLOW_COOKIE, path=GOOGLE_FLOW_PATH)
     return response
+
+
+class InviteRequest(BaseModel):
+    """Invite token from a `?invite=` link; a password for a signed-out invitee."""
+
+    token: str
+    password: str | None = None
+
+
+@router.post("/invite")
+def inspect_invite(payload: InviteRequest) -> dict[str, Any]:
+    """Show the workspace, email, and role of a pending invite."""
+    info = services.inspect_workspace_invite(token=payload.token)
+    return {k: info[k] for k in ("workspace_name", "email", "role", "expires_at")}
+
+
+@router.post("/invite/accept")
+def accept_invite(payload: InviteRequest, request: Request, response: Response) -> dict[str, Any]:
+    """Redeem an invite with the H1-01 rules, then sign the invitee in."""
+    current = services.resolve_user_session(raw_token=request.cookies.get(SESSION_COOKIE_NAME))
+    if current is not None:
+        require_csrf(request)
+    elif not payload.password:
+        msg = "Type your password, or choose one if you are new to Macy."
+        raise ValueError(msg)
+    invite = services.inspect_workspace_invite(token=payload.token)
+    result = services.accept_workspace_invite(
+        token=payload.token,
+        email=invite["email"],
+        password=payload.password,
+        authenticated_email=current["email"] if current else None,
+    )
+    user_id = result["user"]["user_id"]
+    if current is None or str(current["user_id"]) != str(user_id):
+        _open_session(response, user_id)
+    return {"ok": True, "workspace_id": result["workspace_id"], "workspaces": _workspaces(user_id)}
+
+
+class SetupRequest(BaseModel):
+    """First-boot wizard answers (ADR-031)."""
+
+    email: str
+    password: str = Field(min_length=1)
+    workspace_name: str
+    workspace_slug: str
+    enabled_capabilities: list[str] | None = None
+    preset_name: str = "pocket_free"
+    llm_base_url: str = ""
+    api_key: str = ""
+    site_url: str = ""
+
+
+@router.get("/setup")
+def setup_status() -> dict[str, Any]:
+    """Report whether first-boot setup is needed, with the presets and capabilities."""
+    return {
+        "needed": services.needs_first_boot_wizard(),
+        "presets": services.list_integration_presets(),
+        "capabilities": [
+            {
+                "slug": cap.slug,
+                "always_enabled": cap.always_enabled,
+                "default_enabled": cap.default_enabled,
+            }
+            for cap in capabilities.discover_capabilities().values()
+        ],
+    }
+
+
+@router.post("/setup")
+def setup(payload: SetupRequest, response: Response) -> dict[str, Any]:
+    """Create the first admin and workspace on an empty database, then sign the admin in."""
+    llm: dict[str, Any] = {}
+    if payload.llm_base_url.strip():
+        llm["settings"] = {"base_url": payload.llm_base_url.strip()}
+    if payload.api_key.strip():
+        llm["secrets"] = {"api_key": payload.api_key.strip()}
+    boot = services.bootstrap_onboarding(
+        email=payload.email,
+        password=payload.password,
+        workspace_slug=payload.workspace_slug,
+        workspace_name=payload.workspace_name,
+        enabled_capabilities=payload.enabled_capabilities,
+        preset_name=payload.preset_name,
+        port_overrides={"llm": llm} if llm else None,
+    )
+    ws_id, user_id = boot["workspace"]["workspace_id"], boot["user"]["user_id"]
+    result: dict[str, Any] = {"ok": True, "workspace_id": ws_id}
+    if payload.site_url.strip():
+        try:
+            services.autoseed_from_url(
+                workspace_id=ws_id, user_id=user_id, site_url=payload.site_url.strip()
+            )
+        except Exception as exc:  # noqa: BLE001 - setup stands without the seed
+            result["seed_error"] = str(exc)
+    _open_session(response, user_id)
+    return result

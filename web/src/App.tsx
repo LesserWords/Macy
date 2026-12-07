@@ -1,18 +1,34 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AppShell, type StudioTab } from "./components/AppShell";
-import { ConnectAIDrawer } from "./components/ConnectAIDrawer";
+import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
+import { ConnectAIDrawer, type PersonalToken } from "./components/ConnectAIDrawer";
 import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
-import { SeoHealth, type AuditReport } from "./pages/SeoHealth";
+import { Join, type InviteInfo } from "./pages/Join";
+import { OnboardingWizard, type OnboardingWizardProps, type SetupAnswers } from "./pages/OnboardingWizard";
+import { Runs, type RunItem } from "./pages/Runs";
+import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth";
+import { Settings, type SettingsProps } from "./pages/Settings";
+import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
+import { CampaignSettings, type Campaign } from "./pages/settings/CampaignSettings";
+import { ConnectedApps, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
+import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
+import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
 
 interface AuthMeResponse {
-  user: { user_id: string; email: string };
+  user: { user_id: string; email: string; ui_locale?: string };
   workspaces: Array<{ workspace_id: string; slug: string; name: string; role?: string }>;
+}
+
+function saveLocale(locale: string): Promise<unknown> {
+  // A failed save keeps the chosen language for this page only.
+  return apiFetch("/api/v1/auth/me/locale", { method: "PUT", body: JSON.stringify({ ui_locale: locale }) }).catch(
+    () => undefined,
+  );
 }
 
 interface HomeResponse {
@@ -30,6 +46,8 @@ export function App() {
   const { t, i18n } = useTranslation();
   const [me, setMe] = useState<AuthMeResponse | null>(null);
   const [home, setHome] = useState<HomeResponse | null>(null);
+  const [wsId, setWsId] = useState<string | null>(null);
+  const [tokens, setTokens] = useState<PersonalToken[]>([]);
   const [ideas, setIdeas] = useState<ContentIdeaItem[]>([]);
   const [tab, setTab] = useState<StudioTab>("home");
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
@@ -40,11 +58,75 @@ export function App() {
   const [audit, setAudit] = useState<AuditReport | null>(null);
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [crawl, setCrawl] = useState<SiteReport | null>(null);
+  const [runs, setRuns] = useState<RunItem[]>([]);
+  const [runsBusy, setRunsBusy] = useState(false);
+  const [runsError, setRunsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [admin, setAdmin] = useState<Pick<SettingsProps, "available" | "members" | "invites">>({
+    available: [],
+    members: [],
+    invites: [],
+  });
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("invite"));
+  const [invite, setInvite] = useState<InviteInfo | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const [brand, setBrand] = useState<BrandProfile | null>(null);
+  const [sources, setSources] = useState<Source[]>([]);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [apps, setApps] = useState<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>({
+    items: [],
+    ports: {},
+    presets: [],
+  });
+  const [appResults, setAppResults] = useState<ConnectedAppsProps["results"]>({});
+  const [hooks, setHooks] = useState<Pick<WebhooksProps, "subscriptions" | "deliveries">>({
+    subscriptions: [],
+    deliveries: [],
+  });
+  const [hookSecret, setHookSecret] = useState<string | null>(null);
+  const [setup, setSetup] = useState<Pick<OnboardingWizardProps, "capabilities" | "presets"> | null>(null);
+  const [setupBusy, setSetupBusy] = useState(false);
+
+  const loadSettings = async (workspaceId: string) => {
+    const q = `workspace_id=${workspaceId}`;
+    const caps = await apiFetch<{ available_capabilities: SettingsProps["available"]; enabled_capabilities: string[] }>(
+      `/api/v1/capabilities?${q}`,
+    );
+    const team = caps.enabled_capabilities.includes("team-collab");
+    const editorial = caps.enabled_capabilities.includes("editorial-pipeline");
+    setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
+    setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
+    setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
+    setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
+    setHooks({
+      subscriptions: (await apiFetch<{ items: WebhooksProps["subscriptions"] }>(`/api/v1/webhooks?${q}`)).items,
+      deliveries: (await apiFetch<{ items: WebhooksProps["deliveries"] }>(`/api/v1/webhooks/deliveries?${q}`)).items,
+    });
+    setAdmin({
+      available: caps.available_capabilities,
+      members: (await apiFetch<{ items: SettingsProps["members"] }>(`/api/v1/members?${q}`)).items,
+      invites: team ? (await apiFetch<{ items: SettingsProps["invites"] }>(`/api/v1/admin/invites?${q}`)).items : [],
+    });
+  };
+
+  const loadRuns = async (workspaceId: string) => {
+    setRuns((await apiFetch<{ items: RunItem[] }>(`/api/v1/runs?workspace_id=${workspaceId}`)).items);
+  };
+
+  const loadTokens = async (workspaceId: string) => {
+    const res = await apiFetch<{ items: PersonalToken[] }>(`/api/v1/mcp/tokens?workspace_id=${workspaceId}`);
+    setTokens(res.items);
+  };
 
   const loadWorkspace = async (workspaceId: string) => {
+    setWsId(workspaceId);
     const homeData = await apiFetch<HomeResponse>(`/api/v1/home?workspace_id=${workspaceId}`);
     setHome(homeData);
+    if (homeData.enabled_capabilities.includes("remote-mcp")) await loadTokens(workspaceId);
+    else setTokens([]);
     const draftData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
       `/api/v1/drafts?workspace_id=${workspaceId}`,
     );
@@ -55,9 +137,12 @@ export function App() {
         status: String(item.status ?? ""),
       })),
     );
-    const ideaData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
-      `/api/v1/ideas?workspace_id=${workspaceId}`,
-    );
+    // ADR-042: the API refuses Gate 1 reads when editorial-pipeline is off.
+    const ideaData = homeData.enabled_capabilities.includes("editorial-pipeline")
+      ? await apiFetch<{ items: Array<Record<string, unknown>> }>(
+          `/api/v1/ideas?workspace_id=${workspaceId}`,
+        )
+      : { items: [] };
     setIdeas(
       ideaData.items.map((item) => ({
         id: String(item.id ?? ""),
@@ -82,10 +167,76 @@ export function App() {
         const next = safeNext(window.location.search);
         if (next) return window.location.assign(next);
         setMe(data);
+        if (data.user.ui_locale) void i18n.changeLanguage(data.user.ui_locale);
         if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
       })
-      .catch(() => setMe(null));
+      .catch(() => {
+        setMe(null);
+        apiFetch<{ needed: boolean } & Pick<OnboardingWizardProps, "capabilities" | "presets">>("/api/v1/auth/setup")
+          .then((s) => setSetup(s.needed ? s : null))
+          .catch(() => setSetup(null));
+      });
+    if (inviteToken)
+      apiFetch<InviteInfo>("/api/v1/auth/invite", { method: "POST", body: JSON.stringify({ token: inviteToken }) })
+        .then(setInvite)
+        .catch((err: unknown) => setJoinError(err instanceof Error ? err.message : String(err)));
   }, []);
+
+  if (inviteToken) {
+    return (
+      <Join
+        invite={invite}
+        error={joinError}
+        google={google}
+        token={inviteToken}
+        signedInEmail={me?.user.email ?? null}
+        onAccept={async (password) => {
+          setJoinError(null);
+          try {
+            const res = await apiFetch<{ workspace_id: string }>("/api/v1/auth/invite/accept", {
+              method: "POST",
+              body: JSON.stringify({ token: inviteToken, password }),
+            });
+            window.history.replaceState(null, "", window.location.pathname);
+            setInviteToken(null);
+            await saveLocale(i18n.language);
+            setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
+            await loadWorkspace(res.workspace_id);
+          } catch (err) {
+            setJoinError(err instanceof Error ? err.message : String(err));
+          }
+        }}
+      />
+    );
+  }
+
+  async function finishSetup(answers: SetupAnswers) {
+    setSetupBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ workspace_id: string; seed_error?: string }>("/api/v1/auth/setup", {
+        method: "POST",
+        body: JSON.stringify(answers),
+      });
+      setSetup(null);
+      await saveLocale(i18n.language);
+      setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
+      await loadWorkspace(res.workspace_id);
+      if (res.seed_error) {
+        setSettingsError(t("wizard.seedFailed", { error: res.seed_error }));
+        setTab("settings");
+        await loadSettings(res.workspace_id);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSetupBusy(false);
+    }
+  }
+
+  if (!me && setup) {
+    return <OnboardingWizard {...setup} busy={setupBusy} error={error} onFinish={(a) => void finishSetup(a)} />;
+  }
 
   if (!me) {
     return (
@@ -103,6 +254,7 @@ export function App() {
             const next = safeNext(window.location.search);
             if (next) return window.location.assign(next);
             setMe(res);
+            if (res.user.ui_locale) void i18n.changeLanguage(res.user.ui_locale);
             if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
           } catch (err) {
             setError(err instanceof Error ? err.message : "Login failed");
@@ -112,7 +264,7 @@ export function App() {
     );
   }
 
-  const ws = me.workspaces[0];
+  const ws = me.workspaces.find((w) => w.workspace_id === wsId) ?? me.workspaces[0];
 
   async function openDraft(workspaceId: string, draftId: string) {
     setStudioError(null);
@@ -145,20 +297,122 @@ export function App() {
       onPublish: () => void run("/publish", "POST")(),
     };
   }
-  const role = (ws?.role === "editor" || ws?.role === "viewer" ? ws.role : "admin") as
-    | "admin"
-    | "editor"
-    | "viewer";
+  const role = studioRole(ws?.role);
+
+  function settingsActions(workspaceId: string) {
+    const q = `?workspace_id=${workspaceId}`;
+    const run = async (path: string, method: string, body?: Record<string, unknown>) => {
+      setSettingsError(null);
+      try {
+        const res = await apiFetch<{ invite?: { token: string }; secret?: string }>(path, {
+          method,
+          body: body ? JSON.stringify({ workspace_id: workspaceId, ...body }) : undefined,
+        });
+        await loadWorkspace(workspaceId);
+        await loadSettings(workspaceId);
+        return res;
+      } catch (err) {
+        setSettingsError(err instanceof Error ? err.message : String(err));
+        return null;
+      }
+    };
+    return {
+      onSetCapabilities: (enabled: string[]) =>
+        void run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }),
+      onInvite: (email: string, role: string) =>
+        void run("/api/v1/admin/invites", "POST", { email, role }).then((res) => {
+          if (res?.invite) setInviteLink(`${window.location.origin}${window.location.pathname}?invite=${res.invite.token}`);
+        }),
+      onRevokeInvite: (id: string) => void run(`/api/v1/admin/invites/${id}${q}`, "DELETE"),
+      onSetRole: (userId: string, role: string) =>
+        void run(`/api/v1/admin/members/${userId}/role`, "PUT", { role }),
+      onRemoveMember: (userId: string) => void run(`/api/v1/admin/members/${userId}${q}`, "DELETE"),
+      onSaveCampaign: (payload: Record<string, unknown>) => void run("/api/v1/admin/campaign", "PUT", payload),
+      onSaveSource: (payload: Record<string, unknown>) => void run("/api/v1/admin/sources", "POST", payload),
+      onToggleSource: (id: string, enabled: boolean) =>
+        void run(`/api/v1/admin/sources/${id}/enabled`, "PUT", { enabled }),
+      onSaveBrand: (profile: BrandProfile) => void run("/api/v1/admin/brand", "PUT", { profile }),
+      onImportYaml: (yamlText: string) => void run("/api/v1/admin/brand/yaml", "POST", { yaml_text: yamlText }),
+      onExportYaml: async () => (await apiFetch<{ yaml: string }>(`/api/v1/brand/yaml${q}`)).yaml,
+      onApplyPreset: (name: string) => {
+        setAppResults({});
+        void run("/api/v1/admin/integrations/preset", "POST", { preset_name: name });
+      },
+      onSaveApp: (port: string, plugin: string, settings: Record<string, unknown>, secrets: Record<string, string>) => {
+        setAppResults({});
+        void run(`/api/v1/admin/integrations/${port}`, "PUT", { plugin, settings, secrets });
+      },
+      onCreateHook: (url: string, eventTypes: string[]) =>
+        void run("/api/v1/admin/webhooks", "POST", { url, event_types: eventTypes }).then((res) => {
+          if (res?.secret) setHookSecret(res.secret);
+        }),
+      onDeleteHook: (id: string) => void run(`/api/v1/admin/webhooks/${id}${q}`, "DELETE"),
+      onResendHook: (subscriptionId: string, eventId: string) =>
+        void run(`/api/v1/admin/webhooks/${subscriptionId}/deliveries/${eventId}/resend`, "POST", {}),
+      onTestApp: async (port: string) => {
+        const res = await apiFetch<{ ok: boolean; message?: string }>(`/api/v1/admin/integrations/${port}/test`, {
+          method: "POST",
+          body: JSON.stringify({ workspace_id: workspaceId }),
+        }).catch((err: unknown) => ({ ok: false, message: err instanceof Error ? err.message : String(err) }));
+        setAppResults((prev) => ({ ...prev, [port]: res }));
+      },
+    };
+  }
+
+  const actions = ws ? settingsActions(ws.workspace_id) : null;
+
+  async function runCheck<T>(path: string, url: string, set: (value: T) => void) {
+    if (!ws) return;
+    setAuditBusy(true);
+    setAuditError(null);
+    try {
+      set(await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: ws.workspace_id, url }) }));
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAuditBusy(false);
+    }
+  }
+
+  async function startRun(workspaceId: string) {
+    setRunsBusy(true);
+    setRunsError(null);
+    try {
+      await apiFetch("/api/v1/runs", { method: "POST", body: JSON.stringify({ workspace_id: workspaceId }) });
+      await loadRuns(workspaceId);
+    } catch (err) {
+      setRunsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRunsBusy(false);
+    }
+  }
 
   return (
     <AppShell
       workspaceName={ws?.name ?? "Workspace"}
       role={role}
+      workspaces={me.workspaces}
+      activeWorkspaceId={ws?.workspace_id}
+      onSwitchWorkspace={(id) => {
+        setTab("home");
+        setStudio(null);
+        setAudit(null);
+        setCrawl(null);
+        void loadWorkspace(id);
+      }}
       enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
       activeTab={tab}
-      onSelectTab={setTab}
+      onSelectTab={(next) => {
+        setTab(next);
+        setInviteLink(null);
+        setHookSecret(null);
+        if (next === "settings" && ws) void loadSettings(ws.workspace_id).catch(() => undefined);
+        if (next === "runs" && ws) void loadRuns(ws.workspace_id).catch(() => undefined);
+      }}
       onToggleLocale={() => {
-        void i18n.changeLanguage(i18n.language === "pt-BR" ? "en-US" : "pt-BR");
+        const next = i18n.language === "pt-BR" ? "en-US" : "pt-BR";
+        void i18n.changeLanguage(next);
+        void saveLocale(next);
       }}
     >
       {tab === "connect_ai" && ws && (
@@ -172,31 +426,82 @@ export function App() {
               method: "POST",
               body: JSON.stringify({ workspace_id: ws.workspace_id, name }),
             });
+            await loadTokens(ws.workspace_id);
             return res.token.token;
+          }}
+          tokens={tokens}
+          onRevokeToken={(tokenId) => {
+            void apiFetch(`/api/v1/mcp/tokens/${tokenId}?workspace_id=${ws.workspace_id}`, {
+              method: "DELETE",
+            }).then(() => loadTokens(ws.workspace_id));
           }}
         />
       )}
-      {tab === "seo" && ws ? (
+      {tab === "settings" && actions ? (
+        <>
+          {settingsError && (
+            <p role="alert" className="mb-3 text-sm text-red-700">
+              {settingsError}
+            </p>
+          )}
+          <Settings
+            {...admin}
+            enabled={home?.enabled_capabilities ?? []}
+            inviteLink={inviteLink}
+            currentUserId={me.user.user_id}
+            {...actions}
+          />
+          <div className="mt-6 space-y-6">
+            {home?.enabled_capabilities.includes("editorial-pipeline") && (
+              <CampaignSettings
+                key={`campaign-${JSON.stringify(campaign)}`}
+                campaign={campaign}
+                onSave={actions.onSaveCampaign}
+              />
+            )}
+            {home?.enabled_capabilities.includes("editorial-pipeline") && (
+              <SourcesSettings sources={sources} onSave={actions.onSaveSource} onToggle={actions.onToggleSource} />
+            )}
+            <ConnectedApps
+              {...apps}
+              results={appResults}
+              onApplyPreset={actions.onApplyPreset}
+              onSave={actions.onSaveApp}
+              onTest={(port) => void actions.onTestApp(port)}
+            />
+            <Webhooks
+              {...hooks}
+              newSecret={hookSecret}
+              onCreate={actions.onCreateHook}
+              onDelete={actions.onDeleteHook}
+              onResend={actions.onResendHook}
+              onDismissSecret={() => setHookSecret(null)}
+            />
+            <BrandSettings
+              key={`brand-${JSON.stringify(brand)}`}
+              brand={brand}
+              onSave={actions.onSaveBrand}
+              onExportYaml={actions.onExportYaml}
+              onImportYaml={actions.onImportYaml}
+            />
+          </div>
+        </>
+      ) : tab === "runs" && ws ? (
+        <Runs
+          runs={runs}
+          canStart={role !== "viewer"}
+          busy={runsBusy}
+          error={runsError}
+          onStart={() => void startRun(ws.workspace_id)}
+        />
+      ) : tab === "seo" && ws ? (
         <SeoHealth
           report={audit}
+          crawl={crawl}
           busy={auditBusy}
           error={auditError}
-          onAudit={async (url) => {
-            setAuditBusy(true);
-            setAuditError(null);
-            try {
-              setAudit(
-                await apiFetch<AuditReport>("/api/v1/audits/url", {
-                  method: "POST",
-                  body: JSON.stringify({ workspace_id: ws.workspace_id, url }),
-                }),
-              );
-            } catch (err) {
-              setAuditError(err instanceof Error ? err.message : String(err));
-            } finally {
-              setAuditBusy(false);
-            }
-          }}
+          onAudit={(url) => void runCheck<AuditReport>("/api/v1/audits/url", url, setAudit)}
+          onCrawl={(url) => void runCheck<SiteReport>("/api/v1/audits/crawl", url, setCrawl)}
         />
       ) : tab === "drafts" && ws ? (
         studio ? (

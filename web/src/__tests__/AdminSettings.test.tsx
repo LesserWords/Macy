@@ -1,0 +1,67 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import "../i18n";
+import { Settings, type SettingsProps } from "../pages/Settings";
+
+const available = [
+  { slug: "core-compliance", always_enabled: true },
+  { slug: "seo-audit", always_enabled: false },
+  { slug: "team-collab", always_enabled: false },
+];
+
+function props(over: Partial<SettingsProps> = {}): SettingsProps {
+  return {
+    available,
+    enabled: ["core-compliance", "team-collab"],
+    members: [
+      { user_id: "u-admin", email: "admin@example.com", role: "admin" },
+      { user_id: "u-ed", email: "ed@example.com", role: "editor" },
+    ],
+    invites: [{ id: "i-1", email: "pending@example.com", role: "viewer" }],
+    inviteLink: null,
+    currentUserId: "u-admin",
+    onSetCapabilities: vi.fn(),
+    onInvite: vi.fn(),
+    onRevokeInvite: vi.fn(),
+    onSetRole: vi.fn(),
+    onRemoveMember: vi.fn(),
+    ...over,
+  };
+}
+
+describe("Workspace Settings", () => {
+  it("toggles a capability and keeps the core one locked", () => {
+    const p = props();
+    render(<Settings {...p} />);
+    expect(screen.getByRole("checkbox", { name: /Content Compliance/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /SEO & GEO Audit/ }));
+    expect(p.onSetCapabilities).toHaveBeenCalledWith(["core-compliance", "team-collab", "seo-audit"]);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Team Collaboration/ }));
+    expect(p.onSetCapabilities).toHaveBeenLastCalledWith(["core-compliance"]);
+  });
+
+  it("hides the Team section while team-collab is off", () => {
+    render(<Settings {...props({ enabled: ["core-compliance"] })} />);
+    expect(screen.queryByRole("heading", { name: "Team" })).toBeNull();
+  });
+
+  it("invites, changes roles, removes members, and revokes invites", () => {
+    const p = props({ inviteLink: "https://studio.example.com/?invite=macy_inv_x" });
+    render(<Settings {...p} />);
+    fireEvent.change(screen.getByLabelText("Email to invite"), { target: { value: "new@example.com" } });
+    fireEvent.change(screen.getByLabelText("Role for the invite"), { target: { value: "viewer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invite" }));
+    expect(p.onInvite).toHaveBeenCalledWith("new@example.com", "viewer");
+    expect(screen.getByText("https://studio.example.com/?invite=macy_inv_x")).toBeInTheDocument();
+
+    const members = screen.getByRole("list", { name: "Members" });
+    fireEvent.change(within(members).getByLabelText("Role for ed@example.com"), { target: { value: "viewer" } });
+    expect(p.onSetRole).toHaveBeenCalledWith("u-ed", "viewer");
+    fireEvent.click(within(members).getByRole("button", { name: "Remove ed@example.com" }));
+    expect(p.onRemoveMember).toHaveBeenCalledWith("u-ed");
+    expect(within(members).queryByRole("button", { name: "Remove admin@example.com" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke invite for pending@example.com" }));
+    expect(p.onRevokeInvite).toHaveBeenCalledWith("i-1");
+  });
+});

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from typing import Any
-from unittest.mock import patch
 
 import psycopg
 import pytest
@@ -94,103 +92,3 @@ def test_presets_list_and_apply_across_ports_and_ssrf_guards(
         port_overrides={"llm": {"secrets": {"api_key": token}}},
     )
     assert {r["port"]: r["plugin"] for r in applied_pro} == presets["pro_cloud"]["ports"]
-
-
-def test_cli_and_ui_preset_flows(
-    db_conn: psycopg.Connection[Any],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """D4: CLI `integrations preset` and UI `_render_integration_presets` apply pocket_free."""
-    import app
-    from engine import cli, services
-
-    slug = f"ws-cli-pre-{uuid.uuid4().hex[:8]}"
-    ws = services.create_workspace(db_conn, slug=slug, name="CLI Preset WS")
-    owner = services.add_workspace_owner(
-        db_conn, workspace_slug=slug, email=f"c-{slug}@example.com"
-    )
-
-    assert cli.main(["integrations", "preset", "list", "--json"]) == 0
-    listed = json.loads(capsys.readouterr().out)
-    assert any(p["name"] == "pocket_free" for p in listed)
-
-    assert cli.main(["integrations", "preset", "list"]) == 0
-    assert "pocket_free" in capsys.readouterr().out
-
-    exit_code = cli.main(
-        [
-            "integrations",
-            "preset",
-            "apply",
-            "pocket_free",
-            "--workspace-id",
-            str(ws["workspace_id"]),
-            "--user-id",
-            str(owner["user"]["user_id"]),
-            "--json",
-        ]
-    )
-    assert exit_code == 0
-    applied = json.loads(capsys.readouterr().out)
-    assert {row["port"]: row["plugin"] for row in applied}["news_search"] == "gnews_rss"
-
-    assert (
-        cli.main(
-            [
-                "integrations",
-                "preset",
-                "apply",
-                "pocket_free",
-                "--workspace-id",
-                str(ws["workspace_id"]),
-                "--user-id",
-                str(owner["user"]["user_id"]),
-            ]
-        )
-        == 0
-    )
-    assert "Applied preset 'pocket_free'" in capsys.readouterr().out
-
-    monkeypatch.delenv("APP_ENCRYPTION_KEY", raising=False)
-    with (
-        patch("streamlit.markdown"),
-        patch("streamlit.selectbox", return_value="pocket_free"),
-        patch("streamlit.caption"),
-        patch("streamlit.button", return_value=True),
-        patch("streamlit.success") as mock_success,
-    ):
-        app._render_integration_presets(owner["user"], ws)
-        mock_success.assert_called_once()
-
-    # Cover missing brand / missing brief error branches in import_external_draft
-    from decimal import Decimal
-
-    services.save_campaign(
-        db_conn,
-        workspace_id=ws["workspace_id"],
-        user_id=owner["user"]["user_id"],
-        name="C",
-        locale="pt-BR",
-        market="BR",
-        articles_per_week=1,
-        schedule_cron="0 9 * * 1",
-        monthly_cap_usd=Decimal("50.00"),
-        run_cap_usd=Decimal("10.00"),
-    )
-    md = "# Sample Title\n\nBody paragraph about optical store operations."
-    with pytest.raises(ValueError, match="no active brand profile"):
-        services.import_external_draft(
-            db_conn,
-            workspace_id=ws["workspace_id"],
-            user_id=owner["user"]["user_id"],
-            markdown_text=md,
-        )
-    with pytest.raises(ValueError, match="not found"):
-        services.import_external_draft(
-            db_conn,
-            workspace_id=ws["workspace_id"],
-            user_id=owner["user"]["user_id"],
-            markdown_text=md,
-            brief_id=uuid.uuid4(),
-        )

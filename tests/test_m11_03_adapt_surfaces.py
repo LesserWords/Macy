@@ -11,7 +11,6 @@ import psycopg
 import pytest
 import yaml
 
-import app as macy_app
 from engine import capabilities, cli, config, db, services
 from engine.contracts import BrandProfile, ContentDraft, DraftClaim
 from engine.mcp.auth import AdaptDraftRequest
@@ -274,62 +273,6 @@ def test_mcp_adapt_draft_across_stateless_mock_and_service_stores(
     )
     assert adapter.adapt_draft(req)["verdict"] == "PASS"
     assert called["workspace_id"] == req.workspace_id
-
-
-def test_admin_ui_adapt_draft_to_workspace_helper(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Admin UI helper exports review bundle by value and calls adapt_draft_for_workspace."""
-    target_ws = uuid.uuid4()
-    actor_id = uuid.uuid4()
-    doc_id = str(uuid.uuid4())
-    captured: dict[str, Any] = {}
-
-    monkeypatch.setattr(
-        services,
-        "adapt_draft_for_workspace",
-        lambda **kwargs: captured.update(kwargs) or {"draft_id": uuid.uuid4(), "verdict": "PASS"},
-    )
-    bundle = {
-        "draft": {
-            "id": uuid.uuid4(),
-            "payload": {
-                "title": "Post original ERP",
-                "meta_description": (
-                    "Descrição meta de exemplo com mais de sessenta caracteres para validação."
-                ),
-                "slug": "post-original-erp",
-                "body_md": "# Post original ERP\n\nConteúdo sobre Core ERP.",
-                "faq": [],
-                "cta": {
-                    "headline": "Teste Core ERP",
-                    "body": "Veja na prática.",
-                    "button_text": "Testar",
-                    "intensity": "medium",
-                },
-                "claims": [
-                    {"text": "Fato ancorado.", "kind": "fact", "source_id": doc_id},
-                ],
-            },
-        },
-        "claims": [
-            {
-                "text": "Fato ancorado.",
-                "kind": "fact",
-                "document_id": doc_id,
-                "document_url": "https://example.org/benchmark",
-            }
-        ],
-    }
-    res = macy_app._adapt_draft_to_workspace(
-        bundle,
-        target_workspace_id=target_ws,
-        user_id=actor_id,
-        offline=True,
-        deterministic_only=True,
-    )
-    assert res["verdict"] == "PASS"
-    assert captured["workspace_id"] == target_ws
-    assert captured["user_id"] == actor_id
-    assert "https://example.org/benchmark" in str(captured["markdown_text"])
 
 
 def test_m11_03_cross_workspace_adaptation_e2e_db(db_conn: psycopg.Connection[Any]) -> None:

@@ -5,7 +5,11 @@ from __future__ import annotations
 from enum import StrEnum
 
 from engine import observability, services
-from engine.auth import FakeIdentityForbiddenError
+from engine.passwords import AuthError
+
+
+class FakeIdentityForbiddenError(AuthError):
+    """Raised when a fake test identity is used in a production environment (F01 AC6)."""
 
 
 class MCPErrorCode(StrEnum):
@@ -56,6 +60,8 @@ def format_exception_error(
         return exc.to_dict()
     if isinstance(exc, FakeIdentityForbiddenError):
         return MCPError(MCPErrorCode.AUTH_REQUIRED, str(exc)).to_dict()
+    if isinstance(exc, services.CapabilityDisabled):
+        return MCPError(MCPErrorCode.CAPABILITY_DISABLED, str(exc)).to_dict()
     if isinstance(exc, PermissionError):
         return MCPError(MCPErrorCode.PERMISSION_DENIED, str(exc)).to_dict()
     if isinstance(exc, services.MCP_BUDGET_EXCEPTIONS):

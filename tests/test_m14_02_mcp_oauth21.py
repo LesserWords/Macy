@@ -14,7 +14,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from tests.oauth_stack import approve_consent, caddy_stack, sign_in_as
 
 
@@ -37,7 +37,7 @@ def _seed_oauth_workspace(conn: psycopg.Connection[Any], tag: str) -> dict[str, 
     db.set_user_password_hash(
         conn,
         user_id=user_id,
-        password_hash=auth.hash_password(password),
+        password_hash=passwords.hash_password(password),
     )
     services.set_enabled_capabilities(
         conn,

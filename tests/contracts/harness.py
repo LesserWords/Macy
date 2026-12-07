@@ -86,7 +86,7 @@ _CREDENTIAL_SQL = re.compile(
 #   session        -> called only by engine/api/consent.py after the Studio session + CSRF check
 #   sign-in        -> called only by engine/api/routes_auth.py (after the password check, or
 #                     with the session cookie on sign-out)
-#   operator       -> CLI or internal only; no caller in engine/api, engine/mcp, or app.py
+#   operator       -> CLI or internal only; no caller in engine/api or engine/mcp
 #   first-boot     -> refuses once any workspace exists
 CREDENTIAL_WRITERS: dict[str, str] = {
     "accept_workspace_invite": "secret",
@@ -157,8 +157,8 @@ def credential_writers() -> set[str]:
 
 
 def callers_outside_services(name: str) -> set[str]:
-    """Files under engine/ (plus app.py) that call `services.<name>`."""
-    roots = [*ENGINE.rglob("*.py"), ENGINE.parent / "app.py"]
+    """Files under engine/ that call `services.<name>`."""
+    roots = ENGINE.rglob("*.py")
     needle = re.compile(rf"\bservices\.{re.escape(name)}\b")
     return {
         path.relative_to(ENGINE.parent).as_posix()

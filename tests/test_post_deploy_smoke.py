@@ -17,14 +17,14 @@ from scripts import post_deploy_smoke
 
 class _SmokeHandler(BaseHTTPRequestHandler):
     health_status: int = 200
-    health_body: str = "ok"
+    health_body: str = '{"status":"ok"}'
     root_status: int = 200
     root_html: str = "<html><body><h1>Sign in with Google</h1></body></html>"
 
     def do_GET(self) -> None:  # noqa: N802
-        if self.path.startswith("/_stcore/health"):
+        if self.path.startswith("/healthz"):
             self.send_response(self.health_status)
-            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(self.health_body.encode("utf-8"))
             return
@@ -60,7 +60,7 @@ def test_check_health_succeeds_and_fails(
     base_url, handler_cls = smoke_server
     post_deploy_smoke.check_health(base_url, timeout=5.0)
 
-    handler_cls.health_body = "unhealthy"
+    handler_cls.health_body = '{"status":"down"}'
     with pytest.raises(post_deploy_smoke.SmokeCheckError, match="Unexpected health body"):
         post_deploy_smoke.check_health(base_url, timeout=5.0)
 
@@ -84,7 +84,7 @@ def _mock_playwright_page(
 
     def _locator(selector: str) -> MagicMock:
         loc = MagicMock()
-        if "stException" in selector:
+        if "alert" in selector:
             loc.count.return_value = exception_count
         else:
             loc.count.return_value = 0
@@ -92,20 +92,20 @@ def _mock_playwright_page(
 
     page.locator.side_effect = _locator
 
-    def _get_by_text(text: str) -> MagicMock:
+    def _get_by_text(text: str, **_kw: object) -> MagicMock:
         loc = MagicMock()
         loc.or_.side_effect = functools.partial(
             lambda first, other: first if first.count.return_value else other,
             loc,
         )
         if text in (
-            "Campanhas",
-            "Campaigns",
-            "Configurações da Campanha",
-            "Campaign Settings",
+            "Configurações do Workspace",
+            "Workspace Settings",
+            "Campanha",
+            "Campaign",
         ):
             loc.count.return_value = 1 if authenticated else 0
-        elif text in ("Custo Mensal Estimado", "Estimated Monthly Cost"):
+        elif text in ("Limite de gasto mensal (USD)", "Monthly spend cap (USD)"):
             loc.count.return_value = 1 if (authenticated and has_cost_marker) else 0
         elif "Save" in text or "Salvar" in text:
             loc.count.return_value = 1
@@ -146,10 +146,10 @@ def test_run_post_deploy_smoke_j1_readonly_and_auth_enforcement(
     assert res["j1_checked"] is True
     assert page.goto.called
 
-    # Fail when stException appears on UI
+    # Fail when Studio shows an error alert
     pw_err, _ = _mock_playwright_page(exception_count=1)
     monkeypatch.setattr(post_deploy_smoke, "_sync_playwright", lambda: pw_err)
-    with pytest.raises(post_deploy_smoke.SmokeCheckError, match="Streamlit exception"):
+    with pytest.raises(post_deploy_smoke.SmokeCheckError, match="Studio error"):
         post_deploy_smoke.run_post_deploy_smoke(base_url, require_auth=False)
 
     # Fail when --require-auth is true but Campaign nav is absent
@@ -178,9 +178,9 @@ def test_post_deploy_smoke_mcp_auth_and_401(
 
     class _McpSmokeHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            ok = b"ok"
+            ok = b'{"status":"ok"}'
             html = b"<html><body>OK</body></html>"
-            body = ok if self.path.startswith("/_stcore/health") else html
+            body = ok if self.path.startswith("/healthz") else html
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

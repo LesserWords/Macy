@@ -60,6 +60,8 @@ GLOBAL_EXEMPT_FUNCTIONS = {
     # Global Studio sessions: a session belongs to a user, not a workspace (ADR-040, H1-06)
     "insert_user_session",
     "get_session_user",
+    # First-boot lock runs before any workspace exists (M16-02 Onboarding Wizard)
+    "lock_first_boot",
     "revoke_user_sessions",
     # Global OAuth 2.1 dynamic client registry (RFC 7591)
     "create_oauth_client",
@@ -945,6 +947,9 @@ def test_workspace_invites_cross_tenant_isolation(db_conn: psycopg.Connection[An
         db_conn, workspace_slug=slug_b, email=f"inv-b-{uuid.uuid4().hex[:6]}@example.com"
     )["user"]["user_id"]
 
+    services.set_enabled_capabilities(
+        db_conn, workspace_id=ws_b, user_id=admin_b, enabled_capabilities=["team-collab"]
+    )
     inv_b = services.create_workspace_invite(
         db_conn,
         workspace_id=ws_b,
@@ -1031,7 +1036,7 @@ def test_fastapi_endpoints_enforce_tenant_isolation(
     """M15-01: User A session cannot query or mutate Workspace B via engine/api."""
     from starlette.testclient import TestClient
 
-    from engine import auth, db, services
+    from engine import db, passwords, services
     from engine.api.app import create_api_app
 
     slug_a = f"ws-api-a-{uuid.uuid4().hex[:8]}"
@@ -1044,7 +1049,9 @@ def test_fastapi_endpoints_enforce_tenant_isolation(
         "user_id"
     ]
     password = "TenantPass!2026"  # noqa: S105
-    db.set_user_password_hash(db_conn, user_id=user_a, password_hash=auth.hash_password(password))
+    db.set_user_password_hash(
+        db_conn, user_id=user_a, password_hash=passwords.hash_password(password)
+    )
     db_conn.commit()
 
     monkeypatch.setenv("APP_ENV", "development")

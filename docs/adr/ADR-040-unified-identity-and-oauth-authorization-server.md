@@ -58,4 +58,4 @@ An enterprise customer requires SAML, SCIM, or an external authorization server.
 - [x] `H1-05` — Session-based consent showing client identity and redirect host
 - [x] `H1-06` — Server-side revocable sessions (`user_sessions`; sign-out and password change end them; member removal takes effect on the next request because every service checks membership)
 - [x] Google OIDC in `engine/api/` — `M15-05` (owner decision 2026-12-06, exit-review A1)
-- [ ] `M16-03` — Remove Streamlit sign-in with `app.py`
+- [x] `M16-03` — Remove Streamlit sign-in with `app.py` (#80; one login rate-limit store)

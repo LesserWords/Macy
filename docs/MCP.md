@@ -11,7 +11,7 @@ This guide covers configuring, authenticating, and operating the Macy **MCP serv
 
 ## 1. Security & Architecture Overview
 
-Macy enforces identical domain, tenancy, spend, and approval invariants across Streamlit UI, CLI, and MCP (`ADR-014`, `ADR-027`):
+Macy enforces identical domain, tenancy, spend, and approval invariants across Studio, CLI, and MCP (`ADR-027`, `ADR-036`):
 
 - **Services Boundary:** `engine/mcp/` imports `engine.services` and `engine.contracts` only — never `engine.db` directly (enforced by `lint-imports`).
 - **Fail-Closed Authentication:**
@@ -316,7 +316,7 @@ macy mcp --transport stdio --stateless --check
 macy mcp --transport stdio --stateless
 ```
 
-Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft`, `macy_import_draft`, and `macy_adapt_draft` backed by `StatelessStoreAdapter`. Capability-disabled workspace tools automatically return `-32004 CAPABILITY_DISABLED`.
+Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft`, `macy_import_draft`, and `macy_adapt_draft` backed by `StatelessStoreAdapter`. Capability-disabled workspace tools automatically return `-32004 CAPABILITY_DISABLED`. The services check the same flag (`ADR-042`), so the Studio API and CLI refuse the same calls.
 
 ---
 

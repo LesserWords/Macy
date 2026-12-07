@@ -8,7 +8,7 @@ void i18n.use(initReactI18next).init({
     "en-US": { translation: enUS },
     "pt-BR": { translation: ptBR },
   },
-  lng: "en-US",
+  lng: navigator.language.toLowerCase().startsWith("pt") ? "pt-BR" : "en-US",
   fallbackLng: "en-US",
   interpolation: { escapeValue: false },
 });

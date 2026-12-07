@@ -69,6 +69,11 @@ def get_workspace(
         return cur.fetchone()
 
 
+def lock_first_boot(conn: psycopg.Connection[Any]) -> None:
+    """Serialize first-boot onboarding until the caller's transaction ends."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext('macy.first_boot'))")
+
+
 def list_workspaces(
     conn: psycopg.Connection[Any],
 ) -> list[dict[str, Any]]:
@@ -1672,7 +1677,7 @@ def get_session_user(
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT u.id AS user_id, u.email
+            SELECT u.id AS user_id, u.email, u.ui_locale
             FROM user_sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = %(token_hash)s

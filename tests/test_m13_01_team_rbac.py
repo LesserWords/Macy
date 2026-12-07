@@ -209,11 +209,19 @@ def _assign_editor_and_viewer(
     admin_id: uuid.UUID = bed["admin_id"]
     editor_id: uuid.UUID = bed["editor_id"]
     viewer_id: uuid.UUID = bed["viewer_id"]
+    # Roles are a team-collab action (ADR-042): turn it on to assign, then back to defaults.
+    defaults = services.get_enabled_capabilities(conn, workspace_id=ws_id, user_id=admin_id)
+    services.set_enabled_capabilities(
+        conn, workspace_id=ws_id, user_id=admin_id, enabled_capabilities=[*defaults, "team-collab"]
+    )
     services.set_workspace_member_role(
         conn, workspace_id=ws_id, actor_user_id=admin_id, target_user_id=editor_id, role="editor"
     )
     services.set_workspace_member_role(
         conn, workspace_id=ws_id, actor_user_id=admin_id, target_user_id=viewer_id, role="viewer"
+    )
+    services.set_enabled_capabilities(
+        conn, workspace_id=ws_id, user_id=admin_id, enabled_capabilities=defaults
     )
     return ws_id, admin_id, editor_id, viewer_id
 
@@ -272,6 +280,12 @@ def test_role_normalization_and_set_workspace_member_role(
     admin_id = bed["admin_id"]
     editor_id = bed["editor_id"]
     viewer_id = bed["viewer_id"]
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=ws_id,
+        user_id=admin_id,
+        enabled_capabilities=["core-compliance", "editorial-pipeline", "team-collab"],
+    )
 
     # Admin assigns editor and viewer roles; event recorded
     ed_mem = services.set_workspace_member_role(

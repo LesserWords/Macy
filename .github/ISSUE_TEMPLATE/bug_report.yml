@@ -11,7 +11,7 @@ body:
     id: component
     attributes:
       label: Affected Area
-      description: e.g., CLI, Streamlit Admin UI, Pocket Compose, Path B --stateless, MCP server, SEO/GEO audit, editorial pipeline
+      description: e.g., CLI, Macy Studio, Pocket Compose, Path B --stateless, MCP server, SEO/GEO audit, editorial pipeline
       placeholder: "Pocket / Setup Wizard"
     validations:
       required: true

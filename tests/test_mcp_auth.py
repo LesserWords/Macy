@@ -528,9 +528,8 @@ def test_http_pinned_actor_rejects_spoofed_tool_arg() -> None:
 
 
 def test_stdio_three_tier_resolution_and_fake_id_block() -> None:
-    from engine.auth import FakeIdentityForbiddenError
     from engine.mcp.auth import resolve_stdio_actor
-    from engine.mcp.errors import MCPError, MCPErrorCode
+    from engine.mcp.errors import FakeIdentityForbiddenError, MCPError, MCPErrorCode
     from engine.mcp.mock_store import MockStore
 
     store = MockStore.create_default({"APP_ENV": "development"})
@@ -702,8 +701,12 @@ def test_non_member_permission_denied(db_conn: psycopg.Connection[Any]) -> None:
 def test_error_redaction_and_sentry_capture() -> None:
     from unittest.mock import patch
 
-    from engine.auth import FakeIdentityForbiddenError
-    from engine.mcp.errors import MCPError, MCPErrorCode, format_exception_error
+    from engine.mcp.errors import (
+        FakeIdentityForbiddenError,
+        MCPError,
+        MCPErrorCode,
+        format_exception_error,
+    )
 
     err = MCPError(
         MCPErrorCode.INTERNAL_ERROR,

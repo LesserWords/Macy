@@ -1,0 +1,114 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { cronToSchedule, scheduleToCron, STRATEGY_PRESETS, type StrategyPreset } from "../../lib/schedule";
+
+export interface Campaign {
+  id: string;
+  name: string;
+  locale: string;
+  market: string;
+  articles_per_week: number;
+  schedule_cron: string;
+  monthly_cap_usd: number | null;
+  run_cap_usd: number | null;
+  config: Record<string, unknown> | null;
+}
+
+interface CampaignSettingsProps {
+  campaign: Campaign | null;
+  onSave: (payload: Record<string, unknown>) => void;
+}
+
+const field = "rounded-lg border border-slate-200 px-2 py-1 text-sm";
+
+export function CampaignSettings({ campaign, onSave }: CampaignSettingsProps) {
+  const { t, i18n } = useTranslation();
+  const parsed = campaign ? cronToSchedule(campaign.schedule_cron) : { days: [], time: "09:00" };
+  const [days, setDays] = useState<number[]>(parsed?.days ?? []);
+  const [time, setTime] = useState(parsed?.time ?? "09:00");
+  const [perWeek, setPerWeek] = useState(campaign?.articles_per_week ?? 2);
+  const [monthlyCap, setMonthlyCap] = useState(campaign?.monthly_cap_usd ?? 25);
+  const [runCap, setRunCap] = useState(campaign?.run_cap_usd ?? 5);
+  const [strategy, setStrategy] = useState<StrategyPreset | "">("");
+  const custom = parsed === null && days.length === 0;
+  // 2025-01-05 is a Sunday, so day d is 5 + d.
+  const dayName = (d: number) =>
+    new Intl.DateTimeFormat(i18n.language, { weekday: "long" }).format(new Date(2025, 0, 5 + d));
+  const ordered = [1, 2, 3, 4, 5, 6, 0];
+  const pt = i18n.language === "pt-BR";
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-sm">
+      <h3 className="font-medium">{t("settings.campaign.title")}</h3>
+      <fieldset className="flex flex-wrap gap-3">
+        <legend className="mb-1 text-slate-600">{t("settings.campaign.days")}</legend>
+        {ordered.map((d) => (
+          <label key={d} className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={days.includes(d)}
+              onChange={(e) => setDays(e.target.checked ? [...days, d] : days.filter((x) => x !== d))}
+            />
+            {dayName(d)}
+          </label>
+        ))}
+      </fieldset>
+      <label className="flex items-center gap-2">
+        {t("settings.campaign.time")}
+        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={field} />
+      </label>
+      <p className="text-slate-600">
+        {custom
+          ? t("settings.campaign.custom", { cron: campaign?.schedule_cron })
+          : days.length > 0 &&
+            t("settings.campaign.every", {
+              days: ordered.filter((d) => days.includes(d)).map(dayName).join(", "),
+              time,
+            })}
+      </p>
+      <label className="flex items-center gap-2">
+        {t("settings.campaign.perWeek")}
+        <input type="number" min={1} max={14} value={perWeek} onChange={(e) => setPerWeek(Number(e.target.value))} className={field} />
+      </label>
+      <label className="flex items-center gap-2">
+        {t("settings.campaign.monthlyCap")}
+        <input type="number" min={0} step="0.01" value={monthlyCap} onChange={(e) => setMonthlyCap(Number(e.target.value))} className={field} />
+      </label>
+      <label className="flex items-center gap-2">
+        {t("settings.campaign.runCap")}
+        <input type="number" min={0} step="0.01" value={runCap} onChange={(e) => setRunCap(Number(e.target.value))} className={field} />
+      </label>
+      <label className="flex items-center gap-2">
+        {t("settings.campaign.strategy")}
+        <select value={strategy} onChange={(e) => setStrategy(e.target.value as StrategyPreset | "")} className={field}>
+          <option value="">{t("settings.campaign.keepStrategy")}</option>
+          {Object.keys(STRATEGY_PRESETS).map((key) => (
+            <option key={key} value={key}>
+              {t(`settings.campaign.presets.${key}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={days.length === 0 && !custom}
+        onClick={() =>
+          onSave({
+            campaign_id: campaign?.id,
+            name: campaign?.name ?? "Default Campaign",
+            locale: campaign?.locale ?? (pt ? "pt-BR" : "en-US"),
+            market: campaign?.market ?? (pt ? "BR" : "US"),
+            articles_per_week: perWeek,
+            schedule_cron: custom && campaign ? campaign.schedule_cron : scheduleToCron({ days, time }),
+            monthly_cap_usd: monthlyCap,
+            run_cap_usd: runCap,
+            config: { ...(campaign?.config ?? {}), ...(strategy ? { scoring_weights: STRATEGY_PRESETS[strategy] } : {}) },
+          })
+        }
+        className="rounded-lg bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50"
+      >
+        {t("settings.campaign.save")}
+      </button>
+    </section>
+  );
+}

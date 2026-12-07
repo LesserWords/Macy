@@ -4,13 +4,11 @@ services:
     ports:
       - "127.0.0.1:${E2E_DB_PORT:-55432}:5432"
 
-  app:
+  studio:
     environment:
       ENVIRONMENT: test
       APP_ENV: test
       DATABASE_URL: postgres://app:app_secret@db:5432/${POSTGRES_DB:-macy}?sslmode=disable
-      FAKE_OIDC_ENABLED: "true"
-      FAKE_OIDC_URL: http://fake-oidc:8080
 
   worker:
     environment:

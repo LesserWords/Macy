@@ -5,7 +5,7 @@ from typing import Any
 
 from engine import config, contracts, db, services
 from engine.api import app as api_app
-from engine.api import routes_audit, routes_auth, routes_editorial, routes_mcp
+from engine.api import routes_admin, routes_audit, routes_auth, routes_editorial, routes_mcp
 from engine.mcp import oauth as mcp_oauth
 
 _: Any = None
@@ -183,9 +183,11 @@ _.revoke_token = mcp_oauth.MacyOAuthProvider.revoke_token
 
 # M15-01 FastAPI route handlers
 _.create_api_app = api_app.create_api_app
+_.old_studio_path  # FastAPI route registered inside create_api_app (M16-03)
 _.login = routes_auth.login
 _.logout = routes_auth.logout
 _.me = routes_auth.me
+_.save_locale = routes_auth.save_locale
 _.get_capabilities = routes_editorial.get_capabilities
 _.get_home = routes_editorial.get_home
 _.list_ideas = routes_editorial.list_ideas
@@ -196,6 +198,18 @@ _.get_draft_studio = routes_editorial.get_draft_studio
 _.check_draft = routes_editorial.check_draft
 _.fix_draft = routes_editorial.fix_draft
 _.run_url_audit = routes_audit.run_url_audit
+_.run_site_crawl = routes_audit.run_site_crawl
+_.list_integrations = routes_admin.list_integrations
+_.save_integration = routes_admin.save_integration
+_.apply_integration_preset = routes_admin.apply_integration_preset
+_.test_integration = routes_admin.test_integration
+_.list_webhooks = routes_admin.list_webhooks
+_.list_webhook_deliveries = routes_admin.list_webhook_deliveries
+_.create_webhook = routes_admin.create_webhook
+_.delete_webhook = routes_admin.delete_webhook
+_.resend_webhook_delivery = routes_admin.resend_webhook_delivery
+_.list_runs = routes_editorial.list_runs
+_.start_run = routes_editorial.start_run
 _.list_tokens = routes_mcp.list_tokens
 _.create_token = routes_mcp.create_token
 _.revoke_token = routes_mcp.revoke_token
@@ -214,4 +228,24 @@ _._normalize_brief_funnel_stage = contracts.EditorialBrief._normalize_brief_funn
 _.providers = routes_auth.providers
 _.google_start = routes_auth.google_start
 _.google_callback = routes_auth.google_callback
+_.inspect_invite = routes_auth.inspect_invite
+_.accept_invite = routes_auth.accept_invite
+_.setup_status = routes_auth.setup_status
+_.setup = routes_auth.setup
 _.connect_info = routes_mcp.connect_info
+_.list_members = routes_admin.list_members
+_.set_capabilities = routes_admin.set_capabilities
+_.list_invites = routes_admin.list_invites
+_.create_invite = routes_admin.create_invite
+_.revoke_invite = routes_admin.revoke_invite
+_.set_member_role = routes_admin.set_member_role
+_.remove_member = routes_admin.remove_member
+_.get_campaign = routes_admin.get_campaign
+_.save_campaign = routes_admin.save_campaign
+_.get_brand = routes_admin.get_brand
+_.export_brand_yaml = routes_admin.export_brand_yaml
+_.save_brand = routes_admin.save_brand
+_.import_brand_yaml = routes_admin.import_brand_yaml
+_.list_sources = routes_admin.list_sources
+_.save_source = routes_admin.save_source
+_.set_source_enabled = routes_admin.set_source_enabled
