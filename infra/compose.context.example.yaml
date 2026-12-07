@@ -4,7 +4,7 @@
 # Or point MACY_HOST_CONTEXT_DIR to a sibling private context repository (e.g. ../macy-context).
 
 services:
-  app:
+  studio:
     volumes:
       - ${MACY_HOST_CONTEXT_DIR:-../context}:/data/context:ro
     environment:

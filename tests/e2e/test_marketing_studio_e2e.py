@@ -93,7 +93,7 @@ def studio(tmp_path: Path) -> Generator[tuple[str, dict[str, Any]], None, None]:
 
 
 def _sign_in(page: Page, base: str, email: str) -> None:
-    page.goto(f"{base}/studio/")
+    page.goto(f"{base}/")
     page.get_by_placeholder(re.compile("Email|E-mail")).fill(email)
     page.get_by_placeholder(re.compile("Password|Senha")).fill(PASSWORD)
     page.get_by_role("button", name=re.compile("^(Sign in|Entrar)$")).click()

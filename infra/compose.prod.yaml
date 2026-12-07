@@ -26,19 +26,6 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-owner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-macy}?sslmode=disable
 
-  app:
-    build: !reset null
-    pull_policy: missing
-    environment:
-      <<: *app-env
-      DOMAIN: ${DOMAIN:?set DOMAIN}
-      CADDY_HTTPS_PORT: ${CADDY_HTTPS_PORT:-443}
-      AUTH_COOKIE_SECRET: ${AUTH_COOKIE_SECRET:?set AUTH_COOKIE_SECRET}
-      AUTH_REDIRECT_URI: ${AUTH_REDIRECT_URI:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET}
-      GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-https://accounts.google.com/.well-known/openid-configuration}
-
   worker:
     build: !reset null
     pull_policy: missing
@@ -79,7 +66,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      app:
+      studio:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

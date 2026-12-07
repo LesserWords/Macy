@@ -14,12 +14,8 @@
         reverse_proxy mcp:8765
     }
 
-    @studio path /api/* /oauth/* /studio/* /.well-known/oauth-authorization-server*
-    handle @studio {
-        reverse_proxy studio:8000
-    }
-
+    # Everything else is Studio: SPA, API, OAuth authorization server (M16-03).
     handle {
-        reverse_proxy app:8501
+        reverse_proxy studio:8000
     }
 }

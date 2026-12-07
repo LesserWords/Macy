@@ -3,11 +3,11 @@
 #
 # Usage (from the release directory that holds compose files, db/ and the env file):
 #   APP_TAG=<git-sha> sh scripts/deploy.sh            # deploy / roll back to a tag
-#   sh scripts/deploy.sh --rollback <git-sha>         # restore app/worker/mcp without migrating
+#   sh scripts/deploy.sh --rollback <git-sha>         # restore studio/worker/mcp without migrating
 #   sh scripts/deploy.sh --preflight-only             # validate configuration, touch nothing
 #
 # Sequence: preflight -> pull -> db up -> migrate once -> set app role password ->
-#           recreate app/worker/caddy -> smoke test -> roll back to the previous tag on failure.
+#           recreate studio/worker/caddy -> smoke test -> roll back to the previous tag on failure.
 # A failing migration aborts before any running service is recreated.
 #
 # Local rehearsal only (never on a real host):
@@ -161,31 +161,31 @@ dc() {
 
 pull_services() {
     if mcp_enabled; then
-        printf '%s' "app worker caddy db migrate backup mcp"
+        printf '%s' "studio worker caddy db migrate backup mcp"
     else
-        printf '%s' "app worker caddy db migrate backup"
+        printf '%s' "studio worker caddy db migrate backup"
     fi
 }
 
 runtime_services() {
     if mcp_enabled; then
-        printf '%s' "app worker caddy backup mcp"
+        printf '%s' "studio worker caddy backup mcp"
     else
-        printf '%s' "app worker caddy backup"
+        printf '%s' "studio worker caddy backup"
     fi
 }
 
 rollback_services() {
     if mcp_enabled; then
-        printf '%s' "app worker mcp"
+        printf '%s' "studio worker mcp"
     else
-        printf '%s' "app worker"
+        printf '%s' "studio worker"
     fi
 }
 
-# Tag of the image the running app container uses; empty on first deploy.
+# Tag of the image the running studio container uses; empty on first deploy.
 current_tag() {
-    cid="$(dc ps -q app 2>/dev/null | head -n 1 || true)"
+    cid="$(dc ps -q studio 2>/dev/null | head -n 1 || true)"
     [ -n "$cid" ] || return 0
     ref="$(docker inspect -f '{{.Config.Image}}' "$cid" 2>/dev/null || true)"
     [ -n "$ref" ] || return 0
@@ -208,13 +208,13 @@ smoke_mcp_401() {
 
 smoke() {
     url="$(get_var SMOKE_URL)"
-    [ -n "$url" ] || url="https://$(get_var DOMAIN)/_stcore/health"
+    [ -n "$url" ] || url="https://$(get_var DOMAIN)/healthz"
     insecure=""
     [ "${SMOKE_INSECURE:-0}" = "1" ] && insecure="-k"
     i=1
     while [ "$i" -le "$SMOKE_RETRIES" ]; do
         # shellcheck disable=SC2086
-        if body="$(curl -fsS $insecure --max-time 10 "$url" 2>/dev/null)" && [ "$body" = "ok" ] && smoke_mcp_401 "$url" "$insecure"; then
+        if body="$(curl -fsS $insecure --max-time 10 "$url" 2>/dev/null)" && [ "$body" = '{"status":"ok"}' ] && smoke_mcp_401 "$url" "$insecure"; then
             log "smoke ok ($url)"
             return 0
         fi

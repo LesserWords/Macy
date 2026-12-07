@@ -182,7 +182,7 @@ jobs:
         if: always()
         run: |
           docker compose -f infra/compose.team.yaml ps
-          docker compose -f infra/compose.team.yaml logs --tail 80 mcp studio worker app caddy
+          docker compose -f infra/compose.team.yaml logs --tail 80 mcp studio worker caddy
           docker compose -f infra/compose.team.yaml down -v
       - name: Boot Pocket stack with --profile mcp
         id: pocket_up
@@ -192,6 +192,10 @@ jobs:
         id: pocket_probe
         continue-on-error: true
         run: python3 scripts/stack_smoke.py pocket --url http://localhost:8765 --attempts 12
+      - name: Probe Pocket Studio
+        id: pocket_studio_probe
+        continue-on-error: true
+        run: python3 scripts/stack_smoke.py pocket-studio --url http://localhost:8000 --attempts 12
       - name: Pocket stack status and logs
         if: always()
         run: |
@@ -202,8 +206,8 @@ jobs:
         if: always()
         run: |
           echo "team_up=${{ steps.team_up.outcome }} team_probe=${{ steps.team_probe.outcome }}"
-          echo "pocket_up=${{ steps.pocket_up.outcome }} pocket_probe=${{ steps.pocket_probe.outcome }}"
-          test "${{ steps.team_up.outcome }}${{ steps.team_probe.outcome }}${{ steps.pocket_up.outcome }}${{ steps.pocket_probe.outcome }}" = "successsuccesssuccesssuccess"
+          echo "pocket_up=${{ steps.pocket_up.outcome }} pocket_probe=${{ steps.pocket_probe.outcome }} pocket_studio_probe=${{ steps.pocket_studio_probe.outcome }}"
+          test "${{ steps.team_up.outcome }}${{ steps.team_probe.outcome }}${{ steps.pocket_up.outcome }}${{ steps.pocket_probe.outcome }}${{ steps.pocket_studio_probe.outcome }}" = "successsuccesssuccesssuccesssuccess"
 
   red-evidence:
     # H2-06 / ADR-043: new tests must fail at the PR's `test(red):` commit. Squash-merge hides it.

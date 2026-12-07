@@ -172,7 +172,7 @@ def google_callback(
     except (*google_oidc.FLOW_ERRORS, PermissionError):
         user = None
     response = RedirectResponse(
-        f"/studio/?login_error={error}" if user is None else next_url, status_code=302
+        f"/?login_error={error}" if user is None else next_url, status_code=302
     )
     if user is not None:
         _open_session(response, user["user_id"])

@@ -47,33 +47,10 @@ services:
       retries: 10
       start_period: 2s
 
-  app:
-    <<: *team-service
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      <<: *team-env
-      DOMAIN: ${DOMAIN:-localhost}
-      CADDY_HTTPS_PORT: ${CADDY_HTTPS_PORT:-443}
-      AUTH_COOKIE_SECRET: ${AUTH_COOKIE_SECRET:-}
-      AUTH_REDIRECT_URI: ${AUTH_REDIRECT_URI:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-https://accounts.google.com/.well-known/openid-configuration}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-    command: ["sh", "-c", "python -m engine.auth --output /tmp/macy/secrets.toml && python -m engine.migrations && exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false"]
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 15s
-
   worker:
     <<: *team-service
     depends_on:
-      app:
+      studio:
         condition: service_healthy
     environment:
       <<: *team-env
@@ -88,7 +65,7 @@ services:
   mcp:
     <<: *team-service
     depends_on:
-      app:
+      studio:
         condition: service_healthy
     environment:
       <<: *team-env
@@ -107,7 +84,7 @@ services:
   studio:
     <<: *team-service
     depends_on:
-      app:
+      db:
         condition: service_healthy
     environment:
       <<: *team-env
@@ -116,7 +93,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_SERVER_METADATA_URL: ${GOOGLE_SERVER_METADATA_URL:-}
-    command: ["uvicorn", "engine.api.app:create_api_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    command: ["sh", "-c", "python -m engine.migrations && exec uvicorn engine.api.app:create_api_app --factory --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
       interval: 10s
@@ -128,7 +105,7 @@ services:
     image: caddy:2.9-alpine
     restart: unless-stopped
     depends_on:
-      app:
+      studio:
         condition: service_healthy
     ports: ["${CADDY_HTTP_PORT:-80}:80", "${CADDY_HTTPS_PORT:-443}:443"]
     environment: { DOMAIN: "${DOMAIN:-localhost}" }

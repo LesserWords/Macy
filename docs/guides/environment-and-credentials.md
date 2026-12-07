@@ -32,7 +32,7 @@ Used in `.env.staging`, `.env.prod`, `infra/compose.prod.yaml`, and `infra/Caddy
 | `DOMAIN` | Hostname Caddy serves and requests a Let's Encrypt TLS certificate for. | Point an **A / AAAA** record at your DNS provider (Cloudflare, Route 53, Registro.br, etc.) to your VPS public IP (e.g., `staging.yourdomain.com`, `macy.yourdomain.com`). Use `localhost` for local testing. |
 | `CADDY_HTTP_PORT`, `CADDY_HTTPS_PORT` | Host ports bound to Caddy (`80`/`443` for standard VPS, or `8080`/`8443` when running staging + prod side by side or on localhost). | Choose open host ports; standard VPS deployments use `80` and `443`. |
 | `APP_IMAGE`, `APP_TAG` | Container image pulled by `scripts/deploy.sh` from GitHub Container Registry (**GHCR**). | GitHub repo → **Packages**. Format must be **lowercase**: `ghcr.io/<github-owner-lowercase>/macy`. `APP_TAG` is `latest`, `prod`, `<git-sha>`, or release tag (`v0.1.0`). |
-| `SMOKE_URL` | Health endpoint probed over HTTPS at the end of `scripts/deploy.sh`. | Set `https://<DOMAIN>/_stcore/health` (or `https://localhost:8443/_stcore/health` for local prod testing). |
+| `SMOKE_URL` | Health endpoint probed over HTTPS at the end of `scripts/deploy.sh`. | Set `https://<DOMAIN>/healthz` (or `https://localhost:8443/healthz` for local prod testing). |
 
 ---
 

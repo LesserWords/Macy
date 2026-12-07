@@ -98,10 +98,10 @@ docker compose -f infra/compose.pocket.yaml --profile mcp up -d
 
 For multi-user marketing teams on a VPS (Coolify / Dokploy) with automatic Caddy HTTPS, `team-collab` RBAC, remote `/mcp`, and daily backups, deploy `infra/compose.team.yaml` (see [Operations Runbook](docs/runbook.md)).
 
-Open [http://localhost:8501](http://localhost:8501) to walk through the 3-step Setup Wizard (owner account, capability switchboard, integration preset `pocket_free`/`local_ollama`/`pro_cloud`, and website URL auto-seed), or initialize unattended:
+Open Macy Studio at [http://localhost:8000](http://localhost:8000) to walk through the 3-step Onboarding Wizard (owner account, capability switchboard, integration preset `pocket_free`/`local_ollama`/`pro_cloud`, and website URL auto-seed), or initialize unattended:
 
 ```sh
-docker compose -f infra/compose.pocket.yaml exec app \
+docker compose -f infra/compose.pocket.yaml exec macy \
   macy init --email admin@example.com --password '<secret>' \
   --slug my-ws --name "My Workspace" --preset pocket_free --non-interactive
 ```
@@ -128,32 +128,31 @@ docker compose -f infra/compose.yaml -f infra/compose.override.yaml up -d
 This starts:
 - **`db`**: PostgreSQL 18 (`pg_trgm` enabled) with persistent volume (`db_data`) and port `5432` exposed in dev (`infra/compose.override.yaml`).
 - **`migrate`**: `dbmate` one-shot container applying all SQL migrations in `db/migrations/`.
-- **`app`**: Streamlit Admin UI at [http://localhost:8501](http://localhost:8501) with `./engine`, `./app.py`, and `./.streamlit` bind-mounted.
+- **`studio`**: Macy Studio (SPA + API) at [http://localhost:8000](http://localhost:8000) with `./engine` bind-mounted.
 - **`worker`**: Background container service (`python -m engine`) executing queued runs and delivering webhooks.
 
 ### Bootstrap a Local Workspace & Run an Offline Cycle
 
 Database migrations create the schema and roles without seeding tenant rows. To set up your first local workspace and run an offline end-to-end test cycle (`$0` API spend using `Fake*` adapters):
 
-1. **Create a workspace, add an owner, and seed brand + sources:**
+1. **Create the first workspace and admin, then seed brand + sources:**
 
    ```sh
-   docker compose exec app macy create-workspace acme-demo --name "Acme Demo" --pack general --timezone America/Sao_Paulo
-   docker compose exec app macy add-owner acme-demo editor@example.com
-   docker compose exec app macy seed-brand acme-demo
-   docker compose exec app macy seed-sources --pack general
+   docker compose exec studio macy init --email editor@example.com --password '<secret>'      --slug acme-demo --name "Acme Demo" --preset pocket_free --non-interactive
+   docker compose exec studio macy seed-brand acme-demo
+   docker compose exec studio macy seed-sources --pack general
    ```
 
-2. **Sign in to the Admin UI:**
-   - **Local dev/test (`APP_ENV=development` / `test`):** Set `MACY_TEST_USER_EMAIL=editor@example.com` and open [http://localhost:8501](http://localhost:8501) (**strictly refused in production**).
-   - **Staging/production (`APP_ENV=staging` / `production`):** Uses **Google OIDC** (`st.login("google")`).
+   Or open [http://localhost:8000](http://localhost:8000) on an empty database and use the Onboarding Wizard.
+
+2. **Sign in to Macy Studio** at [http://localhost:8000](http://localhost:8000) with the email and password, or with **Continue with Google** when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
 
 3. **Run an offline editorial cycle:**
    - Save a campaign under **Campaigns** (e.g., `pt-BR`, `BR`, `1` article/week, caps `25.00` / `150.00`).
    - Run research & scoring:
 
      ```sh
-     docker compose exec app macy run-week acme-demo --offline --window-days 7
+     docker compose exec studio macy run-week acme-demo --offline --window-days 7
      ```
 
    - Review **Weekly Report** (Gate 1 approve), generate the brief + draft, inspect **Draft Review** (Gate 2 approve + publish), or test single-URL audits under **SEO & GEO Audit** (`macy audit https://example.com`).
@@ -181,7 +180,7 @@ Database migrations create the schema and roles without seeding tenant rows. To 
 
 ### CLI (`macy`)
 
-Run via `docker compose exec app macy <command>` or `uv run macy <command>`:
+Run via `docker compose exec studio macy <command>` or `uv run macy <command>`:
 
 - **Bootstrap & Sources:** `init`, `create-workspace`, `add-owner`, `seed-brand`, `seed-sources`, `verify-sources`, `import-sitemap`
 - **Capabilities & Compliance / SEO Audits:** `capabilities {list,enable,disable}`, `import-draft [--stateless]`, `adapt-draft [--stateless]`, `audit [--stateless]`

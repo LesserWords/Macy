@@ -73,7 +73,7 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
    Replace every `CHANGE_ME` placeholder before running `scripts/deploy.sh`:
    - `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `RETENTION_DB_PASSWORD`, `AUTH_COOKIE_SECRET`: `openssl rand -hex 32` (distinct values per environment)
    - `APP_ENCRYPTION_KEY`: `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
-   - `DOMAIN=staging.<domain>`, `SMOKE_URL=https://staging.<domain>/_stcore/health`, `APP_IMAGE=ghcr.io/<owner-lowercase>/macy`
+   - `DOMAIN=staging.<domain>`, `SMOKE_URL=https://staging.<domain>/healthz`, `APP_IMAGE=ghcr.io/<owner-lowercase>/macy`
    - If enabling the opt-in MCP HTTP server (`MCP_ENABLED=true`, `COMPOSE_PROFILES=mcp`): set `MCP_AUTH_TOKEN` (`openssl rand -hex 32`, minimum 32 chars) and `MCP_ACTOR_EMAIL` (pinned Macy owner email provisioned via `add-owner`)
 
 6. **Google OAuth & Workspace Bootstrap.**
@@ -111,10 +111,10 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
 - **Staging (automatic):** Merge to `main`. `.github/workflows/deploy.yml` builds `ghcr.io/<owner>/macy:<git-sha>` (plus `:staging`), ships the release bundle to `/opt/macy/staging`, and runs `scripts/deploy.sh` over SSH.
 - **Production (tag-triggered, `M5-01` / `F20 AC3`):** Push a `v*` tag (e.g., `git tag v0.1.0 && git push origin v0.1.0`) or trigger `workflow_dispatch` with `target=production`.
   1. `build-prod` pushes `:<tag>`, `:<git-sha>`, and `:prod`.
-  2. `deploy-prod` deploys `/opt/macy/prod` via `scripts/deploy.sh`, then runs `uv run python scripts/post_deploy_smoke.py --url "$PROD_APP_URL"` (`--require-auth` when `PROD_PLAYWRIGHT_STORAGE_STATE` is set) to verify `/_stcore/health` and read-only **Campaigns** (J1) rendering.
+  2. `deploy-prod` deploys `/opt/macy/prod` via `scripts/deploy.sh`, then runs `uv run python scripts/post_deploy_smoke.py --url "$PROD_APP_URL"` (`--require-auth` when `PROD_PLAYWRIGHT_STORAGE_STATE` is set) to verify Studio `/healthz` and read-only **Workspace Settings → Campaign** (J1) rendering.
   3. If post-deploy smoke fails and a previous image tag was recorded, `deploy-prod` re-deploys that previous tag and marks the workflow run as failed.
 
-`scripts/deploy.sh` executes in order: preflight (env mode `600`, required variables, no `CHANGE_ME`) → image pull → start `db` → **migrate once** → apply `app`/`retention` DB role passwords → recreate `app`, `worker`, `caddy`, `backup` → probe `/_stcore/health` through Caddy → roll back on failure.
+`scripts/deploy.sh` executes in order: preflight (env mode `600`, required variables, no `CHANGE_ME`) → image pull → start `db` → **migrate once** → apply `app`/`retention` DB role passwords → recreate `studio`, `worker`, `caddy`, `backup` → probe Studio `/healthz` through Caddy → roll back on failure.
 
 Manual deploy of a specific tag from the VPS:
 
@@ -181,8 +181,8 @@ Never run `dc down -v` on a host with data you need: it deletes database and Cad
 From an external machine:
 
 ```sh
-nmap -Pn -p 22,80,443,5432,8501,8765 staging.<domain>   # expect 5432, 8501, and 8765 closed/filtered
-curl -sI https://staging.<domain>/_stcore/health        # expect HTTP 200 over HTTPS
+nmap -Pn -p 22,80,443,5432,8000,8765 staging.<domain>   # expect 5432, 8000, and 8765 closed/filtered
+curl -sI https://staging.<domain>/healthz                # expect HTTP 200 over HTTPS
 curl -s -o /dev/null -w '%{http_code}\n' -X POST \
   -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' \
   https://staging.<domain>/mcp                          # expect HTTP 401 when MCP_ENABLED=true
@@ -198,8 +198,7 @@ CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, 
 flowchart LR
     Boot["docker compose up --wait"] --> Probe["scripts/stack_smoke.py"]
     Probe -->|"/mcp, protected-resource metadata"| MCP["mcp"]
-    Probe -->|"/oauth/*, /api/*, /studio/, AS metadata"| Studio["studio"]
-    Probe -->|"/_stcore/health"| App["app (Streamlit)"]
+    Probe -->|"/, /oauth/*, /api/*, AS metadata"| Studio["studio"]
 ```
 
 Run it locally on free ports with an isolated project name:
@@ -208,7 +207,7 @@ Run it locally on free ports with an isolated project name:
 2. Run `docker compose -p macy-smoke -f infra/compose.team.yaml up -d --build --wait`.
 3. Run `uv run python scripts/stack_smoke.py team --url https://localhost:18443 --insecure`.
 4. Run `docker compose -p macy-smoke -f infra/compose.team.yaml down -v` to remove the throwaway stack.
-5. For Pocket, set `MACY_PORT=18501` and `MACY_MCP_PORT=18765`, boot `infra/compose.pocket.yaml --profile mcp`, then run `stack_smoke.py pocket --url http://localhost:18765`.
+5. For Pocket, set `MACY_PORT=18000` and `MACY_MCP_PORT=18765`, boot `infra/compose.pocket.yaml --profile mcp`, then run `stack_smoke.py pocket --url http://localhost:18765` and `stack_smoke.py pocket-studio --url http://localhost:18000`.
 
 ## Branch Protection (`H2-07`)
 

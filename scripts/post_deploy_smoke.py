@@ -1,4 +1,4 @@
-"""Post-deploy production smoke check: /_stcore/health + read-only J1 UI + MCP (F20 AC3)."""
+"""Post-deploy production smoke check: Studio /healthz + read-only J1 UI + MCP (F20 AC3)."""
 
 from __future__ import annotations
 
@@ -43,9 +43,9 @@ def _ssl_context(*, insecure: bool = False) -> ssl.SSLContext:
 
 
 def check_health(base_url: str, *, timeout: float = 10.0, insecure: bool = False) -> str:
-    """Probe `<base_url>/_stcore/health` and require HTTP 200 with body `ok`."""
+    """Probe Studio `<base_url>/healthz` and require HTTP 200 with `{"status": "ok"}`."""
     normalized = _validate_http_url(base_url)
-    health_url = f"{normalized}/_stcore/health"
+    health_url = f"{normalized}/healthz"
     ssl_ctx = _ssl_context(insecure=insecure)
 
     try:
@@ -59,10 +59,14 @@ def check_health(base_url: str, *, timeout: float = 10.0, insecure: bool = False
     if status != 200:
         msg = f"Health probe failed with status {status} at {health_url}"
         raise SmokeCheckError(msg)
-    if body != "ok":
-        msg = f"Unexpected health body '{body}' from {health_url} (expected 'ok')"
+    try:
+        healthy = json.loads(body).get("status") == "ok"
+    except (ValueError, AttributeError):
+        healthy = False
+    if not healthy:
+        msg = f"Unexpected health body '{body}' from {health_url} (expected status ok)"
         raise SmokeCheckError(msg)
-    return body
+    return "ok"
 
 
 def _post_mcp_json(
@@ -293,28 +297,26 @@ def _resolve_temp_storage_state(storage_state_json: str | None) -> Path | None:
 
 
 def _inspect_j1_readonly(page: Any, *, timeout_ms: int, require_auth: bool) -> bool:
-    nav = page.get_by_text("Campanhas").or_(page.get_by_text("Campaigns"))
+    nav = page.get_by_text("Configurações do Workspace").or_(page.get_by_text("Workspace Settings"))
     if nav.count() == 0:
         if require_auth:
-            msg = "Authenticated J1 navigation ('Campaigns') not found after page load."
+            msg = "Authenticated J1 navigation ('Workspace Settings') not found after page load."
             raise SmokeCheckError(msg)
         return False
 
     nav.first.click(timeout=timeout_ms)
-    page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
+    page.wait_for_load_state("networkidle", timeout=timeout_ms)  # SPA fetches
 
-    header = page.get_by_text("Configurações da Campanha").or_(
-        page.get_by_text("Campaign Settings")
-    )
-    cost_label = page.get_by_text("Custo Mensal Estimado").or_(
-        page.get_by_text("Estimated Monthly Cost")
+    header = page.get_by_text("Campanha", exact=True).or_(page.get_by_text("Campaign", exact=True))
+    cost_label = page.get_by_text("Limite de gasto mensal (USD)").or_(
+        page.get_by_text("Monthly spend cap (USD)")
     )
     if header.count() == 0 or cost_label.count() == 0:
         msg = "J1 read-only Campaign Settings markers missing after navigation."
         raise SmokeCheckError(msg)
 
-    if page.locator('[data-testid="stException"]').count() > 0:
-        msg = "Streamlit exception rendered on Campaign Settings screen."
+    if page.locator('[role="alert"]').count() > 0:
+        msg = "Studio error shown on Campaign Settings screen."
         raise SmokeCheckError(msg)
     return True
 
@@ -327,7 +329,7 @@ def run_post_deploy_smoke(
     storage_state_json: str | None = None,
     require_auth: bool = False,
 ) -> dict[str, Any]:
-    """Verify `/_stcore/health` and run read-only Playwright J1 verification."""
+    """Verify Studio `/healthz` and run read-only Playwright J1 verification."""
     normalized = _validate_http_url(base_url)
     health_body = check_health(normalized, timeout=min(timeout, 15.0), insecure=insecure)
 
@@ -346,9 +348,9 @@ def run_post_deploy_smoke(
                 if resp is not None and getattr(resp, "status", 200) >= 400:
                     msg = f"Root page returned HTTP {resp.status} for {normalized}"
                     raise SmokeCheckError(msg)
-                page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
-                if page.locator('[data-testid="stException"]').count() > 0:
-                    msg = "Streamlit exception rendered on root application page."
+                page.wait_for_load_state("networkidle", timeout=timeout_ms)  # SPA fetches
+                if page.locator('[role="alert"]').count() > 0:
+                    msg = "Studio error shown on root application page."
                     raise SmokeCheckError(msg)
                 j1_checked = _inspect_j1_readonly(
                     page, timeout_ms=timeout_ms, require_auth=require_auth

@@ -183,6 +183,7 @@ _.revoke_token = mcp_oauth.MacyOAuthProvider.revoke_token
 
 # M15-01 FastAPI route handlers
 _.create_api_app = api_app.create_api_app
+_.old_studio_path  # FastAPI route registered inside create_api_app (M16-03)
 _.login = routes_auth.login
 _.logout = routes_auth.logout
 _.me = routes_auth.me

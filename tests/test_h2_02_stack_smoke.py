@@ -34,8 +34,8 @@ ADR_041_ROUTES: dict[tuple[str, str], Route] = {
     ),
     ("POST", "/oauth/register"): (400, JSON, json.dumps({"error": "invalid_client_metadata"})),
     ("GET", "/api/v1/auth/me"): (401, JSON, json.dumps({"detail": "Not authenticated"})),
-    ("GET", "/studio/"): (200, HTML, "<title>Macy Studio</title><div id='root'></div>"),
-    ("GET", "/_stcore/health"): (200, HTML, "ok"),
+    ("GET", "/"): (200, HTML, "<title>Macy Studio</title><div id='root'></div>"),
+    ("GET", "/api/v1/auth/setup"): (200, JSON, json.dumps({"needed": True})),
     ("GET", "/healthz"): (200, JSON, json.dumps({"status": "ok"})),
 }
 # Today's Team stack: MCP does not boot (502) and Caddy sends everything else to Streamlit.
@@ -102,6 +102,15 @@ def test_team_probes_name_every_misrouted_service_today(today_stack: str) -> Non
 def test_pocket_probes_require_health_and_challenge(adr_041_stack: str, today_stack: str) -> None:
     assert stack_smoke.run_probes(stack_smoke.POCKET_PROBES, adr_041_stack) == []
     assert len(stack_smoke.run_probes(stack_smoke.POCKET_PROBES, today_stack)) == 2
+
+
+def test_pocket_studio_probes_need_spa_and_api(
+    adr_041_stack: str, today_stack: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert stack_smoke.main(["pocket-studio", "--url", adr_041_stack]) == 0
+    assert stack_smoke.main(["pocket-studio", "--url", today_stack]) == 1
+    failed = {line.split(" (")[0] for line in capsys.readouterr().err.splitlines()}
+    assert failed == {"studio: spa", "studio: setup api"}
 
 
 def test_checks_reject_plain_http_issuer_and_missing_rfc9728_hint() -> None:

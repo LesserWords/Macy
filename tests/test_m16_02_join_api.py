@@ -114,6 +114,6 @@ def test_join_with_google_for_invited_email(
             follow_redirects=False,
         )
         assert done.status_code == 302
-        assert done.headers["location"] == "/studio/"
+        assert done.headers["location"] == "/"
         assert _roles(c) == {str(team["workspace_id"]): "editor"}
     assert services.get_user_by_email(email=email) is not None

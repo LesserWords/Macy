@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  base: "/studio/", // served under /studio/ until M16-03 (ADR-041)
+  base: "/",
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
