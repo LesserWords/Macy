@@ -193,8 +193,14 @@ flowchart LR
 - **Trusted Sources** (shows when **Editorial Pipeline** is on): Clear the box next to a source to stop using it. To add a source, type its name and address, pick how Macy reads it, its trust level, and its role, then click **Save source**. Click **Edit** to change a source.
 - **Brand Voice:** Edit the voice and positioning. Type a banned word and press **Enter** to add it; click **×** to remove it. Click **Save brand**. Under **Advanced**, click **Export YAML** to get the profile as text, or paste YAML and click **Import YAML**.
 
-#### Site & SEO Health and Connect AI (Marketing Studio, `M15-04`)
+#### Runs (Marketing Studio, `M16-02`)
+- Open **Runs** in the Studio sidebar (shows when **Editorial Pipeline** is on). The table shows each run: start time, trigger, status, stage, and cost.
+- Click **Run now** to queue a run for the active campaign. You need an `admin` or `editor` role. If a run is already queued or running, Studio tells you to wait for it.
+- When you approve an idea in **Content Ideas**, Studio also writes its brief if the workspace has a brand profile. If the brief fails, the idea stays approved.
+
+#### Site & SEO Health and Connect AI (Marketing Studio, `M15-04`, `M16-02`)
 - **Site & SEO Health:** Open **Site & SEO Health** in the Studio sidebar. Paste one page address and click **Check page**. Studio shows the grade (`A+` to `F`), a score for each category, and the **Top 3 fixes**. Errors come before warnings. Macy does not check private or local addresses; Studio shows a plain message for them.
+- **Whole site:** Select **Whole site (up to 20 pages)**, paste the home page address, and click **Check site**. Studio follows the internal links, checks up to 20 pages, and shows the grade, the number of broken internal links, repeated page titles, and pages with no links to them.
 - **Connect AI:** Click **Connect AI** in the sidebar. A drawer opens.
   - With `remote-mcp` on, the drawer shows the connector address for Claude and ChatGPT. Click **Create personal token** for Cursor, Antigravity, or another tool. Copy the token at once, because it does not show again. Your active tokens show below the button. Click **Revoke** to end a token at once.
   - With `remote-mcp` off, the drawer shows the local command `macy mcp --transport stdio`.

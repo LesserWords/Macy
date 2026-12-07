@@ -20,6 +20,7 @@ from engine.api.routes_auth import router as auth_router
 from engine.api.routes_editorial import router as editorial_router
 from engine.api.routes_mcp import router as mcp_router
 from engine.mcp.oauth import build_authorization_server_routes, resolve_issuer
+from engine.pipeline import ActiveRunExistsError
 
 
 def create_api_app(
@@ -36,6 +37,7 @@ def create_api_app(
     app.state.issuer = issuer
     for exc_type in (
         PlainAPIError,
+        ActiveRunExistsError,
         *services.MCP_BUDGET_EXCEPTIONS,
         PermissionError,
         LookupError,

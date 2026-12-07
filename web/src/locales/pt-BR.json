@@ -6,7 +6,8 @@
     "seoHealth": "Saúde do Site & SEO",
     "connectAi": "Conectar IA",
     "settings": "Configurações do Workspace",
-    "workspace": "Espaço de trabalho"
+    "workspace": "Espaço de trabalho",
+    "runs": "Execuções"
   },
   "home": {
     "welcome": "Resumo de Hoje",
@@ -112,7 +113,17 @@
       "links": "Links",
       "social": "Social",
       "ai": "Busca por IA"
-    }
+    },
+    "mode": "O que verificar",
+    "modePage": "Esta página",
+    "modeSite": "Site inteiro (até 20 páginas)",
+    "checkSite": "Verificar site",
+    "pagesChecked": "{{count}} páginas verificadas",
+    "siteFindings": "Achados do site",
+    "brokenLinks": "Links internos quebrados: {{count}}",
+    "duplicateTitles": "Títulos de página repetidos: {{count}}",
+    "orphanPages": "Páginas sem links para elas: {{count}}",
+    "pages": "Páginas verificadas"
   },
   "connect": {
     "title": "Conectar IA",
@@ -231,6 +242,30 @@
       "locales": "Idiomas (separados por vírgula)",
       "save": "Salvar fonte",
       "cancel": "Cancelar edição"
+    }
+  },
+  "runs": {
+    "title": "Execuções",
+    "runNow": "Executar agora",
+    "starting": "Iniciando…",
+    "history": "Histórico de execuções",
+    "empty": "Nenhuma execução ainda.",
+    "started": "Início",
+    "trigger": "Origem",
+    "statusLabel": "Status",
+    "stage": "Etapa",
+    "cost": "Custo",
+    "triggers": {
+      "manual": "Manual",
+      "scheduled": "Agendada"
+    },
+    "status": {
+      "queued": "Na fila",
+      "running": "Em execução",
+      "blocked": "Bloqueada",
+      "completed": "Concluída",
+      "failed": "Falhou",
+      "cancelled": "Cancelada"
     }
   }
 }
