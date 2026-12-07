@@ -130,3 +130,101 @@ def remove_member(
         workspace_id=workspace_id, actor_user_id=user["user_id"], target_user_id=member_id
     )
     return {"removed": removed}
+
+
+class CampaignRequest(BaseModel):
+    """Campaign settings; the service validates cron, caps, and scoring weights."""
+
+    workspace_id: uuid.UUID
+    locale: str
+    market: str
+    articles_per_week: int
+    schedule_cron: str
+    monthly_cap_usd: float | None
+    run_cap_usd: float | None
+    config: dict[str, Any] | None = None
+    name: str = "Default Campaign"
+    campaign_id: uuid.UUID | None = None
+
+
+class BrandRequest(BaseModel):
+    """Brand profile fields (voice, positioning, banned words, ...)."""
+
+    workspace_id: uuid.UUID
+    profile: dict[str, Any]
+
+
+class BrandYamlRequest(BaseModel):
+    """Brand profile as `.yaml` text."""
+
+    workspace_id: uuid.UUID
+    yaml_text: str
+
+
+@router.get("/campaign")
+def get_campaign(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Return the active campaign, or null."""
+    return {
+        "campaign": services.get_active_campaign(workspace_id=workspace_id, user_id=user["user_id"])
+    }
+
+
+@router.put("/admin/campaign", dependencies=_CSRF)
+def save_campaign(
+    payload: CampaignRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Create or update the campaign."""
+    fields = payload.model_dump(exclude={"workspace_id"})
+    campaign = services.save_campaign(
+        workspace_id=payload.workspace_id, user_id=user["user_id"], **fields
+    )
+    return {"campaign": campaign}
+
+
+@router.get("/brand")
+def get_brand(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Return the current brand profile version, or null."""
+    return {"brand": services.current_brand(workspace_id=workspace_id, user_id=user["user_id"])}
+
+
+@router.get("/brand/yaml")
+def export_brand_yaml(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, str]:
+    """Return the brand profile as `.yaml` text."""
+    yaml_text = services.export_brand_fixture_yaml(
+        workspace_id=workspace_id, user_id=user["user_id"]
+    )
+    return {"yaml": yaml_text}
+
+
+@router.put("/admin/brand", dependencies=_CSRF)
+def save_brand(
+    payload: BrandRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Save a new brand profile version."""
+    brand = services.save_brand(
+        workspace_id=payload.workspace_id, user_id=user["user_id"], profile=payload.profile
+    )
+    return {"brand": brand}
+
+
+@router.post("/admin/brand/yaml", dependencies=_CSRF)
+def import_brand_yaml(
+    payload: BrandYamlRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Import a brand profile from `.yaml` text."""
+    brand = services.import_brand_fixture_yaml(
+        workspace_id=payload.workspace_id, user_id=user["user_id"], yaml_text=payload.yaml_text
+    )
+    return {"brand": brand}
