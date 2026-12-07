@@ -11,7 +11,6 @@ from unittest.mock import patch
 import psycopg
 import pytest
 
-import app as ui_app
 from engine import cli, db, services
 from engine.contracts import ResearchRecord
 from engine.integrations.fakes import FakeFeedSource
@@ -265,67 +264,6 @@ def test_mcp_db_tools_forward_max_themes_default_limit_and_depth(
         research_depth="deep",
     )
     assert brief_out["research_depth"] == "deep"
-
-
-def test_app_qol_helpers_and_filters(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Admin UI helpers extract M12 defaults, warn on costly configs, and filter shortlists."""
-    default_vals = ui_app._extract_campaign_defaults(None)
-    assert default_vals["candidate_themes_count"] == 10
-    assert default_vals["research_depth"] == "standard"
-    assert default_vals["auto_widen_window"] is True
-
-    custom_vals = ui_app._extract_campaign_defaults(
-        {
-            "id": uuid.uuid4(),
-            "name": "Custom",
-            "locale": "en-US",
-            "market": "US",
-            "articles_per_week": 3,
-            "schedule_cron": "0 8 * * 1",
-            "monthly_cap_usd": Decimal("250.00"),
-            "run_cap_usd": Decimal("40.00"),
-            "config": {
-                "candidate_themes_count": 25,
-                "research_depth": "deep",
-                "auto_widen_window": False,
-                "max_per_source": 6,
-            },
-        }
-    )
-    assert custom_vals["candidate_themes_count"] == 25
-    assert custom_vals["research_depth"] == "deep"
-    assert custom_vals["auto_widen_window"] is False
-    assert custom_vals["max_per_source"] == 6
-
-    assert ui_app._should_warn_high_discovery_cost(20, "deep") is True
-    assert ui_app._should_warn_high_discovery_cost(19, "deep") is False
-    assert ui_app._should_warn_high_discovery_cost(30, "shallow") is False
-
-    items = [
-        {"id": "1", "is_recommended": True, "already_covered": False, "status": "scored"},
-        {"id": "2", "is_recommended": False, "already_covered": True, "status": "scored"},
-        {"id": "3", "is_recommended": False, "already_covered": False, "status": "approved"},
-        {"id": "4", "is_recommended": False, "already_covered": False, "status": "rejected"},
-    ]
-    assert [i["id"] for i in ui_app._filter_opportunity_items(items, "All", False)] == [
-        "1",
-        "2",
-        "3",
-        "4",
-    ]
-    assert [i["id"] for i in ui_app._filter_opportunity_items(items, "All", True)] == [
-        "1",
-        "3",
-        "4",
-    ]
-    assert [i["id"] for i in ui_app._filter_opportunity_items(items, "Recommended", False)] == ["1"]
-    assert [i["id"] for i in ui_app._filter_opportunity_items(items, "Already Covered", False)] == [
-        "2"
-    ]
-    assert [i["id"] for i in ui_app._filter_opportunity_items(items, "Approved", False)] == ["3"]
-    assert [i["id"] for i in ui_app._filter_opportunity_items(items, "Rejected", False)] == ["4"]
 
 
 def test_offline_e2e_15_shallow_themes_bulk_reject_and_deep_brief_override(

@@ -19,8 +19,6 @@ build/
 .env.*
 !.env.example
 !.env.*.example
-deploy/**/secrets.toml
-.streamlit/secrets.toml
 
 # Node (OpenSpec, jscpd)
 node_modules/

@@ -5,7 +5,11 @@ from __future__ import annotations
 from enum import StrEnum
 
 from engine import observability, services
-from engine.auth import FakeIdentityForbiddenError
+from engine.passwords import AuthError
+
+
+class FakeIdentityForbiddenError(AuthError):
+    """Raised when a fake test identity is used in a production environment (F01 AC6)."""
 
 
 class MCPErrorCode(StrEnum):

@@ -1,12 +1,8 @@
-"""Offline Playwright E2E journey J-TEAM (Admin invites Editor -> Editor redeems & approves)."""
+"""Offline Playwright E2E journey J-TEAM in Studio: invite, join, and editor approval."""
 
 from __future__ import annotations
 
-import contextlib
-import os
 import re
-import subprocess
-import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -15,15 +11,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Browser, expect, sync_playwright
 
 from engine import db, services
-from tests.e2e.editorial_helpers import (
-    ROOT_DIR,
-    _free_port,
-    _wait_for_http,
-    create_isolated_modes_db,
-)
+from tests.e2e.editorial_helpers import create_isolated_modes_db, studio_server
 
 
 def _seed_j_team_workspace(db_url: str, *, admin_pw: str) -> dict[str, Any]:
@@ -130,130 +121,69 @@ def _seed_j_team_workspace(db_url: str, *, admin_pw: str) -> dict[str, Any]:
         return {"workspace_id": ws_id, "admin_id": admin_id, "opp_id": opp["id"]}
 
 
-def _run_playwright_invite_flow(
-    base_url: str,
-    *,
-    admin_pw: str,
-    editor_pw: str,
+def _invite_join_and_approve(
+    browser: Browser, base_url: str, *, admin_pw: str, editor_pw: str
 ) -> None:
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+    # 1. Admin signs in and creates an invite in Workspace Settings → Team.
+    admin = browser.new_context(locale="en-US").new_page()
+    admin.goto(f"{base_url}/")
+    admin.get_by_placeholder("Email").fill("admin@example.com")
+    admin.get_by_placeholder("Password").fill(admin_pw)
+    admin.get_by_role("button", name="Sign in").click()
+    admin.get_by_role("navigation").get_by_role("button", name="Workspace Settings").click()
+    admin.get_by_label("Email to invite").fill("editor@example.com")
+    admin.get_by_label("Role for the invite").select_option("editor")
+    admin.get_by_role("button", name="Send invite").click()
+    link = admin.locator("code").filter(has_text="?invite=")
+    expect(link).to_be_visible()
+    invite_url = link.inner_text().strip()
+    assert invite_url.startswith(f"{base_url}/?invite=")
 
-        # 1. Admin signs in and creates Magic Invite Link in Team & Invites UI
-        ctx_admin = browser.new_context()
-        page_admin = ctx_admin.new_page()
-        page_admin.goto(base_url, wait_until="networkidle")
-        page_admin.get_by_label(re.compile(r"^Email$|^E-mail$")).fill("admin@example.com")
-        page_admin.get_by_label(re.compile(r"^Password$|^Senha$")).fill(admin_pw)
-        page_admin.get_by_role("button", name=re.compile(r"Sign in|Entrar")).click()
+    # 2. Editor opens the link in a clean session, chooses a password, and joins (pt-BR UI).
+    editor = browser.new_context(locale="pt-BR").new_page()
+    editor.goto(invite_url)
+    expect(editor.get_by_role("heading", name=re.compile("Team Marketing E2E"))).to_be_visible()
+    editor.get_by_label(re.compile("^(Password|Senha)$")).fill(editor_pw)
+    editor.get_by_role("button", name=re.compile("Join workspace|Entrar no espaço")).click()
 
-        sidebar = page_admin.locator('[data-testid="stSidebar"]')
-        sidebar.get_by_text(re.compile(r"Team & Invites|Equipe e Convites")).click()
-        page_admin.get_by_label(re.compile(r"Teammate Email|E-mail do Membro")).fill(
-            "editor@example.com"
-        )
-        page_admin.get_by_role(
-            "button", name=re.compile(r"Generate Invite Link|Gerar Link de Convite")
-        ).click()
-
-        code_locator = page_admin.locator("code", has_text="?invite=macy_inv_")
-        code_locator.wait_for(timeout=15000)
-        invite_rel = code_locator.inner_text().strip()
-        ctx_admin.close()
-
-        # 2. Editor opens Magic Invite URL in a clean browser session and joins
-        ctx_editor = browser.new_context()
-        page_editor = ctx_editor.new_page()
-        page_editor.goto(f"{base_url}/{invite_rel}", wait_until="networkidle")
-        page_editor.get_by_text(
-            re.compile(r"Join Workspace|Entrar no Espaço de Trabalho")
-        ).wait_for(timeout=15000)
-        page_editor.get_by_label(re.compile(r"Your Name|Seu Nome")).fill("Marketing Editor")
-        pw_box = page_editor.get_by_label(re.compile(r"Choose Password|Escolha uma Senha"))
-        pw_box.fill(editor_pw)
-        pw_box.press("Tab")
-        page_editor.get_by_role(
-            "button", name=re.compile(r"Accept Invitation|Aceitar Convite")
-        ).click()
-
-        page_editor.get_by_text(re.compile(r"Welcome back|Bem-vindo")).first.wait_for(timeout=20000)
-        ctx_editor.close()
-        browser.close()
+    # 3. Editor approves the waiting idea in Content Ideas.
+    nav = editor.get_by_role("navigation")
+    expect(nav).to_be_visible()
+    nav.get_by_role("button", name=re.compile("Content Ideas|Ideias de Conteúdo")).click()
+    expect(editor.get_by_text("Actionable checklist").first).to_be_visible()
+    editor.get_by_role("button", name=re.compile("^(Approve|Aprovar)$")).first.click()
+    expect(editor.get_by_text(re.compile("No new ideas|Nenhuma"))).to_be_visible()
 
 
 def test_j_team_invite_redemption_and_editor_workflow(tmp_path: Path) -> None:
-    """J-TEAM: Admin creates invite in UI -> Editor redeems -> approves Gate 1."""
+    """J-TEAM: admin invites in Studio → editor joins on the join page → editor approves Gate 1."""
     admin_pw = f"adm-pw-{uuid.uuid4().hex[:8]}"
     editor_pw = f"edt-pw-{uuid.uuid4().hex[:8]}"
 
     with create_isolated_modes_db() as db_url:
         seeded = _seed_j_team_workspace(db_url, admin_pw=admin_pw)
-        port = _free_port()
-        base_url = f"http://127.0.0.1:{port}"
-        env = os.environ.copy()
-        env.update(
-            {
-                "APP_ENV": "development",
-                "ENVIRONMENT": "development",
-                "POCKET_MODE": "true",
-                "AUTO_MIGRATE": "false",
-                "EMBEDDED_WORKER": "false",
-                "AUTH_MODE": "local",
-                "DATABASE_URL": db_url,
-                "MIGRATION_DATABASE_URL": db_url,
-                "MACY_DATA_DIR": str(tmp_path / "team_data"),
-            }
-        )
-        for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "MACY_TEST_USER_EMAIL"):
-            env.pop(key, None)
+        env = {"DATABASE_URL": db_url, "MACY_DATA_DIR": str(tmp_path / "team_data")}
+        with studio_server(env) as base_url, sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            _invite_join_and_approve(browser, base_url, admin_pw=admin_pw, editor_pw=editor_pw)
+            browser.close()
 
-        proc = subprocess.Popen(  # noqa: S603
-            [
-                sys.executable,
-                "-m",
-                "streamlit",
-                "run",
-                "app.py",
-                "--server.port",
-                str(port),
-                "--server.address",
-                "127.0.0.1",
-                "--server.headless",
-                "true",
-                "--browser.gatherUsageStats",
-                "false",
-            ],
-            cwd=str(ROOT_DIR),
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        try:
-            _wait_for_http(base_url)
-            _run_playwright_invite_flow(base_url, admin_pw=admin_pw, editor_pw=editor_pw)
-
-            with psycopg.connect(db_url) as conn:
-                ed_user = services.get_user_by_email(conn, email="editor@example.com")
-                assert ed_user is not None
-                ed_id = ed_user["user_id"]
-                approved = services.decide_topic(
+        with psycopg.connect(db_url) as conn:
+            ed_user = services.get_user_by_email(conn, email="editor@example.com")
+            assert ed_user is not None
+            ed_id = ed_user["user_id"]
+            opp = db.get_opportunity(
+                conn, workspace_id=seeded["workspace_id"], opportunity_id=seeded["opp_id"]
+            )
+            assert opp is not None
+            assert opp["status"] == "approved"
+            assert opp["decided_by"] == ed_id
+            with pytest.raises(PermissionError):
+                services.save_integration(
                     conn,
                     workspace_id=seeded["workspace_id"],
-                    opportunity_id=seeded["opp_id"],
-                    decision="approved",
                     user_id=ed_id,
+                    port="llm",
+                    plugin="fake",
+                    settings={},
                 )
-                assert approved["decided_by"] == ed_id
-                with pytest.raises(PermissionError):
-                    services.save_integration(
-                        conn,
-                        workspace_id=seeded["workspace_id"],
-                        user_id=ed_id,
-                        port="llm",
-                        plugin="fake",
-                        settings={},
-                    )
-        finally:
-            proc.terminate()
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=10)

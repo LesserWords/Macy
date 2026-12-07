@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import auth, db, services
+from engine import db, passwords, services
 
 PASSWORD = "SwitchPass!2026"  # noqa: S105
 
@@ -26,7 +26,9 @@ def _owner_workspace(
     services.set_enabled_capabilities(
         conn, workspace_id=ws_id, user_id=user_id, enabled_capabilities=caps
     )
-    db.set_user_password_hash(conn, user_id=user_id, password_hash=auth.hash_password(PASSWORD))
+    db.set_user_password_hash(
+        conn, user_id=user_id, password_hash=passwords.hash_password(PASSWORD)
+    )
     conn.commit()
     return {"workspace_id": ws_id, "user_id": user_id, "email": email}
 

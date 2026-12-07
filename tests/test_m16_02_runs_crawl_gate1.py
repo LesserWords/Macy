@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 import psycopg
 import pytest
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from engine.safe_http import SafeResponse
 from tests import test_m16_01_admin_api as admin_api
 from tests.test_brief import _setup_approved_opportunity_env
@@ -114,7 +114,7 @@ def test_studio_approval_creates_brief(
         db.set_user_password_hash(
             db_conn,
             user_id=env["user_id"],
-            password_hash=auth.hash_password(admin_api.PASSWORD),
+            password_hash=passwords.hash_password(admin_api.PASSWORD),
         )
         row = db_conn.execute("SELECT email FROM users WHERE id = %s", (env["user_id"],))
         env["email"] = row.fetchone()[0]  # type: ignore[index]

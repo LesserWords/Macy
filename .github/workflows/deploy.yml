@@ -113,7 +113,7 @@ jobs:
 
       - name: Ship release bundle
         run: |
-          tar czf bundle.tgz infra/compose.yaml infra/compose.prod.yaml infra/Caddyfile db scripts/deploy.sh scripts/backup.sh infra/deploy
+          tar czf bundle.tgz infra/compose.yaml infra/compose.prod.yaml infra/Caddyfile db scripts/deploy.sh scripts/backup.sh
           ssh staging "mkdir -p '$REMOTE_DIR'"
           ssh staging "tar xzf - -C '$REMOTE_DIR'" < bundle.tgz
 
@@ -223,7 +223,7 @@ jobs:
 
       - name: Ship release bundle
         run: |
-          tar czf bundle.tgz infra/compose.yaml infra/compose.prod.yaml infra/Caddyfile db scripts/deploy.sh scripts/backup.sh infra/deploy
+          tar czf bundle.tgz infra/compose.yaml infra/compose.prod.yaml infra/Caddyfile db scripts/deploy.sh scripts/backup.sh
           ssh prod "mkdir -p '$REMOTE_DIR'"
           ssh prod "tar xzf - -C '$REMOTE_DIR'" < bundle.tgz
 

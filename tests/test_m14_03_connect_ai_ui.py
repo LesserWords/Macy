@@ -8,38 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-import app as macy_app
-from scripts import check_translations, post_deploy_smoke
-
-
-def test_connect_ai_view_model_switches_on_remote_mcp_capability() -> None:
-    """Connect Your AI shows stdio snippet when remote-mcp is off and 3 tabs when enabled."""
-    stdio_vm = macy_app.build_connect_ai_view_model(
-        enabled_capabilities=["core-compliance", "seo-audit"],
-        mcp_public_url="https://mcp.acme.example",
-        workspace_slug="acme",
-    )
-    assert stdio_vm["mode"] == "stdio"
-    assert "macy mcp --transport stdio" in str(stdio_vm["stdio_command"])
-
-    remote_vm = macy_app.build_connect_ai_view_model(
-        enabled_capabilities=["core-compliance", "remote-mcp"],
-        mcp_public_url="https://mcp.acme.example",
-        workspace_slug="acme",
-    )
-    assert remote_vm["mode"] == "remote"
-    assert remote_vm["mcp_url"] == "https://mcp.acme.example/mcp"
-    tab_keys = [t["key"] for t in remote_vm["tabs"]]
-    assert tab_keys == ["claude_chatgpt", "ide_token", "starter_prompts"]
-    assert len(remote_vm["starter_prompts"]) >= 3
-
-
-def test_connect_ai_navigation_and_i18n_catalogs() -> None:
-    """connect_ai is visible in navigation and pt-BR / en-US translation catalogs pass."""
-    nav = {"dashboard": "Dashboard", "connect_ai": "Connect Your AI"}
-    filtered = macy_app.filter_nav_labels(nav, enabled_capabilities=["core-compliance"])
-    assert "connect_ai" in filtered
-    assert check_translations.main() == 0
+from scripts import post_deploy_smoke
 
 
 class _FakeSmokeResp:

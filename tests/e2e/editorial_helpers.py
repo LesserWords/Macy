@@ -6,6 +6,8 @@ import contextlib
 import json
 import os
 import socket
+import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -65,6 +67,31 @@ def create_isolated_modes_db() -> Generator[str, None, None]:
                     sql.Identifier(tmp_db_name)
                 )
             )
+
+
+@contextlib.contextmanager
+def studio_server(env_overrides: dict[str, str]) -> Generator[str, None, None]:
+    """Run Macy Studio (uvicorn, built SPA) on a free port; yield its origin (M16-03)."""
+    assert (ROOT_DIR / "web" / "dist" / "index.html").is_file(), "Build the SPA first"
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    env = {k: v for k, v in os.environ.items() if k not in ("MACY_TEST_USER_EMAIL",)}
+    env.update({"APP_ENV": "test", "EMBEDDED_WORKER": "false", **env_overrides})
+    proc = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-m", "uvicorn", "engine.api.app:create_api_app", "--factory"]
+        + ["--host", "127.0.0.1", "--port", str(port)],
+        cwd=str(ROOT_DIR),
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        _wait_for_http(f"{base}/healthz")
+        yield base
+    finally:
+        proc.terminate()
+        with contextlib.suppress(Exception):
+            proc.wait(timeout=10)
 
 
 def _wait_for_http(url: str, *, timeout_sec: float = 40.0) -> None:

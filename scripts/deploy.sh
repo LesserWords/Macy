@@ -19,7 +19,7 @@ set -eu
 
 ENV_FILE="${ENV_FILE:-.env}"
 COMPOSE_FILES="${COMPOSE_FILES:--f infra/compose.yaml -f infra/compose.prod.yaml}"
-REQUIRED_VARS="APP_ENV COMPOSE_PROJECT_NAME DOMAIN APP_IMAGE APP_TAG POSTGRES_PASSWORD APP_DB_PASSWORD APP_ENCRYPTION_KEY AUTH_COOKIE_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET"
+REQUIRED_VARS="APP_ENV COMPOSE_PROJECT_NAME DOMAIN APP_IMAGE APP_TAG POSTGRES_PASSWORD APP_DB_PASSWORD APP_ENCRYPTION_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET"
 SMOKE_RETRIES="${SMOKE_RETRIES:-10}"
 SMOKE_DELAY="${SMOKE_DELAY:-3}"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-180}"
@@ -134,18 +134,6 @@ preflight() {
     fi
 
     validate_mcp_preflight
-
-    secrets_file="$(get_var STREAMLIT_SECRETS_FILE)"
-    if [ -n "$secrets_file" ]; then
-        [ -f "$secrets_file" ] || die "Streamlit secrets file '$secrets_file' not found"
-        if grep -v '^[[:space:]]*#' "$secrets_file" | grep -q 'CHANGE_ME'; then
-            if [ "${ALLOW_PLACEHOLDER_SECRETS:-0}" = "1" ]; then
-                log "WARNING: $secrets_file still has placeholders (allowed by ALLOW_PLACEHOLDER_SECRETS)"
-            else
-                die "$secrets_file still has CHANGE_ME placeholders"
-            fi
-        fi
-    fi
 
     command -v docker >/dev/null 2>&1 || die "docker is not installed"
     command -v curl >/dev/null 2>&1 || die "curl is not installed (needed for the smoke test)"

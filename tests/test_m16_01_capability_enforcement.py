@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from engine.capabilities import registry
 from tests.contracts.harness import call_as, workspace_actions
 
@@ -25,7 +25,7 @@ def _workspace(conn: psycopg.Connection[Any], caps: list[str]) -> dict[str, Any]
     services.set_enabled_capabilities(
         conn, workspace_id=ws_id, user_id=admin, enabled_capabilities=caps
     )
-    db.set_user_password_hash(conn, user_id=admin, password_hash=auth.hash_password(PASSWORD))
+    db.set_user_password_hash(conn, user_id=admin, password_hash=passwords.hash_password(PASSWORD))
     conn.commit()
     return {"workspace_id": ws_id, "admin": admin, "email": email}
 

@@ -79,7 +79,6 @@ def _run_preflight(
     env = dict(os.environ)
     env["ENV_FILE"] = str(env_file)
     env["SKIP_ENV_MODE_CHECK"] = "1"
-    env.pop("STREAMLIT_SECRETS_FILE", None)
     if allow_placeholders is not None:
         env["ALLOW_PLACEHOLDER_SECRETS"] = allow_placeholders
     if extra_env:
@@ -111,7 +110,6 @@ def _make_env_file(
         "POSTGRES_PASSWORD=my_strong_db_pw",
         f"APP_DB_PASSWORD={app_pw}",
         "APP_ENCRYPTION_KEY=fernet_key",
-        "AUTH_COOKIE_SECRET=test_cookie_key_for_preflight_only",
         "GOOGLE_CLIENT_ID=test-client.apps.googleusercontent.com",
         f"GOOGLE_CLIENT_SECRET={oidc_client_credential}",
     ]
@@ -144,23 +142,6 @@ def test_deploy_preflight_success_with_valid_env_only(tmp_path: Path) -> None:
     res = _run_preflight(env_file)
     assert res.returncode == 0
     assert "preflight ok" in res.stderr
-
-
-def test_deploy_preflight_optional_secrets_file_checked(tmp_path: Path) -> None:
-    """If STREAMLIT_SECRETS_FILE is explicitly provided, deploy.sh validates it."""
-    env_file = tmp_path / ".env.test"
-    _make_env_file(env_file)
-
-    secrets_file = tmp_path / "secrets.toml"
-    secrets_file.write_text("[auth]\ncookie_secret = 'CHANGE_ME'\n", encoding="utf-8")
-
-    res = _run_preflight(
-        env_file,
-        allow_placeholders="0",
-        extra_env={"STREAMLIT_SECRETS_FILE": str(secrets_file)},
-    )
-    assert res.returncode != 0
-    assert "CHANGE_ME" in res.stderr
 
 
 def test_backup_script_once_and_retention_pruning(tmp_path: Path) -> None:

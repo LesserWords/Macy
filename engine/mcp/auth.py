@@ -17,8 +17,12 @@ from mcp.shared.exceptions import MCPError as SDKMCPError
 from mcp.types import INTERNAL_ERROR, INVALID_PARAMS
 
 from engine import capabilities
-from engine.auth import FakeIdentityForbiddenError
-from engine.mcp.errors import MCPError, MCPErrorCode, format_exception_error
+from engine.mcp.errors import (
+    FakeIdentityForbiddenError,
+    MCPError,
+    MCPErrorCode,
+    format_exception_error,
+)
 
 NON_LOCAL_ENVS = frozenset({"staging", "production", "prod"})
 _ACTIVE_MCP_TOOL: contextvars.ContextVar[str | None] = contextvars.ContextVar(

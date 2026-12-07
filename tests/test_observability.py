@@ -270,47 +270,6 @@ def test_send_heartbeat_failure_suffix() -> None:
         mock_req.assert_called_with("GET", "https://hc-ping.com/abcdef/fail", timeout=5.0)
 
 
-def test_app_main_initializes_sentry_and_captures_unhandled_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import streamlit as st
-
-    import app as ui_app
-    from engine import auth, services
-
-    identity = {
-        "email": "owner@example.com",
-        "user": {"user_id": "user-1", "email": "owner@example.com", "ui_locale": "en-US"},
-        "memberships": [{"workspace_id": "ws-sentry-ui"}],
-    }
-    monkeypatch.setattr(auth, "get_current_identity", lambda: identity)
-    monkeypatch.setattr(
-        services,
-        "get_workspace_for_member",
-        lambda **_: {"workspace_id": "ws-sentry-ui", "name": "Test", "slug": "test"},
-    )
-    monkeypatch.setattr(ui_app, "_render_sidebar", lambda *_: "dashboard")
-    monkeypatch.setattr(st, "title", lambda *_, **__: None)
-    monkeypatch.setattr(st, "write", lambda *_, **__: None)
-
-    def _boom(*_: object) -> None:
-        raise RuntimeError("Unhandled UI crash")
-
-    monkeypatch.setattr(ui_app, "_render_selected_page", _boom)
-
-    with (
-        patch("engine.observability.ensure_sentry_initialized") as mock_ensure,
-        patch("engine.observability.set_observability_tags") as mock_tags,
-        patch("engine.observability.capture_exception") as mock_cap,
-    ):
-        with pytest.raises(RuntimeError, match="Unhandled UI crash"):
-            ui_app.main()
-        mock_ensure.assert_called_once()
-        mock_tags.assert_called_once_with(workspace_id="ws-sentry-ui")
-        assert mock_cap.called
-        assert mock_cap.call_args.kwargs["workspace_id"] == "ws-sentry-ui"
-
-
 def test_mcp_tool_tag_and_token_scrub() -> None:
     from engine import observability
 

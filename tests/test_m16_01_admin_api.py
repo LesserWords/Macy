@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import auth, db, services
+from engine import db, passwords, services
 
 PASSWORD = "AdminPass!2026"  # noqa: S105
 TEAM_CAPS = ["core-compliance", "editorial-pipeline", "team-collab"]
@@ -127,7 +127,7 @@ def team(db_conn: psycopg.Connection[Any]) -> dict[str, Any]:
                 target_user_id=user_id,
                 role=role,
             )
-        hashed = auth.hash_password(PASSWORD)
+        hashed = passwords.hash_password(PASSWORD)
         db.set_user_password_hash(db_conn, user_id=user_id, password_hash=hashed)
         ids[role] = user_id
         ids[f"{role}_email"] = email

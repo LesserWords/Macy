@@ -13,7 +13,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from engine.mcp.server import create_mcp_server
 
 
@@ -25,7 +25,9 @@ def _seed_studio_workspace(conn: psycopg.Connection[Any], tag: str) -> dict[str,
         "user_id"
     ]
     password = "StudioPass!2026"  # noqa: S105
-    db.set_user_password_hash(conn, user_id=user_id, password_hash=auth.hash_password(password))
+    db.set_user_password_hash(
+        conn, user_id=user_id, password_hash=passwords.hash_password(password)
+    )
     services.set_enabled_capabilities(
         conn,
         workspace_id=ws_id,

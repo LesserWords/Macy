@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pathlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -10,12 +9,8 @@ from typing import Any
 
 import psycopg
 import pytest
-import streamlit.testing.v1 as st_testing
 
 from engine import db, services
-
-AppTest = st_testing.AppTest
-APP_FILE = str(pathlib.Path(__file__).resolve().parent.parent / "app.py")
 
 
 def _insert_ledger_row_at(  # noqa: PLR0913
@@ -427,38 +422,3 @@ def test_cost_summary_permissions_and_empty_workspace(
     assert empty_summary["average_cost_per_run_usd"] == Decimal("0.000000")
     assert empty_summary["average_cost_per_published_article_usd"] == Decimal("0.000000")
     assert empty_summary["within_pilot_target"] is True
-
-
-def test_cost_view_rendered_in_streamlit_ui_pt_and_en(
-    db_conn: psycopg.Connection[Any],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Verify F17 AC5 & AC6 in the Streamlit UI across Dashboard and Runs screens."""
-    fx = _seed_cost_fixture(db_conn)
-    monkeypatch.setenv("APP_ENV", "test")
-    monkeypatch.setenv("MACY_TEST_USER_EMAIL", fx["owner_email"])
-
-    at = AppTest.from_file(APP_FILE, default_timeout=15)
-    at.run(timeout=15)
-    assert not at.exception
-
-    # Navigate to Runs & Orchestration screen and verify Cost View is shown
-    at.sidebar.radio(key="main_nav").set_value("runs").run(timeout=15)
-    assert not at.exception
-
-    all_md_pt = "\n".join(m.value for m in at.markdown)
-    assert "Lentes Free-Form no Varejo Óptico" in all_md_pt
-    assert "Gestão de Estoque para Armações" in all_md_pt
-    assert "5,00" in all_md_pt
-
-    # Switch to en-US and verify English Cost View
-    at.sidebar.selectbox(key="language_selector").select("en-US").run(timeout=15)
-    assert not at.exception
-    at.sidebar.radio(key="main_nav").set_value("runs").run(timeout=15)
-    assert not at.exception
-
-    all_md_en = "\n".join(m.value for m in at.markdown)
-    assert "Cost & Spend Overview" in all_md_en or "Cost per Published Article" in all_md_en
-    assert "Lentes Free-Form no Varejo Óptico" in all_md_en
-    assert "$ 2.00 USD" in all_md_en
-    assert "$ 2.50 USD" in all_md_en
