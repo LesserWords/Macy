@@ -60,4 +60,4 @@ Macy serves public, unauthenticated SEO-indexed pages from the same web app (req
 - [x] `M15-02` — Scaffold `web/` (Tailwind CSS; `shadcn/ui` not adopted yet, `pt-BR`/`en-US`), **Home**, **Content Ideas**, and capability-aware navigation
 - [x] `M15-03` — Build **Draft Studio** (inline edit, Fact Check sources, Quality Checklist, Publish modal)
 - [x] `M15-04` — Build **Site & SEO Health**, **Connect AI** drawer, and Playwright E2E (`J-STUDIO`)
-- [ ] `M16-01`–`M16-03` — Migrate Admin Settings, add 3-step Guided Onboarding, and remove `app.py` / `streamlit`
+- [x] `M16-01`–`M16-03` — Migrate Admin Settings, add 3-step Guided Onboarding, and remove `app.py` / `streamlit` (#69–#81)

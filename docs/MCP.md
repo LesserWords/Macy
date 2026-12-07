@@ -11,7 +11,7 @@ This guide covers configuring, authenticating, and operating the Macy **MCP serv
 
 ## 1. Security & Architecture Overview
 
-Macy enforces identical domain, tenancy, spend, and approval invariants across Streamlit UI, CLI, and MCP (`ADR-014`, `ADR-027`):
+Macy enforces identical domain, tenancy, spend, and approval invariants across Studio, CLI, and MCP (`ADR-027`, `ADR-036`):
 
 - **Services Boundary:** `engine/mcp/` imports `engine.services` and `engine.contracts` only — never `engine.db` directly (enforced by `lint-imports`).
 - **Fail-Closed Authentication:**

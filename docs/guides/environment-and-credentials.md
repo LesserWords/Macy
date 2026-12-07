@@ -3,20 +3,20 @@
 This guide explains **every environment variable, external API credential, monitoring endpoint, and GitHub CI/CD secret** used by **Macy**, and exactly **where to generate or obtain each value**.
 
 > **Related docs:**
-> - Admin UI setup & workflow → [User & Editorial Guide](user-guide.md)
+> - Studio setup & workflow → [User & Editorial Guide](user-guide.md)
 > - CLI reference & local testing → [Developer & CLI Guide](developer-guide.md)
 > - AI client & HTTP MCP setup → [MCP Guide](../MCP.md)
 > - VPS deployment, cron & backups → [Operations Runbook](../runbook.md)
 
 ---
 
-## 1. Where Configuration Lives (`.env` vs Admin UI vs GitHub)
+## 1. Where Configuration Lives (`.env` vs Studio vs GitHub)
 
 Macy splits configuration across three places by design:
 
 1. **Host env file (`.env` on VPS, `.env.staging` / `.env.prod` locally, never committed):** Database passwords, `APP_ENCRYPTION_KEY`, Google OIDC credentials, Caddy public domain/ports, backup settings, Sentry/heartbeat/alert URLs, and optional API fallbacks.
-2. **Encrypted Postgres DB (**Admin UI → Integrations**):** Per-workspace plugin choices and vendor credentials (`openrouter`, `brave`, `dataforseo`, `publisher`, `rss`, `trafilatura`), encrypted at rest with `APP_ENCRYPTION_KEY`.
-   - **Important:** Setting `OPENROUTER_API_KEY`, `BRAVE_API_KEY`, or `DATAFORSEO_*` in `.env` alone does **not** activate those plugins in pipeline runs—you must still save the integration in **Integrations** (or `macy integrations set`). Those env vars act only as fallbacks when a saved integration omits the secret, or for CLI/test utilities (`pytest -m eval`, `scripts/spike_openrouter.py`).
+2. **Encrypted Postgres DB (**Studio → Workspace Settings → Connected Apps**):** Per-workspace plugin choices and vendor credentials (`openrouter`, `brave`, `dataforseo`, `publisher`, `rss`, `trafilatura`), encrypted at rest with `APP_ENCRYPTION_KEY`.
+   - **Important:** Setting `OPENROUTER_API_KEY`, `BRAVE_API_KEY`, or `DATAFORSEO_*` in `.env` alone does **not** activate those plugins in pipeline runs—you must still save the app in **Connected Apps** (or `macy integrations set`). Those env vars act only as fallbacks when a saved integration omits the secret, or for CLI/test utilities (`pytest -m eval`, `scripts/spike_openrouter.py`).
 3. **GitHub Repository Variables & Environment Secrets:** Used only by `.github/workflows/deploy.yml` and `.github/workflows/e2e-live.yml` to build images, SSH onto the VPS, and run post-deploy smoke/E2E tests.
 
 ---
@@ -51,18 +51,15 @@ Never sourced from a third-party service—generate distinct random values per e
 
 ---
 
-## 4. Google OIDC Authentication (Google Cloud Console)
+## 4. Google Sign-In (Google Cloud Console)
 
-Required for `APP_ENV=staging` and `production` (`engine/auth.py` renders `/tmp/macy/secrets.toml` on startup).
+Optional. Without these settings, Studio shows only email and password sign-in. With them, Studio also shows **Continue with Google** (`ADR-040`).
 
 | Variable | Purpose | Where to Get / How to Configure |
 |---|---|---|
-| `AUTH_COOKIE_SECRET` | Signs Streamlit's encrypted session cookie (`st.login`). | Generate locally with `openssl rand -hex 32`. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth 2.0 Web Client credentials. Streamlit uses them for `st.login("google")`. The Studio API uses them for **Continue with Google** (`M15-05`) when `MCP_PUBLIC_URL` or `DOMAIN` gives a public origin. | See step-by-step Google Cloud Console instructions below. |
-| `AUTH_REDIRECT_URI` | Optional explicit callback URL override. | Leave **empty** to auto-derive `https://<DOMAIN>[:<CADDY_HTTPS_PORT>]/oauth2callback`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth 2.0 Web Client credentials. The Studio API uses them for **Continue with Google** when `MCP_PUBLIC_URL` or `DOMAIN` gives a public origin. | See step-by-step Google Cloud Console instructions below. |
 | `GOOGLE_SERVER_METADATA_URL` | Google OIDC discovery endpoint. | Keep default `https://accounts.google.com/.well-known/openid-configuration`. |
-| `MACY_TEST_USER_EMAIL` | Local dev/test bypass email (`development` / `test` only). | Set only in local dev; **never** set in staging or production (`FakeIdentityForbiddenError` refuses it). |
-| `MACY_STREAMLIT_SECRETS_PATH` | Optional override output path for generated `secrets.toml`. | Defaults cleanly to `/tmp/macy/secrets.toml`. |
+| `MACY_TEST_USER_EMAIL` | Local MCP test identity (`development` / `test` only). | Set only in local dev; **never** set in staging or production (`FakeIdentityForbiddenError` refuses it). |
 
 ### Step-by-step: Creating `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET`
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create/select a project.
@@ -71,18 +68,18 @@ Required for `APP_ENV=staging` and `production` (`engine/auth.py` renders `/tmp/
    - Ensure non-sensitive scopes include `openid`, `email`, and `profile`.
 3. Open **APIs & Services → Credentials → Create Credentials → OAuth client ID**.
 4. Select **Application type: Web application**.
-5. Under **Authorised redirect URIs**, add the exact callback URL for each environment:
-   - Production VPS (`443`): `https://macy.<yourdomain>/oauth2callback`
-   - Staging VPS (`443`): `https://staging.<yourdomain>/oauth2callback`
-   - Local prod/Caddy test (`8443`): `https://localhost:8443/oauth2callback`
-   - Studio sign-in (`M15-05`): `<origin>/api/v1/auth/google/callback`, for example `https://macy.<yourdomain>/api/v1/auth/google/callback`. The origin is `MCP_PUBLIC_URL`, else `https://<DOMAIN>`. With a non-443 port, set `MCP_PUBLIC_URL` (for example `https://localhost:8443`).
-6. Click **Create** and copy **Client ID** and **Client Secret** into `.env` (`.env.staging` / `.env.prod`). Remember every signing user must also exist via `macy add-owner <workspace-slug> <google-email>`.
+5. Under **Authorised redirect URIs**, add `<origin>/api/v1/auth/google/callback` for each environment:
+   - Production VPS (`443`): `https://macy.<yourdomain>/api/v1/auth/google/callback`
+   - Staging VPS (`443`): `https://staging.<yourdomain>/api/v1/auth/google/callback`
+   - Local prod/Caddy test (`8443`): `https://localhost:8443/api/v1/auth/google/callback` (set `MCP_PUBLIC_URL=https://localhost:8443`)
+   - The origin is `MCP_PUBLIC_URL`, else `https://<DOMAIN>`.
+6. Click **Create** and copy **Client ID** and **Client Secret** into `.env` (`.env.staging` / `.env.prod`). Google sign-in works only for an email that already has a Macy account or a pending invite. Add the first admin with `macy add-owner <workspace-slug> <google-email>` or the Onboarding Wizard.
 
 ---
 
 ## 5. External AI, Search, SEO & Publisher Credentials
 
-Configure these inside the Admin UI (**Integrations**) once logged in; optional env vars below serve as defaults or test-runner inputs.
+Configure these in Studio (**Workspace Settings → Connected Apps**) once signed in; optional env vars below serve as defaults or test-runner inputs.
 
 | Service / Port | Env Var (Fallback / Evals) | Where to Obtain Credentials |
 |---|---|---|
@@ -92,7 +89,7 @@ Configure these inside the Admin UI (**Integrations**) once logged in; optional 
 | **Universal OpenAI / Ollama** (`llm` port → `openai_compat`, `ollama`) | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Zero-key local `ollama` defaults to `http://localhost:11434/v1` (`llama3.1:8b`); `openai_compat` connects any OpenAI-compatible provider (OpenAI, Groq, Together, LM Studio, vLLM). |
 | **Google News RSS / Autocomplete** (`news_search` → `gnews_rss`, `keyword_provider` → `autocomplete`) | None required | Zero-key built-in defaults for `pocket_free` and `local_ollama` stack presets. |
 | **n8n / CMS Webhook** (`publisher` port → `http_webhook`) | Configured in UI (`endpoint_url`, `signing_secret`) | In **n8n**, create a **Webhook** trigger node set to **Respond: Using 'Respond to Webhook' Node** and copy its Production URL (`https://...`); generate `signing_secret` with `python -c "import os, base64; print('whsec_' + base64.b64encode(os.urandom(32)).decode())"` and put the same value in n8n (`MACY_PUBLISH_SECRET`). See [n8n CMS Publishing Guide](n8n-publish.md). |
-| **RSS / Trafilatura** (`feed_source`, `extractor`) | None required | Built-in open-web plugins; configure optional `user_agent` or `timeout_seconds` in UI **Integrations**. |
+| **RSS / Trafilatura** (`feed_source`, `extractor`) | None required | Built-in open-web plugins; configure optional `user_agent` or `timeout_seconds` in Studio **Connected Apps**. |
 
 ---
 
@@ -146,10 +143,9 @@ Used automatically by `infra/compose.pocket.yaml` or `--stateless` CLI/MCP invoc
 
 | Variable | Default / Accepted Values | Purpose |
 |---|---|---|
-| `POCKET_MODE` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Enables persistent `.macy_secrets.json` generation inside `MACY_DATA_DIR` (`APP_ENCRYPTION_KEY`, `AUTH_COOKIE_SECRET`). |
-| `AUTH_MODE` | `"auto"` / `"local"` / `"oidc"` | Selects UI authentication: `auto` uses Google OIDC if `GOOGLE_CLIENT_ID` is set, otherwise PBKDF2 local login. |
+| `POCKET_MODE` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Enables persistent `.macy_secrets.json` generation inside `MACY_DATA_DIR` (`APP_ENCRYPTION_KEY`). |
 | `AUTO_MIGRATE` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs Python SQL migrations from `db/migrations/` on app startup (`engine/migrations.py`). |
 | `MIGRATION_DATABASE_URL` | Optional owner DSN | Database URL used by startup migrations when distinct from `DATABASE_URL`. |
-| `EMBEDDED_WORKER` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs the advisory-locked background worker supervisor thread inside the UI container. |
+| `EMBEDDED_WORKER` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs the advisory-locked background worker supervisor thread inside the Studio container. |
 | `MACY_DATA_DIR` | `/data` | Directory holding `.macy_secrets.json` (`0600`). |
 | `MACY_STATELESS` | `"false"` (`"true"` or `--stateless`) | Enables zero-DB Path B CLI/MCP compliance & audit execution. |

@@ -1,6 +1,8 @@
 # Developer & CLI Guide
 
-This guide covers local development, the `macy` CLI reference, quality gates, testing suites, and extending Macy (plugins, packs, prompts, translations, and migrations).
+Use this guide to run Macy locally, use the `macy` CLI, pass the quality gates, and extend Macy (plugins, packs, prompts, translations, and migrations).
+
+> **Reference:** [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-040](../adr/ADR-040-unified-identity-and-oauth-authorization-server.md) · [ADR-041](../adr/ADR-041-studio-serving-topology.md) · [Plan M16](../plans/M16.md) · [User Guide](user-guide.md)
 
 > **Related docs:**
 > - Product & workflow overview → [README.md](../../README.md) · [User & Editorial Guide](user-guide.md) · [Theme Pool & Research Depth Visual Guide](theme-pool-and-research-depth.md)
@@ -12,12 +14,20 @@ This guide covers local development, the `macy` CLI reference, quality gates, te
 
 ---
 
+## Quick Summary
+
+- **One browser surface:** Macy Studio (`engine/api` FastAPI + `web/` React) serves at `/` on port `8000`. `/healthz` reports health.
+- **One sign-in service:** Studio checks email and password (PBKDF2) or Google, and keeps sessions in the database (`ADR-040`).
+- **Recommended path:** Run `sh scripts/check.sh` and `npm --prefix web test` before every PR; point tests only at a `*_test` database.
+
+---
+
 ## 1. Architecture Boundaries
 
 Macy is structured as a modular monolith enforced by `import-linter` (`pyproject.toml`):
 
 ```text
-app.py (Streamlit UI) ──┐
+web/ (Studio SPA) ─► engine/api/ (FastAPI) ──┐
 engine/cli.py (CLI)   ──┼──► engine/services.py (membership checks, transactions, audit events)
 engine/mcp/ (MCP)     ──┤          │
                         │          ▼
@@ -29,37 +39,38 @@ engine/mcp/ (MCP)     ──┤          │
 
 Key architectural rules:
 - **No SQL outside `engine/db.py`** and every tenant query requires `workspace_id` (`tests/test_tenant_scoping.py` parses every SQL query in `engine/db.py`).
-- **UI, CLI & MCP import `engine.services` and `engine.contracts` only** (`lint-imports` rejects `engine.db` imports in `engine.cli` and `engine.mcp`).
+- **Studio API, CLI & MCP import `engine.services` and `engine.contracts` only** (`lint-imports` rejects `engine.db` imports in `engine.cli` and `engine.mcp`).
 - **Contracts (`engine/contracts.py`):** Typed Pydantic v2 models (`ResearchRecord`, `Opportunity`, `EditorialBrief`, `ContentDraft`, `QualityReport`, `PublishRequest`, `PublishedContent`, `BrandProfile`, `CampaignConfig`, `KeywordData`, `AuditCheckResult`, `CategoryScore`, `CrawlConfig`, `PageAuditReport`, `SiteAuditReport`), each carrying `schema_version` where persisted.
 - **Outbound HTTP (`engine/safe_http.py`):** All user-configured URLs (feeds, webhooks, `http_webhook` publisher) go through SSRF validation (DNS resolution check refusing private/loopback/link-local/metadata IPs, 10 s timeout, 1 MB cap, no cross-host redirects, HTTPS required in production).
 
 ---
 
-## 2. Environment, Auth & Compose Overlays
+## 2. Environment, Sign-In & Compose Overlays
 
 | File | Purpose |
 |---|---|
-| `infra/compose.yaml` | Base stack: `db` (`postgres:18-alpine`), `migrate` (`dbmate`), `app` (`streamlit run app.py` on `:8501`), `worker` (`python -m engine`), opt-in `mcp` (`profiles: ["mcp"]` on `:8765`) |
-| `infra/compose.pocket.yaml` | Single-app Pocket stack: `db` + `app` (`POCKET_MODE=true`, `AUTO_MIGRATE=true`, `EMBEDDED_WORKER=true`, `AUTH_MODE=auto`, persistent `macy_data` `/data`, zero `.env`), plus optional `--profile local-llm` (`ollama`) |
-| `infra/compose.override.yaml` | Local dev overlay: exposes `5432`, `8501`, and `127.0.0.1:8765` (for `--profile mcp`), sets `APP_ENV=development`, bind-mounts `engine/`, `app.py`, `.streamlit/` |
+| `infra/compose.yaml` | Base stack: `db` (`postgres:18-alpine`), `migrate` (`dbmate`), `studio` (`uvicorn engine.api.app:create_api_app --factory` on `:8000`), `worker` (`python -m engine --worker`), opt-in `mcp` (`profiles: ["mcp"]` on `:8765`) |
+| `infra/compose.pocket.yaml` | Single-app Pocket stack: `db` + `macy` (Studio on `:8000`, `POCKET_MODE=true`, `AUTO_MIGRATE=true`, `EMBEDDED_WORKER=true`, persistent `macy_data` `/data`, zero `.env`), plus optional `--profile mcp` and `--profile local-llm` (`ollama`) |
+| `infra/compose.override.yaml` | Local dev overlay: exposes `5432`, `8000`, and `127.0.0.1:8765` (for `--profile mcp`), sets `APP_ENV=development`, bind-mounts `engine/` |
 | `infra/compose.e2e.yaml` | CI/local offline E2E: sets `APP_ENV=test`, exposes test DB/MCP (`55432`/`8765`), adds `webhook-receiver` (`:9000`) and `fake-oidc` (`:8080`) |
-| `infra/compose.prod.yaml` | Staging/prod overlay: adds `caddy` (`80`/`443` routing `/mcp*` -> `mcp:8765`) + `backup` (`pg_dump` → `/offsite`), requires `.env` secrets (`${VAR:?}`), zero raw host ports on DB/UI/MCP |
+| `infra/compose.prod.yaml` | Staging/prod overlay: adds `caddy` (`80`/`443`; `/mcp*` → `mcp:8765`, everything else → `studio:8000`) + `backup` (`pg_dump` → `/offsite`), requires `.env` secrets (`${VAR:?}`), zero raw host ports on DB/UI/MCP |
 
-### Authentication Modes (`engine/auth.py`, `engine/passwords.py`)
-- **Non-production (`APP_ENV=development` or `test`):** Set `MACY_TEST_USER_EMAIL=<email>` to authenticate as that user without Google OIDC or local password. Strictly refused with `FakeIdentityForbiddenError` if `APP_ENV` / `ENV` is `production` or `prod`.
-- **Local PBKDF2 Auth (`AUTH_MODE=local`, or `auto` without `GOOGLE_CLIENT_ID`):** Email + password login verified against `users.password_hash` (`pbkdf2_sha256$600000$...`), rate-limited after 5 failed attempts in 15 minutes (`RateLimitExceededError`).
-- **Google OIDC (`AUTH_MODE=oidc`, or `auto` with `GOOGLE_CLIENT_ID`):** At container startup, `python -m engine.auth --output /tmp/macy/secrets.toml` renders Streamlit `[auth]` secrets from `AUTH_COOKIE_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optional `AUTH_REDIRECT_URI` (or derives `https://<DOMAIN>[:<CADDY_HTTPS_PORT>]/oauth2callback`).
+### Sign-In (`engine/api/routes_auth.py`, `engine/passwords.py`, `ADR-040`)
+- **Email and password:** Studio checks `users.password_hash` (`pbkdf2_sha256$600000$...`). Macy blocks sign-in after 5 failed attempts in 15 minutes (`RateLimitExceededError`).
+- **Google:** Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Studio shows **Continue with Google** and uses the callback `<origin>/api/v1/auth/google/callback`.
+- **Sessions:** Studio stores a hashed session token in `user_sessions` and checks a CSRF token on every write.
+- **MCP test identity:** `MACY_TEST_USER_EMAIL` works only for local MCP in `development` or `test`. Macy refuses it in `staging` and `production` (`FakeIdentityForbiddenError`).
 
 ### Running & Testing Live Locally
-- **Rebuild after image changes:** After `Dockerfile`, `pyproject.toml`, or `fixtures/` changes, run `docker compose up -d --build` so running `app` and `worker` containers pick up the updated image.
-- **Dev vs Prod adapter parity:** In `compose.override.yaml` (`APP_ENV=development`), configuring plugins in **Integrations** (OpenRouter, Brave, DataForSEO, Publisher) executes real vendor API calls, while unconfigured ports still fall back to `Fake*` adapters. To enforce `staging`/`production` parity (`RSSFeedSource`/`TrafilaturaExtractor` defaults + `blocked(integration_missing)` if `llm`/`news_search` is absent + Caddy TLS/Google OIDC), run the `compose.prod.yaml` overlay locally (`SKIP_PULL=1 SMOKE_INSECURE=1 sh scripts/deploy.sh`, see [Operations Runbook](../runbook.md#two-projects-on-one-host)).
-- **Worker vs Scheduled Cron:** `worker` (`python -m engine`) polls queued UI `Run now` jobs and outbound webhooks every `WORKER_POLL_INTERVAL_SECONDS` (default `15 s`), whereas automatic `schedule_cron` execution and nightly `02:00 UTC` `purge` require wiring external/host cron or Supercronic from `macy crontab`.
+- **Rebuild after image changes:** After `Dockerfile`, `pyproject.toml`, or `fixtures/` changes, run `docker compose up -d --build` so running `studio` and `worker` containers pick up the updated image. After `web/` changes, run `npm --prefix web run build` (the image builds the SPA itself).
+- **Dev vs Prod adapter parity:** In `compose.override.yaml` (`APP_ENV=development`), configuring apps in **Connected Apps** (OpenRouter, Brave, DataForSEO, Publisher) executes real vendor API calls, while unconfigured ports still fall back to `Fake*` adapters. To enforce `staging`/`production` parity (`RSSFeedSource`/`TrafilaturaExtractor` defaults + `blocked(integration_missing)` if `llm`/`news_search` is absent + Caddy TLS/Google OIDC), run the `compose.prod.yaml` overlay locally (`SKIP_PULL=1 SMOKE_INSECURE=1 sh scripts/deploy.sh`, see [Operations Runbook](../runbook.md#two-projects-on-one-host)).
+- **Worker vs Scheduled Cron:** `worker` (`python -m engine`) polls queued Studio `Run now` jobs and outbound webhooks every `WORKER_POLL_INTERVAL_SECONDS` (default `15 s`), whereas automatic `schedule_cron` execution and nightly `02:00 UTC` `purge` require wiring external/host cron or Supercronic from `macy crontab`.
 
 ---
 
 ## 3. Complete CLI Reference (`macy`)
 
-Invoke via `docker compose exec app macy <command>` or locally via `uv run macy <command>` (equivalent to `python -m engine.cli`).
+Invoke via `docker compose exec studio macy <command>` (Pocket: `exec macy macy <command>`) or locally via `uv run macy <command>` (equivalent to `python -m engine.cli`).
 
 ### Workspace, Brand & Source Bootstrap
 
@@ -119,7 +130,7 @@ sh scripts/check.sh
 
 `scripts/check.sh` enforces:
 1. **Lint & Format:** `uv run ruff check .` and `uv run ruff format --check .` (includes McCabe `C901 ≤ 10`, Pylint complexity/branch/arg limits, Bandit `S` rules).
-2. **Strict Typing:** `uv run mypy` (`strict = true` across `app.py`, `engine`, `evals`, `scripts`, `spikes`, `tests`).
+2. **Strict Typing:** `uv run mypy` (`strict = true` across `engine`, `evals`, `scripts`, `spikes`, `tests`).
 3. **Cognitive Complexity:** `uv run complexipy engine --max-complexity-allowed 15`.
 4. **Dead Code:** `uv run vulture` (against `vulture_whitelist.py`).
 5. **Architecture Boundaries:** `uv run lint-imports` (no cycles in `engine`; `engine.cli` cannot import `engine.db`).
@@ -155,7 +166,7 @@ The harness checks two abuse cases for every service:
 To add a service:
 
 - **Workspace action** (`workspace_id` and `user_id` or `actor_user_id`): add it to `ACTION_ROLES` (`H1-02`). The sweep finds it. If a required parameter needs a real value, add a dummy to `_DUMMIES`.
-- **Credential writer:** add `"<service>": "<kind>"` to `CREDENTIAL_WRITERS`. Use `actor` (in `ACTION_ROLES`), `secret` (wrong token or password fails), `oauth-provider` (called only by `engine/mcp/oauth.py`), `session` (called only by `engine/api/consent.py`, which checks the Studio session and CSRF token), `sign-in` (called only by `engine/api/routes_auth.py`), `operator` (no caller in `engine/api/`, `engine/mcp/`, or `app.py`), or `first-boot` (refuses once a workspace exists). A `secret` or `first-boot` writer also needs a probe in `test_abuse_cases.py`.
+- **Credential writer:** add `"<service>": "<kind>"` to `CREDENTIAL_WRITERS`. Use `actor` (in `ACTION_ROLES`), `secret` (wrong token or password fails), `oauth-provider` (called only by `engine/mcp/oauth.py`), `session` (called only by `engine/api/consent.py`, which checks the Studio session and CSRF token), `sign-in` (called only by `engine/api/routes_auth.py`), `operator` (no caller in `engine/api/` or `engine/mcp/`), or `first-boot` (refuses once a workspace exists). A `secret` or `first-boot` writer also needs a probe in `test_abuse_cases.py`.
 - Do not classify a writer to make the test pass. If no kind fits, the service needs an identity check first.
 
 ### Spec & ADR Traceability (`H2-05`)
@@ -217,21 +228,21 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
   3. Never point tests at a database whose name does not end in `_test`. The suite refuses it.
   4. Read database URLs from `os.environ` in tests. Never hardcode a host or port (`tests/test_h2_01_test_db_isolation.py` fails).
   </details>
-- **Translation gate (0 untranslated / 0 fuzzy in `pt_BR` & `en_US`):**
+- **Studio tests and translation gate (same keys, no empty value in `pt-BR` and `en-US`):**
   ```sh
-  uv run python scripts/check_translations.py
+  npm --prefix web test -- --run
   ```
 - **Offline E2E stack (`infra/compose.e2e.yaml`):**
   ```sh
   docker compose -p macy-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --profile mcp up -d --wait
-  uv run pytest tests/test_journey_*.py
+  uv run pytest tests/e2e tests/test_journey_mcp_e2e.py
   docker compose -p macy-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --profile mcp down -v
   ```
   `infra/compose.yaml` sets `name: macy`. Always pass `-p <name>` for a throwaway stack. Without it, Compose replaces your dev containers (`macy-db-1`).
-- **Live E2E Journeys J0–J8 (Playwright against running app, budget-capped by `BudgetGuard`):**
+- **Live E2E Journeys J0–J8 (Playwright against a running Studio, budget-capped by `BudgetGuard`):**
   ```sh
   uv run playwright install chromium
-  STAGING_APP_URL=http://localhost:8501 REQUIRE_LIVE_SERVER=true uv run pytest tests/test_live_e2e_j0_j4.py -m live_e2e --tracing retain-on-failure --screenshot only-on-failure
+  STAGING_APP_URL=http://localhost:8000 REQUIRE_LIVE_SERVER=true uv run pytest tests/test_live_e2e_j0_j4.py -m live_e2e --tracing retain-on-failure --screenshot only-on-failure
   ```
 - **LLM Regression Evals (Cases 01–07 in `evals/cases/`, costs OpenRouter credits when `OPENROUTER_API_KEY` is set):**
   ```sh
@@ -244,8 +255,8 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
 
 ### Adding a New Integration Plugin (`ADR-005`, `ADR-008`, `ADR-028`)
 1. Implement the matching `Protocol` in [engine/integrations/ports.py](../../engine/integrations/ports.py) (`LLMPort`, `FeedSourcePort`, `NewsSearchPort`, `ExtractorPort`, `KeywordProviderPort`, `PublisherPort`, `AnalyticsSourcePort`, `BrowserAuditPort`, `PageSpeedPort`, or `RankTrackerPort`).
-2. Define a nested `class Settings(BaseModel)` with `model_config = ConfigDict(extra="forbid")`. Mark sensitive credentials as `SecretStr` so the Admin UI renders password inputs and encrypts them automatically.
-3. Implement `healthcheck(self) -> None` (called by **Test Connection** in the UI) and declare `SUPPORTED_LOCALES: tuple[str, ...]` (raising `UnsupportedLocale` if a requested locale cannot be served).
+2. Define a nested `class Settings(BaseModel)` with `model_config = ConfigDict(extra="forbid")`. Mark sensitive credentials as `SecretStr` so Studio renders password inputs and Macy encrypts them automatically.
+3. Implement `healthcheck(self) -> None` (called by **Test** in Studio **Connected Apps**) and declare `SUPPORTED_LOCALES: tuple[str, ...]` (raising `UnsupportedLocale` if a requested locale cannot be served).
 4. Register entry-point plugins under their `[project.entry-points."macy.<port>"]` group in [pyproject.toml](../../pyproject.toml) (e.g., `gsc = "engine.integrations.gsc:GSCAnalyticsSource"` under `macy.analytics_source`). *(Breaking change in `M9` / [ADR-033](../adr/ADR-033-macy-package-cli-and-tooling-identity.md): legacy pre-M9 plugin group names are no longer loaded.)*
 5. Optional heavy extras in [pyproject.toml](../../pyproject.toml) (`uv sync --extra agent` for `scripts/compliance_agent.py`, `uv sync --extra audit-browser` for Playwright + `axe-core`) keep the default 4 GB VPS runtime lean.
 6. Parametrize and pass the shared contract suite in [tests/test_contract_suites.py](../../tests/test_contract_suites.py). Zero edits to core pipeline modules are needed.
@@ -256,19 +267,24 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
 - **Prompts (`prompts/*.md`):** `extract_research.md`, `score.md`, `brief.md`, `write_blog.md`, `rewrite_draft.md`, `evaluate.md`. Each prompt is SHA-256 hashed at load time so `usage_ledger` and `opportunities`/`briefs`/`drafts` track `prompt_version`.
 - Whenever modifying `packs/` or `prompts/`, run the regression suite (`pytest -m eval`) and inspect `evals/cases/case_01.yaml`–`case_07.yaml`.
 
-### Updating UI Translations (`F19`, `ADR-014`)
-1. Wrap every user-visible string in `app.py` / `engine/auth.py` with `_("...")` from `engine.i18n`.
-2. Extract, update, and compile Babel catalogs:
-   ```sh
-   uv run pybabel extract -F babel.cfg -o locales/messages.pot .
-   uv run pybabel update -i locales/messages.pot -d locales -l pt_BR
-   uv run pybabel update -i locales/messages.pot -d locales -l en_US
-   # Fill translations in locales/{pt_BR,en_US}/LC_MESSAGES/messages.po (no fuzzy flags)
-   uv run pybabel compile -d locales
-   ```
-3. Verify with `uv run python scripts/check_translations.py`.
+### Updating Studio Translations (`F19`, `ADR-036`)
+1. Add each new key to `web/src/locales/pt-BR.json` and `web/src/locales/en-US.json`.
+2. Use the key with `t("...")` from `react-i18next`. Do not put user-visible text directly in a component.
+3. Run `npm --prefix web test -- --run`. `web/src/__tests__/i18n.test.ts` fails when a key is missing or empty.
 
 ### Adding Database Migrations (`ADR-010`, `ADR-011`)
 1. Create a forward/backward migration file in `db/migrations/` (using `dbmate` `-- migrate:up` / `-- migrate:down`).
 2. Preserve multi-workspace invariants: `workspace_id NOT NULL`, composite foreign keys `(workspace_id, id)`, exact `numeric(12,6)` for money, guarded status transitions, and non-blocking DDL.
 3. Verify with `npx --yes squawk-cli db/migrations/*.sql`, update committed `db/schema.sql`, and cover constraints in `tests/test_schema_constraints.py` and tenant filters in `tests/test_tenant_scoping.py`.
+
+---
+
+## 6. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `pytest` stops before collection with a `_test` message | `TEST_DATABASE_URL` names a database that does not end in `_test` | Point `TEST_DATABASE_URL` at a throwaway `macy_test` database |
+| `http://localhost:8000/` returns `404` (API and `/healthz` work) | The SPA build (`web/dist`) is missing | Run `npm --prefix web ci && npm --prefix web run build`, or rebuild the image |
+| `403` on a Studio write from your own script | The request has no `X-CSRF-Token` header that matches the `macy_csrf` cookie | Read the cookie after sign-in and send it in the header |
+| `lint-imports` fails after a new import | A surface imports `engine.db`, or a module cycle appeared | Call the service in `engine/services.py` instead |
+| `npm --prefix web test` fails in `i18n.test.ts` | A key is missing or empty in one locale file | Add the key to both `pt-BR.json` and `en-US.json` |
