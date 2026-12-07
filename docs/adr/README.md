@@ -47,3 +47,4 @@ One file per decision. Template: [../templates/adr.md](../templates/adr.md). To 
 | [041](ADR-041-studio-serving-topology.md) | Studio serving topology until `M16-03`: separate `studio` (uvicorn) service, Caddy path routing, SPA under `/studio/`; Pocket `--profile mcp` uses personal access tokens only | Accepted | F19, F20, F21, F22 |
 | [042](ADR-042-capability-enforcement-in-services.md) | Capability flags are an authorization boundary enforced in `engine.services` next to the `H1-02` role check | Accepted | F01, F19, F21, F22 |
 | [043](ADR-043-red-commit-evidence.md) | Red-commit evidence: every PR that changes tests holds a `test(red):` commit whose new tests fail, checked by CI job `red-evidence` | Accepted | F20 |
+| [044](ADR-044-open-design-system-design-md.md) | Open design system: `web/DESIGN.md` (Google Labs format) is the single token source, Fontsource fonts are bundled, Studio is reading-first, and the a11y gate is `axe-core` | Accepted | F19, F22 |

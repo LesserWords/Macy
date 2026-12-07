@@ -72,7 +72,7 @@ Expand the workflow you want to run.
 <summary><strong>Workflow A — Web Admin UI (Campaign Settings & Gate 1 Triage)</strong></summary>
 
 ### Set Defaults in Campaign Settings
-1. Open **Campaign Settings** in the left sidebar.
+1. Open **Workspace Settings** and click the **Campaign** tile.
 2. Move the **Candidate Themes per Run** slider to a value from `5` to `30`.
 3. Select **Default Research Depth** (`Shallow`, `Standard`, or `Deep`).
 4. Keep **Auto-widen lookback window (7d to 14d to 30d)** checked so thin feeds find enough topics.

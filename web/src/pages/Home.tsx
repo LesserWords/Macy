@@ -1,5 +1,11 @@
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { StudioTab } from "../components/AppShell";
+import { DraftCard, IdeaCard } from "../components/Cards";
+import { withTransition } from "../lib/motion";
+import { DRAFT_LANE, LANE_MARK, type Lane } from "../lib/status";
+import type { ContentIdeaItem } from "./ContentIdeas";
+import type { DraftQueueItem } from "./DraftQueue";
 
 interface HomeProps {
   pendingIdeasCount: number;
@@ -7,64 +13,129 @@ interface HomeProps {
   monthlySpentUsd: number;
   monthlyCapUsd: number;
   onNavigate: (tab: StudioTab) => void;
+  ideas?: ContentIdeaItem[];
+  drafts?: DraftQueueItem[];
+  showIdeas?: boolean;
+  onDecideIdea?: (id: string, decision: "approved" | "rejected") => void;
+  onOpenDraft?: (id: string) => void;
+  canStartRun?: boolean;
+  onStartRun?: () => void;
 }
 
+const LANES: Lane[] = ["ideas", "writing", "review", "ready", "published"];
+const PER_LANE = 5;
+
+function LaneColumn({ lane, index, count, more, children }: { lane: Lane; index: number; count: number; more: ReactNode; children: ReactNode }) {
+  const { t } = useTranslation();
+  const id = `lane-${lane}`;
+  return (
+    <section aria-labelledby={id} className="lane settle" style={{ "--i": index } as CSSProperties}>
+      <header id={id} className="flex items-baseline justify-between px-1.5 pb-1">
+        <span className="text-label text-on-surface">{t(`desk.lanes.${lane}`)}</span>
+        <span className={`count ${count > 0 && LANE_MARK[lane] === "query" ? "text-query" : "text-on-surface-muted"}`}>{count}</span>
+      </header>
+      {count === 0 ? <p className="px-1.5 py-3 text-meta text-on-surface-muted">{t(`desk.empty.${lane}`)}</p> : children}
+      {more}
+    </section>
+  );
+}
+
+function Budget({ spent, cap }: { spent: number; cap: number }) {
+  const { t } = useTranslation();
+  const pct = cap > 0 ? Math.min(100, Math.round((spent / cap) * 100)) : 0;
+  const tone = pct >= 100 ? "bg-strike" : pct >= 80 ? "bg-query" : "bg-primary";
+  return (
+    <div className="w-full sm:w-80">
+      <div className="flex items-baseline justify-between gap-3 text-meta">
+        <span className="font-semibold text-on-surface">{t("home.monthlyBudget")}</span>
+        <span className="text-on-surface-muted">{t("home.spentOf", { spent: spent.toFixed(2), cap: cap.toFixed(2) })}</span>
+      </div>
+      <div role="meter" aria-label={t("home.monthlyBudget")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-sunk">
+        <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** The Desk: the whole editorial pipeline as lanes, readable at a glance. */
 export function Home({
   pendingIdeasCount,
   pendingDraftsCount,
   monthlySpentUsd,
   monthlyCapUsd,
   onNavigate,
+  ideas = [],
+  drafts = [],
+  showIdeas = true,
+  onDecideIdea,
+  onOpenDraft,
+  canStartRun = false,
+  onStartRun,
 }: HomeProps) {
   const { t } = useTranslation();
-  const pct = monthlyCapUsd > 0 ? Math.min(100, Math.round((monthlySpentUsd / monthlyCapUsd) * 100)) : 0;
+  const [decided, setDecided] = useState<string[]>([]);
+  const openIdeas = ideas.filter((i) => !decided.includes(i.id));
+  const byLane = (lane: Lane) => drafts.filter((d) => DRAFT_LANE[d.status] === lane);
+  const lanes = LANES.filter((l) => showIdeas || l !== "ideas");
+
+  const decide = (id: string, decision: "approved" | "rejected") => {
+    withTransition(() => setDecided((prev) => [...prev, id]));
+    onDecideIdea?.(id, decision);
+  };
+
+  const moreButton = (hidden: number, tab: StudioTab) =>
+    hidden > 0 && (
+      <button type="button" onClick={() => onNavigate(tab)} className="rounded-md px-1.5 py-1 text-left text-meta font-semibold text-primary hover:underline">
+        {t("desk.more", { count: hidden })}
+      </button>
+    );
 
   return (
-    <div className="space-y-6">
-      <h2 className="text-2xl font-semibold text-slate-900">{t("home.welcome")}</h2>
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="text-display text-on-surface">{t("home.welcome")}</h2>
+          <p className="mt-1 text-on-surface-muted">
+            {t("desk.summary", { ideas: pendingIdeasCount, drafts: pendingDraftsCount })}
+          </p>
+        </div>
+        <Budget spent={monthlySpentUsd} cap={monthlyCapUsd} />
+      </header>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <p className="text-sm text-slate-500">{t("home.ideasWaiting")}</p>
-          <p className="mt-1 text-3xl font-bold text-slate-900">{pendingIdeasCount}</p>
-          <button
-            type="button"
-            onClick={() => onNavigate("ideas")}
-            className="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            {t("home.reviewIdeas")}
-          </button>
-        </div>
+      {ideas.length === 0 && drafts.length === 0 && (
+        <section aria-labelledby="first-run" className="card mark-work max-w-xl p-5">
+          <h3 id="first-run" className="text-headline font-semibold text-on-surface">
+            {t("desk.firstRun.title")}
+          </h3>
+          <p className="mt-1 text-on-surface-muted">{t("desk.firstRun.text")}</p>
+          {canStartRun && onStartRun && (
+            <button type="button" onClick={onStartRun} className="btn btn-primary mt-3">
+              {t("runs.runNow")}
+            </button>
+          )}
+        </section>
+      )}
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <p className="text-sm text-slate-500">{t("home.draftsWaiting")}</p>
-          <p className="mt-1 text-3xl font-bold text-slate-900">{pendingDraftsCount}</p>
-          <button
-            type="button"
-            onClick={() => onNavigate("drafts")}
-            className="mt-4 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
-          >
-            {t("home.reviewDrafts")}
-          </button>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex items-center justify-between text-sm">
-          <span className="font-medium text-slate-700">{t("home.monthlyBudget")}</span>
-          <span className="text-slate-600">
-            {t("home.spentOf", {
-              spent: monthlySpentUsd.toFixed(2),
-              cap: monthlyCapUsd.toFixed(2),
-            })}
-          </span>
-        </div>
-        <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-          <div
-            className="h-full rounded-full bg-emerald-600 transition-all"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
+      <div className="-mx-1 grid snap-x auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-auto px-1 pb-2">
+        {lanes.map((lane, i) => {
+          if (lane === "ideas") {
+            return (
+              <LaneColumn key={lane} lane={lane} index={i} count={openIdeas.length} more={moreButton(openIdeas.length - PER_LANE, "ideas")}>
+                {openIdeas.slice(0, PER_LANE).map((item) => (
+                  <IdeaCard key={item.id} item={item} onDecide={decide} />
+                ))}
+              </LaneColumn>
+            );
+          }
+          const items = byLane(lane);
+          return (
+            <LaneColumn key={lane} lane={lane} index={i} count={items.length} more={moreButton(items.length - PER_LANE, "drafts")}>
+              {items.slice(0, PER_LANE).map((item) => (
+                <DraftCard key={item.id} item={item} onOpen={(id) => onOpenDraft?.(id)} />
+              ))}
+            </LaneColumn>
+          );
+        })}
       </div>
     </div>
   );

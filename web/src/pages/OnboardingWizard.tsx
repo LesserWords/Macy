@@ -127,12 +127,12 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
             <select value={preset} onChange={(e) => setPreset(e.target.value)} className={input}>
               {presets.map((p) => (
                 <option key={p.name} value={p.name}>
-                  {p.label}
+                  {t(`presetNames.${p.name}.label`, { defaultValue: p.label })}
                 </option>
               ))}
             </select>
           </label>
-          {chosen && <p className="text-xs text-slate-500">{chosen.description}</p>}
+          {chosen && <p className="text-xs text-slate-500">{t(`presetNames.${chosen.name}.description`, { defaultValue: chosen.description })}</p>}
           {preset === "local_ollama" && (
             <label className={label}>
               {t("wizard.baseUrl")}

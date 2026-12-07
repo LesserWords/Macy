@@ -1,9 +1,12 @@
+import { ArrowLeft, Megaphone, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
 import { ConnectAIDrawer, type PersonalToken } from "./components/ConnectAIDrawer";
+import { SettingsDeck, type SettingsPanel } from "./components/SettingsDeck";
 import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
+import { withTransition } from "./lib/motion";
 import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
@@ -146,11 +149,17 @@ export function App() {
     setIdeas(
       ideaData.items.map((item) => ({
         id: String(item.id ?? ""),
-        title: String(item.angle ?? item.primary_keyword ?? "Content Idea"),
+        title: String(item.title || item.angle || item.primary_keyword || "Content Idea"),
         primaryKeyword: String(item.primary_keyword ?? ""),
         score: Number(item.total ?? 0),
         funnelStage: String(item.funnel_stage ?? "tofu"),
         angle: String(item.angle ?? ""),
+        summary: String(item.summary ?? ""),
+        sourceUrl: /^https?:\/\//.test(String(item.original_url ?? "")) ? String(item.original_url) : undefined,
+        publishedAt: (item.published_at as string | null | undefined) ?? null,
+        verifiedDate: Boolean(item.is_verified_date),
+        recommended: Boolean(item.is_recommended),
+        scores: item.scores as ContentIdeaItem["scores"],
       })),
     );
   };
@@ -269,7 +278,12 @@ export function App() {
   async function openDraft(workspaceId: string, draftId: string) {
     setStudioError(null);
     try {
-      setStudio(await apiFetch<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`));
+      const data = await apiFetch<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
+      // The draft card morphs into the studio title (shared view-transition name).
+      withTransition(() => {
+        setStudio(data);
+        setTab("drafts");
+      });
     } catch (err) {
       setStudioError(err instanceof ApiError ? err : null);
     }
@@ -285,11 +299,19 @@ export function App() {
         });
         await openDraft(workspaceId, draftId);
         await loadWorkspace(workspaceId);
+        return true;
       } catch (err) {
         if (err instanceof ApiError) setStudioError(err);
+        return false;
       }
     };
+    const waiting = drafts.filter((d) => d.status === "pass" && d.id !== draftId);
     return {
+      nextCount: waiting.length,
+      onApproveNext: () =>
+        void run("/decide", "POST", { decision: "approved" })().then((ok) => {
+          if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id);
+        }),
       onSave: (changes: Record<string, string>) => void run("", "PATCH", changes)(),
       onCheck: () => void run("/check", "POST")(),
       onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
@@ -360,6 +382,95 @@ export function App() {
   }
 
   const actions = ws ? settingsActions(ws.workspace_id) : null;
+  const caps = home?.enabled_capabilities ?? [];
+  const editorial = caps.includes("editorial-pipeline");
+
+  async function decideIdeas(ids: string[], decision: "approved" | "rejected") {
+    if (!ws) return;
+    for (const id of ids) {
+      await apiFetch(`/api/v1/ideas/${id}/decide`, {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: ws.workspace_id, decision }),
+      });
+    }
+    await loadWorkspace(ws.workspace_id);
+  }
+  const decideIdea = (id: string, decision: "approved" | "rejected") => decideIdeas([id], decision);
+
+  function settingsPanels(a: NonNullable<typeof actions>): SettingsPanel[] {
+    const panels: Array<SettingsPanel | false> = [
+      editorial && {
+        id: "campaign",
+        title: t("settings.campaign.title"),
+        summary: campaign ? t("settings.campaignSummary", { count: campaign.articles_per_week }) : "",
+        icon: Megaphone,
+        content: <CampaignSettings key={`campaign-${JSON.stringify(campaign)}`} campaign={campaign} onSave={a.onSaveCampaign} />,
+      },
+      editorial && {
+        id: "sources",
+        title: t("settings.sources.title"),
+        summary: t("settings.sourcesSummary", { count: sources.length }),
+        icon: Rss,
+        content: <SourcesSettings sources={sources} onSave={a.onSaveSource} onToggle={a.onToggleSource} />,
+      },
+      {
+        id: "brand",
+        title: t("settings.brand.title"),
+        summary: brand ? t("settings.brandSet") : t("settings.brandUnset"),
+        icon: Palette,
+        content: (
+          <BrandSettings
+            key={`brand-${JSON.stringify(brand)}`}
+            brand={brand}
+            onSave={a.onSaveBrand}
+            onExportYaml={a.onExportYaml}
+            onImportYaml={a.onImportYaml}
+          />
+        ),
+      },
+      {
+        id: "apps",
+        title: t("apps.title"),
+        summary: t("settings.appsSummary", { count: apps.items.length }),
+        icon: Plug,
+        content: (
+          <ConnectedApps
+            {...apps}
+            results={appResults}
+            onApplyPreset={a.onApplyPreset}
+            onSave={a.onSaveApp}
+            onTest={(port) => void a.onTestApp(port)}
+          />
+        ),
+      },
+      {
+        id: "hooks",
+        title: t("hooks.title"),
+        summary: t("settings.hooksSummary", { count: hooks.subscriptions.length }),
+        icon: Webhook,
+        content: (
+          <Webhooks
+            {...hooks}
+            newSecret={hookSecret}
+            onCreate={a.onCreateHook}
+            onDelete={a.onDeleteHook}
+            onResend={a.onResendHook}
+            onDismissSecret={() => setHookSecret(null)}
+          />
+        ),
+      },
+      {
+        id: "features",
+        title: t("settings.features"),
+        summary: t("settings.featuresOn", { count: caps.length }),
+        icon: Users,
+        content: (
+          <Settings {...admin} enabled={caps} inviteLink={inviteLink} currentUserId={me!.user.user_id} {...a} />
+        ),
+      },
+    ];
+    return panels.filter((p): p is SettingsPanel => Boolean(p));
+  }
 
   async function runCheck<T>(path: string, url: string, set: (value: T) => void) {
     if (!ws) return;
@@ -402,8 +513,9 @@ export function App() {
       }}
       enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
       activeTab={tab}
+      counts={{ ideas: home?.status.gate1_awaiting_count ?? 0, drafts: home?.status.gate2_awaiting_count ?? 0 }}
       onSelectTab={(next) => {
-        setTab(next);
+        withTransition(() => setTab(next));
         setInviteLink(null);
         setHookSecret(null);
         if (next === "settings" && ws) void loadSettings(ws.workspace_id).catch(() => undefined);
@@ -440,51 +552,11 @@ export function App() {
       {tab === "settings" && actions ? (
         <>
           {settingsError && (
-            <p role="alert" className="mb-3 text-sm text-red-700">
+            <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
               {settingsError}
             </p>
           )}
-          <Settings
-            {...admin}
-            enabled={home?.enabled_capabilities ?? []}
-            inviteLink={inviteLink}
-            currentUserId={me.user.user_id}
-            {...actions}
-          />
-          <div className="mt-6 space-y-6">
-            {home?.enabled_capabilities.includes("editorial-pipeline") && (
-              <CampaignSettings
-                key={`campaign-${JSON.stringify(campaign)}`}
-                campaign={campaign}
-                onSave={actions.onSaveCampaign}
-              />
-            )}
-            {home?.enabled_capabilities.includes("editorial-pipeline") && (
-              <SourcesSettings sources={sources} onSave={actions.onSaveSource} onToggle={actions.onToggleSource} />
-            )}
-            <ConnectedApps
-              {...apps}
-              results={appResults}
-              onApplyPreset={actions.onApplyPreset}
-              onSave={actions.onSaveApp}
-              onTest={(port) => void actions.onTestApp(port)}
-            />
-            <Webhooks
-              {...hooks}
-              newSecret={hookSecret}
-              onCreate={actions.onCreateHook}
-              onDelete={actions.onDeleteHook}
-              onResend={actions.onResendHook}
-              onDismissSecret={() => setHookSecret(null)}
-            />
-            <BrandSettings
-              key={`brand-${JSON.stringify(brand)}`}
-              brand={brand}
-              onSave={actions.onSaveBrand}
-              onExportYaml={actions.onExportYaml}
-              onImportYaml={actions.onImportYaml}
-            />
-          </div>
+          <SettingsDeck panels={settingsPanels(actions)} />
         </>
       ) : tab === "runs" && ws ? (
         <Runs
@@ -493,6 +565,7 @@ export function App() {
           busy={runsBusy}
           error={runsError}
           onStart={() => void startRun(ws.workspace_id)}
+          onRefresh={() => void loadRuns(ws.workspace_id).catch(() => undefined)}
         />
       ) : tab === "seo" && ws ? (
         <SeoHealth
@@ -506,11 +579,8 @@ export function App() {
       ) : tab === "drafts" && ws ? (
         studio ? (
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => setStudio(null)}
-              className="text-sm text-slate-600 underline"
-            >
+            <button type="button" onClick={() => withTransition(() => setStudio(null))} className="btn">
+              <ArrowLeft aria-hidden size={14} />
               {t("studio.back")}
             </button>
             <DraftStudio
@@ -526,24 +596,8 @@ export function App() {
       ) : tab === "ideas" ? (
         <ContentIdeas
           items={ideas}
-          onDecide={async (id, decision) => {
-            if (!ws) return;
-            await apiFetch(`/api/v1/ideas/${id}/decide`, {
-              method: "POST",
-              body: JSON.stringify({ workspace_id: ws.workspace_id, decision }),
-            });
-            await loadWorkspace(ws.workspace_id);
-          }}
-          onBulkSkip={async (ids) => {
-            if (!ws) return;
-            for (const id of ids) {
-              await apiFetch(`/api/v1/ideas/${id}/decide`, {
-                method: "POST",
-                body: JSON.stringify({ workspace_id: ws.workspace_id, decision: "rejected" }),
-              });
-            }
-            await loadWorkspace(ws.workspace_id);
-          }}
+          onDecide={(id, decision) => void decideIdea(id, decision)}
+          onBulkDecide={(ids, decision) => void decideIdeas(ids, decision)}
         />
       ) : (
         <Home
@@ -551,7 +605,14 @@ export function App() {
           pendingDraftsCount={home?.status.gate2_awaiting_count ?? 0}
           monthlySpentUsd={Number(home?.status.monthly_spent_usd ?? 0)}
           monthlyCapUsd={Number(home?.status.monthly_cap_usd ?? 25)}
-          onNavigate={setTab}
+          onNavigate={(next) => withTransition(() => setTab(next))}
+          ideas={ideas}
+          drafts={drafts}
+          showIdeas={home ? editorial : true}
+          onDecideIdea={(id, decision) => void decideIdea(id, decision)}
+          onOpenDraft={(id) => ws && void openDraft(ws.workspace_id, id)}
+          canStartRun={editorial && role !== "viewer"}
+          onStartRun={() => ws && void startRun(ws.workspace_id)}
         />
       )}
     </AppShell>

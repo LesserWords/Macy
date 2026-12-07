@@ -95,6 +95,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
+      # M17-01 / ADR-044: web/DESIGN.md is the Studio token source; lint it with the pinned open-source CLI.
+      - run: npx --yes -p @google/design.md@0.4.0 designmd lint web/DESIGN.md
       - run: npm --prefix web run typecheck
       - run: npm --prefix web test
 

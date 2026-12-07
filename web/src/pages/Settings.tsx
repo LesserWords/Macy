@@ -34,7 +34,6 @@ export function Settings(p: SettingsProps) {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-semibold">{t("nav.settings")}</h2>
       <section className={card}>
         <h3 className="font-medium">{t("settings.capabilities")}</h3>
         <p className="text-sm text-slate-600">{t("settings.capabilitiesHelp")}</p>
