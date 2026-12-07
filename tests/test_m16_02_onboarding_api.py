@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from cryptography.fernet import Fernet
 from starlette.testclient import TestClient
 
 from engine import db, services
@@ -86,6 +87,7 @@ def test_first_boot_wizard_needs_a_password(monkeypatch: pytest.MonkeyPatch) -> 
     from engine.api.app import create_api_app
 
     monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
     with TestClient(create_api_app()) as client:
         resp = client.post(
             "/api/v1/auth/setup",
@@ -103,6 +105,7 @@ def test_first_boot_wizard_needs_a_password(monkeypatch: pytest.MonkeyPatch) -> 
                 "workspace_slug": "a-ws",
                 "preset_name": "local_ollama",
                 "llm_base_url": "http://ollama:11434/v1",
+                "api_key": "sk-local-1",
                 "site_url": "http://127.0.0.1/private",
             },
         )
