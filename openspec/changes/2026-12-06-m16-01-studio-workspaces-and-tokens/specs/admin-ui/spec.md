@@ -21,4 +21,4 @@ The Connect AI drawer SHALL list the caller's active personal MCP tokens for the
 #### Scenario: Revoke ends a token at once
 - **WHEN** a user revokes a personal token in the Connect AI drawer
 - **THEN** the token leaves the list and the next MCP call with it fails with `401`
-- **Tests:** `tests/test_m16_01_studio_workspaces.py::test_studio_lists_and_revokes_personal_tokens`, `web/src/__tests__/ConnectAI.test.tsx`
+- **Tests:** `tests/test_m16_01_studio_workspaces.py::test_studio_lists_and_revokes_personal_tokens`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_team_editor_and_solo_pocket`, `web/src/__tests__/ConnectAI.test.tsx`

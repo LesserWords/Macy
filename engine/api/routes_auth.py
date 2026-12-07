@@ -20,6 +20,7 @@ from engine.api.deps import (
     require_csrf,
 )
 from engine.api.errors import PlainAPIError
+from engine.contracts import normalize_workspace_role
 from engine.passwords import AuthError
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -27,6 +28,14 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 GOOGLE_FLOW_COOKIE = "macy_google_flow"
 GOOGLE_FLOW_PATH = "/api/v1/auth/google"
+
+
+def _workspaces(user_id: Any) -> list[dict[str, Any]]:
+    """Accessible workspaces with roles as admin, editor, or viewer (owner -> admin)."""
+    return [
+        {**ws, "role": normalize_workspace_role(str(ws["role"]))}
+        for ws in services.list_accessible_workspaces(user_id=user_id)
+    ]
 
 
 def _open_session(response: Response, user_id: Any) -> None:
@@ -71,7 +80,7 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
         ) from exc
 
     _open_session(response, user["user_id"])
-    workspaces = services.list_accessible_workspaces(user_id=user["user_id"])
+    workspaces = _workspaces(user["user_id"])
     return {
         "ok": True,
         "user": {
@@ -98,7 +107,7 @@ def logout(request: Request, response: Response) -> dict[str, bool]:
 @router.get("/me")
 def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:  # noqa: B008
     """Return active user identity and accessible workspaces."""
-    workspaces = services.list_accessible_workspaces(user_id=user["user_id"])
+    workspaces = _workspaces(user["user_id"])
     return {
         "user": {"user_id": str(user["user_id"]), "email": user["email"]},
         "workspaces": workspaces,

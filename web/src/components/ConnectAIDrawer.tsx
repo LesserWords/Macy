@@ -1,11 +1,21 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+export interface PersonalToken {
+  id: string;
+  name: string;
+  token_prefix: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
 interface ConnectAIDrawerProps {
   enabledCapabilities: string[];
   mcpUrl: string | null;
   workspaceSlug: string;
   onCreateToken: (name: string) => Promise<string>;
+  tokens: PersonalToken[];
+  onRevokeToken: (tokenId: string) => void;
   onClose: () => void;
 }
 
@@ -18,6 +28,8 @@ export function ConnectAIDrawer({
   mcpUrl,
   workspaceSlug,
   onCreateToken,
+  tokens,
+  onRevokeToken,
   onClose,
 }: ConnectAIDrawerProps) {
   const { t } = useTranslation();
@@ -66,6 +78,25 @@ export function ConnectAIDrawer({
                   </code>
                 </div>
               )}
+              <ul aria-label={t("connect.tokensTitle")} className="mt-3 space-y-1">
+                {tokens
+                  .filter((tok) => !tok.revoked_at)
+                  .map((tok) => (
+                    <li key={tok.id} className="flex items-center justify-between gap-2">
+                      <span>
+                        {tok.name} <span className="font-mono text-xs text-slate-500">{tok.token_prefix}…</span>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={t("connect.revokeToken", { name: tok.name })}
+                        onClick={() => onRevokeToken(tok.id)}
+                        className="text-xs text-red-700 underline"
+                      >
+                        {t("connect.revoke")}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
             </section>
           </>
         ) : (

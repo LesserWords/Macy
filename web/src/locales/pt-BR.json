@@ -5,7 +5,8 @@
     "drafts": "Estúdio de Rascunhos",
     "seoHealth": "Saúde do Site & SEO",
     "connectAi": "Conectar IA",
-    "settings": "Configurações do Workspace"
+    "settings": "Configurações do Workspace",
+    "workspace": "Espaço de trabalho"
   },
   "home": {
     "welcome": "Resumo de Hoje",
@@ -137,6 +138,9 @@
         "title": "Avaliar um rascunho",
         "text": "Avalie meu último rascunho no workspace '{{workspace}}' com as regras da marca."
       }
-    }
+    },
+    "tokensTitle": "Seus tokens pessoais",
+    "revoke": "Revogar",
+    "revokeToken": "Revogar {{name}}"
   }
 }

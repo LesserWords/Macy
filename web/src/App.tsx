@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AppShell, type StudioTab } from "./components/AppShell";
-import { ConnectAIDrawer } from "./components/ConnectAIDrawer";
+import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
+import { ConnectAIDrawer, type PersonalToken } from "./components/ConnectAIDrawer";
 import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
@@ -30,6 +30,8 @@ export function App() {
   const { t, i18n } = useTranslation();
   const [me, setMe] = useState<AuthMeResponse | null>(null);
   const [home, setHome] = useState<HomeResponse | null>(null);
+  const [wsId, setWsId] = useState<string | null>(null);
+  const [tokens, setTokens] = useState<PersonalToken[]>([]);
   const [ideas, setIdeas] = useState<ContentIdeaItem[]>([]);
   const [tab, setTab] = useState<StudioTab>("home");
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
@@ -42,9 +44,17 @@ export function App() {
   const [auditError, setAuditError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const loadTokens = async (workspaceId: string) => {
+    const res = await apiFetch<{ items: PersonalToken[] }>(`/api/v1/mcp/tokens?workspace_id=${workspaceId}`);
+    setTokens(res.items);
+  };
+
   const loadWorkspace = async (workspaceId: string) => {
+    setWsId(workspaceId);
     const homeData = await apiFetch<HomeResponse>(`/api/v1/home?workspace_id=${workspaceId}`);
     setHome(homeData);
+    if (homeData.enabled_capabilities.includes("remote-mcp")) await loadTokens(workspaceId);
+    else setTokens([]);
     const draftData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
       `/api/v1/drafts?workspace_id=${workspaceId}`,
     );
@@ -115,7 +125,7 @@ export function App() {
     );
   }
 
-  const ws = me.workspaces[0];
+  const ws = me.workspaces.find((w) => w.workspace_id === wsId) ?? me.workspaces[0];
 
   async function openDraft(workspaceId: string, draftId: string) {
     setStudioError(null);
@@ -148,15 +158,20 @@ export function App() {
       onPublish: () => void run("/publish", "POST")(),
     };
   }
-  const role = (ws?.role === "editor" || ws?.role === "viewer" ? ws.role : "admin") as
-    | "admin"
-    | "editor"
-    | "viewer";
+  const role = studioRole(ws?.role);
 
   return (
     <AppShell
       workspaceName={ws?.name ?? "Workspace"}
       role={role}
+      workspaces={me.workspaces}
+      activeWorkspaceId={ws?.workspace_id}
+      onSwitchWorkspace={(id) => {
+        setTab("home");
+        setStudio(null);
+        setAudit(null);
+        void loadWorkspace(id);
+      }}
       enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
       activeTab={tab}
       onSelectTab={setTab}
@@ -175,7 +190,14 @@ export function App() {
               method: "POST",
               body: JSON.stringify({ workspace_id: ws.workspace_id, name }),
             });
+            await loadTokens(ws.workspace_id);
             return res.token.token;
+          }}
+          tokens={tokens}
+          onRevokeToken={(tokenId) => {
+            void apiFetch(`/api/v1/mcp/tokens/${tokenId}?workspace_id=${ws.workspace_id}`, {
+              method: "DELETE",
+            }).then(() => loadTokens(ws.workspace_id));
           }}
         />
       )}
