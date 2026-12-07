@@ -41,4 +41,9 @@ Select **Option A**.
 Capabilities become paid entitlements that need metering or grace periods.
 
 ## Action items
-- [ ] `M16-01` — Add `ACTION_CAPABILITY`, `CapabilityDisabled`, and the contract test; map errors in MCP and Studio API
+- [x] `M16-01` — Add `ACTION_CAPABILITY`, `CapabilityDisabled`, and the contract test; map errors in MCP and Studio API
+
+## Implementation notes (`M16-01`, 2026-12-06)
+- The map comes from a new manifest field, `CapabilityManifest.services`, not from `mcp_tools`. Some MCP tools of `editorial-pipeline` (`macy_decide_draft`, `macy_list_drafts_awaiting_approval`) call services that also serve the core Draft Studio, so a tool→service map would block core screens.
+- Decision 5: the MCP adapter check stays. It is stricter than the service map for those tools. Remove it only if the tool and service ownership become equal.
+- Clean-up actions stay open when a capability is off: list and revoke invites, remove members, list and revoke personal tokens.

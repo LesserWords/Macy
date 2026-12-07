@@ -56,6 +56,8 @@ def format_exception_error(
         return exc.to_dict()
     if isinstance(exc, FakeIdentityForbiddenError):
         return MCPError(MCPErrorCode.AUTH_REQUIRED, str(exc)).to_dict()
+    if isinstance(exc, services.CapabilityDisabled):
+        return MCPError(MCPErrorCode.CAPABILITY_DISABLED, str(exc)).to_dict()
     if isinstance(exc, PermissionError):
         return MCPError(MCPErrorCode.PERMISSION_DENIED, str(exc)).to_dict()
     if isinstance(exc, services.MCP_BUDGET_EXCEPTIONS):

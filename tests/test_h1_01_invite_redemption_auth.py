@@ -28,6 +28,12 @@ def _workspace_with_admin(conn: psycopg.Connection[Any], tag: str) -> dict[str, 
     ws = services.create_workspace(conn, slug=slug, name=f"H1 {tag}")
     admin_email = f"admin-{tag}-{uuid.uuid4().hex[:6]}@example.com"
     res = services.add_workspace_owner(conn, workspace_slug=slug, email=admin_email)
+    services.set_enabled_capabilities(
+        conn,
+        workspace_id=ws["workspace_id"],
+        user_id=res["user"]["user_id"],
+        enabled_capabilities=["core-compliance", "team-collab"],
+    )
     return {
         "workspace_id": ws["workspace_id"],
         "admin_id": res["user"]["user_id"],

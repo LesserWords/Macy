@@ -19,6 +19,7 @@ class CapabilityManifest:
     ui_screens: tuple[str, ...] = ()
     cli_commands: tuple[str, ...] = ()
     mcp_tools: tuple[str, ...] = ()
+    services: tuple[str, ...] = ()  # engine.services actions this capability owns (ADR-042)
 
 
 @runtime_checkable

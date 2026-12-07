@@ -25,7 +25,7 @@ def team_ws(db_conn: psycopg.Connection[Any]) -> dict[str, Any]:
         db_conn,
         workspace_id=ws_id,
         user_id=admin,
-        enabled_capabilities=["core-compliance", "editorial-pipeline", "team-collab"],
+        enabled_capabilities=["core-compliance", "seo-audit", "editorial-pipeline", "team-collab"],
     )
     ids: dict[str, Any] = {"workspace_id": ws_id, "admin": admin}
     for role in ("editor", "viewer"):
