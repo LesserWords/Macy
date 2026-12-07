@@ -39,7 +39,8 @@
     "google": "Continue with Google",
     "errors": {
       "google_failed": "Google sign-in did not finish. Try again, or sign in with your password.",
-      "google_no_account": "No Macy account uses this Google email. Ask an admin for an invite."
+      "google_no_account": "No Macy account uses this Google email. Ask an admin for an invite.",
+      "invite_failed": "This invite link did not work with that Google account. Use the invited email, or ask for a new link."
     }
   },
   "studio": {
@@ -321,5 +322,11 @@
       "draft.decided": "A draft was decided",
       "article.published": "An article was published"
     }
+  },
+  "join": {
+    "title": "Join {{workspace}}",
+    "details": "Invite for {{email}} as {{role}}.",
+    "accept": "Join workspace",
+    "passwordHint": "New to Macy? Choose a password. Already have an account? Type your password."
   }
 }
