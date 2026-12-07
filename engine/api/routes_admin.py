@@ -381,3 +381,80 @@ def test_integration(
     except ValueError as exc:
         return {"ok": False, "message": str(exc)}
     return {"ok": True}
+
+
+class WebhookRequest(BaseModel):
+    """New webhook: the address and the events to send to it."""
+
+    workspace_id: uuid.UUID
+    url: str
+    event_types: list[str]
+    enabled: bool = True
+
+
+@router.get("/webhooks")
+def list_webhooks(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List webhooks without their signing secrets."""
+    return {
+        "items": services.list_subscriptions(workspace_id=workspace_id, user_id=user["user_id"])
+    }
+
+
+@router.get("/webhooks/deliveries")
+def list_webhook_deliveries(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List the latest webhook deliveries."""
+    return {"items": services.list_deliveries(workspace_id=workspace_id, user_id=user["user_id"])}
+
+
+@router.post("/admin/webhooks", status_code=201, dependencies=_CSRF)
+def create_webhook(
+    payload: WebhookRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Add a webhook; the signing secret shows only in this response."""
+    created = services.save_subscription(
+        workspace_id=payload.workspace_id,
+        user_id=user["user_id"],
+        url=payload.url,
+        event_types=payload.event_types,
+        enabled=payload.enabled,
+    )
+    secret = created.pop("secret")
+    return {"subscription": created, "secret": secret}
+
+
+@router.delete("/admin/webhooks/{subscription_id}", dependencies=_CSRF)
+def delete_webhook(
+    subscription_id: uuid.UUID,
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Delete a webhook and its delivery history."""
+    return {
+        "deleted": services.delete_subscription(
+            workspace_id=workspace_id, subscription_id=subscription_id, user_id=user["user_id"]
+        )
+    }
+
+
+@router.post("/admin/webhooks/{subscription_id}/deliveries/{event_id}/resend", dependencies=_CSRF)
+def resend_webhook_delivery(
+    subscription_id: uuid.UUID,
+    event_id: uuid.UUID,
+    payload: WorkspaceRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Send one delivery again now."""
+    return services.resend(
+        workspace_id=payload.workspace_id,
+        subscription_id=subscription_id,
+        event_id=event_id,
+        user_id=user["user_id"],
+        execute_immediately=True,
+    )

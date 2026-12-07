@@ -15,6 +15,7 @@ import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings
 import { CampaignSettings, type Campaign } from "./pages/settings/CampaignSettings";
 import { ConnectedApps, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
 import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
+import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
 
 interface AuthMeResponse {
   user: { user_id: string; email: string };
@@ -69,6 +70,11 @@ export function App() {
     presets: [],
   });
   const [appResults, setAppResults] = useState<ConnectedAppsProps["results"]>({});
+  const [hooks, setHooks] = useState<Pick<WebhooksProps, "subscriptions" | "deliveries">>({
+    subscriptions: [],
+    deliveries: [],
+  });
+  const [hookSecret, setHookSecret] = useState<string | null>(null);
 
   const loadSettings = async (workspaceId: string) => {
     const q = `workspace_id=${workspaceId}`;
@@ -81,6 +87,10 @@ export function App() {
     setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
     setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
     setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
+    setHooks({
+      subscriptions: (await apiFetch<{ items: WebhooksProps["subscriptions"] }>(`/api/v1/webhooks?${q}`)).items,
+      deliveries: (await apiFetch<{ items: WebhooksProps["deliveries"] }>(`/api/v1/webhooks/deliveries?${q}`)).items,
+    });
     setAdmin({
       available: caps.available_capabilities,
       members: (await apiFetch<{ items: SettingsProps["members"] }>(`/api/v1/members?${q}`)).items,
@@ -213,7 +223,7 @@ export function App() {
     const run = async (path: string, method: string, body?: Record<string, unknown>) => {
       setSettingsError(null);
       try {
-        const res = await apiFetch<{ invite?: { token: string } }>(path, {
+        const res = await apiFetch<{ invite?: { token: string }; secret?: string }>(path, {
           method,
           body: body ? JSON.stringify({ workspace_id: workspaceId, ...body }) : undefined,
         });
@@ -251,6 +261,13 @@ export function App() {
         setAppResults({});
         void run(`/api/v1/admin/integrations/${port}`, "PUT", { plugin, settings, secrets });
       },
+      onCreateHook: (url: string, eventTypes: string[]) =>
+        void run("/api/v1/admin/webhooks", "POST", { url, event_types: eventTypes }).then((res) => {
+          if (res?.secret) setHookSecret(res.secret);
+        }),
+      onDeleteHook: (id: string) => void run(`/api/v1/admin/webhooks/${id}${q}`, "DELETE"),
+      onResendHook: (subscriptionId: string, eventId: string) =>
+        void run(`/api/v1/admin/webhooks/${subscriptionId}/deliveries/${eventId}/resend`, "POST", {}),
       onTestApp: async (port: string) => {
         const res = await apiFetch<{ ok: boolean; message?: string }>(`/api/v1/admin/integrations/${port}/test`, {
           method: "POST",
@@ -307,6 +324,7 @@ export function App() {
       onSelectTab={(next) => {
         setTab(next);
         setInviteLink(null);
+        setHookSecret(null);
         if (next === "settings" && ws) void loadSettings(ws.workspace_id).catch(() => undefined);
         if (next === "runs" && ws) void loadRuns(ws.workspace_id).catch(() => undefined);
       }}
@@ -367,6 +385,14 @@ export function App() {
               onApplyPreset={actions.onApplyPreset}
               onSave={actions.onSaveApp}
               onTest={(port) => void actions.onTestApp(port)}
+            />
+            <Webhooks
+              {...hooks}
+              newSecret={hookSecret}
+              onCreate={actions.onCreateHook}
+              onDelete={actions.onDeleteHook}
+              onResend={actions.onResendHook}
+              onDismissSecret={() => setHookSecret(null)}
             />
             <BrandSettings
               key={JSON.stringify(brand)}

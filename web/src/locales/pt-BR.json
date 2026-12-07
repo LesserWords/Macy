@@ -291,5 +291,35 @@
       "publisher": "Publicação",
       "analytics_source": "Análises"
     }
+  },
+  "hooks": {
+    "title": "Webhooks",
+    "url": "Endereço que recebe os eventos",
+    "add": "Adicionar webhook",
+    "list": "Webhooks",
+    "delete": "Excluir {{url}}",
+    "deleteShort": "Excluir",
+    "log": "Registro de entregas",
+    "resend": "Reenviar",
+    "secretOnce": "Copie esta chave de assinatura agora. Ela não aparece de novo.",
+    "saved": "Já salvei",
+    "status": {
+      "pending": "Aguardando",
+      "delivered": "Entregue",
+      "retrying": "Tentando de novo",
+      "dead": "Desistiu"
+    },
+    "events": {
+      "title": "Eventos a enviar",
+      "topics.awaiting_approval": "Ideias aguardam revisão",
+      "topic.decided": "Uma ideia foi decidida",
+      "brief.created": "Um briefing foi escrito",
+      "run.completed": "Uma execução terminou",
+      "run.failed": "Uma execução falhou",
+      "budget.cap_reached": "Limite de gastos atingido",
+      "draft.awaiting_approval": "Um rascunho aguarda revisão",
+      "draft.decided": "Um rascunho foi decidido",
+      "article.published": "Um artigo foi publicado"
+    }
   }
 }
