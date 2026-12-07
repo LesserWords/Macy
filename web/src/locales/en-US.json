@@ -142,5 +142,33 @@
     "tokensTitle": "Your personal tokens",
     "revoke": "Revoke",
     "revokeToken": "Revoke {{name}}"
+  },
+  "settings": {
+    "capabilities": "Capabilities",
+    "capabilitiesHelp": "Turn features on or off for this workspace. Changes apply at once.",
+    "team": "Team",
+    "members": "Members",
+    "roleFor": "Role for {{email}}",
+    "removeMember": "Remove {{email}}",
+    "remove": "Remove",
+    "inviteEmail": "Email to invite",
+    "inviteRole": "Role for the invite",
+    "sendInvite": "Send invite",
+    "inviteOnce": "Send this link to the person you invited. It does not show again.",
+    "pendingInvites": "Pending invites",
+    "revokeInvite": "Revoke invite for {{email}}",
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "viewer": "Viewer"
+    },
+    "caps": {
+      "core-compliance": "Content Compliance & JSON-LD",
+      "seo-audit": "SEO & GEO Audit",
+      "editorial-pipeline": "Editorial Pipeline",
+      "route-monitors": "Route Monitors & GSC",
+      "team-collab": "Team Collaboration & RBAC",
+      "remote-mcp": "Remote MCP & AI Connectors"
+    }
   }
 }

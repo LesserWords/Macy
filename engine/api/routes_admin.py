@@ -1,0 +1,132 @@
+"""Workspace settings endpoints: capabilities, members, and invites (ADR-037, ADR-042, M16-01).
+
+Routes add no role checks: each calls one service from `services.ACTION_ROLES` (H1-02).
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+
+from engine import services
+from engine.api.deps import get_current_user, require_csrf
+from engine.contracts import normalize_workspace_role
+
+router = APIRouter(prefix="/api/v1", tags=["admin"])
+_CSRF = [Depends(require_csrf)]
+
+
+class CapabilitiesRequest(BaseModel):
+    """Full list of capability slugs to keep on."""
+
+    workspace_id: uuid.UUID
+    enabled_capabilities: list[str]
+
+
+class InviteRequest(BaseModel):
+    """Invite an email address to the workspace with a role."""
+
+    workspace_id: uuid.UUID
+    email: str
+    role: str = "editor"
+
+
+class RoleRequest(BaseModel):
+    """New role for a workspace member."""
+
+    workspace_id: uuid.UUID
+    role: str
+
+
+@router.get("/members")
+def list_members(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List workspace members with roles as admin, editor, or viewer."""
+    items = services.list_workspace_members(workspace_id=workspace_id, user_id=user["user_id"])
+    return {"items": [{**m, "role": normalize_workspace_role(str(m["role"]))} for m in items]}
+
+
+@router.put("/admin/capabilities", dependencies=_CSRF)
+def set_capabilities(
+    payload: CapabilitiesRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Switch capabilities; core-compliance always stays on."""
+    enabled = services.set_enabled_capabilities(
+        workspace_id=payload.workspace_id,
+        user_id=user["user_id"],
+        enabled_capabilities=payload.enabled_capabilities,
+    )
+    return {"enabled_capabilities": enabled}
+
+
+@router.get("/admin/invites")
+def list_invites(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List pending invites (no token hashes)."""
+    items = services.list_workspace_invites(workspace_id=workspace_id, user_id=user["user_id"])
+    return {"items": [{k: v for k, v in i.items() if k != "token_hash"} for i in items]}
+
+
+@router.post("/admin/invites", status_code=201, dependencies=_CSRF)
+def create_invite(
+    payload: InviteRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Create an invite; the raw token is returned once."""
+    invite = services.create_workspace_invite(
+        workspace_id=payload.workspace_id,
+        actor_user_id=user["user_id"],
+        email=payload.email,
+        role=payload.role,
+    )
+    return {"invite": {k: v for k, v in invite.items() if k != "token_hash"}}
+
+
+@router.delete("/admin/invites/{invite_id}", dependencies=_CSRF)
+def revoke_invite(
+    invite_id: uuid.UUID,
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Revoke a pending invite."""
+    services.revoke_workspace_invite(
+        workspace_id=workspace_id, actor_user_id=user["user_id"], invite_id=invite_id
+    )
+    return {"revoked": True}
+
+
+@router.put("/admin/members/{member_id}/role", dependencies=_CSRF)
+def set_member_role(
+    member_id: uuid.UUID,
+    payload: RoleRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Change a member's role."""
+    member = services.set_workspace_member_role(
+        workspace_id=payload.workspace_id,
+        actor_user_id=user["user_id"],
+        target_user_id=member_id,
+        role=payload.role,
+    )
+    return {"member": member}
+
+
+@router.delete("/admin/members/{member_id}", dependencies=_CSRF)
+def remove_member(
+    member_id: uuid.UUID,
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Remove a member from the workspace."""
+    removed = services.remove_workspace_member(
+        workspace_id=workspace_id, actor_user_id=user["user_id"], target_user_id=member_id
+    )
+    return {"removed": removed}
