@@ -56,6 +56,23 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
             "/api/v1/admin/brand",
             {"workspace_id": ws_id, "profile": {"voice": "x", "positioning": "y"}},
         ),
+        ("POST", "/api/v1/admin/sources"): (
+            "/api/v1/admin/sources",
+            {
+                "workspace_id": ws_id,
+                "name": "News",
+                "domain": "news.example.com",
+                "url": "https://news.example.com/",
+                "fetch_mode": "feed",
+                "tier": 1,
+                "role": "news",
+                "locales": ["en-US"],
+            },
+        ),
+        ("PUT", "/api/v1/admin/sources/{source_id}/enabled"): (
+            f"/api/v1/admin/sources/{uuid.uuid4()}/enabled",
+            {"workspace_id": ws_id, "enabled": False},
+        ),
         ("POST", "/api/v1/admin/brand/yaml"): (
             "/api/v1/admin/brand/yaml",
             {"workspace_id": ws_id, "yaml_text": "voice: x\npositioning: y\n"},
