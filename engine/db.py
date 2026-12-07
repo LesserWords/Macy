@@ -1677,7 +1677,7 @@ def get_session_user(
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT u.id AS user_id, u.email
+            SELECT u.id AS user_id, u.email, u.ui_locale
             FROM user_sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = %(token_hash)s

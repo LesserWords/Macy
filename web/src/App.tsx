@@ -20,8 +20,15 @@ import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
 import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
 
 interface AuthMeResponse {
-  user: { user_id: string; email: string };
+  user: { user_id: string; email: string; ui_locale?: string };
   workspaces: Array<{ workspace_id: string; slug: string; name: string; role?: string }>;
+}
+
+function saveLocale(locale: string): Promise<unknown> {
+  // A failed save keeps the chosen language for this page only.
+  return apiFetch("/api/v1/auth/me/locale", { method: "PUT", body: JSON.stringify({ ui_locale: locale }) }).catch(
+    () => undefined,
+  );
 }
 
 interface HomeResponse {
@@ -160,6 +167,7 @@ export function App() {
         const next = safeNext(window.location.search);
         if (next) return window.location.assign(next);
         setMe(data);
+        if (data.user.ui_locale) void i18n.changeLanguage(data.user.ui_locale);
         if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
       })
       .catch(() => {
@@ -191,6 +199,7 @@ export function App() {
             });
             window.history.replaceState(null, "", window.location.pathname);
             setInviteToken(null);
+            await saveLocale(i18n.language);
             setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
             await loadWorkspace(res.workspace_id);
           } catch (err) {
@@ -210,6 +219,7 @@ export function App() {
         body: JSON.stringify(answers),
       });
       setSetup(null);
+      await saveLocale(i18n.language);
       setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
       await loadWorkspace(res.workspace_id);
       if (res.seed_error) {
@@ -244,6 +254,7 @@ export function App() {
             const next = safeNext(window.location.search);
             if (next) return window.location.assign(next);
             setMe(res);
+            if (res.user.ui_locale) void i18n.changeLanguage(res.user.ui_locale);
             if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
           } catch (err) {
             setError(err instanceof Error ? err.message : "Login failed");
@@ -399,7 +410,9 @@ export function App() {
         if (next === "runs" && ws) void loadRuns(ws.workspace_id).catch(() => undefined);
       }}
       onToggleLocale={() => {
-        void i18n.changeLanguage(i18n.language === "pt-BR" ? "en-US" : "pt-BR");
+        const next = i18n.language === "pt-BR" ? "en-US" : "pt-BR";
+        void i18n.changeLanguage(next);
+        void saveLocale(next);
       }}
     >
       {tab === "connect_ai" && ws && (

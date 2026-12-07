@@ -109,9 +109,27 @@ def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:  # n
     """Return active user identity and accessible workspaces."""
     workspaces = _workspaces(user["user_id"])
     return {
-        "user": {"user_id": str(user["user_id"]), "email": user["email"]},
+        "user": {
+            "user_id": str(user["user_id"]),
+            "email": user["email"],
+            "ui_locale": user["ui_locale"],
+        },
         "workspaces": workspaces,
     }
+
+
+class LocaleRequest(BaseModel):
+    ui_locale: str
+
+
+@router.put("/me/locale", dependencies=[Depends(require_csrf)])
+def save_locale(
+    body: LocaleRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, str]:
+    """Save the Studio UI language for the signed-in user."""
+    services.set_user_ui_locale(user_id=user["user_id"], ui_locale=body.ui_locale)
+    return {"ui_locale": body.ui_locale}
 
 
 @router.get("/providers")

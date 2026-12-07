@@ -19,7 +19,7 @@ from tests.test_live_e2e_j0_j4 import BudgetGuard
 
 pytestmark = [pytest.mark.live_e2e]
 
-DEFAULT_STAGING_URL = "http://localhost:8501"
+DEFAULT_STAGING_URL = "http://localhost:8000"
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def live_mcp_target() -> str:
     url = raw_url.strip().rstrip("/")
     if os.environ.get("REQUIRE_LIVE_SERVER") != "true":
         try:
-            with urllib.request.urlopen(f"{url}/_stcore/health", timeout=3):  # noqa: S310
+            with urllib.request.urlopen(f"{url}/healthz", timeout=3):  # noqa: S310
                 pass
         except Exception as exc:
             pytest.skip(

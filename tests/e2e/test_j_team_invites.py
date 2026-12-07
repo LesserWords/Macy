@@ -32,6 +32,7 @@ def _seed_j_team_workspace(db_url: str, *, admin_pw: str) -> dict[str, Any]:
             user_id=admin_id,
             enabled_capabilities=["core-compliance", "editorial-pipeline", "team-collab"],
         )
+        services.set_user_ui_locale(conn, user_id=admin_id, ui_locale="en-US")
         services.apply_integration_preset(
             conn, workspace_id=ws_id, user_id=admin_id, preset_name="pocket_free"
         )
