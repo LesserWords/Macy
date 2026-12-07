@@ -78,11 +78,11 @@ def test_studio_api_without_issuer_serves_no_oauth() -> None:
         assert client.post("/oauth/register", json={}).status_code in (404, 405)
 
 
-def test_studio_spa_is_served_under_studio_path(tmp_path: Path) -> None:
-    """Slice 2: The SPA lives under /studio/ until M16-03 (ADR-041 §3)."""
+def test_studio_spa_is_served_at_root(tmp_path: Path) -> None:
+    """Slice 2: The SPA serves at `/` since M16-03 (ADR-041 §3 ended)."""
     (tmp_path / "index.html").write_text("<title>Macy Studio</title>", encoding="utf-8")
     with TestClient(create_api_app(static_dir=tmp_path, env=DEV)) as client:
-        assert "Macy Studio" in client.get("/studio/").text
+        assert "Macy Studio" in client.get("/").text
         assert client.get("/api/v1/auth/me").status_code == 401
 
 
@@ -136,11 +136,9 @@ def test_caddy_routes_follow_adr_041() -> None:
         )
         for path in paths.split()
     }
-    for path in ("/api/*", "/oauth/*", "/studio/*", "/.well-known/oauth-authorization-server*"):
-        assert routes.get(path) == "studio:8000", path
     for path in ("/mcp*", "/.well-known/oauth-protected-resource*"):
         assert routes.get(path) == "mcp:8765", path
-    assert re.search(r"handle \{\s*reverse_proxy app:8501", caddyfile)
+    assert re.search(r"handle \{\s*reverse_proxy studio:8000", caddyfile)
 
 
 @pytest.mark.parametrize("name", ["compose.yaml", "compose.team.yaml"])
@@ -152,12 +150,12 @@ def test_stacks_run_studio_and_a_polling_worker(name: str) -> None:
 
 
 def test_team_stack_enables_remote_mcp_and_migrates_at_boot() -> None:
-    """Slice 5: Team defaults include remote-mcp (ADR-038); app migrates before serving."""
+    """Slice 5: Team defaults include remote-mcp (ADR-038); studio migrates before serving."""
     team = _compose("compose.team.yaml")
     env = team["x-team-env"]
     assert "remote-mcp" in env["MACY_DEFAULT_CAPABILITIES"]
-    app_cmd = _command(team["services"]["app"])
-    assert app_cmd.index("python -m engine.migrations") < app_cmd.index("streamlit run")
+    studio_cmd = _command(team["services"]["studio"])
+    assert studio_cmd.index("python -m engine.migrations") < studio_cmd.index("uvicorn")
     for svc in ("mcp", "studio"):
         assert "DOMAIN" in team["services"][svc]["environment"], svc
 
@@ -166,7 +164,7 @@ def test_pocket_mcp_waits_for_migrated_database() -> None:
     """Slice 5: Pocket migrates at boot and `--profile mcp` starts after it (role `app` exists)."""
     services = _compose("compose.pocket.yaml")["services"]
     macy_cmd = _command(services["macy"])
-    assert macy_cmd.index("python -m engine.migrations") < macy_cmd.index("streamlit run")
+    assert macy_cmd.index("python -m engine.migrations") < macy_cmd.index("uvicorn")
     assert services["mcp"]["depends_on"]["macy"]["condition"] == "service_healthy"
 
 

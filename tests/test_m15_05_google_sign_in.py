@@ -136,7 +136,7 @@ def test_google_sign_in_opens_session(db_conn: psycopg.Connection[Any]) -> None:
             params={"code": "code-1", "state": flow["state"]},
             follow_redirects=False,
         )
-        assert done.headers["location"] == "/studio/"
+        assert done.headers["location"] == "/"
 
 
 @pytest.mark.parametrize(
@@ -184,7 +184,7 @@ def test_google_sign_in_refuses_bad_flow(
             client.cookies.clear()
         done = client.get("/api/v1/auth/google/callback", params=params, follow_redirects=False)
         assert done.status_code == 302
-        assert done.headers["location"] == f"/studio/?login_error={error}"
+        assert done.headers["location"] == f"/?login_error={error}"
         assert not any(c.startswith("macy_session=") for c in done.headers.get_list("set-cookie"))
         assert client.get("/api/v1/auth/me").status_code == 401
 

@@ -262,6 +262,6 @@ def test_static_web_dist_and_dockerfile_multi_stage(tmp_path: Path) -> None:
     dist_dir.mkdir()
     (dist_dir / "index.html").write_text('<html><body><div id="root"></div></body></html>')
     with TestClient(create_api_app(static_dir=dist_dir)) as client:
-        resp = client.get("/studio/")  # ADR-041 §3
+        resp = client.get("/")  # ADR-041 §3 ended in M16-03
         assert resp.status_code == 200
         assert '<div id="root">' in resp.text

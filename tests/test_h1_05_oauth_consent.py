@@ -121,7 +121,7 @@ def test_consent_without_session_sends_user_to_sign_in(bed: dict[str, Any]) -> N
         )
     assert page.status_code == 302
     target = urlparse(page.headers["location"])
-    assert target.path == "/studio/"
+    assert target.path == "/"
     assert parse_qs(target.query)["next"] == [f"/oauth/consent?request_id={request_id}"]
     assert post.status_code == 401
     assert "code=" not in post.headers.get("location", "")
