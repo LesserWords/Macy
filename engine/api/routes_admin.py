@@ -1,4 +1,4 @@
-"""Workspace settings endpoints: capabilities, members, and invites (ADR-037, ADR-042, M16-01).
+"""Workspace settings endpoints: capabilities, team, campaign, brand, sources, apps (M16).
 
 Routes add no role checks: each calls one service from `services.ACTION_ROLES` (H1-02).
 """
@@ -290,3 +290,94 @@ def set_source_enabled(
         enabled=payload.enabled,
     )
     return {"source": source}
+
+
+class IntegrationRequest(BaseModel):
+    """App settings for one port; an empty secret keeps the saved one."""
+
+    workspace_id: uuid.UUID
+    plugin: str
+    settings: dict[str, Any] = {}
+    secrets: dict[str, Any] = {}
+
+
+class PresetRequest(BaseModel):
+    """Stack preset to apply across its ports (ADR-031)."""
+
+    workspace_id: uuid.UUID
+    preset_name: str
+
+
+class WorkspaceRequest(BaseModel):
+    """Workspace-only payload."""
+
+    workspace_id: uuid.UUID
+
+
+def _public_integration(row: dict[str, Any]) -> dict[str, Any]:
+    """Replace masked secrets with booleans so no secret text reaches the browser."""
+    public = {k: v for k, v in row.items() if k != "masked_secrets"}
+    public["secret_set"] = dict.fromkeys(row.get("masked_secrets") or {}, True)
+    return public
+
+
+@router.get("/integrations")
+def list_integrations(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List connected apps, the plugins per port, and the stack presets."""
+    rows = services.list_integrations(workspace_id=workspace_id, user_id=user["user_id"])
+    return {
+        "items": [_public_integration(r) for r in rows],
+        "ports": services.list_port_plugins(),
+        "presets": services.list_integration_presets(),
+    }
+
+
+@router.put("/admin/integrations/{port}", dependencies=_CSRF)
+def save_integration(
+    port: str,
+    payload: IntegrationRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Save one connected app."""
+    row = services.save_integration(
+        workspace_id=payload.workspace_id,
+        user_id=user["user_id"],
+        port=port,
+        plugin=payload.plugin,
+        settings=payload.settings,
+        secrets=payload.secrets,
+    )
+    return {"integration": _public_integration(row)}
+
+
+@router.post("/admin/integrations/preset", dependencies=_CSRF)
+def apply_integration_preset(
+    payload: PresetRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Apply a stack preset to every port it names."""
+    rows = services.apply_integration_preset(
+        workspace_id=payload.workspace_id,
+        user_id=user["user_id"],
+        preset_name=payload.preset_name,
+    )
+    return {"items": [_public_integration(r) for r in rows]}
+
+
+@router.post("/admin/integrations/{port}/test", dependencies=_CSRF)
+def test_integration(
+    port: str,
+    payload: WorkspaceRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Check one connected app; a failed check is a result, not an error."""
+    try:
+        services.test_integration(
+            workspace_id=payload.workspace_id, user_id=user["user_id"], port=port
+        )
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc)}
+    return {"ok": True}
