@@ -5,7 +5,7 @@
 > **Reference:** [Delivery Plan](README.md) · [H1 Plan](H1.md) · [H2 Plan](H2.md) · [M15 Plan](M15.md) · [M16 Plan](M16.md) · [M17 Plan](M17.md) · [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md) · [Security Policy](../../SECURITY.md)
 
 ## Quick Summary
-- `M13`, `M14`, `M15`, `H1`, and `H2` are complete. `v0.5.0` promotes them to `main`. Next: `M16`.
+- `M13`, `M14`, `M15`, `H1`, and `H2` are complete. `v0.5.0` promotes them to `main`. `M16` is complete on `dev` (exit review in #28). Next: `M17`.
 - A post-`M14` architecture review (`2026-12-05`) found defects in access control, remote MCP deployment, and sign-in topology.
 - A follow-up analysis found why tests and CI missed them. `H2` closes those verification gaps (#43). `H2-01` and `H2-02` land before `H1-04`.
 - Run the **`H1` hardening milestone first**. Then resume `M15-03`.

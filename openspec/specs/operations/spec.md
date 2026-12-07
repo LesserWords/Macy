@@ -17,11 +17,13 @@ The repository SHALL provide `compose.yaml`, `compose.override.yaml`, `compose.e
 
 #### Scenario: Local development stack starts healthy
 - **WHEN** `docker compose up -d` executes
-- **THEN** the `db`, `migrate`, `app`, and `worker` services initialize without errors, with healthchecks passing and no host-installed Python or Postgres required
+- **THEN** the `db`, `migrate`, `studio`, and `worker` services initialize without errors, with healthchecks passing and no host-installed Python or Postgres required
+- **Tests:** `tests/test_compose_and_docker.py::test_compose_files_exist_and_define_services`
 
 #### Scenario: Compose configurations validate cleanly in CI
 - **WHEN** `docker compose config` runs across all Compose file combinations (`compose.yaml`, with override, with e2e, and with prod)
 - **THEN** all configurations parse without errors
+- **Tests:** `tests/test_compose_and_docker.py::test_squawk_and_compose_config_configured`
 
 ### Requirement: Safe SQL migrations with squawk
 The repository SHALL lint all migration files in `db/migrations/*.sql` with squawk in pre-commit, `scripts/check.sh`, and CI.
@@ -76,19 +78,22 @@ The system SHALL support pinging a healthcheck heartbeat URL upon run completion
 - **THEN** a GET request is sent to `${HEARTBEAT_URL}/fail` instead of resetting the weekly success window
 
 ### Requirement: Staging deploys automatically with one-shot migrations
-The repository SHALL provide a deploy workflow and deploy script that, on merge to `main`, build and publish the image, run database migrations exactly once before replacing running services, health-check the result, and restore the previous app version when the post-deploy check fails.
+The repository SHALL provide a deploy workflow and deploy script that, on merge to `main`, build and publish the image, run database migrations exactly once before replacing running services, health-check the result, and restore the previous version when the post-deploy check fails.
 
 #### Scenario: Failing migration leaves the previous version running
 - **WHEN** a deploy runs with a migration that fails
-- **THEN** the deploy exits non-zero and the previously running `app` and `worker` containers are not recreated
+- **THEN** the deploy exits non-zero and the previously running `studio` and `worker` containers are not recreated
+- **Tests:** `tests/test_deploy_script.py::test_deploy_and_rollback_manage_mcp_without_rerunning_migrations`
 
 #### Scenario: Unhealthy release is rolled back
 - **WHEN** the post-deploy smoke test fails
-- **THEN** the previous app image tag is redeployed and the deploy exits non-zero
+- **THEN** the previous image tag is redeployed and the deploy exits non-zero
+- **Tests:** `tests/test_deploy_script.py::test_deploy_and_rollback_manage_mcp_without_rerunning_migrations`
 
 #### Scenario: Placeholder secrets are rejected
 - **WHEN** the deploy preflight finds a missing, world-readable or placeholder-valued environment file
 - **THEN** it exits non-zero before any container is touched
+- **Tests:** `tests/test_deploy_script.py::test_deploy_preflight_rejects_placeholders`
 
 ### Requirement: Staging stack exposes only HTTPS and no database port
 The staging Compose combination SHALL publish only the reverse proxy ports, SHALL NOT publish the database port, SHALL give every long-running service a healthcheck, SHALL pin third-party images, and SHALL NOT pass the fake test identity variable to application containers.
@@ -98,11 +103,12 @@ The staging Compose combination SHALL publish only the reverse proxy ports, SHAL
 - **THEN** only `caddy` publishes ports, no service sets `MACY_TEST_USER_EMAIL`, and every long-running service defines a healthcheck
 
 ### Requirement: Application container serves the admin UI
-The runtime image SHALL contain the Streamlit entry point, locale catalogues, industry packs and prompts, and the `app` service SHALL run Streamlit with a healthcheck.
+The runtime image SHALL contain the Studio API and SPA, industry packs, and prompts, and the `studio` service (Pocket: `macy`) SHALL run `uvicorn engine.api.app:create_api_app --factory` with a `/healthz` healthcheck.
 
 #### Scenario: App service reports healthy
-- **WHEN** the `app` service starts
-- **THEN** `/_stcore/health` responds `ok` and the container reports healthy
+- **WHEN** the `studio` service starts
+- **THEN** `/healthz` responds `{"status":"ok"}` and the container reports healthy
+- **Tests:** `tests/test_m16_03_studio_cutover.py::test_image_runs_studio`, `tests/test_m16_03_studio_cutover.py::test_pocket_serves_studio_with_embedded_worker`
 
 ### Requirement: Operator runbook
 The repository SHALL document deploy, rollback, logs, restart and first-time VPS preparation in `docs/runbook.md`.
@@ -112,11 +118,12 @@ The repository SHALL document deploy, rollback, logs, restart and first-time VPS
 - **THEN** it contains the deploy, rollback, logs, restart and VPS preparation procedures
 
 ### Requirement: Production Compose baseline and isolated environment configuration
-The repository SHALL provide `.env.prod.example` and `deploy/prod/secrets.toml.example` so the production stack (`macy-prod`) runs with the exact same `compose.yaml` + `compose.prod.yaml` topology locally and on a VPS, with its own `.env`, database, subdomain, and OIDC redirect URI, without exposing the database port (`F20 AC1, AC4`, `ADR-012`).
+The repository SHALL provide `.env.prod.example` so the production stack (`macy-prod`) runs with the exact same `compose.yaml` + `compose.prod.yaml` topology locally and on a VPS, with its own `.env`, database, subdomain, and Google redirect URI (`/api/v1/auth/google/callback`), without exposing the database port (`F20 AC1, AC4`, `ADR-012`).
 
 #### Scenario: Production Compose configuration renders cleanly and exposes only Caddy
 - **WHEN** `docker compose --env-file .env.prod.example -f compose.yaml -f compose.prod.yaml config` is executed
 - **THEN** it renders cleanly with `APP_ENV=production`, `COMPOSE_PROJECT_NAME=macy-prod`, no published database port (`5432`), and healthchecks on every long-running service
+- **Tests:** `tests/test_compose_and_docker.py::test_compose_prod_healthchecks_and_no_test_identities`
 
 ### Requirement: Nightly offsite database backups with 14-day retention
 The `backup` service SHALL run a nightly `pg_dump` of the database, copy verified dumps to offsite storage, prune backups older than 14 days, include `scripts/backup.sh` in release deployment bundles, ping `BACKUP_HEARTBEAT_URL` on success, clear `.last_backup_ok` and notify `${BACKUP_HEARTBEAT_URL}/fail` / `BACKUP_ALERT_URL` on failure, and support restoring into a scratch database with matching row counts (`F20 AC4`, `ADR-012`).
@@ -152,22 +159,25 @@ The system SHALL provide `macy anonymise-user <email>` (`services.anonymise_user
 - **THEN** the user's `email` is replaced with an opaque `deleted-<id>@anonymised.invalid` address, `name` is set to `NULL`, their `memberships` are removed, and their `events` rows retain `actor_user_id` with personal email/name keys scrubbed from `payload`
 
 ### Requirement: Production deploys on release tags with J1 read-only smoke test and rollback
-The repository SHALL define release version `0.1.0` and configure `.github/workflows/deploy.yml` so pushing a `v*` tag builds the release image, deploys `/opt/macy/prod` (`environment: production`), executes `scripts/post_deploy_smoke.py` (`/_stcore/health` plus read-only J1 Playwright verification) against `PROD_APP_URL`, marks the deploy as failed if any check fails, and rolls back to the previous deployed tag (`F20 AC3`, `ADR-012`, `ADR-019`).
+The repository SHALL configure `.github/workflows/deploy.yml` so pushing a `v*` tag builds the release image, deploys `/opt/macy/prod` (`environment: production`), executes `scripts/post_deploy_smoke.py` (`/healthz` plus read-only J1 Playwright verification in Studio) against `PROD_APP_URL`, marks the deploy as failed if any check fails, and rolls back to the previous deployed tag (`F20 AC3`, `ADR-012`, `ADR-019`).
 
 #### Scenario: Release tag deploy executes smoke test and rolls back on failure
 - **WHEN** a `v*` tag triggers `deploy-prod` and the post-deploy `J1 read-only + health` smoke test fails
 - **THEN** the workflow restores the previous image tag via `scripts/deploy.sh` and reports the job as failed
+- **Tests:** `tests/test_compose_and_docker.py::test_deploy_workflow_structure`
 
 #### Scenario: Post-deploy smoke verifier rejects failing health or UI errors and performs read-only J1 checks
 - **WHEN** `scripts/post_deploy_smoke.py` runs against a target URL
-- **THEN** it fails non-zero when `/_stcore/health` does not return `ok` or Streamlit renders `[data-testid="stException"]`, and visits Campaign Settings read-only without invoking Save
+- **THEN** it fails non-zero when `/healthz` does not return `{"status":"ok"}` or Studio shows an error alert, and opens **Workspace Settings → Campaign** read-only without saving
+- **Tests:** `tests/test_post_deploy_smoke.py::test_check_health_succeeds_and_fails`, `tests/test_post_deploy_smoke.py::test_run_post_deploy_smoke_j1_readonly_and_auth_enforcement`
 
 ### Requirement: Opt-in containerized MCP service behind Caddy with zero raw port exposure in production
 The repository SHALL define an opt-in `mcp` Compose service (`profiles: ["mcp"]`) across `compose.yaml`, `compose.override.yaml`, `compose.e2e.yaml`, and `compose.prod.yaml`, routing `/mcp*` via `Caddyfile` while exposing zero raw MCP host ports (`8765`) in `compose.prod.yaml`, isolating `MCP_AUTH_TOKEN` outside `x-app-env`, omitting `MACY_TEST_USER_EMAIL`, and providing a `/healthz` healthcheck (`F20`, `F21 AC9`, `ADR-012`, `ADR-027`).
 
 #### Scenario: Compose matrix validates with and without MCP profile while keeping prod hardened
 - **WHEN** `docker compose ... config` renders `compose.yaml`, `compose.override.yaml`, `compose.e2e.yaml`, and `compose.prod.yaml` (both default and `--profile mcp`)
-- **THEN** all configurations validate cleanly, `compose.prod.yaml` exposes zero `5432`, `8501`, or `8765` host ports, keeps `MCP_AUTH_TOKEN`, `AUTH_COOKIE_SECRET`, and `GOOGLE_CLIENT_SECRET` out of `x-app-env`, omits `MACY_TEST_USER_EMAIL`, and defines a healthcheck on `mcp`
+- **THEN** all configurations validate cleanly, `compose.prod.yaml` exposes zero `5432`, `8000`, or `8765` host ports, keeps `MCP_AUTH_TOKEN` and `GOOGLE_CLIENT_SECRET` out of `x-app-env`, omits `MACY_TEST_USER_EMAIL`, and defines a healthcheck on `mcp`
+- **Tests:** `tests/test_compose_and_docker.py::test_compose_prod_mcp_isolation_and_healthcheck`
 
 ### Requirement: Deploy script preflight, rollback, and smoke check coverage for MCP
 `scripts/deploy.sh`, `scripts/post_deploy_smoke.py`, CI/deploy/live-E2E workflows, and `docs/runbook.md` SHALL support MCP preflight secret validation, targeted rollback of `mcp`, post-deploy `/mcp` `401`/authenticated smoke verification (`--check-mcp`), and operator key management procedures (`F20 AC2, AC3`, `F21 AC9, AC10`, `ADR-019`, `ADR-027`).
@@ -175,26 +185,86 @@ The repository SHALL define an opt-in `mcp` Compose service (`profiles: ["mcp"]`
 #### Scenario: Deploy preflight blocks placeholder MCP_AUTH_TOKEN when MCP is enabled
 - **WHEN** `scripts/deploy.sh --preflight-only` executes with `MCP_ENABLED=true` and `MCP_AUTH_TOKEN` unset or equal to a `CHANGE_ME` placeholder
 - **THEN** preflight exits non-zero before touching containers
+- **Tests:** `tests/test_deploy_script.py::test_deploy_preflight_rejects_mcp_placeholder`
 
 #### Scenario: Post-deploy smoke verifies fail-closed 401 on unauthenticated MCP endpoint
 - **WHEN** `scripts/post_deploy_smoke.py --check-mcp` runs against a target URL
 - **THEN** it verifies unauthenticated `POST <url>/mcp` returns HTTP `401`, and verifies authenticated MCP `initialize` + `macy_list_workspaces` when a token is provided
+- **Tests:** `tests/test_post_deploy_smoke.py::test_post_deploy_smoke_mcp_auth_and_401`
 
 #### Scenario: Local macy-prod rehearsal and rollback cover MCP service cleanly
 - **WHEN** `scripts/deploy.sh` and `scripts/deploy.sh --rollback <prev_tag>` run locally against `macy-prod` with `COMPOSE_PROFILES=mcp`
-- **THEN** `mcp` starts healthy behind Caddy, passes `post_deploy_smoke.py --check-mcp --insecure`, and rolls back cleanly alongside `app` and `worker` on smoke failure without touching migrations
+- **THEN** `mcp` starts healthy behind Caddy, passes `post_deploy_smoke.py --check-mcp --insecure`, and rolls back cleanly alongside `studio` and `worker` on smoke failure without touching migrations
+- **Tests:** `tests/test_deploy_script.py::test_deploy_and_rollback_manage_mcp_without_rerunning_migrations`
 
 ### Requirement: Zero-config Pocket single-container runtime (Path A)
 The repository SHALL provide `compose.pocket.yaml` and runtime bootstrap modules (`engine/bootstrap.py`, `engine/migrations.py`, and embedded worker supervision in `engine/__main__.py`) so that setting `POCKET_MODE=true`, `AUTO_MIGRATE=true`, and `EMBEDDED_WORKER=true` starts Macy with zero pre-configured `.env` secrets, zero separate `migrate` or `worker` containers, and persistent `/data` key storage while leaving `compose.prod.yaml` fail-fast guarantees unchanged (`ADR-030`, `F22 AC4, AC6`).
 
 #### Scenario: Pocket mode generates persistent secrets and applies SQL migrations on startup
 - **WHEN** the Pocket runtime boots with `POCKET_MODE=true`, `AUTO_MIGRATE=true`, and an empty `${MACY_DATA_DIR}` directory
-- **THEN** `ensure_pocket_secrets()` atomically writes valid `APP_ENCRYPTION_KEY` and `AUTH_COOKIE_SECRET` into `${MACY_DATA_DIR}/.macy_secrets.json` (`0600`), reuses those exact keys on subsequent boots, and `apply_pending_migrations()` executes pending `-- migrate:up` SQL migrations idempotently into `schema_migrations`
+- **THEN** `ensure_pocket_secrets()` atomically writes a valid `APP_ENCRYPTION_KEY` into `${MACY_DATA_DIR}/.macy_secrets.json` (`0600`), reuses that key on subsequent boots, and `apply_pending_migrations()` executes pending `-- migrate:up` SQL migrations idempotently into `schema_migrations`
+- **Tests:** `tests/test_pocket_bootstrap.py::test_ensure_pocket_secrets_generates_persists_and_reuses_keys`, `tests/test_pocket_bootstrap.py::test_python_migration_runner_applies_idempotently`
 
 #### Scenario: Embedded worker runs under a PostgreSQL advisory lock
-- **WHEN** `EMBEDDED_WORKER=true` is enabled in the application process
-- **THEN** `start_embedded_worker()` spawns at most one daemon thread guarded by `pg_try_advisory_lock` to run `run_worker_tick()` without blocking UI startup
+- **WHEN** `EMBEDDED_WORKER=true` is enabled in the API process
+- **THEN** `start_embedded_worker()` spawns at most one daemon thread guarded by `pg_try_advisory_lock` to run `run_worker_tick()` without blocking API startup
+- **Tests:** `tests/test_embedded_worker.py::test_start_embedded_worker_idempotent_and_advisory_locked`
 
 #### Scenario: Pocket Compose renders with zero .env file
 - **WHEN** `docker compose -f compose.pocket.yaml config -q` executes in a clean environment without `.env`
 - **THEN** the configuration validates cleanly with `db` and `macy` healthchecks and persistent `macy_data:/data` volume
+- **Tests:** `tests/test_compose_and_docker.py::test_compose_pocket_zero_env_stack`
+
+### Requirement: Studio is the only browser surface
+Every stack SHALL serve Macy Studio at `/` through `uvicorn engine.api.app:create_api_app --factory` and SHALL NOT run Streamlit; `/studio/*` SHALL redirect to `/` with its query (`ADR-041` §3 ends, `M16-03`).
+
+#### Scenario: Studio at root
+- **WHEN** a browser opens `/` or an old `/studio/?invite=…` link
+- **THEN** Studio serves the SPA at `/`, and the old link redirects to `/?invite=…`
+- **Tests:** `tests/test_m16_03_studio_cutover.py::test_spa_serves_at_root_and_old_studio_links_redirect`
+
+#### Scenario: Pocket runs Studio and its worker
+- **WHEN** Pocket starts with `EMBEDDED_WORKER=true`
+- **THEN** the `macy` container migrates, serves Studio with uvicorn, and the API starts the embedded worker
+- **Tests:** `tests/test_m16_03_studio_cutover.py::test_pocket_serves_studio_with_embedded_worker`, `tests/test_m16_03_studio_cutover.py::test_api_starts_the_embedded_worker`
+
+#### Scenario: No stack runs Streamlit
+- **WHEN** an operator renders any Compose file or builds the image
+- **THEN** no service runs Streamlit or publishes `8501`, Team `studio` migrates before serving, and Caddy sends every non-MCP path to `studio:8000`
+- **Tests:** `tests/test_m16_03_studio_cutover.py::test_no_stack_runs_streamlit`, `tests/test_m16_03_studio_cutover.py::test_team_studio_migrates_and_caddy_sends_the_rest_to_studio`, `tests/test_m16_03_studio_cutover.py::test_image_runs_studio`
+
+### Requirement: No Streamlit runtime or separate sign-in
+The repository SHALL NOT ship `app.py`, `.streamlit/`, the `streamlit` dependency, or the Streamlit sign-in (`engine/auth.py`, `/oauth2callback`, `AUTH_COOKIE_SECRET`, `AUTH_REDIRECT_URI`); Studio sign-in (`ADR-040`) SHALL be the only sign-in, with one login rate-limit store (`M16-03`).
+
+#### Scenario: Streamlit removed
+- **WHEN** an operator installs or builds Macy
+- **THEN** no file, dependency, or Compose service brings in Streamlit
+- **Tests:** `tests/test_m16_03_remove_streamlit.py::test_streamlit_is_gone`
+
+#### Scenario: One sign-in service
+- **WHEN** an operator configures sign-in
+- **THEN** only Studio settings exist, and one module keeps login attempts
+- **Tests:** `tests/test_m16_03_remove_streamlit.py::test_one_sign_in_service`
+
+#### Scenario: Parity gate
+- **WHEN** Streamlit is removed
+- **THEN** every Streamlit page in the `M16` parity table has a merged Studio screen
+- **Tests:** `tests/test_m16_03_remove_streamlit.py::test_every_streamlit_page_has_a_studio_home`
+
+### Requirement: Guides describe Studio only
+`README.md`, the user, developer, and credentials guides, `docs/runbook.md`, and `F22` SHALL describe Studio (port `8000`, `/healthz`, `/api/v1/auth/google/callback`) and SHALL NOT tell readers to use Streamlit or its settings. The user guide, developer guide, and runbook SHALL follow `docs/templates/guide.md` (`M16-03`).
+
+#### Scenario: No Streamlit instructions
+- **WHEN** a reader follows a guide
+- **THEN** no step names Streamlit, port `8501`, `AUTH_COOKIE_SECRET`, `AUTH_REDIRECT_URI`, `/oauth2callback`, or `secrets.toml`
+- **Tests:** `tests/test_m16_03_guides.py::test_guide_describes_studio_only`
+
+#### Scenario: Guides follow the template
+- **WHEN** a reader opens the user guide, developer guide, or runbook
+- **THEN** it starts with a reference bar and has a Quick Summary, a Mermaid diagram, and a troubleshooting table
+- **Tests:** `tests/test_m16_03_guides.py::test_guide_follows_the_template`
+
+#### Scenario: ADR-014 superseded
+- **WHEN** a reader opens `ADR-014` or the ADR index
+- **THEN** both show `Superseded by ADR-036`
+- **Tests:** `tests/test_m16_03_guides.py::test_adr_014_is_superseded_by_adr_036`
