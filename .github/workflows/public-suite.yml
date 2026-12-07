@@ -49,11 +49,16 @@ jobs:
       - name: Check samples match the committed manifest
         run: git diff --exit-code evals/public_suite/manifest.json
 
+      - name: Report missing OpenRouter key
+        if: env.OPENROUTER_API_KEY == ''
+        run: echo "::notice::OPENROUTER_API_KEY secret is not set; benchmark runs skipped. Samples and manifest were still checked."
+
       - name: Run Tier B
+        if: env.OPENROUTER_API_KEY != ''
         run: uv run python -m evals.claim_benchmark.harness --dataset public-b --methods $METHODS
 
       - name: Run Tier A
-        if: env.HF_TOKEN != ''
+        if: env.HF_TOKEN != '' && env.OPENROUTER_API_KEY != ''
         run: uv run python -m evals.claim_benchmark.harness --dataset public-a --methods $METHODS
 
       - name: Upload reports
