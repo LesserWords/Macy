@@ -328,5 +328,22 @@
     "details": "Convite para {{email}} como {{role}}.",
     "accept": "Entrar no espaço de trabalho",
     "passwordHint": "Novo no Macy? Escolha uma senha. Já tem conta? Digite sua senha."
+  },
+  "wizard": {
+    "title": "Configurar a Macy",
+    "step": "Passo {{step}} de {{total}}",
+    "accountHint": "Crie a primeira conta de administrador e dê um nome ao seu espaço de trabalho.",
+    "workspace": "Nome do espaço de trabalho",
+    "features": "Recursos",
+    "preset": "Configuração rápida",
+    "baseUrl": "Endereço da IA local",
+    "apiKey": "Chave de API de IA (opcional)",
+    "apiKeyHint": "Deixe vazio para começar sem IA paga. Você pode adicionar depois em Apps conectados.",
+    "site": "Seu site (opcional)",
+    "siteHint": "A Macy lê a página inicial do seu site para preencher a sua marca. Você pode editar depois.",
+    "back": "Voltar",
+    "next": "Avançar",
+    "finish": "Concluir configuração",
+    "seedFailed": "A configuração terminou, mas a Macy não conseguiu ler o seu site: {{error}}. Preencha a sua marca em Configurações."
   }
 }

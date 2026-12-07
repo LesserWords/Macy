@@ -69,6 +69,11 @@ def get_workspace(
         return cur.fetchone()
 
 
+def lock_first_boot(conn: psycopg.Connection[Any]) -> None:
+    """Serialize first-boot onboarding until the caller's transaction ends."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext('macy.first_boot'))")
+
+
 def list_workspaces(
     conn: psycopg.Connection[Any],
 ) -> list[dict[str, Any]]:

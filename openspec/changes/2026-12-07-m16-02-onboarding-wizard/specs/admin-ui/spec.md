@@ -12,5 +12,5 @@ While the database has zero workspaces, Studio SHALL show a 3-step wizard (Accou
 
 #### Scenario: Password required
 - **WHEN** the wizard posts an empty password
-- **THEN** setup is refused and stays needed
+- **THEN** setup is refused and stays needed; a later setup whose website cannot be read still finishes and reports `seed_error`
 - **Tests:** `tests/test_m16_02_onboarding_api.py::test_first_boot_wizard_needs_a_password`

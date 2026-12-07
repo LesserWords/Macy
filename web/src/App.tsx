@@ -9,6 +9,7 @@ import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
 import { Join, type InviteInfo } from "./pages/Join";
+import { OnboardingWizard, type OnboardingWizardProps, type SetupAnswers } from "./pages/OnboardingWizard";
 import { Runs, type RunItem } from "./pages/Runs";
 import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
@@ -79,6 +80,8 @@ export function App() {
     deliveries: [],
   });
   const [hookSecret, setHookSecret] = useState<string | null>(null);
+  const [setup, setSetup] = useState<Pick<OnboardingWizardProps, "capabilities" | "presets"> | null>(null);
+  const [setupBusy, setSetupBusy] = useState(false);
 
   const loadSettings = async (workspaceId: string) => {
     const q = `workspace_id=${workspaceId}`;
@@ -159,7 +162,12 @@ export function App() {
         setMe(data);
         if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
       })
-      .catch(() => setMe(null));
+      .catch(() => {
+        setMe(null);
+        apiFetch<{ needed: boolean } & Pick<OnboardingWizardProps, "capabilities" | "presets">>("/api/v1/auth/setup")
+          .then((s) => setSetup(s.needed ? s : null))
+          .catch(() => setSetup(null));
+      });
     if (inviteToken)
       apiFetch<InviteInfo>("/api/v1/auth/invite", { method: "POST", body: JSON.stringify({ token: inviteToken }) })
         .then(setInvite)
@@ -191,6 +199,33 @@ export function App() {
         }}
       />
     );
+  }
+
+  async function finishSetup(answers: SetupAnswers) {
+    setSetupBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ workspace_id: string; seed_error?: string }>("/api/v1/auth/setup", {
+        method: "POST",
+        body: JSON.stringify(answers),
+      });
+      setSetup(null);
+      setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
+      await loadWorkspace(res.workspace_id);
+      if (res.seed_error) {
+        setSettingsError(t("wizard.seedFailed", { error: res.seed_error }));
+        setTab("settings");
+        await loadSettings(res.workspace_id);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSetupBusy(false);
+    }
+  }
+
+  if (!me && setup) {
+    return <OnboardingWizard {...setup} busy={setupBusy} error={error} onFinish={(a) => void finishSetup(a)} />;
   }
 
   if (!me) {

@@ -8,9 +8,9 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from engine import services
+from engine import capabilities, services
 from engine.api import google_oidc
 from engine.api.deps import (
     CSRF_COOKIE_NAME,
@@ -214,3 +214,64 @@ def accept_invite(payload: InviteRequest, request: Request, response: Response) 
     if current is None or str(current["user_id"]) != str(user_id):
         _open_session(response, user_id)
     return {"ok": True, "workspace_id": result["workspace_id"], "workspaces": _workspaces(user_id)}
+
+
+class SetupRequest(BaseModel):
+    """First-boot wizard answers (ADR-031)."""
+
+    email: str
+    password: str = Field(min_length=1)
+    workspace_name: str
+    workspace_slug: str
+    enabled_capabilities: list[str] | None = None
+    preset_name: str = "pocket_free"
+    llm_base_url: str = ""
+    api_key: str = ""
+    site_url: str = ""
+
+
+@router.get("/setup")
+def setup_status() -> dict[str, Any]:
+    """Report whether first-boot setup is needed, with the presets and capabilities."""
+    return {
+        "needed": services.needs_first_boot_wizard(),
+        "presets": services.list_integration_presets(),
+        "capabilities": [
+            {
+                "slug": cap.slug,
+                "always_enabled": cap.always_enabled,
+                "default_enabled": cap.default_enabled,
+            }
+            for cap in capabilities.discover_capabilities().values()
+        ],
+    }
+
+
+@router.post("/setup")
+def setup(payload: SetupRequest, response: Response) -> dict[str, Any]:
+    """Create the first admin and workspace on an empty database, then sign the admin in."""
+    llm: dict[str, Any] = {}
+    if payload.llm_base_url.strip():
+        llm["settings"] = {"base_url": payload.llm_base_url.strip()}
+    if payload.api_key.strip():
+        llm["secrets"] = {"api_key": payload.api_key.strip()}
+    boot = services.bootstrap_onboarding(
+        email=payload.email,
+        password=payload.password,
+        workspace_slug=payload.workspace_slug,
+        workspace_name=payload.workspace_name,
+        enabled_capabilities=payload.enabled_capabilities,
+        preset_name=payload.preset_name,
+        port_overrides={"llm": llm} if llm else None,
+    )
+    ws_id, user_id = boot["workspace"]["workspace_id"], boot["user"]["user_id"]
+    result: dict[str, Any] = {"ok": True, "workspace_id": ws_id}
+    if payload.site_url.strip():
+        try:
+            services.autoseed_from_url(
+                workspace_id=ws_id, user_id=user_id, site_url=payload.site_url.strip()
+            )
+        except Exception as exc:  # noqa: BLE001 - setup stands without the seed
+            result["seed_error"] = str(exc)
+    _open_session(response, user_id)
+    return result

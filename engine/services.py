@@ -8037,6 +8037,7 @@ def _execute_bootstrap_onboarding(
     params: dict[str, Any],
 ) -> dict[str, Any]:
     with conn.transaction():
+        db.lock_first_boot(conn)  # two first-boot requests cannot both see zero workspaces
         if db.list_workspaces(conn):
             msg = "Initial onboarding is disabled because a workspace already exists."
             raise PermissionError(msg)

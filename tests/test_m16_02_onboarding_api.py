@@ -93,3 +93,19 @@ def test_first_boot_wizard_needs_a_password(monkeypatch: pytest.MonkeyPatch) -> 
         )
         assert resp.status_code in (400, 422)
         assert client.get("/api/v1/auth/setup").json()["needed"] is True
+
+        local_site = client.post(
+            "/api/v1/auth/setup",
+            json={
+                "email": "a@b.example",
+                "password": PASSWORD,
+                "workspace_name": "A",
+                "workspace_slug": "a-ws",
+                "preset_name": "local_ollama",
+                "llm_base_url": "http://ollama:11434/v1",
+                "site_url": "http://127.0.0.1/private",
+            },
+        )
+        assert local_site.status_code == 200, local_site.text
+        assert local_site.json()["seed_error"]
+        assert client.get("/api/v1/auth/setup").json()["needed"] is False
