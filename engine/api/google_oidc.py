@@ -67,13 +67,16 @@ def _metadata(cfg: GoogleConfig, http: httpx.Client) -> dict[str, Any]:
     return dict(resp.json())
 
 
-def start(cfg: GoogleConfig, http: httpx.Client, next_url: str) -> tuple[str, str]:
+def start(
+    cfg: GoogleConfig, http: httpx.Client, next_url: str, invite: str = ""
+) -> tuple[str, str]:
     """Return the Google authorization URL and the flow cookie value."""
     flow = {
         "state": secrets.token_urlsafe(24),
         "nonce": secrets.token_urlsafe(24),
         "verifier": secrets.token_urlsafe(48),
         "next": _safe_next(next_url),
+        "invite": invite,
     }
     query = urlencode(
         {
@@ -93,8 +96,8 @@ def start(cfg: GoogleConfig, http: httpx.Client, next_url: str) -> tuple[str, st
 
 def finish(
     cfg: GoogleConfig, http: httpx.Client, *, cookie: str, code: str, state: str
-) -> tuple[str, str]:
-    """Check the flow and the ID token; return the verified email and the `next` path.
+) -> tuple[str, str, str]:
+    """Check the flow and the ID token; return the verified email, `next` path, and invite.
 
     Raises one of `FLOW_ERRORS` for any failed check.
     """
@@ -131,4 +134,5 @@ def finish(
         msg = "Google email is not verified"
         raise ValueError(msg)
     next_url = str(flow["next"])
-    return str(token.claims["email"]).strip().lower(), _safe_next(next_url)
+    email = str(token.claims["email"]).strip().lower()
+    return email, _safe_next(next_url), str(flow.get("invite") or "")

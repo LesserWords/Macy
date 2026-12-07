@@ -132,10 +132,11 @@ def _google_config(request: Request) -> google_oidc.GoogleConfig:
 def google_start(
     request: Request,
     next_url: str = Query("", alias="next"),
+    invite: str = "",
     http: httpx.Client = Depends(google_oidc.http_client),  # noqa: B008
 ) -> RedirectResponse:
     """Send the browser to Google with state, nonce, and PKCE (ADR-040, M15-05)."""
-    url, flow = google_oidc.start(_google_config(request), http, next_url)
+    url, flow = google_oidc.start(_google_config(request), http, next_url, invite)
     response = RedirectResponse(url, status_code=302)
     response.set_cookie(
         GOOGLE_FLOW_COOKIE,
@@ -156,16 +157,19 @@ def google_callback(
     state: str = "",
     http: httpx.Client = Depends(google_oidc.http_client),  # noqa: B008
 ) -> RedirectResponse:
-    """Verify the Google ID token and open a session for an existing user."""
+    """Verify the Google ID token; redeem a carried invite; open a session for the user."""
     cfg = _google_config(request)
     error = "google_failed"
     try:
-        email, next_url = google_oidc.finish(
+        email, next_url, invite = google_oidc.finish(
             cfg, http, cookie=request.cookies.get(GOOGLE_FLOW_COOKIE, ""), code=code, state=state
         )
+        error = "invite_failed"
+        if invite:  # Google verified the email, so it proves the invitee (H1-01).
+            services.accept_workspace_invite(token=invite, email=email, authenticated_email=email)
         user = services.get_user_by_email(email=email)
         error = "google_no_account" if user is None else ""
-    except google_oidc.FLOW_ERRORS:
+    except (*google_oidc.FLOW_ERRORS, PermissionError):
         user = None
     response = RedirectResponse(
         f"/studio/?login_error={error}" if user is None else next_url, status_code=302
@@ -174,3 +178,39 @@ def google_callback(
         _open_session(response, user["user_id"])
     response.delete_cookie(GOOGLE_FLOW_COOKIE, path=GOOGLE_FLOW_PATH)
     return response
+
+
+class InviteRequest(BaseModel):
+    """Invite token from a `?invite=` link; a password for a signed-out invitee."""
+
+    token: str
+    password: str | None = None
+
+
+@router.post("/invite")
+def inspect_invite(payload: InviteRequest) -> dict[str, Any]:
+    """Show the workspace, email, and role of a pending invite."""
+    info = services.inspect_workspace_invite(token=payload.token)
+    return {k: info[k] for k in ("workspace_name", "email", "role", "expires_at")}
+
+
+@router.post("/invite/accept")
+def accept_invite(payload: InviteRequest, request: Request, response: Response) -> dict[str, Any]:
+    """Redeem an invite with the H1-01 rules, then sign the invitee in."""
+    current = services.resolve_user_session(raw_token=request.cookies.get(SESSION_COOKIE_NAME))
+    if current is not None:
+        require_csrf(request)
+    elif not payload.password:
+        msg = "Type your password, or choose one if you are new to Macy."
+        raise ValueError(msg)
+    invite = services.inspect_workspace_invite(token=payload.token)
+    result = services.accept_workspace_invite(
+        token=payload.token,
+        email=invite["email"],
+        password=payload.password,
+        authenticated_email=current["email"] if current else None,
+    )
+    user_id = result["user"]["user_id"]
+    if current is None or str(current["user_id"]) != str(user_id):
+        _open_session(response, user_id)
+    return {"ok": True, "workspace_id": result["workspace_id"], "workspaces": _workspaces(user_id)}

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { safeNext } from "../lib/api";
 
-const GOOGLE_ERRORS = ["google_failed", "google_no_account"];
+const GOOGLE_ERRORS = ["google_failed", "google_no_account", "invite_failed"];
 
 interface SignInProps {
   google: boolean;

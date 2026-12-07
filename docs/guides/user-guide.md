@@ -23,6 +23,7 @@ This guide explains how workspace owners and editors configure **Macy** and run 
 2. Check the workspace name, role, and email on the **Join Workspace** screen.
 3. **New account:** Enter your name and choose a password. Click **Accept Invitation**.
 4. **Existing account:** Sign in first, or enter your **current** password. Click **Accept Invitation**.
+5. **Marketing Studio (`M16-02`):** Invite links from Studio open the Studio join page. If you are signed in as the invited email, click **Join workspace**. If not, type your password (new account: choose one) and click **Join workspace**, or click **Continue with Google** with the invited Google email. Google creates your account if you do not have one yet.
 
 > The invite never changes the password of an existing account. It also never lowers a role you already hold in that workspace (`H1-01`).
 

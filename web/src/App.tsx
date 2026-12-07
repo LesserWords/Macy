@@ -8,6 +8,7 @@ import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
+import { Join, type InviteInfo } from "./pages/Join";
 import { Runs, type RunItem } from "./pages/Runs";
 import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
@@ -60,6 +61,9 @@ export function App() {
     invites: [],
   });
   const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("invite"));
+  const [invite, setInvite] = useState<InviteInfo | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
@@ -156,7 +160,38 @@ export function App() {
         if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
       })
       .catch(() => setMe(null));
+    if (inviteToken)
+      apiFetch<InviteInfo>("/api/v1/auth/invite", { method: "POST", body: JSON.stringify({ token: inviteToken }) })
+        .then(setInvite)
+        .catch((err: unknown) => setJoinError(err instanceof Error ? err.message : String(err)));
   }, []);
+
+  if (inviteToken) {
+    return (
+      <Join
+        invite={invite}
+        error={joinError}
+        google={google}
+        token={inviteToken}
+        signedInEmail={me?.user.email ?? null}
+        onAccept={async (password) => {
+          setJoinError(null);
+          try {
+            const res = await apiFetch<{ workspace_id: string }>("/api/v1/auth/invite/accept", {
+              method: "POST",
+              body: JSON.stringify({ token: inviteToken, password }),
+            });
+            window.history.replaceState(null, "", window.location.pathname);
+            setInviteToken(null);
+            setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
+            await loadWorkspace(res.workspace_id);
+          } catch (err) {
+            setJoinError(err instanceof Error ? err.message : String(err));
+          }
+        }}
+      />
+    );
+  }
 
   if (!me) {
     return (
@@ -240,7 +275,7 @@ export function App() {
         void run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }),
       onInvite: (email: string, role: string) =>
         void run("/api/v1/admin/invites", "POST", { email, role }).then((res) => {
-          if (res?.invite) setInviteLink(`${window.location.origin}/?invite=${res.invite.token}`);
+          if (res?.invite) setInviteLink(`${window.location.origin}${window.location.pathname}?invite=${res.invite.token}`);
         }),
       onRevokeInvite: (id: string) => void run(`/api/v1/admin/invites/${id}${q}`, "DELETE"),
       onSetRole: (userId: string, role: string) =>

@@ -39,7 +39,8 @@
     "google": "Continuar com o Google",
     "errors": {
       "google_failed": "O login com o Google não terminou. Tente de novo ou entre com sua senha.",
-      "google_no_account": "Nenhuma conta do Macy usa este e-mail do Google. Peça um convite a um admin."
+      "google_no_account": "Nenhuma conta do Macy usa este e-mail do Google. Peça um convite a um admin.",
+      "invite_failed": "Este link de convite não funcionou com essa conta Google. Use o e-mail convidado ou peça um novo link."
     }
   },
   "studio": {
@@ -321,5 +322,11 @@
       "draft.decided": "Um rascunho foi decidido",
       "article.published": "Um artigo foi publicado"
     }
+  },
+  "join": {
+    "title": "Entrar em {{workspace}}",
+    "details": "Convite para {{email}} como {{role}}.",
+    "accept": "Entrar no espaço de trabalho",
+    "passwordHint": "Novo no Macy? Escolha uma senha. Já tem conta? Digite sua senha."
   }
 }

@@ -50,6 +50,7 @@ def test_join_creates_account_with_password_and_signs_in(
         )
         assert joined.status_code == 200, joined.text
         assert _roles(client) == {str(team["workspace_id"]): "editor"}
+        client.cookies.clear()
         again = client.post(
             "/api/v1/auth/invite/accept", json={"token": token, "password": NEW_PASSWORD}
         )
