@@ -5,7 +5,8 @@
     "drafts": "Draft Studio",
     "seoHealth": "Site & SEO Health",
     "connectAi": "Connect AI",
-    "settings": "Workspace Settings"
+    "settings": "Workspace Settings",
+    "workspace": "Workspace"
   },
   "home": {
     "welcome": "Today's Workspace Hub",
@@ -137,6 +138,9 @@
         "title": "Evaluate a draft",
         "text": "Evaluate my latest draft in workspace '{{workspace}}' against brand rules."
       }
-    }
+    },
+    "tokensTitle": "Your personal tokens",
+    "revoke": "Revoke",
+    "revokeToken": "Revoke {{name}}"
   }
 }

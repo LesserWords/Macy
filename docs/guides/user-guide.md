@@ -182,10 +182,14 @@ flowchart LR
     Approve --> Publish["Publish"]
 ```
 
+#### Workspace switcher (Marketing Studio, `M16-01`)
+- If you belong to more than one workspace, pick the workspace in the list under the workspace name in the sidebar. Studio reloads Home, Drafts, and Content Ideas for that workspace.
+- Studio shows the controls for your role in each workspace. **Workspace Settings** shows only for admins.
+
 #### Site & SEO Health and Connect AI (Marketing Studio, `M15-04`)
 - **Site & SEO Health:** Open **Site & SEO Health** in the Studio sidebar. Paste one page address and click **Check page**. Studio shows the grade (`A+` to `F`), a score for each category, and the **Top 3 fixes**. Errors come before warnings. Macy does not check private or local addresses; Studio shows a plain message for them.
 - **Connect AI:** Click **Connect AI** in the sidebar. A drawer opens.
-  - With `remote-mcp` on, the drawer shows the connector address for Claude and ChatGPT. Click **Create personal token** for Cursor, Antigravity, or another tool. Copy the token at once, because it does not show again.
+  - With `remote-mcp` on, the drawer shows the connector address for Claude and ChatGPT. Click **Create personal token** for Cursor, Antigravity, or another tool. Copy the token at once, because it does not show again. Your active tokens show below the button. Click **Revoke** to end a token at once.
   - With `remote-mcp` off, the drawer shows the local command `macy mcp --transport stdio`.
   - Starter prompts show in both modes.
 

@@ -136,7 +136,12 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
         drawer = page.get_by_role("dialog")
         expect(drawer.get_by_text(f"{base}/mcp", exact=True)).to_be_visible()
         drawer.get_by_role("button", name=re.compile("Create personal token|Criar token")).click()
-        expect(drawer.get_by_text(re.compile(r"^macy_pat_"))).to_be_visible()
+        expect(drawer.locator("code").filter(has_text=re.compile(r"^macy_pat_"))).to_be_visible()
+        # Token list: the new token is listed and Revoke removes it (M16-01).
+        tokens = drawer.get_by_role("list", name=re.compile("personal tokens|tokens pessoais"))
+        expect(tokens).to_contain_text("Cursor / Antigravity")
+        drawer.get_by_role("button", name=re.compile("(Revoke|Revogar) Cursor")).click()
+        expect(tokens).not_to_contain_text("Cursor / Antigravity")
         drawer.get_by_role("button", name=re.compile("Close|Fechar")).click()
 
         # Language toggle switches the whole Studio.
