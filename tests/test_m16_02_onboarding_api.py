@@ -1,0 +1,95 @@
+"""M16-02 Red->Green tests: Studio 3-step first-boot Onboarding Wizard (#28)."""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from starlette.testclient import TestClient
+
+from engine import db, services
+from engine.safe_http import SafeResponse
+from tests.test_onboarding import isolated_empty_db
+
+assert isolated_empty_db  # fixture imported for pytest
+PASSWORD = "WizardPass!2026"  # noqa: S105
+SITE = (
+    b"<html lang='en'><head><title>Acme Optics | Eye care</title></head><body><h1>Eyes</h1></body>"
+)
+
+
+def _site(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda _h: ["93.184.216.34"])
+    monkeypatch.setattr(
+        "engine.onboarding.safe_request",
+        lambda _m, url, **_kw: SafeResponse(
+            status_code=404 if url.endswith("/robots.txt") else 200,
+            headers={},
+            content=b"" if url.endswith("/robots.txt") else SITE,
+        ),
+    )
+    monkeypatch.setattr(
+        "engine.safe_http.safe_request",
+        lambda *_a, **_kw: SafeResponse(status_code=404, headers={}, content=b""),
+    )
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+def test_first_boot_wizard_sets_up_workspace_and_signs_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from engine.api.app import create_api_app
+
+    _site(monkeypatch)
+    monkeypatch.setenv("APP_ENV", "development")
+    body = {
+        "email": "owner@acme.example",
+        "password": PASSWORD,
+        "workspace_name": "Acme Optics",
+        "workspace_slug": "acme-optics",
+        "enabled_capabilities": ["core-compliance", "seo-audit", "editorial-pipeline"],
+        "preset_name": "pocket_free",
+        "site_url": "https://acme.example",
+    }
+    with TestClient(create_api_app()) as client:
+        setup = client.get("/api/v1/auth/setup")
+        assert setup.status_code == 200, setup.text
+        assert setup.json()["needed"] is True
+        assert {p["name"] for p in setup.json()["presets"]} == {
+            "pocket_free",
+            "local_ollama",
+            "pro_cloud",
+        }
+        assert "team-collab" in [c["slug"] for c in setup.json()["capabilities"]]
+
+        done = client.post("/api/v1/auth/setup", json=body)
+        assert done.status_code == 200, done.text
+        ws_id = uuid.UUID(done.json()["workspace_id"])
+        me = client.get("/api/v1/auth/me").json()
+        assert [(w["slug"], w["role"]) for w in me["workspaces"]] == [("acme-optics", "admin")]
+
+        assert client.get("/api/v1/auth/setup").json()["needed"] is False
+        again = client.post("/api/v1/auth/setup", json={**body, "workspace_slug": "other"})
+        assert again.status_code == 403
+
+    with db.get_connection() as conn:
+        assert set(services.get_enabled_capabilities(conn, workspace_id=ws_id)) == set(
+            body["enabled_capabilities"]
+        )
+        ports = {r["port"] for r in db.list_workspace_integrations(conn, workspace_id=ws_id)}
+        assert "publisher" in ports
+        assert db.get_current_brand_profile(conn, workspace_id=ws_id) is not None
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+def test_first_boot_wizard_needs_a_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine.api.app import create_api_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    with TestClient(create_api_app()) as client:
+        resp = client.post(
+            "/api/v1/auth/setup",
+            json={"email": "a@b.example", "password": "", "workspace_name": "A"},
+        )
+        assert resp.status_code in (400, 422)
+        assert client.get("/api/v1/auth/setup").json()["needed"] is True
