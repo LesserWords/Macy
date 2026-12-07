@@ -328,5 +328,22 @@
     "details": "Invite for {{email}} as {{role}}.",
     "accept": "Join workspace",
     "passwordHint": "New to Macy? Choose a password. Already have an account? Type your password."
+  },
+  "wizard": {
+    "title": "Set up Macy",
+    "step": "Step {{step}} of {{total}}",
+    "accountHint": "Create the first admin account and name your workspace.",
+    "workspace": "Workspace name",
+    "features": "Features",
+    "preset": "Quick setup",
+    "baseUrl": "Local AI address",
+    "apiKey": "AI API key (optional)",
+    "apiKeyHint": "Leave empty to start without paid AI. You can add it later in Connected apps.",
+    "site": "Your website (optional)",
+    "siteHint": "Macy reads your home page to fill in your brand. You can edit it later.",
+    "back": "Back",
+    "next": "Next",
+    "finish": "Finish setup",
+    "seedFailed": "Setup is done, but Macy could not read your website: {{error}}. Fill in your brand in Settings."
   }
 }

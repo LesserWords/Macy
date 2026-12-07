@@ -60,6 +60,8 @@ GLOBAL_EXEMPT_FUNCTIONS = {
     # Global Studio sessions: a session belongs to a user, not a workspace (ADR-040, H1-06)
     "insert_user_session",
     "get_session_user",
+    # First-boot lock runs before any workspace exists (M16-02 Onboarding Wizard)
+    "lock_first_boot",
     "revoke_user_sessions",
     # Global OAuth 2.1 dynamic client registry (RFC 7591)
     "create_oauth_client",
