@@ -91,7 +91,7 @@ def test_operator_writers_are_unreachable_from_api_mcp_and_ui(name: str) -> None
     reachable = {
         path
         for path in callers_outside_services(name)
-        if path.startswith(("engine/api/", "engine/mcp/")) or path == "app.py"
+        if path.startswith(("engine/api/", "engine/mcp/"))
     }
     assert reachable == set()
 

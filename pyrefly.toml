@@ -1,7 +1,6 @@
 python-version = "3.12"
 
 project-includes = [
-    "app.py",
     "engine",
     "scripts",
     "spikes",

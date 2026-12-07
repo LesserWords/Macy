@@ -6,7 +6,6 @@ import json
 import os
 import uuid
 from collections.abc import Generator
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -300,76 +299,3 @@ def test_autoseed_from_url_handles_missing_sitemap_and_http_errors(
     )
     assert res["sitemap_imported"] == 0
     assert res["brand_profile"]["id"] is not None
-
-
-def test_setup_wizard_renders_and_provisions_on_empty_db(
-    isolated_empty_db: str,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """D3: Empty DB triggers 3-step Setup Wizard, creates owner/workspace, and auto-seeds URL."""
-    from streamlit.testing.v1 import AppTest
-
-    from engine import db
-    from engine.safe_http import SafeResponse
-
-    monkeypatch.setenv("APP_ENV", "test")
-    monkeypatch.setenv("POCKET_MODE", "true")
-    monkeypatch.setenv("AUTH_MODE", "local")
-    monkeypatch.setenv("MACY_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("MACY_TEST_USER_EMAIL", raising=False)
-    monkeypatch.setattr(
-        "engine.safe_http.resolve_and_validate_host",
-        lambda _host: ["93.184.216.34"],
-    )
-
-    def fake_request(_method: str, url: str, **_kwargs: object) -> SafeResponse:
-        if url.endswith("/robots.txt"):
-            return SafeResponse(status_code=404, headers={}, content=b"")
-        return SafeResponse(
-            status_code=200,
-            headers={},
-            content=(
-                b"<html lang='en-US'><head><title>Wizard Brand</title>"
-                b"<meta name='description' content='Guided setup optical shop'></head>"
-                b"<body><h1>Optical Leaders</h1></body></html>"
-            ),
-        )
-
-    monkeypatch.setattr("engine.onboarding.safe_request", fake_request)
-    monkeypatch.setattr("engine.safe_http.safe_request", fake_request)
-
-    app_file = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app_file, default_timeout=20)
-    at.run()
-    assert not at.exception
-    assert any("Wizard" in t.value or "Configuração" in t.value for t in at.title)
-
-    # Step 1: Account & Capabilities
-    at.text_input(key="wizard_email").input("wizard@example.com").run()
-    pw_val = "wizard-pass-123"
-    at.text_input(key="wizard_password").input(pw_val).run()
-    at.text_input(key="wizard_ws_name").input("Wizard Optical").run()
-    at.text_input(key="wizard_ws_slug").input("wizard-optical").run()
-    at.multiselect(key="wizard_capabilities").select("core-compliance").select("seo-audit").run()
-    at.button(key="wizard_next_1").click().run()
-    assert not at.exception
-
-    # Step 2: Stack Preset
-    at.selectbox(key="wizard_preset").select("pocket_free").run()
-    at.button(key="wizard_next_2").click().run()
-    assert not at.exception
-
-    # Step 3: Website URL Auto-Seed + Complete Setup
-    at.text_input(key="wizard_site_url").input("https://wizardoptical.example.com").run()
-    at.button(key="wizard_complete").click().run()
-    assert not at.exception
-
-    with db.get_connection(isolated_empty_db) as conn:
-        workspaces = db.list_workspaces(conn)
-        assert len(workspaces) == 1
-        assert workspaces[0]["slug"] == "wizard-optical"
-        brand = db.get_current_brand_profile(conn, workspace_id=workspaces[0]["workspace_id"])
-        assert brand is not None
-
-    assert any("Wizard Optical" in t.value for t in at.title)

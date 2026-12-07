@@ -1036,7 +1036,7 @@ def test_fastapi_endpoints_enforce_tenant_isolation(
     """M15-01: User A session cannot query or mutate Workspace B via engine/api."""
     from starlette.testclient import TestClient
 
-    from engine import auth, db, services
+    from engine import db, passwords, services
     from engine.api.app import create_api_app
 
     slug_a = f"ws-api-a-{uuid.uuid4().hex[:8]}"
@@ -1049,7 +1049,9 @@ def test_fastapi_endpoints_enforce_tenant_isolation(
         "user_id"
     ]
     password = "TenantPass!2026"  # noqa: S105
-    db.set_user_password_hash(db_conn, user_id=user_a, password_hash=auth.hash_password(password))
+    db.set_user_password_hash(
+        db_conn, user_id=user_a, password_hash=passwords.hash_password(password)
+    )
     db_conn.commit()
 
     monkeypatch.setenv("APP_ENV", "development")

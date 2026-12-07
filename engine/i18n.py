@@ -26,26 +26,16 @@ _active_locale_ctx: ContextVar[str] = ContextVar("active_locale", default=DEFAUL
 
 
 def get_current_locale() -> str:
-    """Retrieve active UI locale from Streamlit session or context variable."""
-    import streamlit as st
-
-    if hasattr(st, "session_state") and hasattr(st.session_state, "ui_locale"):
-        val = str(st.session_state.ui_locale)
-        if val in SUPPORTED_LOCALES:
-            return val
+    """Retrieve the active UI locale from the context variable."""
     return _active_locale_ctx.get()
 
 
 def set_current_locale(locale: str) -> None:
-    """Set active UI locale in context variable and Streamlit session state if available."""
+    """Set the active UI locale in the context variable."""
     if locale not in SUPPORTED_LOCALES:
         msg = f"Unsupported locale '{locale}'. Supported locales: {SUPPORTED_LOCALES}"
         raise ValueError(msg)
     _active_locale_ctx.set(locale)
-    import streamlit as st
-
-    if hasattr(st, "session_state"):
-        st.session_state.ui_locale = locale
 
 
 @lru_cache(maxsize=4)

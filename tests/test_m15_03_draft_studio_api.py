@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import auth, budget, db, services
+from engine import budget, db, passwords, services
 from tests.test_draft_review import _seed_draft_review_bed
 
 PASSWORD = "StudioPass!2026"  # noqa: S105
@@ -33,7 +33,7 @@ def _bed(conn: psycopg.Connection[Any], tag: str, **kwargs: Any) -> dict[str, An
             conn, workspace_id=ws_id, actor_user_id=admin, target_user_id=user["user_id"], role=role
         )
         db.set_user_password_hash(
-            conn, user_id=user["user_id"], password_hash=auth.hash_password(PASSWORD)
+            conn, user_id=user["user_id"], password_hash=passwords.hash_password(PASSWORD)
         )
         bed[role] = {"user_id": user["user_id"], "email": email}
     conn.commit()

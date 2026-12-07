@@ -92,10 +92,7 @@ def test_boundary_check_detects_planted_db_import() -> None:
     assert len(violations) == 2
 
 
-def test_app_and_cli_obey_boundary() -> None:
-    app_source = Path("app.py").read_text(encoding="utf-8")
-    assert not check_boundary_ast(app_source), "app.py violates service layer boundary"
-
+def test_cli_obeys_boundary() -> None:
     cli_source = Path("engine/cli.py").read_text(encoding="utf-8")
     assert not check_boundary_ast(cli_source), "cli.py violates service layer boundary"
 

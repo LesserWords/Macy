@@ -30,7 +30,7 @@ def create_api_app(
     *, static_dir: Path | None = None, env: Mapping[str, str] | None = None
 ) -> FastAPI:
     """Create the FastAPI application wired strictly to engine.services."""
-    if env is None:  # Team stack: share the Pocket-mode secrets file with Streamlit.
+    if env is None:  # Pocket mode: load or create the persistent encryption key.
         bootstrap.ensure_pocket_secrets()
     source = os.environ if env is None else env
     capabilities.check_default_capabilities(source)

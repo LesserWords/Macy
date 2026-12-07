@@ -60,13 +60,10 @@ def test_baselines_and_runbook_exist() -> None:
     assert (ROOT / ".env.example").is_file()
     assert (ROOT / ".env.staging.example").is_file()
     assert (ROOT / ".env.prod.example").is_file()
-    assert (INFRA / "deploy" / "staging" / "secrets.toml.example").is_file()
-    assert (INFRA / "deploy" / "prod" / "secrets.toml.example").is_file()
     assert (ROOT / "scripts" / "backup.sh").is_file()
     assert (ROOT / "docs" / "runbook.md").is_file()
 
     staging_env_text = (ROOT / ".env.staging.example").read_text(encoding="utf-8")
-    assert "AUTH_COOKIE_SECRET=" in staging_env_text
     assert "GOOGLE_CLIENT_ID=" in staging_env_text
     assert "GOOGLE_CLIENT_SECRET=" in staging_env_text
     assert "BACKUP_HEARTBEAT_URL=" in staging_env_text
@@ -75,18 +72,13 @@ def test_baselines_and_runbook_exist() -> None:
     prod_env_text = (ROOT / ".env.prod.example").read_text(encoding="utf-8")
     assert "APP_ENV=production" in prod_env_text
     assert "COMPOSE_PROJECT_NAME=macy-prod" in prod_env_text
-    assert "AUTH_COOKIE_SECRET=" in prod_env_text
     assert "GOOGLE_CLIENT_ID=" in prod_env_text
     assert "GOOGLE_CLIENT_SECRET=" in prod_env_text
     assert "RETENTION_DB_PASSWORD=" in prod_env_text
     assert "BACKUP_HEARTBEAT_URL=" in prod_env_text
     assert "BACKUP_ALERT_URL=" in prod_env_text
 
-    prod_secrets_text = (INFRA / "deploy" / "prod" / "secrets.toml.example").read_text(
-        encoding="utf-8"
-    )
-    assert "redirect_uri" in prod_secrets_text
-    assert "oauth2callback" in prod_secrets_text
+    assert "/api/v1/auth/google/callback" in prod_env_text
 
     prod_yaml = (INFRA / "compose.prod.yaml").read_text(encoding="utf-8")
     assert "scripts/backup.sh" in prod_yaml
@@ -228,7 +220,6 @@ def test_compose_pocket_zero_env_stack() -> None:
     assert env["POCKET_MODE"] == "true"
     assert env["AUTO_MIGRATE"] == "true"
     assert env["EMBEDDED_WORKER"] == "true"
-    assert "auto" in str(env["AUTH_MODE"])
     assert "healthcheck" in macy_svc
     assert "healthcheck" in svcs["db"]
     assert any(str(v).endswith(":/data") for v in macy_svc["volumes"])

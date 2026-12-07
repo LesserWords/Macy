@@ -78,31 +78,6 @@ def test_resolve_initial_locale(header: str | None, expected: str) -> None:
     assert i18n.resolve_initial_locale(header) == expected
 
 
-def test_i18n_session_state_integration() -> None:
-    import streamlit as st
-
-    with patch.object(st, "session_state", create=True) as mock_state:
-        mock_state.ui_locale = "en-US"
-        assert i18n.get_current_locale() == "en-US"
-
-        # Invalid locale in session state falls back to context var
-        mock_state.ui_locale = "de-DE"
-        i18n.set_current_locale("pt-BR")
-        assert i18n.get_current_locale() == "pt-BR"
-
-        # Setting locale updates session state
-        i18n.set_current_locale("en-US")
-        assert mock_state.ui_locale == "en-US"
-
-    # Outside Streamlit (no session_state attribute)
-    with patch("streamlit.session_state", create=True):
-        del st.session_state
-        i18n.set_current_locale("pt-BR")
-        assert i18n.get_current_locale() == "pt-BR"
-        i18n.set_current_locale("en-US")
-        assert i18n.get_current_locale() == "en-US"
-
-
 def test_ci_translation_gate_success() -> None:
     assert check_translations_main() == 0
 

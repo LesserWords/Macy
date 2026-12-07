@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
-from unittest.mock import MagicMock, patch
 
 import psycopg
 import pytest
 
-import app as macy_app
 from engine import db, services
 
 PW_ATTACKER_CHOSEN = f"attacker-chosen-{uuid.uuid4().hex}"
@@ -19,7 +17,6 @@ PW_EDITOR = f"editor-{uuid.uuid4().hex}"
 PW_FRESH = f"fresh-{uuid.uuid4().hex}"
 PW_OTHER = f"other-{uuid.uuid4().hex}"
 PW_SESSION = f"session-{uuid.uuid4().hex}"
-PW_UI_VICTIM = f"ui-victim-{uuid.uuid4().hex}"
 PW_VICTIM_ORIGINAL = f"victim-original-{uuid.uuid4().hex}"
 
 
@@ -186,50 +183,3 @@ def test_redemption_never_demotes_existing_member(
         authenticated_email=editor["email"],
     )
     assert kept_editor["membership"]["role"] == "editor"
-
-
-def _fake_streamlit(password: str) -> MagicMock:
-    fake_st = MagicMock()
-    fake_st.session_state = {}
-    fake_st.query_params = MagicMock()
-    fake_st.text_input.side_effect = ["Invitee", password]
-    fake_st.form_submit_button.return_value = True
-    return fake_st
-
-
-def test_invite_view_opens_session_only_after_authentication(
-    db_conn: psycopg.Connection[Any],
-) -> None:
-    """Slice 3: Streamlit invite view never opens a session for an unproven identity."""
-    bed = _workspace_with_admin(db_conn, "ui")
-    victim = _existing_user(db_conn, "uivictim", PW_UI_VICTIM)
-    token = _invite(db_conn, bed, victim["email"], "viewer")
-
-    fake_st = _fake_streamlit(PW_ATTACKER_CHOSEN)
-    with (
-        patch.object(macy_app, "st", fake_st),
-        patch("app.auth.get_authenticated_email", return_value=None),
-    ):
-        macy_app._render_invite_acceptance(token)
-    assert "local_auth_email" not in fake_st.session_state
-    fake_st.error.assert_called()
-
-    # Rightful owner signed in already: accepted, session stays theirs
-    fake_ok = _fake_streamlit("")
-    with (
-        patch.object(macy_app, "st", fake_ok),
-        patch("app.auth.get_authenticated_email", return_value=victim["email"]),
-    ):
-        macy_app._render_invite_acceptance(token)
-    assert fake_ok.session_state["local_auth_email"] == victim["email"]
-    assert fake_ok.session_state["active_workspace_id"] == str(bed["workspace_id"])
-
-    # New account without a password joins but gets no local session
-    new_email = f"ui-new-{uuid.uuid4().hex[:6]}@example.com"
-    fake_new = _fake_streamlit("")
-    with (
-        patch.object(macy_app, "st", fake_new),
-        patch("app.auth.get_authenticated_email", return_value=None),
-    ):
-        macy_app._render_invite_acceptance(_invite(db_conn, bed, new_email, "editor"))
-    assert "local_auth_email" not in fake_new.session_state

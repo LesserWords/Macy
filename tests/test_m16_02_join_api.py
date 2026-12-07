@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 import psycopg
 import pytest
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from tests import test_m15_05_google_sign_in as google
 from tests import test_m16_01_admin_api as admin_api
 
@@ -67,7 +67,7 @@ def test_join_existing_account_must_authenticate(
         "user_id"
     ]
     db.set_user_password_hash(
-        db_conn, user_id=user_id, password_hash=auth.hash_password(admin_api.PASSWORD)
+        db_conn, user_id=user_id, password_hash=passwords.hash_password(admin_api.PASSWORD)
     )
     db_conn.commit()
     token = _invite(team, email, role="viewer")

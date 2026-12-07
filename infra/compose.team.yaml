@@ -9,7 +9,6 @@ x-team-env: &team-env
   POCKET_MODE: "true"
   AUTO_MIGRATE: "true"
   EMBEDDED_WORKER: "false"
-  AUTH_MODE: ${AUTH_MODE:-auto}
   MACY_DATA_DIR: /data
   MACY_CONTEXT_DIR: /data/context
   MACY_DEFAULT_PACK: ${MACY_DEFAULT_PACK:-general}

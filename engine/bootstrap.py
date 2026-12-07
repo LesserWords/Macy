@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import secrets
 import tempfile
 from collections.abc import Mapping, MutableMapping
 from pathlib import Path
@@ -53,7 +52,7 @@ def ensure_pocket_secrets(
     data_dir: Path | str | None = None,
     env: MutableMapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """Load or generate persistent APP_ENCRYPTION_KEY and AUTH_COOKIE_SECRET in Pocket mode."""
+    """Load or generate the persistent APP_ENCRYPTION_KEY in Pocket mode."""
     target_env: MutableMapping[str, str] = os.environ if env is None else env
     if not is_pocket_mode(target_env):
         return {}
@@ -70,12 +69,6 @@ def ensure_pocket_secrets(
             target_env,
             stored,
             Fernet.generate_key().decode("ascii"),
-        ),
-        "AUTH_COOKIE_SECRET": _resolve_secret(
-            "AUTH_COOKIE_SECRET",
-            target_env,
-            stored,
-            secrets.token_hex(32),
         ),
     }
     if stored != resolved:

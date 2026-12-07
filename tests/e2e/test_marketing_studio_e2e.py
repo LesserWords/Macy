@@ -17,7 +17,7 @@ import psycopg
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
 
-from engine import auth, db, services
+from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
 from tests.test_m15_03_draft_studio_api import PASSWORD, _bed
 
@@ -52,7 +52,7 @@ def _seed(db_url: str) -> dict[str, Any]:
             enabled_capabilities=["core-compliance"],
         )
         db.set_user_password_hash(
-            conn, user_id=solo["user"]["user_id"], password_hash=auth.hash_password(PASSWORD)
+            conn, user_id=solo["user"]["user_id"], password_hash=passwords.hash_password(PASSWORD)
         )
         conn.commit()
     return {"editor": bed["editor"]["email"], "solo": solo_email}
