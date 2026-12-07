@@ -142,5 +142,33 @@
     "tokensTitle": "Seus tokens pessoais",
     "revoke": "Revogar",
     "revokeToken": "Revogar {{name}}"
+  },
+  "settings": {
+    "capabilities": "Recursos",
+    "capabilitiesHelp": "Ligue ou desligue recursos deste espaço de trabalho. As mudanças valem na hora.",
+    "team": "Equipe",
+    "members": "Membros",
+    "roleFor": "Papel de {{email}}",
+    "removeMember": "Remover {{email}}",
+    "remove": "Remover",
+    "inviteEmail": "E-mail para convidar",
+    "inviteRole": "Papel do convite",
+    "sendInvite": "Enviar convite",
+    "inviteOnce": "Envie este link para a pessoa convidada. Ele não aparece de novo.",
+    "pendingInvites": "Convites pendentes",
+    "revokeInvite": "Revogar convite de {{email}}",
+    "roles": {
+      "admin": "Administrador",
+      "editor": "Editor",
+      "viewer": "Leitor"
+    },
+    "caps": {
+      "core-compliance": "Conformidade de Conteúdo & JSON-LD",
+      "seo-audit": "Auditoria SEO & GEO",
+      "editorial-pipeline": "Pipeline Editorial",
+      "route-monitors": "Monitores de Rotas & GSC",
+      "team-collab": "Colaboração em Equipe & RBAC",
+      "remote-mcp": "MCP Remoto & Conectores de IA"
+    }
   }
 }

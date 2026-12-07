@@ -9,6 +9,7 @@ import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
 import { SeoHealth, type AuditReport } from "./pages/SeoHealth";
+import { Settings, type SettingsProps } from "./pages/Settings";
 
 interface AuthMeResponse {
   user: { user_id: string; email: string };
@@ -43,6 +44,26 @@ export function App() {
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [admin, setAdmin] = useState<Pick<SettingsProps, "available" | "members" | "invites">>({
+    available: [],
+    members: [],
+    invites: [],
+  });
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+
+  const loadSettings = async (workspaceId: string) => {
+    const q = `workspace_id=${workspaceId}`;
+    const caps = await apiFetch<{ available_capabilities: SettingsProps["available"]; enabled_capabilities: string[] }>(
+      `/api/v1/capabilities?${q}`,
+    );
+    const team = caps.enabled_capabilities.includes("team-collab");
+    setAdmin({
+      available: caps.available_capabilities,
+      members: (await apiFetch<{ items: SettingsProps["members"] }>(`/api/v1/members?${q}`)).items,
+      invites: team ? (await apiFetch<{ items: SettingsProps["invites"] }>(`/api/v1/admin/invites?${q}`)).items : [],
+    });
+  };
 
   const loadTokens = async (workspaceId: string) => {
     const res = await apiFetch<{ items: PersonalToken[] }>(`/api/v1/mcp/tokens?workspace_id=${workspaceId}`);
@@ -160,6 +181,37 @@ export function App() {
   }
   const role = studioRole(ws?.role);
 
+  function settingsActions(workspaceId: string) {
+    const q = `?workspace_id=${workspaceId}`;
+    const run = async (path: string, method: string, body?: Record<string, unknown>) => {
+      setSettingsError(null);
+      try {
+        const res = await apiFetch<{ invite?: { token: string } }>(path, {
+          method,
+          body: body ? JSON.stringify({ workspace_id: workspaceId, ...body }) : undefined,
+        });
+        await loadWorkspace(workspaceId);
+        await loadSettings(workspaceId);
+        return res;
+      } catch (err) {
+        setSettingsError(err instanceof Error ? err.message : String(err));
+        return null;
+      }
+    };
+    return {
+      onSetCapabilities: (enabled: string[]) =>
+        void run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }),
+      onInvite: (email: string, role: string) =>
+        void run("/api/v1/admin/invites", "POST", { email, role }).then((res) => {
+          if (res?.invite) setInviteLink(`${window.location.origin}/?invite=${res.invite.token}`);
+        }),
+      onRevokeInvite: (id: string) => void run(`/api/v1/admin/invites/${id}${q}`, "DELETE"),
+      onSetRole: (userId: string, role: string) =>
+        void run(`/api/v1/admin/members/${userId}/role`, "PUT", { role }),
+      onRemoveMember: (userId: string) => void run(`/api/v1/admin/members/${userId}${q}`, "DELETE"),
+    };
+  }
+
   return (
     <AppShell
       workspaceName={ws?.name ?? "Workspace"}
@@ -174,7 +226,11 @@ export function App() {
       }}
       enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
       activeTab={tab}
-      onSelectTab={setTab}
+      onSelectTab={(next) => {
+        setTab(next);
+        setInviteLink(null);
+        if (next === "settings" && ws) void loadSettings(ws.workspace_id).catch(() => undefined);
+      }}
       onToggleLocale={() => {
         void i18n.changeLanguage(i18n.language === "pt-BR" ? "en-US" : "pt-BR");
       }}
@@ -201,7 +257,22 @@ export function App() {
           }}
         />
       )}
-      {tab === "seo" && ws ? (
+      {tab === "settings" && ws ? (
+        <>
+          {settingsError && (
+            <p role="alert" className="mb-3 text-sm text-red-700">
+              {settingsError}
+            </p>
+          )}
+          <Settings
+            {...admin}
+            enabled={home?.enabled_capabilities ?? []}
+            inviteLink={inviteLink}
+            currentUserId={me.user.user_id}
+            {...settingsActions(ws.workspace_id)}
+          />
+        </>
+      ) : tab === "seo" && ws ? (
         <SeoHealth
           report={audit}
           busy={auditBusy}

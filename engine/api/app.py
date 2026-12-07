@@ -14,6 +14,7 @@ from engine import __version__, bootstrap, capabilities, services
 from engine.api.consent import CONSENT_ROUTES
 from engine.api.errors import PlainAPIError, plain_error_handler
 from engine.api.google_oidc import load_google_config
+from engine.api.routes_admin import router as admin_router
 from engine.api.routes_audit import router as audit_router
 from engine.api.routes_auth import router as auth_router
 from engine.api.routes_editorial import router as editorial_router
@@ -46,6 +47,7 @@ def create_api_app(
     app.include_router(editorial_router)
     app.include_router(audit_router)
     app.include_router(mcp_router)
+    app.include_router(admin_router)
     if issuer:  # OAuth 2.1 authorization server (ADR-040); off without an HTTPS origin.
         app.router.routes.extend([*build_authorization_server_routes(issuer), *CONSENT_ROUTES])
 

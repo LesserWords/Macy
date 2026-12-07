@@ -5,7 +5,7 @@ from typing import Any
 
 from engine import config, contracts, db, services
 from engine.api import app as api_app
-from engine.api import routes_audit, routes_auth, routes_editorial, routes_mcp
+from engine.api import routes_admin, routes_audit, routes_auth, routes_editorial, routes_mcp
 from engine.mcp import oauth as mcp_oauth
 
 _: Any = None
@@ -215,3 +215,10 @@ _.providers = routes_auth.providers
 _.google_start = routes_auth.google_start
 _.google_callback = routes_auth.google_callback
 _.connect_info = routes_mcp.connect_info
+_.list_members = routes_admin.list_members
+_.set_capabilities = routes_admin.set_capabilities
+_.list_invites = routes_admin.list_invites
+_.create_invite = routes_admin.create_invite
+_.revoke_invite = routes_admin.revoke_invite
+_.set_member_role = routes_admin.set_member_role
+_.remove_member = routes_admin.remove_member

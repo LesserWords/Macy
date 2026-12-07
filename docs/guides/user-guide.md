@@ -186,6 +186,10 @@ flowchart LR
 - If you belong to more than one workspace, pick the workspace in the list under the workspace name in the sidebar. Studio reloads Home, Drafts, and Content Ideas for that workspace.
 - Studio shows the controls for your role in each workspace. **Workspace Settings** shows only for admins.
 
+#### Workspace Settings (Marketing Studio, `M16-01`, admins only)
+- **Capabilities:** Tick or clear a capability to turn it on or off. The sidebar changes at once. **Content Compliance & JSON-LD** always stays on.
+- **Team** (shows when **Team Collaboration & RBAC** is on): Type an email, pick a role, and click **Send invite**. Copy the link and send it to the person, because it does not show again. Change a member's role in the list, or click **Remove**. Click **Revoke** to cancel a pending invite.
+
 #### Site & SEO Health and Connect AI (Marketing Studio, `M15-04`)
 - **Site & SEO Health:** Open **Site & SEO Health** in the Studio sidebar. Paste one page address and click **Check page**. Studio shows the grade (`A+` to `F`), a score for each category, and the **Top 3 fixes**. Errors come before warnings. Macy does not check private or local addresses; Studio shows a plain message for them.
 - **Connect AI:** Click **Connect AI** in the sidebar. A drawer opens.

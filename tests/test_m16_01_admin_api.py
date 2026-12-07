@@ -7,7 +7,6 @@ from typing import Any
 
 import psycopg
 import pytest
-from fastapi.routing import APIRoute
 from starlette.testclient import TestClient
 
 from engine import auth, db, services
@@ -93,11 +92,12 @@ def test_admin_routes_refuse_editor_and_viewer(
 ) -> None:
     calls = _admin_routes(str(team["workspace_id"]), str(team["admin"]))
     with _client(monkeypatch) as client:
+        paths = client.app.openapi()["paths"]  # type: ignore[attr-defined]
         app_routes = {
-            (method, route.path)
-            for route in client.app.routes  # type: ignore[attr-defined]
-            if isinstance(route, APIRoute) and route.path.startswith("/api/v1/admin")
-            for method in route.methods or ()
+            (method.upper(), path)
+            for path, ops in paths.items()
+            if path.startswith("/api/v1/admin")
+            for method in ops
         }
         assert app_routes == set(calls), "every admin route needs a guard case here"
         hdrs = _login(client, team[f"{role}_email"])
