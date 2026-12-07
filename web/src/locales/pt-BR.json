@@ -267,5 +267,29 @@
       "failed": "Falhou",
       "cancelled": "Cancelada"
     }
+  },
+  "apps": {
+    "title": "Apps conectados",
+    "preset": "Configuração rápida",
+    "applyPreset": "Aplicar pacote",
+    "list": "Apps conectados",
+    "ok": "Conectado",
+    "failed": "Não conectou",
+    "untested": "Não testado",
+    "test": "Testar {{app}}",
+    "testShort": "Testar",
+    "port": "Tipo de serviço",
+    "plugin": "App",
+    "save": "Salvar app",
+    "secretSaved": "Salvo (deixe vazio para manter)",
+    "ports": {
+      "llm": "Modelo de IA para escrita",
+      "news_search": "Busca de notícias",
+      "keyword_provider": "Dados de palavras-chave",
+      "feed_source": "Feeds",
+      "extractor": "Leitor de artigos",
+      "publisher": "Publicação",
+      "analytics_source": "Análises"
+    }
   }
 }

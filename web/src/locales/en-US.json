@@ -267,5 +267,29 @@
       "failed": "Failed",
       "cancelled": "Cancelled"
     }
+  },
+  "apps": {
+    "title": "Connected Apps",
+    "preset": "Quick setup",
+    "applyPreset": "Apply preset",
+    "list": "Connected apps",
+    "ok": "Connected",
+    "failed": "Could not connect",
+    "untested": "Not tested",
+    "test": "Test {{app}}",
+    "testShort": "Test",
+    "port": "Service type",
+    "plugin": "App",
+    "save": "Save app",
+    "secretSaved": "Saved (leave empty to keep)",
+    "ports": {
+      "llm": "AI writing model",
+      "news_search": "News search",
+      "keyword_provider": "Keyword data",
+      "feed_source": "Feeds",
+      "extractor": "Article reader",
+      "publisher": "Publishing",
+      "analytics_source": "Analytics"
+    }
   }
 }

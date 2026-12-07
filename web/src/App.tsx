@@ -13,6 +13,7 @@ import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth"
 import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
 import { CampaignSettings, type Campaign } from "./pages/settings/CampaignSettings";
+import { ConnectedApps, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
 import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
 
 interface AuthMeResponse {
@@ -62,6 +63,12 @@ export function App() {
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [apps, setApps] = useState<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>({
+    items: [],
+    ports: {},
+    presets: [],
+  });
+  const [appResults, setAppResults] = useState<ConnectedAppsProps["results"]>({});
 
   const loadSettings = async (workspaceId: string) => {
     const q = `workspace_id=${workspaceId}`;
@@ -73,6 +80,7 @@ export function App() {
     setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
     setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
     setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
+    setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
     setAdmin({
       available: caps.available_capabilities,
       members: (await apiFetch<{ items: SettingsProps["members"] }>(`/api/v1/members?${q}`)).items,
@@ -235,6 +243,21 @@ export function App() {
       onSaveBrand: (profile: BrandProfile) => void run("/api/v1/admin/brand", "PUT", { profile }),
       onImportYaml: (yamlText: string) => void run("/api/v1/admin/brand/yaml", "POST", { yaml_text: yamlText }),
       onExportYaml: async () => (await apiFetch<{ yaml: string }>(`/api/v1/brand/yaml${q}`)).yaml,
+      onApplyPreset: (name: string) => {
+        setAppResults({});
+        void run("/api/v1/admin/integrations/preset", "POST", { preset_name: name });
+      },
+      onSaveApp: (port: string, plugin: string, settings: Record<string, unknown>, secrets: Record<string, string>) => {
+        setAppResults({});
+        void run(`/api/v1/admin/integrations/${port}`, "PUT", { plugin, settings, secrets });
+      },
+      onTestApp: async (port: string) => {
+        const res = await apiFetch<{ ok: boolean; message?: string }>(`/api/v1/admin/integrations/${port}/test`, {
+          method: "POST",
+          body: JSON.stringify({ workspace_id: workspaceId }),
+        }).catch((err: unknown) => ({ ok: false, message: err instanceof Error ? err.message : String(err) }));
+        setAppResults((prev) => ({ ...prev, [port]: res }));
+      },
     };
   }
 
@@ -338,6 +361,13 @@ export function App() {
             {home?.enabled_capabilities.includes("editorial-pipeline") && (
               <SourcesSettings sources={sources} onSave={actions.onSaveSource} onToggle={actions.onToggleSource} />
             )}
+            <ConnectedApps
+              {...apps}
+              results={appResults}
+              onApplyPreset={actions.onApplyPreset}
+              onSave={actions.onSaveApp}
+              onTest={(port) => void actions.onTestApp(port)}
+            />
             <BrandSettings
               key={JSON.stringify(brand)}
               brand={brand}

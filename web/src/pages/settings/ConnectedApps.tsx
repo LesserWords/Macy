@@ -1,0 +1,206 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+
+export interface FieldSpec {
+  name: string;
+  title: string;
+  widget: string;
+  is_secret: boolean;
+  default: unknown;
+  options: string[] | null;
+}
+
+export interface Integration {
+  port: string;
+  plugin: string;
+  settings: Record<string, unknown>;
+  secret_set: Record<string, boolean>;
+  last_test_ok: boolean | null;
+}
+
+export interface Preset {
+  name: string;
+  label: string;
+  description: string;
+  ports: Record<string, string>;
+}
+
+export interface ConnectedAppsProps {
+  items: Integration[];
+  ports: Record<string, Array<{ plugin: string; fields: FieldSpec[] }>>;
+  presets: Preset[];
+  results: Record<string, { ok: boolean; message?: string }>;
+  onApplyPreset: (name: string) => void;
+  onSave: (port: string, plugin: string, settings: Record<string, unknown>, secrets: Record<string, string>) => void;
+  onTest: (port: string) => void;
+}
+
+const input = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
+
+function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "ports" | "onSave">) {
+  const { t } = useTranslation();
+  const portNames = Object.keys(ports);
+  const [port, setPort] = useState(portNames[0] ?? "");
+  const saved = items.find((i) => i.port === port);
+  const [plugin, setPlugin] = useState(saved?.plugin ?? ports[port]?.[0]?.plugin ?? "");
+  const fields = ports[port]?.find((p) => p.plugin === plugin)?.fields ?? [];
+  const current = saved?.plugin === plugin ? saved : undefined;
+  const initial = () =>
+    Object.fromEntries(
+      fields.filter((f) => !f.is_secret).map((f) => [f.name, current?.settings[f.name] ?? f.default]),
+    );
+  const [values, setValues] = useState<Record<string, unknown>>(initial);
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
+
+  const choose = (nextPort: string, nextPlugin: string) => {
+    setPort(nextPort);
+    setPlugin(nextPlugin);
+    setSecrets({});
+    const row = items.find((i) => i.port === nextPort && i.plugin === nextPlugin);
+    const specs = ports[nextPort]?.find((p) => p.plugin === nextPlugin)?.fields ?? [];
+    setValues(Object.fromEntries(specs.filter((f) => !f.is_secret).map((f) => [f.name, row?.settings[f.name] ?? f.default])));
+  };
+
+  const field = (f: FieldSpec) => {
+    const set = (v: unknown) => setValues((prev) => ({ ...prev, [f.name]: v }));
+    const value = values[f.name];
+    if (f.is_secret)
+      return (
+        <input
+          type="password"
+          className={input}
+          value={secrets[f.name] ?? ""}
+          placeholder={current?.secret_set[f.name] ? t("apps.secretSaved") : ""}
+          onChange={(e) => setSecrets((prev) => ({ ...prev, [f.name]: e.target.value }))}
+        />
+      );
+    if (f.widget === "checkbox") return <input type="checkbox" checked={Boolean(value)} onChange={(e) => set(e.target.checked)} />;
+    if (f.widget === "select")
+      return (
+        <select className={input} value={String(value ?? "")} onChange={(e) => set(e.target.value)}>
+          {(f.options ?? []).map((o) => (
+            <option key={o}>{o}</option>
+          ))}
+        </select>
+      );
+    if (f.widget === "number")
+      return <input type="number" className={input} value={Number(value ?? 0)} onChange={(e) => set(Number(e.target.value))} />;
+    if (f.widget === "json")
+      return (
+        <textarea
+          className={input}
+          defaultValue={JSON.stringify(value ?? {})}
+          onBlur={(e) => {
+            try {
+              set(JSON.parse(e.target.value || "{}"));
+            } catch {
+              set(e.target.value);
+            }
+          }}
+        />
+      );
+    return <input className={input} value={String(value ?? "")} onChange={(e) => set(e.target.value)} />;
+  };
+
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const filled = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v.trim() !== ""));
+        onSave(port, plugin, values, filled);
+        setSecrets({});
+      }}
+    >
+      <div className="grid grid-cols-2 gap-3">
+        <label className="text-sm font-medium text-slate-700">
+          {t("apps.port")}
+          <select className={input} value={port} onChange={(e) => choose(e.target.value, items.find((i) => i.port === e.target.value)?.plugin ?? ports[e.target.value]?.[0]?.plugin ?? "")}>
+            {portNames.map((p) => (
+              <option key={p} value={p}>
+                {t(`apps.ports.${p}`, { defaultValue: p })}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-slate-700">
+          {t("apps.plugin")}
+          <select className={input} value={plugin} onChange={(e) => choose(port, e.target.value)}>
+            {(ports[port] ?? []).map((p) => (
+              <option key={p.plugin}>{p.plugin}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {/* ponytail: per-stage model maps keep their saved value; edit them via the CLI or MCP. */}
+      {fields
+        .filter((f) => f.widget !== "stage_models")
+        .map((f) => (
+          <label key={f.name} className="block text-sm font-medium text-slate-700">
+            {f.title}
+            {field(f)}
+          </label>
+        ))}
+      <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">
+        {t("apps.save")}
+      </button>
+    </form>
+  );
+}
+
+export function ConnectedApps({ items, ports, presets, results, onApplyPreset, onSave, onTest }: ConnectedAppsProps) {
+  const { t } = useTranslation();
+  const [preset, setPreset] = useState(presets[0]?.name ?? "");
+  const chosen = presets.find((p) => p.name === preset);
+  const status = (i: Integration) => {
+    const ok = results[i.port]?.ok ?? i.last_test_ok;
+    return ok === true ? t("apps.ok") : ok === false ? t("apps.failed") : t("apps.untested");
+  };
+
+  return (
+    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+      <h3 className="font-semibold text-slate-900">{t("apps.title")}</h3>
+      <div className="flex items-end gap-2">
+        <label className="flex-1 text-sm font-medium text-slate-700">
+          {t("apps.preset")}
+          <select className={input} value={preset} onChange={(e) => setPreset(e.target.value)}>
+            {presets.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" onClick={() => onApplyPreset(preset)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          {t("apps.applyPreset")}
+        </button>
+      </div>
+      {chosen && <p className="text-xs text-slate-500">{chosen.description}</p>}
+      <ul aria-label={t("apps.list")} className="divide-y divide-slate-100 text-sm">
+        {items.map((i) => {
+          const label = t(`apps.ports.${i.port}`, { defaultValue: i.port });
+          return (
+            <li key={i.port} className="flex items-center justify-between gap-2 py-2">
+              <span>
+                <span className="font-medium">{label}</span> · {i.plugin}
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{status(i)}</span>
+                {results[i.port]?.message && <span className="text-xs text-rose-600">{results[i.port]?.message}</span>}
+                <button
+                  type="button"
+                  aria-label={t("apps.test", { app: label })}
+                  onClick={() => onTest(i.port)}
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                >
+                  {t("apps.testShort")}
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <AppForm items={items} ports={ports} onSave={onSave} />
+    </section>
+  );
+}
