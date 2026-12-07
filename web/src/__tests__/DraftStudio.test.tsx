@@ -36,8 +36,18 @@ function renderStudio(overrides: Partial<StudioDraft> = {}, error: ApiError | nu
 }
 
 describe("DraftStudio", () => {
+  it("opens in reading mode with a glance strip and no form fields", () => {
+    renderStudio();
+    expect(screen.queryByLabelText("Article body")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Retail growth guide" })).toBeInTheDocument();
+    expect(within(screen.getByRole("article")).getByText("The market grew 8% in Q3.")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("92")).toBeInTheDocument();
+  });
+
   it("edits title, meta, and body inline without YAML frontmatter and saves only changes", () => {
     const { onSave } = renderStudio();
+    fireEvent.click(screen.getByRole("button", { name: "Edit text" }));
     const body = screen.getByLabelText("Article body") as HTMLTextAreaElement;
     expect(body.value.startsWith("---")).toBe(false);
     expect(screen.queryByText(/^slug:/)).toBeNull();
@@ -69,7 +79,6 @@ describe("DraftStudio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask AI to Fix" }));
     expect(onFix).toHaveBeenCalledWith(["clarity_and_structure"]);
 
-    fireEvent.click(screen.getByRole("tab", { name: "Publish" }));
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     const dialog = screen.getByRole("dialog");
     expect(onPublish).not.toHaveBeenCalled();
@@ -81,7 +90,6 @@ describe("DraftStudio", () => {
     const { onApprove } = renderStudio({ can_ask_ai_fix: false });
     fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
     expect(screen.getByRole("button", { name: "Ask AI to Fix" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("tab", { name: "Publish" }));
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(onApprove).toHaveBeenCalled();
