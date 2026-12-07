@@ -454,7 +454,7 @@ export function App() {
           <div className="mt-6 space-y-6">
             {home?.enabled_capabilities.includes("editorial-pipeline") && (
               <CampaignSettings
-                key={JSON.stringify(campaign)}
+                key={`campaign-${JSON.stringify(campaign)}`}
                 campaign={campaign}
                 onSave={actions.onSaveCampaign}
               />
@@ -478,7 +478,7 @@ export function App() {
               onDismissSecret={() => setHookSecret(null)}
             />
             <BrandSettings
-              key={JSON.stringify(brand)}
+              key={`brand-${JSON.stringify(brand)}`}
               brand={brand}
               onSave={actions.onSaveBrand}
               onExportYaml={actions.onExportYaml}

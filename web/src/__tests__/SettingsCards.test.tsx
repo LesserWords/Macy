@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import "../i18n";
 import i18n from "../i18n";
 import { App } from "../App";
 
