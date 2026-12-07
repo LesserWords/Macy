@@ -291,5 +291,35 @@
       "publisher": "Publishing",
       "analytics_source": "Analytics"
     }
+  },
+  "hooks": {
+    "title": "Webhooks",
+    "url": "Address that receives events",
+    "add": "Add webhook",
+    "list": "Webhooks",
+    "delete": "Delete {{url}}",
+    "deleteShort": "Delete",
+    "log": "Delivery log",
+    "resend": "Resend",
+    "secretOnce": "Copy this signing secret now. It does not show again.",
+    "saved": "I saved it",
+    "status": {
+      "pending": "Waiting",
+      "delivered": "Delivered",
+      "retrying": "Retrying",
+      "dead": "Gave up"
+    },
+    "events": {
+      "title": "Events to send",
+      "topics.awaiting_approval": "Ideas wait for review",
+      "topic.decided": "An idea was decided",
+      "brief.created": "A brief was written",
+      "run.completed": "A run finished",
+      "run.failed": "A run failed",
+      "budget.cap_reached": "Spend limit reached",
+      "draft.awaiting_approval": "A draft waits for review",
+      "draft.decided": "A draft was decided",
+      "article.published": "An article was published"
+    }
   }
 }
