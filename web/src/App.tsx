@@ -8,7 +8,8 @@ import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
-import { SeoHealth, type AuditReport } from "./pages/SeoHealth";
+import { Runs, type RunItem } from "./pages/Runs";
+import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
 import { CampaignSettings, type Campaign } from "./pages/settings/CampaignSettings";
@@ -46,6 +47,10 @@ export function App() {
   const [audit, setAudit] = useState<AuditReport | null>(null);
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [crawl, setCrawl] = useState<SiteReport | null>(null);
+  const [runs, setRuns] = useState<RunItem[]>([]);
+  const [runsBusy, setRunsBusy] = useState(false);
+  const [runsError, setRunsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [admin, setAdmin] = useState<Pick<SettingsProps, "available" | "members" | "invites">>({
     available: [],
@@ -73,6 +78,10 @@ export function App() {
       members: (await apiFetch<{ items: SettingsProps["members"] }>(`/api/v1/members?${q}`)).items,
       invites: team ? (await apiFetch<{ items: SettingsProps["invites"] }>(`/api/v1/admin/invites?${q}`)).items : [],
     });
+  };
+
+  const loadRuns = async (workspaceId: string) => {
+    setRuns((await apiFetch<{ items: RunItem[] }>(`/api/v1/runs?workspace_id=${workspaceId}`)).items);
   };
 
   const loadTokens = async (workspaceId: string) => {
@@ -231,6 +240,32 @@ export function App() {
 
   const actions = ws ? settingsActions(ws.workspace_id) : null;
 
+  async function runCheck<T>(path: string, url: string, set: (value: T) => void) {
+    if (!ws) return;
+    setAuditBusy(true);
+    setAuditError(null);
+    try {
+      set(await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: ws.workspace_id, url }) }));
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAuditBusy(false);
+    }
+  }
+
+  async function startRun(workspaceId: string) {
+    setRunsBusy(true);
+    setRunsError(null);
+    try {
+      await apiFetch("/api/v1/runs", { method: "POST", body: JSON.stringify({ workspace_id: workspaceId }) });
+      await loadRuns(workspaceId);
+    } catch (err) {
+      setRunsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRunsBusy(false);
+    }
+  }
+
   return (
     <AppShell
       workspaceName={ws?.name ?? "Workspace"}
@@ -241,6 +276,7 @@ export function App() {
         setTab("home");
         setStudio(null);
         setAudit(null);
+        setCrawl(null);
         void loadWorkspace(id);
       }}
       enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
@@ -249,6 +285,7 @@ export function App() {
         setTab(next);
         setInviteLink(null);
         if (next === "settings" && ws) void loadSettings(ws.workspace_id).catch(() => undefined);
+        if (next === "runs" && ws) void loadRuns(ws.workspace_id).catch(() => undefined);
       }}
       onToggleLocale={() => {
         void i18n.changeLanguage(i18n.language === "pt-BR" ? "en-US" : "pt-BR");
@@ -310,27 +347,22 @@ export function App() {
             />
           </div>
         </>
+      ) : tab === "runs" && ws ? (
+        <Runs
+          runs={runs}
+          canStart={role !== "viewer"}
+          busy={runsBusy}
+          error={runsError}
+          onStart={() => void startRun(ws.workspace_id)}
+        />
       ) : tab === "seo" && ws ? (
         <SeoHealth
           report={audit}
+          crawl={crawl}
           busy={auditBusy}
           error={auditError}
-          onAudit={async (url) => {
-            setAuditBusy(true);
-            setAuditError(null);
-            try {
-              setAudit(
-                await apiFetch<AuditReport>("/api/v1/audits/url", {
-                  method: "POST",
-                  body: JSON.stringify({ workspace_id: ws.workspace_id, url }),
-                }),
-              );
-            } catch (err) {
-              setAuditError(err instanceof Error ? err.message : String(err));
-            } finally {
-              setAuditBusy(false);
-            }
-          }}
+          onAudit={(url) => void runCheck<AuditReport>("/api/v1/audits/url", url, setAudit)}
+          onCrawl={(url) => void runCheck<SiteReport>("/api/v1/audits/crawl", url, setCrawl)}
         />
       ) : tab === "drafts" && ws ? (
         studio ? (

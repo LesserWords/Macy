@@ -6,7 +6,8 @@
     "seoHealth": "Site & SEO Health",
     "connectAi": "Connect AI",
     "settings": "Workspace Settings",
-    "workspace": "Workspace"
+    "workspace": "Workspace",
+    "runs": "Runs"
   },
   "home": {
     "welcome": "Today's Workspace Hub",
@@ -112,7 +113,17 @@
       "links": "Links",
       "social": "Social",
       "ai": "AI search"
-    }
+    },
+    "mode": "What to check",
+    "modePage": "This page",
+    "modeSite": "Whole site (up to 20 pages)",
+    "checkSite": "Check site",
+    "pagesChecked": "{{count}} pages checked",
+    "siteFindings": "Site findings",
+    "brokenLinks": "Broken internal links: {{count}}",
+    "duplicateTitles": "Repeated page titles: {{count}}",
+    "orphanPages": "Pages with no links to them: {{count}}",
+    "pages": "Pages checked"
   },
   "connect": {
     "title": "Connect AI",
@@ -231,6 +242,30 @@
       "locales": "Languages (comma-separated)",
       "save": "Save source",
       "cancel": "Cancel edit"
+    }
+  },
+  "runs": {
+    "title": "Runs",
+    "runNow": "Run now",
+    "starting": "Starting…",
+    "history": "Run history",
+    "empty": "No runs yet.",
+    "started": "Started",
+    "trigger": "Trigger",
+    "statusLabel": "Status",
+    "stage": "Stage",
+    "cost": "Cost",
+    "triggers": {
+      "manual": "Manual",
+      "scheduled": "Scheduled"
+    },
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "blocked": "Blocked",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
     }
   }
 }

@@ -104,11 +104,13 @@ def test_site_crawl_mode_respects_free_plan_cap(
 def test_studio_approval_creates_brief(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with_brand = _setup_approved_opportunity_env(db_conn, "m1602b", opp_status="scored")
-    no_brand = _setup_approved_opportunity_env(
-        db_conn, "m1602n", opp_status="scored", with_brand=False
-    )
-    for env in (with_brand, no_brand):
+    envs = {
+        name: _setup_approved_opportunity_env(
+            db_conn, f"m1602{name}", opp_status="scored", with_brand=name != "none"
+        )
+        for name in ("brand", "none", "fail", "skip")
+    }
+    for env in envs.values():
         db.set_user_password_hash(
             db_conn,
             user_id=env["user_id"],
@@ -123,26 +125,39 @@ def test_studio_approval_creates_brief(
 
     from engine.api.app import create_api_app
 
+    def _no_llm(**kwargs: Any) -> dict[str, Any]:
+        msg = "The writing model is not set up."
+        raise RuntimeError(msg)
+
     results = {}
     with TestClient(create_api_app()) as client:
-        for name, env in (("brand", with_brand), ("none", no_brand)):
+        for name, env in envs.items():
+            if name == "fail":
+                monkeypatch.setenv("APP_ENV", "development")
+                monkeypatch.setattr(services, "generate_brief", _no_llm)
             hdrs = admin_api._login(client, env["email"])
             resp = client.post(
                 f"/api/v1/ideas/{env['opportunity']['id']}/decide",
-                json={"workspace_id": str(env["workspace_id"]), "decision": "approved"},
+                json={
+                    "workspace_id": str(env["workspace_id"]),
+                    "decision": "rejected" if name == "skip" else "approved",
+                },
                 headers=hdrs,
             )
             assert resp.status_code == 200, resp.text
             results[name] = resp.json()
 
-    assert results["brand"]["status"] == "approved"
+    brand = envs["brand"]
     brief = db.get_latest_brief_for_opportunity(
-        db_conn,
-        workspace_id=with_brand["workspace_id"],
-        opportunity_id=with_brand["opportunity"]["id"],
+        db_conn, workspace_id=brand["workspace_id"], opportunity_id=brand["opportunity"]["id"]
     )
     assert brief is not None
+    assert results["brand"]["status"] == "approved"
     assert results["brand"]["brief_id"] == str(brief["id"])
     assert results["none"]["status"] == "approved"
     assert "brief_id" not in results["none"]
     assert "brief_error" not in results["none"]
+    assert results["fail"]["status"] == "approved"
+    assert results["fail"]["brief_error"] == "The writing model is not set up."
+    assert results["skip"]["status"] == "rejected"
+    assert "brief_id" not in results["skip"]

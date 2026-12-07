@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-export type StudioTab = "home" | "ideas" | "drafts" | "seo" | "connect_ai" | "settings";
+export type StudioTab = "home" | "ideas" | "drafts" | "runs" | "seo" | "connect_ai" | "settings";
 export type StudioRole = "admin" | "editor" | "viewer";
 
 /** Any role other than admin or editor gets the least access (M15 exit review A3). */
@@ -41,6 +41,7 @@ export function AppShell({
     { id: "home", label: t("nav.home"), visible: true },
     { id: "ideas", label: t("nav.ideas"), visible: caps.has("editorial-pipeline") },
     { id: "drafts", label: t("nav.drafts"), visible: true },
+    { id: "runs", label: t("nav.runs"), visible: caps.has("editorial-pipeline") },
     { id: "seo", label: t("nav.seoHealth"), visible: caps.has("seo-audit") },
     { id: "connect_ai", label: t("nav.connectAi"), visible: true },
     { id: "settings", label: t("nav.settings"), visible: role === "admin" },

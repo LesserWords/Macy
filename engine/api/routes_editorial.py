@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from typing import Any
 
@@ -83,14 +84,68 @@ def decide_idea(
     payload: DecisionRequest,
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
-    """Approve or skip a scored content idea at Gate 1."""
-    return services.decide_topic(
-        workspace_id=payload.workspace_id,
+    """Approve or skip a scored content idea at Gate 1; an approval creates the brief."""
+    ws_id, user_id = payload.workspace_id, user["user_id"]
+    result = services.decide_topic(
+        workspace_id=ws_id,
         opportunity_id=opportunity_id,
         decision=payload.decision,
-        user_id=user["user_id"],
+        user_id=user_id,
         note=payload.note,
     )
+    if result.get("status") != "approved":
+        return result
+    if services.current_brand(workspace_id=ws_id, user_id=user_id) is None:
+        return result
+    try:
+        brief = services.generate_brief(
+            workspace_id=ws_id,
+            opportunity_id=opportunity_id,
+            user_id=user_id,
+            offline=_offline_brief(ws_id, user_id),
+        )
+    except Exception as exc:  # noqa: BLE001 - the approval stands, as in the Weekly Report
+        return {**result, "brief_error": str(exc)}
+    return {**result, "brief_id": brief["id"]}
+
+
+def _offline_brief(workspace_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """Write deterministic briefs only in tests without an LLM."""
+    if os.getenv("APP_ENV") != "test":
+        return False
+    configured = services.list_integrations(workspace_id=workspace_id, user_id=user_id)
+    has_llm = any(r.get("port") == "llm" for r in configured) or os.getenv("OPENROUTER_API_KEY")
+    return not has_llm
+
+
+class RunRequest(BaseModel):
+    """Start a run for the active campaign."""
+
+    workspace_id: uuid.UUID
+
+
+@router.get("/runs")
+def list_runs(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List the workspace run history, newest first."""
+    return {"items": services.list_runs(workspace_id=workspace_id, user_id=user["user_id"])}
+
+
+@router.post("/runs", status_code=201, dependencies=[Depends(require_csrf)])
+def start_run(
+    payload: RunRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Queue a manual run for the active campaign."""
+    ws_id, user_id = payload.workspace_id, user["user_id"]
+    campaign = services.get_active_campaign(workspace_id=ws_id, user_id=user_id)
+    if campaign is None:
+        msg = "Set up a campaign in Settings before you start a run."
+        raise ValueError(msg)
+    run_id = services.run_now(workspace_id=ws_id, campaign_id=campaign["id"], user_id=user_id)
+    return {"run_id": run_id}
 
 
 @router.get("/drafts")
