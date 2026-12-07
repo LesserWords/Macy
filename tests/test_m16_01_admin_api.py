@@ -73,6 +73,18 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
             f"/api/v1/admin/sources/{uuid.uuid4()}/enabled",
             {"workspace_id": ws_id, "enabled": False},
         ),
+        ("PUT", "/api/v1/admin/integrations/{port}"): (
+            "/api/v1/admin/integrations/llm",
+            {"workspace_id": ws_id, "plugin": "fake"},
+        ),
+        ("POST", "/api/v1/admin/integrations/preset"): (
+            "/api/v1/admin/integrations/preset",
+            {"workspace_id": ws_id, "preset_name": "pocket_free"},
+        ),
+        ("POST", "/api/v1/admin/integrations/{port}/test"): (
+            "/api/v1/admin/integrations/llm/test",
+            {"workspace_id": ws_id},
+        ),
         ("POST", "/api/v1/admin/brand/yaml"): (
             "/api/v1/admin/brand/yaml",
             {"workspace_id": ws_id, "yaml_text": "voice: x\npositioning: y\n"},
