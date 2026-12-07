@@ -23,14 +23,14 @@ const REPORT: AuditReport = {
 describe("SeoHealth", () => {
   it("audits one pasted URL", () => {
     const onAudit = vi.fn();
-    render(<SeoHealth report={null} busy={false} error={null} onAudit={onAudit} />);
+    render(<SeoHealth report={null} crawl={null} busy={false} error={null} onAudit={onAudit} onCrawl={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Page address"), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Check page" }));
     expect(onAudit).toHaveBeenCalledWith("https://example.com");
   });
 
   it("shows the grade and the top 3 fixes, errors first", () => {
-    render(<SeoHealth report={REPORT} busy={false} error={null} onAudit={vi.fn()} />);
+    render(<SeoHealth report={REPORT} crawl={null} busy={false} error={null} onAudit={vi.fn()} onCrawl={vi.fn()} />);
     expect(screen.getByLabelText("Grade")).toHaveTextContent("B");
     const fixes = within(screen.getByRole("list", { name: "Top 3 fixes" })).getAllByRole("listitem");
     expect(fixes.map((li) => li.textContent)).toEqual(["Add a page title.", "Use one H1.", "Add alt text."]);
