@@ -42,6 +42,14 @@ def _ssl_context(*, insecure: bool = False) -> ssl.SSLContext:
     return ssl_ctx
 
 
+def check_oauth_smoke(
+    base_url: str, *, timeout: float = 10.0, insecure: bool = False
+) -> dict[str, bool]:
+    """Red stub (M17-02): not implemented yet."""
+    del base_url, timeout, insecure
+    raise NotImplementedError
+
+
 def check_health(base_url: str, *, timeout: float = 10.0, insecure: bool = False) -> str:
     """Probe Studio `<base_url>/healthz` and require HTTP 200 with `{"status": "ok"}`."""
     normalized = _validate_http_url(base_url)

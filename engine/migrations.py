@@ -122,5 +122,11 @@ def run_startup_migrations(
         return apply_pending_migrations(conn, migrations_dir=migrations_dir)
 
 
+def set_role_passwords(conn: psycopg.Connection[Any], env: Mapping[str, str]) -> list[str]:
+    """Red stub (M17-02): not implemented yet."""
+    del conn, env
+    return []
+
+
 if __name__ == "__main__":  # pragma: no cover - container boot step (H1-04)
     print("Applied migrations:", run_startup_migrations() or "none")
