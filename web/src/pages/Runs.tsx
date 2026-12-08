@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 export interface RunItem {
@@ -15,10 +16,25 @@ interface RunsProps {
   busy: boolean;
   error: string | null;
   onStart: () => void;
+  onRefresh?: () => void;
 }
 
-export function Runs({ runs, canStart, busy, error, onStart }: RunsProps) {
+const ACTIVE = new Set(["queued", "running"]);
+
+export function Runs({ runs, canStart, busy, error, onStart, onRefresh }: RunsProps) {
   const { t, i18n } = useTranslation();
+  const active = runs.some((run) => ACTIVE.has(run.status));
+
+  // The parent passes a new callback each render; the ref keeps one interval alive while a run is active.
+  const refresh = useRef(onRefresh);
+  refresh.current = onRefresh;
+
+  // ponytail: 5 s polling while a run is active; switch to server-sent events if runs get many viewers.
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => refresh.current?.(), 5000);
+    return () => clearInterval(timer);
+  }, [active]);
   const money = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
 
   return (

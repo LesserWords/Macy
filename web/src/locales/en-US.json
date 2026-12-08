@@ -10,7 +10,7 @@
     "runs": "Runs"
   },
   "home": {
-    "welcome": "Today's Workspace Hub",
+    "welcome": "Your desk",
     "ideasWaiting": "Ideas waiting for review",
     "draftsWaiting": "Drafts ready for review",
     "reviewIdeas": "Review ideas",
@@ -27,8 +27,24 @@
     "approve": "Approve",
     "skip": "Skip",
     "skipSelected": "Skip selected ({{count}})",
-    "advancedDetails": "Advanced details",
-    "empty": "No new ideas waiting right now."
+    "empty": "No new ideas waiting right now.",
+    "select": "Select {{title}}",
+    "whyScore": "Why this score?",
+    "approveRecommended": "Approve recommended ({{count}})",
+    "approveSelected": "Approve selected ({{count}})",
+    "keysHint": "Keyboard: J and K move between cards, A approves, S skips.",
+    "dateUnverified": "Date not verified: {{date}}",
+    "noBreakdown": "Total score {{score}} out of 100. No breakdown for this idea.",
+    "criteria": {
+      "novelty": "Novelty",
+      "audience_fit": "Audience fit",
+      "brand_fit": "Brand fit",
+      "competitor_gap": "Competitor gap",
+      "trend": "Trend",
+      "urgency": "Urgency"
+    },
+    "keyword": "Keyword: {{keyword}}",
+    "stage": "Stage: {{stage}}"
   },
   "auth": {
     "signInTitle": "Sign in to Macy Studio",
@@ -57,8 +73,7 @@
     "needsCheck": "Your edit needs a new quality check before approval.",
     "tabs": {
       "facts": "Fact Check",
-      "quality": "Quality Checklist",
-      "publish": "Publish"
+      "quality": "Quality Checklist"
     },
     "verifiedSource": "Verified source",
     "noSource": "No source",
@@ -97,7 +112,16 @@
       "approved": "Approved",
       "declined": "Declined",
       "published": "Published"
-    }
+    },
+    "edit": "Edit text",
+    "doneEditing": "Back to reading",
+    "quality": "Quality",
+    "facts": "Facts sourced",
+    "factsOf": "{{sourced}} of {{total}}",
+    "approveNext": "Approve & next ({{count}})",
+    "askAiFixAll": "Ask AI to fix all",
+    "sourceN": "Source {{n}}",
+    "readTime": "{{count}} min read"
   },
   "seo": {
     "title": "Site & SEO Health",
@@ -129,14 +153,12 @@
   "connect": {
     "title": "Connect AI",
     "close": "Close",
-    "urlTitle": "Claude and ChatGPT",
     "urlHelp": "Paste this address into a custom connector in Claude or ChatGPT. You approve the connection in Studio.",
     "tokenTitle": "Cursor, Antigravity, and other tools",
     "createToken": "Create personal token",
     "tokenOnce": "Copy this token now. It does not show again.",
     "stdioHelp": "Remote AI access is off. Run this command to connect an AI tool on this computer:",
     "noPublicUrl": "Remote AI access is on, but Studio has no public address. Ask your admin to set the domain. Until then, use the local command:",
-    "promptsTitle": "Starter prompts",
     "prompts": {
       "audit": {
         "title": "Audit a webpage",
@@ -153,7 +175,18 @@
     },
     "tokensTitle": "Your personal tokens",
     "revoke": "Revoke",
-    "revokeToken": "Revoke {{name}}"
+    "revokeToken": "Revoke {{name}}",
+    "stepsLabel": "Steps",
+    "copy": "Copy",
+    "copied": "Copied",
+    "steps": {
+      "url": "Copy the connector address",
+      "token": "Create a token for IDE tools",
+      "prompts": "Try a starter prompt",
+      "command": "Copy the local command",
+      "addTool": "Add it to your AI tool",
+      "addToolHelp": "Open the MCP settings in your AI tool, add a server, and paste the command."
+    }
   },
   "settings": {
     "capabilities": "Capabilities",
@@ -243,7 +276,15 @@
       "locales": "Languages (comma-separated)",
       "save": "Save source",
       "cancel": "Cancel edit"
-    }
+    },
+    "features": "Features and team",
+    "featuresOn": "{{count}} features on",
+    "campaignSummary": "{{count}} articles a week",
+    "sourcesSummary": "{{count}} sources",
+    "appsSummary": "{{count}} apps connected",
+    "hooksSummary": "{{count}} notification endpoints",
+    "brandSet": "Brand voice set",
+    "brandUnset": "No brand voice yet"
   },
   "runs": {
     "title": "Runs",
@@ -345,5 +386,41 @@
     "next": "Next",
     "finish": "Finish setup",
     "seedFailed": "Setup is done, but Macy could not read your website: {{error}}. Fill in your brand in Settings."
+  },
+  "desk": {
+    "summary": "Waiting for you: {{ideas}} ideas and {{drafts}} drafts.",
+    "more": "Show {{count}} more",
+    "lanes": {
+      "ideas": "Ideas",
+      "writing": "Writing",
+      "review": "Your review",
+      "ready": "Ready",
+      "published": "Published"
+    },
+    "empty": {
+      "ideas": "No topics to pick.",
+      "writing": "Nothing being written.",
+      "review": "All caught up.",
+      "ready": "Nothing to publish yet.",
+      "published": "Nothing out yet."
+    },
+    "firstRun": {
+      "title": "Start your first run",
+      "text": "Macy reads your trusted sources, scores topics, and fills this desk. Your ideas show up here in a few minutes."
+    }
+  },
+  "presetNames": {
+    "pocket_free": {
+      "label": "Pocket Free (no keys)",
+      "description": "No API keys: Google News RSS, public autocomplete, RSS feeds, the article reader, and Markdown export."
+    },
+    "local_ollama": {
+      "label": "Local Ollama + Free Stack",
+      "description": "An Ollama model on your machine, plus the no-key news, keyword, feed, reader, and Markdown export apps."
+    },
+    "pro_cloud": {
+      "label": "Pro Cloud",
+      "description": "Cloud APIs: OpenRouter, Brave Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
+    }
   }
 }

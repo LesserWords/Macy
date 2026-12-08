@@ -8,8 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg import sql
 
 DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "db" / "migrations"
+# The schema creates these roles with development passwords; hosts without deploy.sh
+# (Railway, ADR-045) set the real ones here.
+ROLE_PASSWORD_ENV = {"app": "APP_DB_PASSWORD", "retention": "RETENTION_DB_PASSWORD"}
 
 
 def parse_migration_up(sql_text: str) -> str:
@@ -105,12 +109,27 @@ def apply_pending_migrations(
     return newly_applied
 
 
+def set_role_passwords(conn: psycopg.Connection[Any], env: Mapping[str, str]) -> list[str]:
+    """Set each role's password from its env variable; skip roles whose variable is unset."""
+    changed: list[str] = []
+    for role, var in ROLE_PASSWORD_ENV.items():
+        password = (env.get(var) or "").strip()
+        if password:
+            conn.execute(
+                sql.SQL("ALTER ROLE {} PASSWORD {}").format(
+                    sql.Identifier(role), sql.Literal(password)
+                )
+            )
+            changed.append(role)
+    return changed
+
+
 def run_startup_migrations(
     *,
     env: Mapping[str, str] | None = None,
     migrations_dir: Path | None = None,
 ) -> list[str]:
-    """Run pending SQL migrations at startup when AUTO_MIGRATE is enabled (ADR-030)."""
+    """Apply pending migrations, then set role passwords, when AUTO_MIGRATE is on (ADR-045)."""
     source = os.environ if env is None else env
     auto = str(source.get("AUTO_MIGRATE", "")).strip().lower() in {"1", "true", "yes"}
     if not auto:
@@ -119,7 +138,9 @@ def run_startup_migrations(
     if not db_url:
         return []
     with psycopg.connect(db_url, autocommit=True) as conn:
-        return apply_pending_migrations(conn, migrations_dir=migrations_dir)
+        applied = apply_pending_migrations(conn, migrations_dir=migrations_dir)
+        set_role_passwords(conn, source)
+        return applied
 
 
 if __name__ == "__main__":  # pragma: no cover - container boot step (H1-04)

@@ -37,7 +37,7 @@ describe("Connected Apps", () => {
     const onApplyPreset = vi.fn();
     render(<ConnectedApps {...base} onApplyPreset={onApplyPreset} />);
     fireEvent.change(screen.getByLabelText("Quick setup"), { target: { value: "local_ollama" } });
-    expect(screen.getByText("Local model.")).toBeInTheDocument();
+    expect(screen.getByText(/An Ollama model on your machine/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Apply preset" }));
     expect(onApplyPreset).toHaveBeenCalledWith("local_ollama");
   });

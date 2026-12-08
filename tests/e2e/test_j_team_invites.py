@@ -132,13 +132,19 @@ def _invite_join_and_approve(
     admin.get_by_placeholder("Password").fill(admin_pw)
     admin.get_by_role("button", name="Sign in").click()
     admin.get_by_role("navigation").get_by_role("button", name="Workspace Settings").click()
-    admin.get_by_label("Email to invite").fill("editor@example.com")
+    # M17-01: Settings is a deck of tiles; a form shows only after its tile opens, one at a time.
+    invite_email = admin.get_by_label("Email to invite")
+    expect(invite_email).to_have_count(0)
+    admin.get_by_role("button", name=re.compile("^Features and team")).click()
+    invite_email.fill("editor@example.com")
     admin.get_by_label("Role for the invite").select_option("editor")
     admin.get_by_role("button", name="Send invite").click()
     link = admin.locator("code").filter(has_text="?invite=")
     expect(link).to_be_visible()
     invite_url = link.inner_text().strip()
     assert invite_url.startswith(f"{base_url}/?invite=")
+    admin.get_by_role("button", name=re.compile("^Campaign")).click()
+    expect(invite_email).to_have_count(0)
 
     # 2. Editor opens the link in a clean session, chooses a password, and joins (pt-BR UI).
     editor = browser.new_context(locale="pt-BR").new_page()

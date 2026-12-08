@@ -1,5 +1,7 @@
 #!/usr/bin/env sh
 # Nightly PostgreSQL backup with offsite sync, 14-day retention, and alerts (ADR-012, F20 AC4).
+# Set BACKUP_S3_URI (s3://bucket/prefix) to also upload each dump to an S3-compatible bucket;
+# the AWS CLI reads AWS_ENDPOINT_URL and the AWS_* keys (Railway Buckets, ADR-045).
 #
 # Usage:
 #   sh scripts/backup.sh --once       # run one backup, sync offsite, prune, and exit
@@ -16,6 +18,7 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 INTERVAL_SECONDS="${BACKUP_INTERVAL_SECONDS:-86400}"
 BACKUP_HEARTBEAT_URL="${BACKUP_HEARTBEAT_URL:-}"
 BACKUP_ALERT_URL="${BACKUP_ALERT_URL:-}"
+BACKUP_S3_URI="${BACKUP_S3_URI:-}"
 
 log() { printf 'backup: %s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
@@ -109,6 +112,14 @@ run_backup_once() {
         fi
     fi
 
+    if [ -n "$BACKUP_S3_URI" ]; then
+        command -v aws >/dev/null 2>&1 || { fail_backup "S3 upload failed: aws CLI not found"; return 1; }
+        if ! aws s3 cp "$local_path" "${BACKUP_S3_URI%/}/${dump_name}"; then
+            fail_backup "S3 upload failed for ${BACKUP_S3_URI%/}/${dump_name}"
+            return 1
+        fi
+    fi
+
     prune_dir "$BACKUP_DIR"
     prune_dir "$OFFSITE_DIR"
 
@@ -122,7 +133,7 @@ run_backup_once() {
 main() {
     case "${1:-}" in
         --help | -h)
-            sed -n '2,6p' "$0"
+            sed -n '2,8p' "$0"
             return 0
             ;;
         --once)

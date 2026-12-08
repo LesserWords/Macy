@@ -58,7 +58,7 @@ Expand the surface you use.
 <details>
 <summary><strong>Workflow A — Visual Web UI</strong></summary>
 
-1. Open **<Screen Name>** in the sidebar.
+1. Open **<Screen Name>** in the top bar.
 2. Select **<Option>** and enter `<value>`.
 3. Click **<Primary Button>** to save.
 

@@ -1,0 +1,29 @@
+# Railway Caddyfile (ADR-045): same routes as infra/Caddyfile (ADR-041) behind Railway's TLS edge.
+{
+	auto_https off
+	admin off
+	servers {
+		# Caddy has no public port except through the Railway edge, which sets X-Forwarded-*.
+		trusted_proxies static 0.0.0.0/0 ::/0
+	}
+}
+
+:{$PORT:8080} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@mcp path /mcp* /.well-known/oauth-protected-resource*
+	handle @mcp {
+		reverse_proxy mcp.railway.internal:8765
+	}
+
+	handle {
+		reverse_proxy studio.railway.internal:8000
+	}
+}

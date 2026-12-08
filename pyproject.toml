@@ -1,6 +1,6 @@
 [project]
 name = "macy"
-version = "0.6.0"
+version = "0.7.0"
 description = "Content Intelligence Engine: research, score, brief, write and evaluate sourced articles"
 requires-python = ">=3.12"
 dependencies = [
@@ -52,6 +52,7 @@ full = [
 
 [dependency-groups]
 dev = [
+  "axe-playwright-python>=0.1.5",  # M17-01 J-STUDIO accessibility gate (also in the audit-browser extra)
   "complexipy>=8.3.0",
   "dbos>=3.4.0",
   "diff-cover>=11.0.0",
@@ -175,7 +176,7 @@ exclude = ["evals/claim_benchmark/holdout/"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["authlib", "authlib.*", "feedparser", "feedparser.*"]
+module = ["authlib", "authlib.*", "feedparser", "feedparser.*", "axe_playwright_python.*"]
 ignore_missing_imports = true
 
 [tool.complexipy]

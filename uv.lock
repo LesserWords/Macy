@@ -1998,7 +1998,7 @@ wheels = [
 
 [[package]]
 name = "macy"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
@@ -2071,6 +2071,7 @@ ui = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "axe-playwright-python" },
     { name = "complexipy" },
     { name = "dbos" },
     { name = "diff-cover" },
@@ -2136,6 +2137,7 @@ provides-extras = ["core", "editorial", "ui", "agent", "audit-browser", "full"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "axe-playwright-python", specifier = ">=0.1.5" },
     { name = "complexipy", specifier = ">=8.3.0" },
     { name = "dbos", specifier = ">=3.4.0" },
     { name = "diff-cover", specifier = ">=11.0.0" },

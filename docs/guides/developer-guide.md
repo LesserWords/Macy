@@ -272,6 +272,12 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
 2. Use the key with `t("...")` from `react-i18next`. Do not put user-visible text directly in a component.
 3. Run `npm --prefix web test -- --run`. `web/src/__tests__/i18n.test.ts` fails when a key is missing or empty.
 
+### Changing Studio Colours, Type, or Spacing (`ADR-044`)
+1. Edit the tokens in [`web/DESIGN.md`](../../web/DESIGN.md). Do not edit `web/src/design-tokens.css`: the CLI writes it.
+2. Run `npm --prefix web run tokens`. The open `@google/design.md` CLI lints the file and writes the CSS.
+3. Do not name a spacing token `xs`, `sm`, `md`, `lg`, or `xl`: Tailwind v4 would use it for `max-w-sm` and similar classes.
+4. Run `uv run pytest tests/test_m17_01_design_tokens.py`. It fails when the CSS and `DESIGN.md` differ or a page loads a font from a CDN.
+
 ### Adding Database Migrations (`ADR-010`, `ADR-011`)
 1. Create a forward/backward migration file in `db/migrations/` (using `dbmate` `-- migrate:up` / `-- migrate:down`).
 2. Preserve multi-workspace invariants: `workspace_id NOT NULL`, composite foreign keys `(workspace_id, id)`, exact `numeric(12,6)` for money, guarded status transitions, and non-blocking DDL.

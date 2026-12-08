@@ -166,7 +166,7 @@ export function ConnectedApps({ items, ports, presets, results, onApplyPreset, o
           <select className={input} value={preset} onChange={(e) => setPreset(e.target.value)}>
             {presets.map((p) => (
               <option key={p.name} value={p.name}>
-                {p.label}
+                {t(`presetNames.${p.name}.label`, { defaultValue: p.label })}
               </option>
             ))}
           </select>
@@ -175,7 +175,7 @@ export function ConnectedApps({ items, ports, presets, results, onApplyPreset, o
           {t("apps.applyPreset")}
         </button>
       </div>
-      {chosen && <p className="text-xs text-slate-500">{chosen.description}</p>}
+      {chosen && <p className="text-xs text-slate-500">{t(`presetNames.${chosen.name}.description`, { defaultValue: chosen.description })}</p>}
       <ul aria-label={t("apps.list")} className="divide-y divide-slate-100 text-sm">
         {items.map((i) => {
           const label = t(`apps.ports.${i.port}`, { defaultValue: i.port });

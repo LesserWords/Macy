@@ -1,6 +1,10 @@
-import { useState } from "react";
+import { CircleAlert, CircleCheck, Pencil, BookOpen } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ApiError } from "../lib/api";
+import { Markdown, readingMinutes } from "../lib/markdown";
+import { cardName, withTransition } from "../lib/motion";
+import { draftMark, scoreMark } from "../lib/status";
 
 type EditableField = "title" | "meta_description" | "body_md";
 
@@ -26,26 +30,49 @@ interface DraftStudioProps {
   onFix: (criteria: string[]) => void;
   onApprove: () => void;
   onPublish: () => void;
+  /** Drafts still waiting for review after this one. */
+  nextCount?: number;
+  onApproveNext?: () => void;
 }
 
-type InspectorTab = "facts" | "quality" | "publish";
+type InspectorTab = "facts" | "quality";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
 const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND"];
 const humanize = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-const btn = "rounded-lg px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40";
+const SCORE_TEXT = { sourced: "text-sourced", query: "text-query", strike: "text-strike", work: "text-primary" };
+const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body text-on-surface";
 
 function ErrorBanner({ error }: { error: ApiError }) {
   const { t } = useTranslation();
   const known = KNOWN_ERRORS.includes(error.code);
   return (
-    <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+    <div role="alert" className="rounded-lg border border-query bg-query-soft p-4 text-sm text-amber-900">
       <p className="font-medium">{known ? t(`studio.errors.${error.code}`) : error.message}</p>
       {error.recoveryHint && <p className="mt-1">{error.recoveryHint}</p>}
     </div>
   );
 }
 
-export function DraftStudio({ data, error, onSave, onCheck, onFix, onApprove, onPublish }: DraftStudioProps) {
+function Stat({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-2">
+      <span className="text-meta text-on-surface-muted">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+export function DraftStudio({
+  data,
+  error,
+  onSave,
+  onCheck,
+  onFix,
+  onApprove,
+  onPublish,
+  nextCount = 0,
+  onApproveNext,
+}: DraftStudioProps) {
   const { t } = useTranslation();
   const d = data.draft;
   const [fields, setFields] = useState<Record<EditableField, string>>({
@@ -53,67 +80,146 @@ export function DraftStudio({ data, error, onSave, onCheck, onFix, onApprove, on
     meta_description: d.meta_description,
     body_md: d.body_md,
   });
+  const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
+  const [cited, setCited] = useState<number | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const changes = Object.fromEntries(FIELDS.filter((f) => fields[f] !== d[f]).map((f) => [f, fields[f]]));
   const canPublish = data.has_publisher && (d.status === "approved" || d.status === "published");
+  const sourced = data.claims.filter((c) => c.document_url).length;
+  const score = data.checklist.score;
+  const mark = draftMark(d.status);
+  const citations = data.claims.map((c, i) => ({ n: i + 1, text: c.text, sourced: Boolean(c.document_url) }));
+
+  // Native modal: showModal() traps focus and Escape fires `cancel`. jsdom lacks it, so fall back to `open`.
+  useEffect(() => {
+    const el = dialog.current;
+    if (!confirming || !el || el.open) return;
+    if (typeof el.showModal === "function") el.showModal();
+    else el.setAttribute("open", "");
+  }, [confirming]);
+
+  useEffect(() => {
+    if (cited === null) return;
+    const el = document.getElementById(`claim-${cited}`);
+    el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    el?.focus();
+  }, [cited, tab]);
 
   return (
     <div className="space-y-4">
       {error && <ErrorBanner error={error} />}
-      <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
-        <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-          {FIELDS.map((f) => (
-            <label key={f} className="block text-sm font-medium text-slate-700">
-              {t(`studio.fields.${f}`)}
-              {f === "body_md" ? (
-                <textarea
-                  rows={18}
-                  value={fields[f]}
-                  onChange={(e) => setFields({ ...fields, [f]: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-mono text-sm"
-                />
-              ) : (
-                <input
-                  value={fields[f]}
-                  onChange={(e) => setFields({ ...fields, [f]: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              )}
-            </label>
-          ))}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={Object.keys(changes).length === 0}
-              onClick={() => {
-                onSave(changes);
-                setSaved(true);
-              }}
-              className={`${btn} bg-slate-900 text-white`}
-            >
-              {t("studio.save")}
-            </button>
-            {d.status === "draft" && (
-              <button type="button" onClick={onCheck} className={`${btn} border border-slate-300`}>
-                {t("studio.checkAgain")}
-              </button>
-            )}
-            {(saved || d.status === "draft") && <p className="text-sm text-slate-500">{t("studio.needsCheck")}</p>}
-          </div>
-        </section>
 
-        <aside className="rounded-xl border border-slate-200 bg-white p-4">
-          <div role="tablist" className="mb-3 flex gap-1">
-            {(["facts", "quality", "publish"] as InspectorTab[]).map((id) => (
+      <div className="sticky top-2 z-10 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-rule bg-surface/95 px-4 py-3 backdrop-blur">
+        <span className={`chip mark-${mark}`}>{t(`studio.status.${d.status}`, { defaultValue: d.status })}</span>
+        <Stat label={t("studio.quality")}>
+          <span className={`count text-headline ${score === null ? "text-on-surface-muted" : SCORE_TEXT[scoreMark(score)]}`}>
+            {score === null ? "–" : Math.round(score)}
+          </span>
+        </Stat>
+        <Stat label={t("studio.facts")}>
+          <span className="count text-headline">{t("studio.factsOf", { sourced, total: data.claims.length })}</span>
+        </Stat>
+        <span className="text-meta text-on-surface-muted">{t("studio.readTime", { count: readingMinutes(d.body_md) })}</span>
+        {(saved || d.status === "draft") && <p className="text-meta text-query">{t("studio.needsCheck")}</p>}
+        <div className="ml-auto flex flex-wrap gap-2">
+          {d.status === "draft" && (
+            <button type="button" onClick={onCheck} className="btn">
+              {t("studio.checkAgain")}
+            </button>
+          )}
+          {d.status === "pass" && (
+            <button type="button" onClick={onApprove} className={`btn ${nextCount > 0 && onApproveNext ? "" : "btn-primary"}`}>
+              {t("studio.approve")}
+            </button>
+          )}
+          {d.status === "pass" && nextCount > 0 && onApproveNext && (
+            <button type="button" onClick={onApproveNext} className="btn btn-primary">
+              {t("studio.approveNext", { count: nextCount })}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!canPublish}
+            title={canPublish ? t("studio.publishReady") : t("studio.publishNotReady")}
+            onClick={() => setConfirming(true)}
+            className={`btn ${d.status === "pass" ? "" : "btn-primary"}`}
+          >
+            {t("studio.publish")}
+          </button>
+          <button type="button" onClick={() => withTransition(() => setEditing(!editing))} className="btn">
+            {editing ? <BookOpen size={14} /> : <Pencil size={14} />}
+            {editing ? t("studio.doneEditing") : t("studio.edit")}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <article className="rounded-lg border border-rule bg-surface px-6 py-8 md:px-10">
+          {editing ? (
+            <div className="space-y-4">
+              {FIELDS.map((f) => (
+                <label key={f} className="block text-label text-on-surface">
+                  {t(`studio.fields.${f}`)}
+                  {f === "body_md" ? (
+                    <textarea
+                      rows={20}
+                      value={fields[f]}
+                      onChange={(e) => setFields({ ...fields, [f]: e.target.value })}
+                      className={`${field} font-mono text-sm`}
+                    />
+                  ) : (
+                    <input value={fields[f]} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className={field} />
+                  )}
+                </label>
+              ))}
+              <button
+                type="button"
+                disabled={Object.keys(changes).length === 0}
+                onClick={() => {
+                  onSave(changes);
+                  setSaved(true);
+                }}
+                className="btn btn-primary"
+              >
+                {t("studio.save")}
+              </button>
+            </div>
+          ) : (
+            <>
+              <h1 className="text-display font-semibold text-on-surface" style={cardName("draft", d.id)}>
+                {d.title}
+              </h1>
+              {d.meta_description && <p className="mt-2 max-w-[68ch] text-on-surface-muted">{d.meta_description}</p>}
+              <div className="reading prose-reader mt-6 text-on-surface">
+                <Markdown
+                  source={d.body_md}
+                  title={d.title}
+                  citations={citations}
+                  sourceLabel={(n) => t("studio.sourceN", { n })}
+                  noSourceLabel={t("studio.noSource")}
+                  onCite={(n) => {
+                    setTab("facts");
+                    setCited(n);
+                  }}
+                />
+              </div>
+            </>
+          )}
+        </article>
+
+        <aside className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-20">
+          <div role="tablist" className="mb-3 flex gap-1 rounded-md bg-surface-sunk p-1">
+            {(["facts", "quality"] as InspectorTab[]).map((id) => (
               <button
                 key={id}
                 type="button"
                 role="tab"
                 aria-selected={tab === id}
                 onClick={() => setTab(id)}
-                className={`${btn} ${tab === id ? "bg-slate-100 text-slate-900" : "text-slate-500"}`}
+                className={`flex-1 rounded-sm px-2 py-1 text-label ${tab === id ? "bg-surface text-on-surface" : "text-on-surface-muted"}`}
               >
                 {t(`studio.tabs.${id}`)}
               </button>
@@ -122,22 +228,26 @@ export function DraftStudio({ data, error, onSave, onCheck, onFix, onApprove, on
 
           {tab === "facts" && (
             <ul className="space-y-3 text-sm">
-              {data.claims.map((c) => (
-                <li key={c.idx}>
-                  <p className="text-slate-800">{c.text}</p>
+              {data.claims.map((c, i) => (
+                <li
+                  key={c.idx}
+                  id={`claim-${i + 1}`}
+                  tabIndex={-1}
+                  className={`border-l-2 pl-3 outline-offset-4 ${c.document_url ? "border-sourced" : "border-strike"} ${cited === i + 1 ? "bg-sourced-soft" : ""}`}
+                >
+                  <p className="text-on-surface">
+                    <span className="mr-1 font-semibold text-on-surface-muted">{i + 1}.</span>
+                    {c.text}
+                  </p>
                   {c.document_url ? (
-                    <p className="mt-1 text-xs">
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                        {t("studio.verifiedSource")}
-                      </span>{" "}
-                      <a href={c.document_url} target="_blank" rel="noreferrer" className="underline">
+                    <p className="mt-1 flex flex-wrap items-center gap-2 text-meta">
+                      <span className="chip mark-sourced">{t("studio.verifiedSource")}</span>
+                      <a href={c.document_url} target="_blank" rel="noreferrer" className="text-primary underline">
                         {c.document_title ?? c.document_url}
                       </a>
                     </p>
                   ) : (
-                    <span className="mt-1 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
-                      {t("studio.noSource")}
-                    </span>
+                    <span className="chip mark-strike mt-1">{t("studio.noSource")}</span>
                   )}
                 </li>
               ))}
@@ -146,76 +256,72 @@ export function DraftStudio({ data, error, onSave, onCheck, onFix, onApprove, on
 
           {tab === "quality" && (
             <div className="space-y-3 text-sm">
-              <ul className="space-y-1">
+              <ul className="space-y-1.5">
                 {Object.entries(data.checklist.checks).map(([name, check]) => (
-                  <li key={name}>
-                    <span aria-hidden="true">{check.passed ? "✅" : "⚠️"}</span>{" "}
+                  <li key={name} className="flex items-center gap-2">
+                    {check.passed ? (
+                      <CircleCheck aria-hidden size={16} className="shrink-0 text-sourced" />
+                    ) : (
+                      <CircleAlert aria-hidden size={16} className="shrink-0 text-query" />
+                    )}
                     <span>{t(`studio.checks.${name}`, { defaultValue: humanize(name) })}</span>
                   </li>
                 ))}
               </ul>
               {data.checklist.findings.map((f) => (
-                <div key={f.criterion} className="rounded-lg border border-slate-200 p-3">
-                  <p className="font-medium">{t(`studio.criteria.${f.criterion}`, { defaultValue: humanize(f.criterion) })}</p>
-                  <p className="text-slate-600">{f.detail}</p>
-                  <button
-                    type="button"
-                    disabled={!data.can_ask_ai_fix}
-                    onClick={() => onFix([f.criterion])}
-                    className={`${btn} mt-2 border border-slate-300`}
-                  >
+                <div key={f.criterion} className="card mark-query">
+                  <p className="font-semibold">{t(`studio.criteria.${f.criterion}`, { defaultValue: humanize(f.criterion) })}</p>
+                  <p className="text-on-surface-muted">{f.detail}</p>
+                  <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn mt-2">
                     {t("studio.askAiFix")}
                   </button>
                 </div>
               ))}
-              <p className="text-xs text-slate-500">
-                {data.can_ask_ai_fix ? t("studio.fixRewrites") : t("studio.fixLimit")}
-              </p>
-            </div>
-          )}
-
-          {tab === "publish" && (
-            <div className="space-y-2 text-sm">
-              {d.status === "pass" && (
-                <button type="button" onClick={onApprove} className={`${btn} border border-slate-300`}>
-                  {t("studio.approve")}
+              {data.checklist.findings.length > 1 && (
+                <button
+                  type="button"
+                  disabled={!data.can_ask_ai_fix}
+                  onClick={() => onFix(data.checklist.findings.map((f) => f.criterion))}
+                  className="btn btn-primary w-full justify-center"
+                >
+                  {t("studio.askAiFixAll")}
                 </button>
               )}
-              <p className="text-slate-600">{canPublish ? t("studio.publishReady") : t("studio.publishNotReady")}</p>
-              <button
-                type="button"
-                disabled={!canPublish}
-                onClick={() => setConfirming(true)}
-                className={`${btn} bg-slate-900 text-white`}
-              >
-                {t("studio.publish")}
-              </button>
+              <p className="text-meta text-on-surface-muted">
+                {data.can_ask_ai_fix ? t("studio.fixRewrites") : t("studio.fixLimit")}
+              </p>
             </div>
           )}
         </aside>
       </div>
 
       {confirming && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 flex items-center justify-center bg-slate-900/40">
-          <div className="max-w-sm rounded-xl bg-white p-5 shadow-lg">
-            <p className="text-sm text-slate-800">{t("studio.publishConfirm", { title: d.title })}</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setConfirming(false)} className={`${btn} border border-slate-300`}>
-                {t("studio.cancel")}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirming(false);
-                  onPublish();
-                }}
-                className={`${btn} bg-slate-900 text-white`}
-              >
-                {t("studio.publishYes")}
-              </button>
-            </div>
+        <dialog
+          ref={dialog}
+          aria-labelledby="publish-confirm"
+          onCancel={(e) => {
+            e.preventDefault();
+            setConfirming(false);
+          }}
+          className="m-auto max-w-sm rounded-lg bg-surface p-5 text-on-surface shadow-[0_12px_32px_rgb(24_33_43/0.14)] backdrop:bg-on-surface/40"
+        >
+          <p id="publish-confirm">{t("studio.publishConfirm", { title: d.title })}</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" onClick={() => setConfirming(false)} className="btn">
+              {t("studio.cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirming(false);
+                onPublish();
+              }}
+              className="btn btn-primary"
+            >
+              {t("studio.publishYes")}
+            </button>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

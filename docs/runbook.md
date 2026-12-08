@@ -32,6 +32,66 @@ Deploy [infra/compose.team.yaml](../infra/compose.team.yaml) once so marketers u
 5. Click **Deploy** to start Caddy auto-HTTPS, PostgreSQL 18, auto-migrations, `team-collab`, `/mcp`, and daily backups.
 6. Open `https://macy.yourdomain.com`, complete the 3-step Setup Wizard, and invite teammates from **Team & Invites**.
 
+## Option C — Railway Managed PaaS
+
+Use Railway when you do not want to operate a VPS. This path is optional. It adds no Python dependency and does not change `macy[core]` or the Compose files ([ADR-045](adr/ADR-045-railway-single-caddy-origin.md)).
+
+<details>
+<summary><strong>Railway topology and setup (<code>staging</code> and <code>production</code>)</strong></summary>
+
+One public `caddy` service keeps the `ADR-041` routes on one origin. Railway terminates TLS. All other services stay private.
+
+```mermaid
+flowchart LR
+    Edge["Railway edge (TLS)"] --> Caddy["caddy (public)"]
+    Caddy -->|"/mcp*, /.well-known/oauth-protected-resource*"| MCP["mcp :8765"]
+    Caddy -->|"everything else"| Studio["studio :8000"]
+    Studio --> PG[("PostgreSQL 18")]
+    MCP --> PG
+    Worker["worker"] --> PG
+    Backup["backup"] --> PG
+    Backup --> Bucket[("Bucket (S3 API)")]
+```
+
+1. Create one Railway project with two environments: `staging` and `production`.
+2. Add a **PostgreSQL** database and a **Bucket**. Keep both private.
+3. Add five services from this repository. Use these exact names, because Caddy calls `studio.railway.internal` and `mcp.railway.internal`. Set the config file for each service:
+
+   | Service | Config file | Public |
+   |---|---|---|
+   | `studio` | `railway.toml` | No |
+   | `mcp` | `infra/railway/mcp.toml` | No |
+   | `worker` | `infra/railway/worker.toml` | No |
+   | `caddy` | `infra/railway/caddy.toml` | Yes: generate a domain or add your custom domain |
+   | `backup` | `infra/railway/backup.toml` | No |
+
+4. Set these variables. Put shared values in **Shared Variables**. Never commit them.
+
+   | Variable | Services | Value |
+   |---|---|---|
+   | `AUTO_MIGRATE` | `studio` | `true` (the pre-deploy step runs only when this is on) |
+   | `MIGRATION_DATABASE_URL` | `studio` | `${{Postgres.DATABASE_URL}}` (owner URL) |
+   | `APP_DB_PASSWORD`, `RETENTION_DB_PASSWORD` | `studio` | New random values. The pre-deploy step sets the role passwords from them. |
+   | `DATABASE_URL` | `studio`, `mcp`, `worker` | `postgres://app:<APP_DB_PASSWORD>@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}` |
+   | `RETENTION_DATABASE_URL` | `worker` | The same URL with the `retention` role |
+   | `DOMAIN`, `MCP_PUBLIC_URL` | `studio`, `mcp` | The `caddy` domain, for example `https://macy.example.com` for `MCP_PUBLIC_URL` |
+   | `APP_ENCRYPTION_KEY` | `studio`, `mcp`, `worker` | One key per environment. Keep a copy offline. |
+   | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `backup` | The `Postgres` reference variables |
+   | `BACKUP_S3_URI`, `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | `backup` | The Bucket credentials, and `BACKUP_S3_URI=s3://<bucket>/macy` |
+
+5. Deploy `staging`. Railway runs `python -m engine.migrations` before `studio` starts. A failed migration stops the deploy, and the old version stays live.
+6. Run the smoke checks against the public domain. Both checks must pass before you promote to `production`:
+
+   ```sh
+   uv run python scripts/post_deploy_smoke.py --url https://<staging-domain> --check-mcp --check-oauth
+   ```
+
+7. Repeat steps 4–6 in `production` with its own secrets.
+
+**Backups:** `backup` runs `scripts/backup.sh` daily. When `BACKUP_S3_URI` is set, each verified dump goes to the bucket. A failed upload clears `.last_backup_ok` and exits non-zero. To restore, download a dump with `aws s3 cp` and follow [Restore into a scratch database](#restore-into-a-scratch-database).
+
+</details>
+
 ---
 
 ## Layout on the VPS (and local Compose parity)

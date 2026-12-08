@@ -1,1 +1,328 @@
 @import "tailwindcss";
+@import "@fontsource-variable/public-sans";
+@import "@fontsource-variable/source-serif-4";
+/* Generated from web/DESIGN.md by `npm run tokens`. Edit DESIGN.md, not the generated file. */
+@import "./design-tokens.css";
+
+@theme {
+  --font-sans: "Public Sans Variable", system-ui, sans-serif;
+  --font-serif: "Source Serif 4 Variable", Georgia, serif;
+  --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-state: 140ms;
+  --dur-enter: 240ms;
+  --dur-move: 320ms;
+}
+
+/* ponytail: remap the stock palettes older screens use onto the Proof Room tokens, so every page
+   shares one look without rewriting each class. New code uses the semantic tokens directly. */
+@theme inline {
+  --color-slate-50: var(--color-neutral);
+  --color-slate-100: var(--color-surface-sunk);
+  --color-slate-200: var(--color-rule);
+  --color-slate-300: #c3cbd4;
+  --color-slate-400: #8a94a0;
+  --color-slate-500: var(--color-on-surface-muted);
+  --color-slate-600: #47515d;
+  --color-slate-700: #333d48;
+  --color-slate-800: #222b35;
+  --color-slate-900: var(--color-on-surface);
+  --color-emerald-50: var(--color-sourced-soft);
+  --color-emerald-200: #b5dcc6;
+  --color-emerald-600: var(--color-sourced);
+  --color-emerald-700: var(--color-sourced);
+  --color-amber-50: var(--color-query-soft);
+  --color-amber-200: #f0d0a8;
+  --color-amber-700: var(--color-query);
+  --color-amber-900: #6b3906;
+  --color-rose-50: var(--color-strike-soft);
+  --color-rose-100: #f6d3cf;
+  --color-rose-200: #efc0ba;
+  --color-rose-600: var(--color-strike);
+  --color-rose-700: var(--color-strike);
+  --color-red-700: var(--color-strike);
+}
+
+@layer base {
+  html {
+    background: var(--color-neutral);
+    color: var(--color-on-surface);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-feature-settings: "lnum";
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif);
+    letter-spacing: -0.01em;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Card: hairline sheet with a proof-mark spine. --spine is the mark colour, --fill the 0–1 spine height. */
+  .card {
+    position: relative;
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: var(--color-surface);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    padding: 10px 12px 10px 16px;
+    box-shadow: inset 4px 0 0 var(--color-surface-sunk);
+    overflow: hidden;
+    transition: border-color var(--dur-state) ease-out;
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 4px;
+    height: calc(var(--fill, 1) * 100%);
+    background: var(--spine, var(--color-rule));
+  }
+  .card:is(button, [data-open]):hover {
+    border-color: var(--color-on-surface-muted);
+  }
+  .card-title {
+    font-family: var(--font-serif);
+    font-size: var(--text-card-title);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--color-on-surface);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .mark-sourced {
+    --spine: var(--color-sourced);
+  }
+  .mark-query {
+    --spine: var(--color-query);
+  }
+  .mark-strike {
+    --spine: var(--color-strike);
+  }
+  .mark-work {
+    --spine: var(--color-primary);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: var(--radius-full);
+    padding: 1px 8px;
+    font-size: var(--text-meta);
+    font-weight: 500;
+    background: var(--color-surface-sunk);
+    color: var(--color-on-surface-muted);
+  }
+  .chip.mark-sourced {
+    background: var(--color-sourced-soft);
+    color: var(--color-sourced);
+  }
+  .chip.mark-query {
+    background: var(--color-query-soft);
+    color: var(--color-query);
+  }
+  .chip.mark-strike {
+    background: var(--color-strike-soft);
+    color: var(--color-strike);
+  }
+
+  .lane {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 15rem;
+    background: var(--color-surface-sunk);
+    border-radius: var(--radius-lg);
+    padding: 10px 8px 8px;
+    scroll-snap-align: start;
+  }
+  .count {
+    font-family: var(--font-serif);
+    font-size: var(--text-count);
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--radius-sm);
+    padding: 6px 12px;
+    font-size: var(--text-label);
+    font-weight: 600;
+    border: 1px solid var(--color-rule);
+    background: var(--color-surface);
+    color: var(--color-on-surface);
+    transition:
+      background-color var(--dur-state) ease-out,
+      border-color var(--dur-state) ease-out;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--color-on-surface-muted);
+  }
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--color-on-primary);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
+  }
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-full);
+    color: var(--color-on-surface-muted);
+    transition:
+      background-color var(--dur-state) ease-out,
+      color var(--dur-state) ease-out;
+  }
+  .icon-btn.mark-sourced:hover {
+    background: var(--color-sourced-soft);
+    color: var(--color-sourced);
+  }
+  .icon-btn.mark-strike:hover {
+    background: var(--color-strike-soft);
+    color: var(--color-strike);
+  }
+
+  .reading {
+    font-family: var(--font-serif);
+    font-size: var(--text-reading);
+    line-height: 1.65;
+    max-width: 68ch;
+  }
+  .prose-reader > * + * {
+    margin-top: 1em;
+  }
+  .prose-reader h2 {
+    margin-top: 1.6em;
+    font-size: var(--text-headline);
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .prose-reader h3 {
+    margin-top: 1.4em;
+    font-size: 1.05em;
+    font-weight: 600;
+  }
+  .prose-reader ul,
+  .prose-reader ol {
+    padding-left: 1.4em;
+  }
+  .prose-reader ul {
+    list-style: disc;
+  }
+  .prose-reader ol {
+    list-style: decimal;
+  }
+  .prose-reader li + li {
+    margin-top: 0.35em;
+  }
+  .prose-reader li::marker {
+    color: var(--color-on-surface-muted);
+  }
+  .prose-reader blockquote {
+    border-left: 3px solid var(--color-rule);
+    padding-left: 1em;
+    color: var(--color-on-surface-muted);
+    font-style: italic;
+  }
+  .prose-reader a {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .prose-reader code {
+    font-family: ui-monospace, monospace;
+    font-size: 0.85em;
+    background: var(--color-surface-sunk);
+    border-radius: 4px;
+    padding: 0.1em 0.3em;
+  }
+  .prose-reader pre {
+    overflow-x: auto;
+    background: var(--color-surface-sunk);
+    border-radius: var(--radius-sm);
+    padding: 0.8em 1em;
+    font-size: 0.8em;
+  }
+  .prose-reader pre code {
+    background: none;
+    padding: 0;
+  }
+  /* Claim markers: a sourced claim gets a soft green underline and a numbered link; a missing source shows red. */
+  .cite {
+    background: none;
+    color: inherit;
+    text-decoration: underline 2px var(--color-sourced-soft);
+    text-decoration-skip-ink: none;
+    text-underline-offset: 4px;
+  }
+  .cite-missing {
+    text-decoration: underline dotted 2px var(--color-strike);
+  }
+  .cite sup {
+    margin-left: 1px;
+    font-family: var(--font-sans);
+    font-size: 0.6em;
+    font-weight: 700;
+  }
+  .cite sup a {
+    color: var(--color-sourced);
+    text-decoration: none;
+  }
+  .cite-missing sup {
+    color: var(--color-strike);
+  }
+}
+
+/* The one orchestrated load moment: Desk lanes settle in once, left to right. */
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.settle {
+  animation: settle var(--dur-enter) var(--ease-settle) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--dur-move);
+  animation-timing-function: var(--ease-settle);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settle,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
