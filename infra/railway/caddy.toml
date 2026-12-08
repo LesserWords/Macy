@@ -1,0 +1,9 @@
+# Railway config for the public `caddy` service (ADR-045): the only public origin.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "infra/railway/Caddy.Dockerfile"
+
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 120
+restartPolicyType = "ALWAYS"

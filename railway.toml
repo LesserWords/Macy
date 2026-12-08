@@ -1,0 +1,14 @@
+# Railway config for the `studio` service (ADR-045). The other services point to
+# infra/railway/<service>.toml in their Railway settings. Secrets live in Railway variables.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "infra/Dockerfile"
+
+[deploy]
+# Applies migrations and sets the app/retention role passwords (MIGRATION_DATABASE_URL = owner URL).
+preDeployCommand = ["python -m engine.migrations"]
+startCommand = "uvicorn engine.api.app:create_api_app --factory --host :: --port 8000 --proxy-headers --forwarded-allow-ips=*"
+healthcheckPath = "/healthz"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

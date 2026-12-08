@@ -48,3 +48,4 @@ One file per decision. Template: [../templates/adr.md](../templates/adr.md). To 
 | [042](ADR-042-capability-enforcement-in-services.md) | Capability flags are an authorization boundary enforced in `engine.services` next to the `H1-02` role check | Accepted | F01, F19, F21, F22 |
 | [043](ADR-043-red-commit-evidence.md) | Red-commit evidence: every PR that changes tests holds a `test(red):` commit whose new tests fail, checked by CI job `red-evidence` | Accepted | F20 |
 | [044](ADR-044-open-design-system-design-md.md) | Open design system: `web/DESIGN.md` (Google Labs format) is the single token source, Fontsource fonts are bundled, Studio is reading-first, and the a11y gate is `axe-core` | Accepted | F19, F22 |
+| [045](ADR-045-railway-single-caddy-origin.md) | Railway keeps one origin: a public Caddy service routes `/mcp*` to `mcp` and the rest to `studio`; the migration step sets role passwords; backups upload to an S3 bucket | Accepted | F20, F21 |

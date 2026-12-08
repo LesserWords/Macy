@@ -1,6 +1,7 @@
 # ADR-041: Studio Serving Topology Until Streamlit Removal (`M16-03`)
 
 **Status:** Accepted (2026-12-05) · **Date:** 2026-12-05 · **Deciders:** Product owner
+**Amended by:** [ADR-045](ADR-045-railway-single-caddy-origin.md) (Railway keeps one origin with a public Caddy service)
 **Related:** features `F19`, `F20`, `F21`, `F22`, `ADR-012`, `ADR-030`, `ADR-036`, `ADR-038`, `ADR-039`, `ADR-040` · Issue #38
 
 > **Reference:** [ADR-036](ADR-036-marketing-studio-react-fastapi.md) · [ADR-039](ADR-039-turnkey-team-deployment.md) · [ADR-040](ADR-040-unified-identity-and-oauth-authorization-server.md) · [H1 Plan](../plans/H1.md#h1-03)

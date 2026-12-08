@@ -1,0 +1,8 @@
+# Railway config for the private `worker` service (ADR-045): scheduled runs and retention.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "infra/Dockerfile"
+
+[deploy]
+startCommand = "python -m engine --worker"
+restartPolicyType = "ALWAYS"
