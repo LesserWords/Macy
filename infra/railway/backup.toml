@@ -1,0 +1,7 @@
+# Railway config for the private `backup` service (ADR-045): nightly pg_dump to an S3 bucket.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "infra/railway/Backup.Dockerfile"
+
+[deploy]
+restartPolicyType = "ALWAYS"

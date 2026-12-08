@@ -193,7 +193,7 @@ def _check_oauth_protected_resource(
 ) -> None:
     prm_url = f"{base_url}/.well-known/oauth-protected-resource"
     req = urllib.request.Request(prm_url, method="GET")  # noqa: S310
-    ctx = _ssl_context()
+    ctx = _ssl_context(insecure=insecure)
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:  # noqa: S310
             status = int(resp.status)
@@ -278,6 +278,41 @@ def check_mcp_smoke(
     if check_oauth_discovery:
         res_ok["oauth_metadata"] = True
     return res_ok
+
+
+def _root_headers(base_url: str, *, timeout: float, insecure: bool) -> dict[str, str]:
+    try:
+        with urllib.request.urlopen(  # noqa: S310
+            f"{base_url}/", timeout=timeout, context=_ssl_context(insecure=insecure)
+        ) as resp:
+            return {k.lower(): v for k, v in resp.headers.items()}
+    except (urllib.error.URLError, OSError) as exc:
+        msg = f"Root request failed for {base_url}/: {exc}"
+        raise SmokeCheckError(msg) from exc
+
+
+def check_oauth_smoke(
+    base_url: str, *, timeout: float = 10.0, insecure: bool = False
+) -> dict[str, bool]:
+    """Check health, RFC 9728 metadata, the /mcp 401 challenge, and HSTS (M17-02, ADR-045)."""
+    normalized = _validate_http_url(base_url)
+    check_health(normalized, timeout=timeout, insecure=insecure)
+    _check_oauth_protected_resource(normalized, timeout=timeout, insecure=insecure)
+    status, headers, _body = _post_mcp_json(
+        f"{normalized}/mcp",
+        payload={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        timeout=timeout,
+        insecure=insecure,
+    )
+    if status != 401 or not headers.get("www-authenticate"):
+        msg = f"Expected 401 with WWW-Authenticate on unauthenticated POST /mcp, got {status}"
+        raise SmokeCheckError(msg)
+    if not _root_headers(normalized, timeout=timeout, insecure=insecure).get(
+        "strict-transport-security"
+    ):
+        msg = f"Missing Strict-Transport-Security header on {normalized}/"
+        raise SmokeCheckError(msg)
+    return {"health": True, "protected_resource": True, "mcp_challenge": True, "hsts": True}
 
 
 def _resolve_temp_storage_state(storage_state_json: str | None) -> Path | None:
@@ -384,6 +419,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Verify fail-closed 401 on POST /mcp and authenticated session when token is provided",
     )
     parser.add_argument(
+        "--check-oauth",
+        action="store_true",
+        help="Verify RFC 9728 metadata, the /mcp 401 challenge, and HSTS (M17-02)",
+    )
+    parser.add_argument(
         "--mcp-token",
         default=None,
         help="Optional Bearer token for authenticated /mcp smoke (defaults to MCP_AUTH_TOKEN env)",
@@ -412,13 +452,16 @@ def main(argv: list[str] | None = None) -> int:
             if args.check_mcp
             else None
         )
+        if args.check_oauth:
+            check_oauth_smoke(args.url, timeout=min(args.timeout, 15.0), insecure=args.insecure)
     except Exception as exc:
         print(f"Post-deploy smoke check FAILED: {exc}")
         return 1
 
     print(
         f"Post-deploy smoke check OK: url={result['url']} health={result['health']} "
-        f"j1_checked={result['j1_checked']} mcp_checked={mcp_result is not None}"
+        f"j1_checked={result['j1_checked']} mcp_checked={mcp_result is not None} "
+        f"oauth_checked={args.check_oauth}"
     )
     return 0
 

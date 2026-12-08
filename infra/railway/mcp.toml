@@ -1,0 +1,11 @@
+# Railway config for the private `mcp` service (ADR-045): resource server behind Caddy.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "infra/Dockerfile"
+
+[deploy]
+startCommand = "python -m engine.cli mcp --transport streamable-http --host :: --port 8765"
+healthcheckPath = "/healthz"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

@@ -55,7 +55,7 @@ flowchart LR
 | 20 | `M16-02` — Connected Apps, Webhooks, Onboarding Wizard, Runs, Site Crawl, Join page *(Done)* | Feature | `M16-01` | [M16.md](M16.md) | #28 |
 | 21 | `M16-03` — Streamlit sunset (parity gate, Pocket Studio + worker, Studio at `/`) *(Done)* | Feature | `M16-02`, `M15-05` | [M16.md](M16.md) | #28 |
 | 22 | Release `v0.6.0` (`dev` → `main`) | Release | `M16` exit gate | [README.md](README.md) | — |
-| 23 | `M17-01` to `M17-03` — UX polish, Railway check, handoff | Verification | `v0.6.0` | [M17.md](M17.md) | #29 |
+| 23 | `M17-01` to `M17-03` — UX polish, Railway check, handoff (`M17-01` and `M17-02` done) | Verification | `v0.6.0` | [M17.md](M17.md) | #29 |
 
 ---
 
