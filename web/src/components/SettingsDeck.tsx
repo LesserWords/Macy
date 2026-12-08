@@ -32,7 +32,12 @@ export function SettingsDeck({ panels }: { panels: SettingsPanel[] }) {
             <Icon aria-hidden size={18} className="mt-0.5 shrink-0 text-on-surface-muted" />
             <span className="min-w-0">
               <span className="card-title block">{title}</span>
-              {summary && <span className="mt-0.5 block text-meta text-on-surface-muted">{summary}</span>}
+              {summary && (
+                <>
+                  {" "}
+                  <span className="mt-0.5 block text-meta text-on-surface-muted">{summary}</span>
+                </>
+              )}
             </span>
           </button>
         ))}
