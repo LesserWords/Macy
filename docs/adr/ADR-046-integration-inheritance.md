@@ -34,6 +34,7 @@ Select **Option C**.
 ## Consequences
 - Easier: one key per provider; parent rotation reaches every child; brand workspaces keep their own CMS.
 - Harder: provider bills combine across linked workspaces; owners must read per-child spend to see who spent what.
+- Trust: a child that uses the parent row (no own row) also uses the parent's settings at read time. Any parent admin can change them, for example an `openai_compat` `base_url`, and the child's prompts then go there. A child admin accepts this when they link; they keep control with an own row.
 - Gap: parent admins see each link and each clear in their audit log but cannot clear a link from the parent. They can remove the creator's `owner`/`admin` role in the parent (the link stops at once). When the creator is the parent's only owner, that is not possible: the parent owner must ask a child admin. A new parent key does not help, because links resolve at read time. A parent-side revoke is a follow-up.
 
 ## Revisit when
