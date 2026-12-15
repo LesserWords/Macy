@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Pencil, BookOpen } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes } from "../lib/markdown";
@@ -54,6 +54,31 @@ function ErrorBanner({ error }: { error: ApiError }) {
   );
 }
 
+const WIDE = "(min-width: 64rem)"; // Tailwind `lg`
+
+/** True on screens wide enough for the side panel; jsdom has no matchMedia, so it counts as wide. */
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => (window.matchMedia ? window.matchMedia(WIDE).matches : true));
+  useEffect(() => {
+    const query = window.matchMedia?.(WIDE);
+    if (!query) return;
+    const update = () => setWide(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return wide;
+}
+
+// Native modal: showModal() traps focus and Escape fires `cancel`. jsdom lacks it, so fall back to `open`.
+function useModal(ref: RefObject<HTMLDialogElement | null>, open: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!open || !el || el.open) return;
+    if (typeof el.showModal === "function") el.showModal();
+    else el.setAttribute("open", "");
+  }, [ref, open]);
+}
+
 function Stat({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline gap-2">
@@ -86,7 +111,10 @@ export function DraftStudio({
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
   const [cited, setCited] = useState<number | null>(null);
+  const [drawer, setDrawer] = useState(false);
+  const wide = useWide();
   const dialog = useRef<HTMLDialogElement>(null);
+  const drawerRef = useRef<HTMLDialogElement>(null);
   const changes = Object.fromEntries(FIELDS.filter((f) => fields[f] !== d[f]).map((f) => [f, fields[f]]));
   const canPublish = data.has_publisher && (d.status === "approved" || d.status === "published");
   const sourced = data.claims.filter((c) => c.document_url).length;
@@ -94,20 +122,112 @@ export function DraftStudio({
   const mark = draftMark(d.status);
   const citations = data.claims.map((c, i) => ({ n: i + 1, text: c.text, sourced: Boolean(c.document_url) }));
 
-  // Native modal: showModal() traps focus and Escape fires `cancel`. jsdom lacks it, so fall back to `open`.
-  useEffect(() => {
-    const el = dialog.current;
-    if (!confirming || !el || el.open) return;
-    if (typeof el.showModal === "function") el.showModal();
-    else el.setAttribute("open", "");
-  }, [confirming]);
+  const showDrawer = drawer && !wide;
+  useModal(dialog, confirming);
+  useModal(drawerRef, showDrawer);
 
   useEffect(() => {
     if (cited === null) return;
     const el = document.getElementById(`claim-${cited}`);
     el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
     el?.focus();
-  }, [cited, tab]);
+  }, [cited, tab, showDrawer]);
+
+  const notes = (
+    <>
+      <div role="tablist" className="mb-3 flex gap-1 rounded-md bg-surface-sunk p-1">
+        {(["facts", "quality"] as InspectorTab[]).map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`flex-1 rounded-sm px-2 py-1 text-label ${tab === id ? "bg-surface text-on-surface" : "text-on-surface-muted"}`}
+          >
+            {t(`studio.tabs.${id}`)}
+          </button>
+        ))}
+      </div>
+
+      {tab === "facts" && (
+        <ul className="space-y-3 text-sm">
+          {data.claims.map((c, i) => (
+            <li
+              key={c.idx}
+              id={`claim-${i + 1}`}
+              tabIndex={-1}
+              className={`border-l-2 pl-3 outline-offset-4 ${c.document_url ? "border-sourced" : "border-strike"} ${cited === i + 1 ? "bg-sourced-soft" : ""}`}
+            >
+              <p className="text-on-surface">
+                <span className="mr-1 font-semibold text-on-surface-muted">{i + 1}.</span>
+                {c.text}
+              </p>
+              {c.document_url ? (
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-meta">
+                  <span className="chip mark-sourced">{t("studio.verifiedSource")}</span>
+                  <a href={c.document_url} target="_blank" rel="noreferrer" className="text-primary underline">
+                    {c.document_title ?? c.document_url}
+                  </a>
+                </p>
+              ) : (
+                <span className="chip mark-strike mt-1">{t("studio.noSource")}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {tab === "quality" && (
+        <div className="space-y-3 text-sm">
+          <ul className="space-y-1.5">
+            {Object.entries(data.checklist.checks).map(([name, check]) => (
+              <li key={name} className="flex items-center gap-2">
+                {check.passed ? (
+                  <CircleCheck aria-hidden size={16} className="shrink-0 text-sourced" />
+                ) : (
+                  <CircleAlert aria-hidden size={16} className="shrink-0 text-query" />
+                )}
+                <span>{t(`studio.checks.${name}`, { defaultValue: humanize(name) })}</span>
+              </li>
+            ))}
+          </ul>
+          {data.checklist.findings.map((f) => (
+            <div key={f.criterion} className="card mark-query">
+              <p className="font-semibold">{t(`studio.criteria.${f.criterion}`, { defaultValue: humanize(f.criterion) })}</p>
+              <p className="text-on-surface-muted">{f.detail}</p>
+              <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn mt-2">
+                {t("studio.askAiFix")}
+              </button>
+            </div>
+          ))}
+          {data.checklist.findings.length > 1 && (
+            <button
+              type="button"
+              disabled={!data.can_ask_ai_fix}
+              onClick={() => onFix(data.checklist.findings.map((f) => f.criterion))}
+              className="btn btn-primary w-full justify-center"
+            >
+              {t("studio.askAiFixAll")}
+            </button>
+          )}
+          <p className="text-meta text-on-surface-muted">
+            {data.can_ask_ai_fix ? t("studio.fixRewrites") : t("studio.fixLimit")}
+          </p>
+          {!!data.review?.human_input_notes.length && (
+            <section aria-labelledby="human-input" className="card">
+              <h3 id="human-input" className="font-semibold">{t("studio.humanInput")}</h3>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-on-surface-muted">
+                {data.review.human_input_notes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="space-y-4">
@@ -126,6 +246,11 @@ export function DraftStudio({
         <span className="text-meta text-on-surface-muted">{t("studio.readTime", { count: readingMinutes(d.body_md) })}</span>
         {(saved || d.status === "draft") && <p className="text-meta text-query">{t("studio.needsCheck")}</p>}
         <div className="ml-auto flex flex-wrap gap-2">
+          {!wide && (
+            <button type="button" onClick={() => setDrawer(true)} className="btn">
+              {t("studio.notesCount", { count: data.claims.length + data.checklist.findings.length })}
+            </button>
+          )}
           {d.status === "draft" && (
             <button type="button" onClick={onCheck} className="btn">
               {t("studio.checkAgain")}
@@ -204,6 +329,7 @@ export function DraftStudio({
                   onCite={(n) => {
                     setTab("facts");
                     setCited(n);
+                    setDrawer(true);
                   }}
                 />
               </div>
@@ -211,100 +337,38 @@ export function DraftStudio({
           )}
         </article>
 
-        <aside className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-20">
-          <div role="tablist" className="mb-3 flex gap-1 rounded-md bg-surface-sunk p-1">
-            {(["facts", "quality"] as InspectorTab[]).map((id) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                onClick={() => setTab(id)}
-                className={`flex-1 rounded-sm px-2 py-1 text-label ${tab === id ? "bg-surface text-on-surface" : "text-on-surface-muted"}`}
-              >
-                {t(`studio.tabs.${id}`)}
-              </button>
-            ))}
-          </div>
-
-          {tab === "facts" && (
-            <ul className="space-y-3 text-sm">
-              {data.claims.map((c, i) => (
-                <li
-                  key={c.idx}
-                  id={`claim-${i + 1}`}
-                  tabIndex={-1}
-                  className={`border-l-2 pl-3 outline-offset-4 ${c.document_url ? "border-sourced" : "border-strike"} ${cited === i + 1 ? "bg-sourced-soft" : ""}`}
-                >
-                  <p className="text-on-surface">
-                    <span className="mr-1 font-semibold text-on-surface-muted">{i + 1}.</span>
-                    {c.text}
-                  </p>
-                  {c.document_url ? (
-                    <p className="mt-1 flex flex-wrap items-center gap-2 text-meta">
-                      <span className="chip mark-sourced">{t("studio.verifiedSource")}</span>
-                      <a href={c.document_url} target="_blank" rel="noreferrer" className="text-primary underline">
-                        {c.document_title ?? c.document_url}
-                      </a>
-                    </p>
-                  ) : (
-                    <span className="chip mark-strike mt-1">{t("studio.noSource")}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {tab === "quality" && (
-            <div className="space-y-3 text-sm">
-              <ul className="space-y-1.5">
-                {Object.entries(data.checklist.checks).map(([name, check]) => (
-                  <li key={name} className="flex items-center gap-2">
-                    {check.passed ? (
-                      <CircleCheck aria-hidden size={16} className="shrink-0 text-sourced" />
-                    ) : (
-                      <CircleAlert aria-hidden size={16} className="shrink-0 text-query" />
-                    )}
-                    <span>{t(`studio.checks.${name}`, { defaultValue: humanize(name) })}</span>
-                  </li>
-                ))}
-              </ul>
-              {data.checklist.findings.map((f) => (
-                <div key={f.criterion} className="card mark-query">
-                  <p className="font-semibold">{t(`studio.criteria.${f.criterion}`, { defaultValue: humanize(f.criterion) })}</p>
-                  <p className="text-on-surface-muted">{f.detail}</p>
-                  <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn mt-2">
-                    {t("studio.askAiFix")}
-                  </button>
-                </div>
-              ))}
-              {data.checklist.findings.length > 1 && (
-                <button
-                  type="button"
-                  disabled={!data.can_ask_ai_fix}
-                  onClick={() => onFix(data.checklist.findings.map((f) => f.criterion))}
-                  className="btn btn-primary w-full justify-center"
-                >
-                  {t("studio.askAiFixAll")}
-                </button>
-              )}
-              <p className="text-meta text-on-surface-muted">
-                {data.can_ask_ai_fix ? t("studio.fixRewrites") : t("studio.fixLimit")}
-              </p>
-              {!!data.review?.human_input_notes.length && (
-                <section aria-labelledby="human-input" className="card">
-                  <h3 id="human-input" className="font-semibold">{t("studio.humanInput")}</h3>
-                  <ul className="mt-1 list-disc space-y-1 pl-5 text-on-surface-muted">
-                    {data.review.human_input_notes.map((note) => (
-                      <li key={note}>{note}</li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </div>
-          )}
-        </aside>
+        {wide && (
+          <aside
+            aria-label={t("studio.notes")}
+            className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"
+          >
+            {notes}
+          </aside>
+        )}
       </div>
+
+      {showDrawer && (
+        <dialog
+          ref={drawerRef}
+          aria-labelledby="notes-title"
+          onCancel={(e) => {
+            e.preventDefault();
+            setDrawer(false);
+          }}
+          onClick={(e) => e.target === e.currentTarget && setDrawer(false)}
+          className="mx-0 mt-auto mb-0 max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-lg bg-surface p-4 text-on-surface backdrop:bg-on-surface/40"
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <h2 id="notes-title" className="text-label font-semibold">
+              {t("studio.notes")}
+            </h2>
+            <button type="button" onClick={() => setDrawer(false)} className="btn">
+              {t("studio.closeNotes")}
+            </button>
+          </div>
+          {notes}
+        </dialog>
+      )}
 
       {confirming && (
         <dialog

@@ -99,6 +99,9 @@
     "publishConfirm": "Publish \"{{title}}\" now?",
     "publishYes": "Yes, publish",
     "cancel": "Cancel",
+    "notes": "Notes",
+    "notesCount": "Notes ({{count}})",
+    "closeNotes": "Close notes",
     "errors": {
       "BUDGET_CAP_EXCEEDED": "You reached your spending limit.",
       "PERMISSION_DENIED": "Your role cannot do this.",
