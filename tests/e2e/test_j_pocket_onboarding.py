@@ -55,8 +55,8 @@ def test_j_pocket_setup_wizard_and_path_b_stateless_smoke(tmp_path: Path) -> Non
         nav = page.get_by_role("navigation")
         expect(nav).to_be_visible()
         expect(page.get_by_text("Pocket E2E").first).to_be_visible()
-        expect(nav).to_contain_text("Site & SEO Health")
-        expect(nav).not_to_contain_text(re.compile("Content Ideas|Runs"))
+        expect(nav).to_contain_text("SEO")
+        expect(nav).not_to_contain_text(re.compile("Ideas|Runs"))
 
         # Offline audit: a private address gets a plain-language error, no stack trace.
         nav.get_by_role("button", name=re.compile("SEO")).click()

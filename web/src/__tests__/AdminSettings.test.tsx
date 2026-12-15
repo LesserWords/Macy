@@ -33,11 +33,13 @@ describe("Workspace Settings", () => {
   it("toggles a capability and keeps the core one locked", () => {
     const p = props();
     render(<Settings {...p} />);
-    expect(screen.getByRole("checkbox", { name: /Content Compliance/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: /SEO & GEO Audit/ }));
+    expect(screen.getByRole("switch", { name: /Content Compliance/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("switch", { name: /SEO & GEO Audit/ }));
     expect(p.onSetCapabilities).toHaveBeenCalledWith(["core-compliance", "team-collab", "seo-audit"]);
-    fireEvent.click(screen.getByRole("checkbox", { name: /Team collaboration/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("Turned on: SEO & GEO Audit");
+    fireEvent.click(screen.getByRole("switch", { name: /Team collaboration/ }));
     expect(p.onSetCapabilities).toHaveBeenLastCalledWith(["core-compliance"]);
+    expect(screen.getByRole("status")).toHaveTextContent("Turned off: Team collaboration");
   });
 
   it("hides the Team section while team-collab is off", () => {

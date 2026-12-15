@@ -19,6 +19,23 @@ const sources = [
   },
 ];
 
+describe("Required source fields (M18-04 Y6)", () => {
+  it("marks name and address as required and shows errors next to them", () => {
+    const onSave = vi.fn();
+    render(<SourcesSettings sources={[]} onSave={onSave} onToggle={vi.fn()} />);
+    const name = screen.getByLabelText("Source name");
+    const url = screen.getByLabelText("Address");
+    expect(name).toBeRequired();
+    expect(url).toBeRequired();
+    fireEvent.change(url, { target: { value: "not a link" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save source" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Enter a name.");
+    expect(url).toHaveAccessibleDescription("Enter an address that starts with http:// or https://.");
+  });
+});
+
 describe("Trusted Sources settings", () => {
   it("lists sources and toggles one off", () => {
     const onToggle = vi.fn();

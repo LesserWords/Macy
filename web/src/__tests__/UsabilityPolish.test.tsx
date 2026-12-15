@@ -7,6 +7,7 @@ import { ConnectAIDrawer } from "../components/ConnectAIDrawer";
 import { SettingsDeck } from "../components/SettingsDeck";
 import { withTransition } from "../lib/motion";
 import { ContentIdeas, type ContentIdeaItem } from "../pages/ContentIdeas";
+import { DraftQueue } from "../pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "../pages/DraftStudio";
 import { Home } from "../pages/Home";
 import { OnboardingWizard } from "../pages/OnboardingWizard";
@@ -270,6 +271,19 @@ describe("A5 Connect AI", () => {
     await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Copiar" })[0]));
     expect(writeText).toHaveBeenCalledWith("macy mcp --transport stdio");
     expect(screen.getByRole("status")).toHaveTextContent("Copiado");
+  });
+});
+
+describe("Empty screens point to the previous step (M18-04 Y7)", () => {
+  it("links empty Ideas to Runs and empty Drafts to Ideas", () => {
+    const onNavigate = vi.fn();
+    const { unmount } = render(<ContentIdeas items={[]} onDecide={vi.fn()} onBulkDecide={vi.fn()} onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Runs" }));
+    expect(onNavigate).toHaveBeenLastCalledWith("runs");
+    unmount();
+    render(<DraftQueue items={[]} onOpen={vi.fn()} onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Ideas" }));
+    expect(onNavigate).toHaveBeenLastCalledWith("ideas");
   });
 });
 
