@@ -33,4 +33,6 @@ flowchart TD
 
 - **Existing public `openai_compat` rows stop running** until the owner sets `unit_cost_usd`. Mitigation: the error names the field; this is the intended fail-closed change.
 - **Saved `base_url` equal to an old default.** If the operator changes `OPENAI_BASE_URL`, rows without a key are refused. Mitigation: store a key or re-save.
+- **No retry on claim escalation.** `verify_claims` calls `complete()` once per claim with no retry loop, so one malformed answer fails the verification. Mitigation: the owner re-runs it; a charged retry loop there is a follow-up.
+- **OpenRouter claim escalations are not priced yet.** Without a Jev key, `verify_claims` sends each claim to the workspace LLM through `complete()`, which returns no `usage.cost`. Follow-up: return the provider cost from `OpenRouterLLM.complete`.
 - **DNS rebinding and redirects (out of scope).** The `openai` client resolves the host again at connect time and follows redirects. A host that answers private at check time and public later, or a local server that redirects to a paid API, could run at US$ 0. Only a party that controls the saved host or its DNS can do this, and the key it gets is the one the workspace stored (Decision 4), never an env key. Pinning the transport to the checked addresses is a follow-up.

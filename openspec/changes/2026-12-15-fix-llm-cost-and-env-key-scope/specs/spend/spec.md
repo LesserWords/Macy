@@ -21,6 +21,11 @@ The system SHALL record a non-OpenRouter LLM call at `unit_cost_usd` × HTTP req
 - **THEN** `usage_ledger` records `unit_cost_usd` for each HTTP request sent; the client library makes no hidden retries
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_every_http_request_is_recorded_including_failures`
 
+#### Scenario: A provider error is sent once
+- **WHEN** the provider answers an HTTP error such as 500 or 401
+- **THEN** Macy sends no further request for that call (no SDK retry, no re-ask) and `usage_ledger` records `unit_cost_usd` once
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_provider_error_is_sent_once_and_charged`
+
 #### Scenario: Claim verification escalations are priced or refused
 - **WHEN** `verify_claims` escalates a claim to an `openai_compat` LLM
 - **THEN** an unpriced public endpoint is refused before any request, and a priced one adds a `custom` row of `unit_cost_usd` per request

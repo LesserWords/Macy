@@ -7105,11 +7105,13 @@ class _ClaimEscalationCost:
         conn: psycopg.Connection[Any],
         workspace_id: uuid.UUID,
         run_id: uuid.UUID | None,
+        draft_id: uuid.UUID | None,
         llm: LLMPort | None,
     ) -> None:
         from engine.integrations.openai_compat import UniversalOpenAILLM
 
         self._conn, self._workspace_id, self._run_id = conn, workspace_id, run_id
+        self._draft_id = draft_id
         self._llm = llm if isinstance(llm, UniversalOpenAILLM) else None
         self._unit = self._llm.call_cost_usd() if self._llm is not None else Decimal("0")
         self._before = self._llm.calls_made if self._llm is not None else 0
@@ -7133,6 +7135,8 @@ class _ClaimEscalationCost:
             model=self._llm.settings.default_model,
             units=Decimal(calls),
             cost_usd=self.cost_usd,
+            entity_type="draft" if self._draft_id is not None else None,
+            entity_id=self._draft_id,
         )
 
 
@@ -7165,7 +7169,7 @@ def _execute_verify_claims(
             llm_adapter=None,
         )
 
-    llm_cost = _ClaimEscalationCost(conn, workspace_id, target_run_id, resolved_llm)
+    llm_cost = _ClaimEscalationCost(conn, workspace_id, target_run_id, draft_id, resolved_llm)
     with llm_cost:
         results = claims_mod.verify_claims_against_sources(
             claim_texts, passages, llm=resolved_llm, jev_api_key=jev_api_key

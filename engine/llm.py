@@ -114,7 +114,11 @@ def _execute_non_openrouter[T: BaseModel](
 
         try:
             return model_cls.model_validate(adapter.complete(feedback_prompt, schema=model_cls))
-        except (ValidationError, InstructorRetryException) as e:
+        except InstructorRetryException as e:
+            if not e.failed_attempts:  # provider error, not a bad answer: do not re-ask
+                raise
+            last_error = e
+        except ValidationError as e:
             last_error = e
 
     if last_error is not None:

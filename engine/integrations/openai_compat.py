@@ -101,6 +101,7 @@ class UniversalOpenAILLM:
             base_url=self.settings.base_url,
             api_key=api_key,
             timeout=self.settings.timeout_seconds,
+            max_retries=0,  # each HTTP request is a charged call (ADR-016)
         )
         self.client = base_client
         if instructor_client is not None:
