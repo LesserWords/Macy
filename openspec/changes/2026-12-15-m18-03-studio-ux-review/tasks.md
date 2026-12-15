@@ -30,5 +30,5 @@
   - **Green:** `i18n.ts`, `index.css`, `AppShell.tsx`, `Runs.tsx`, settings forms, locales.
   - **Verify:** `npm --prefix web test`.
 
-- [ ] **7. Quality gate and browser check**
+- [x] **7. Quality gate and browser check**
   - **Verify:** `sh scripts/check.sh`; screenshots against a running Studio.
