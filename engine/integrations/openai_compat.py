@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+from decimal import Decimal
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
@@ -11,6 +12,8 @@ import instructor
 from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+
+from engine.safe_http import resolves_to_local_only
 
 _METADATA_HOSTNAMES = frozenset({"metadata.google.internal", "metadata"})
 
@@ -47,7 +50,7 @@ def _resolve_secret(secret: SecretStr | str | None, env_var: str, fallback: str)
         return secret.get_secret_value().strip()
     if isinstance(secret, str):
         return secret.strip()
-    return os.environ.get(env_var, fallback).strip()
+    return os.environ.get(env_var, fallback).strip() if env_var else ""
 
 
 class UniversalOpenAILLM:
@@ -55,6 +58,8 @@ class UniversalOpenAILLM:
 
     SUPPORTED_LOCALES: tuple[str, ...] = ("pt-BR", "en-US")
     _REQUIRE_API_KEY: ClassVar[bool] = True
+    _API_KEY_ENV: ClassVar[str] = "OPENAI_API_KEY"
+    required_secrets: tuple[str, ...] = ("api_key",)
 
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -69,6 +74,11 @@ class UniversalOpenAILLM:
         )
         models_by_stage: dict[str, str] = Field(default_factory=dict)
         timeout_seconds: float = Field(default=60.0, gt=0.0, le=300.0)
+        unit_cost_usd: Decimal = Field(
+            default=Decimal("0"),
+            ge=Decimal("0"),
+            description="US$ per call; must be above 0 unless the host is local or private",
+        )
 
     settings: Settings
     client: OpenAI
@@ -82,7 +92,7 @@ class UniversalOpenAILLM:
     ) -> None:
         self.settings = settings or self.Settings()
         api_key = (
-            _resolve_secret(self.settings.api_key, "OPENAI_API_KEY", "test-openai-key") or "ollama"
+            _resolve_secret(self.settings.api_key, self._API_KEY_ENV, "test-openai-key") or "ollama"
         )
         base_client = client or OpenAI(
             base_url=self.settings.base_url,
@@ -103,12 +113,24 @@ class UniversalOpenAILLM:
     def healthcheck(self) -> None:
         """Verify LLM endpoint URL and credentials (when required)."""
         validate_llm_base_url(self.settings.base_url)
-        if not self._REQUIRE_API_KEY:
-            return
-        raw_key = _resolve_secret(self.settings.api_key, "OPENAI_API_KEY", "")
-        if not raw_key:
+        if self._REQUIRE_API_KEY and not _resolve_secret(
+            self.settings.api_key, self._API_KEY_ENV, ""
+        ):
             msg = "OpenAI-compatible API key is not configured"
             raise ValueError(msg)
+        self.call_cost_usd()
+
+    def call_cost_usd(self) -> Decimal:
+        """US$ to record per call; refuse a non-local endpoint that has no price (ADR-016)."""
+        cost = self.settings.unit_cost_usd
+        host = urlsplit(self.settings.base_url.strip()).hostname or ""
+        if cost > 0 or resolves_to_local_only(host):
+            return cost
+        msg = (
+            f"Unknown cost: LLM host '{host}' is not local or private. "
+            "Set unit_cost_usd (US$ per call) above 0 so the spend caps can count it."
+        )
+        raise ValueError(msg)
 
     def complete(
         self,
@@ -152,6 +174,8 @@ class OllamaLLM(UniversalOpenAILLM):
     """Zero-key local Ollama LLMPort adapter talking to OpenAI-compatible /v1 API."""
 
     _REQUIRE_API_KEY: ClassVar[bool] = False
+    _API_KEY_ENV: ClassVar[str] = ""
+    required_secrets: tuple[str, ...] = ()
 
     class Settings(UniversalOpenAILLM.Settings):
         base_url: str = Field(

@@ -14,6 +14,7 @@ import psycopg
 from pydantic import BaseModel, ValidationError
 
 from engine import db
+from engine.integrations.openai_compat import UniversalOpenAILLM
 from engine.integrations.openrouter import OpenRouterLLM
 from engine.integrations.ports import LLMPort
 
@@ -104,7 +105,8 @@ def _execute_non_openrouter[T: BaseModel](
     model_cls: type[T],
     prompt: str,
     max_retries: int,
-) -> T:
+) -> tuple[T, int]:
+    """Return the validated result and the number of calls made."""
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
         feedback_prompt = prompt
@@ -113,7 +115,7 @@ def _execute_non_openrouter[T: BaseModel](
 
         raw_dict = adapter.complete(feedback_prompt, schema=model_cls)
         try:
-            return model_cls.model_validate(raw_dict)
+            return model_cls.model_validate(raw_dict), attempt + 1
         except ValidationError as e:
             last_error = e
 
@@ -279,8 +281,14 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
     )
 
     if not isinstance(adapter, OpenRouterLLM):
+        # ADR-016: price known (or refused) before the first request.
+        unit_cost = (
+            adapter.call_cost_usd()
+            if isinstance(adapter, UniversalOpenAILLM)
+            else Decimal("0.000000")
+        )
         effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
-        result = _execute_non_openrouter(adapter, model_cls, effective_prompt, max_retries)
+        result, calls = _execute_non_openrouter(adapter, model_cls, effective_prompt, max_retries)
         if conn is not None and workspace_id is not None:
             latency_ms = int((time.perf_counter() - start_time) * 1000)
             is_fake = adapter.__class__.__name__.startswith("Fake")
@@ -293,7 +301,7 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
                 stage=stage,
                 vendor=vendor_name,
                 model=resolved_model,
-                cost_usd=Decimal("0.000000"),
+                cost_usd=unit_cost * calls,
                 latency_ms=latency_ms,
                 prompt_version=prompt_version,
                 raw_completion=None,

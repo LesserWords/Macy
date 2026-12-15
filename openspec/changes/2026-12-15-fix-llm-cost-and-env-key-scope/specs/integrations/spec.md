@@ -34,3 +34,4 @@ The system SHALL provide `openai_compat` and `ollama` plugins implementing `LLMP
 #### Scenario: Local Ollama LLM completes structured prompt with zero USD spend
 - **WHEN** `ollama` executes `complete(prompt, schema=...)` against a configured local Ollama endpoint
 - **THEN** it returns a validated structured response matching `schema` and records `$0.000000` cost in `usage_ledger`
+- **Tests:** `tests/test_zero_key_llm_adapters.py::test_ollama_zero_key_healthcheck_and_structured_call`, `tests/test_llm_cost_and_key_scope.py::test_local_endpoint_records_zero_cost`

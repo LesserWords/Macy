@@ -141,6 +141,26 @@ def effective_integration(
     }
 
 
+def _refuse_env_key_on_custom_endpoint(plugin_cls: type[Any], combined: dict[str, Any]) -> None:
+    """Operator env keys go only to the plugin's default `base_url` (ADR-031)."""
+    missing = [
+        name
+        for name in getattr(plugin_cls, "required_secrets", ())
+        if not str(combined.get(name) or "").strip()
+    ]
+    if not missing or "base_url" not in combined:
+        return
+    field = plugin_cls.Settings.model_fields.get("base_url")
+    default = field.get_default(call_default_factory=True) if field is not None else None
+    if str(combined["base_url"]).strip().rstrip("/") == str(default).strip().rstrip("/"):
+        return
+    msg = (
+        f"A custom base_url needs its own key: store {', '.join(missing)} for this "
+        "integration. The operator's environment key is used only at the default endpoint."
+    )
+    raise ValueError(msg)
+
+
 def plugin_config(
     conn: psycopg.Connection[Any],
     *,
@@ -161,6 +181,7 @@ def plugin_config(
         decrypted_secrets = decrypt_secrets(row["secrets"], keys)
 
     combined = {**row["settings"], **decrypted_secrets}
+    _refuse_env_key_on_custom_endpoint(plugin_cls, combined)
     settings_instance = plugin_cls.Settings.model_validate(combined)
     return plugin_cls, settings_instance
 

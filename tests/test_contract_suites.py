@@ -6,6 +6,7 @@ import secrets
 import threading
 import uuid
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from standardwebhooks import Webhook
 from engine import safe_http
 from engine.contracts import ContentDraft, DraftClaim, PublishedContent, PublishRequest
 from engine.integrations.brave import BraveNewsSearch
+from engine.integrations.openai_compat import UniversalOpenAILLM
 from engine.integrations.ports import (
     AnalyticsSourcePort,
     ExtractorPort,
@@ -36,7 +38,11 @@ DISCOVERED = discover_plugins()
 @pytest.mark.vcr
 @pytest.mark.parametrize("name,cls", DISCOVERED.get("llm", {}).items())
 def test_llm_contract_suite(name: str, cls: type) -> None:
-    adapter = cls()
+    adapter = (  # ADR-016: the public default host of openai_compat needs a price
+        UniversalOpenAILLM(settings=UniversalOpenAILLM.Settings(unit_cost_usd=Decimal("0.01")))
+        if cls is UniversalOpenAILLM
+        else cls()
+    )
     assert isinstance(adapter, LLMPort)
     assert hasattr(cls, "Settings")
     adapter.healthcheck()
