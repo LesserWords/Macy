@@ -119,6 +119,7 @@
     "facts": "Facts sourced",
     "factsOf": "{{sourced}} of {{total}}",
     "approveNext": "Approve & next ({{count}})",
+    "humanInput": "What only you can add",
     "askAiFixAll": "Ask AI to fix all",
     "sourceN": "Source {{n}}",
     "readTime": "{{count}} min read"

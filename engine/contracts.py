@@ -453,6 +453,15 @@ class QualityReport(BaseModel):
     score: float | None = None
 
 
+class ReviewReport(BaseModel):
+    """Editorial review verdict, routed findings and non-blocking human-input notes (M18-02)."""
+
+    schema_version: int = 1
+    verdict: str  # PASS, REVISION, REJECT
+    findings: list[Finding] = Field(default_factory=list)
+    human_input_notes: list[str] = Field(default_factory=list)
+
+
 class PublishError(RuntimeError):
     """Raised when publishing to a destination fails or returns invalid contract data."""
 

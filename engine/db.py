@@ -4252,6 +4252,136 @@ def get_quality_report(
         return dict(row) if row is not None else None
 
 
+def list_recent_drafts(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    exclude_opportunity_id: uuid.UUID | None = None,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Latest draft of each other opportunity in a workspace, newest first (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, opportunity_id, payload, created_at FROM (
+                SELECT DISTINCT ON (b.opportunity_id)
+                       d.id, b.opportunity_id, d.payload, d.created_at
+                FROM drafts d
+                JOIN briefs b ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
+                WHERE d.workspace_id = %(workspace_id)s
+                  AND (%(exclude)s::uuid IS NULL OR b.opportunity_id <> %(exclude)s)
+                ORDER BY b.opportunity_id, d.created_at DESC
+            ) latest
+            ORDER BY created_at DESC
+            LIMIT %(limit)s
+            """,
+            {"workspace_id": workspace_id, "exclude": exclude_opportunity_id, "limit": limit},
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def find_recent_serp_digest(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    keyword: str,
+    since: datetime,
+) -> dict[str, Any] | None:
+    """Newest cached SERP digest for a keyword in a workspace, if created after `since`."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT serp_digest FROM review_reports
+            WHERE workspace_id = %(workspace_id)s
+              AND serp_digest->>'keyword' = %(keyword)s
+              AND created_at > %(since)s
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            {"workspace_id": workspace_id, "keyword": keyword, "since": since},
+        )
+        row = cur.fetchone()
+        return dict(row["serp_digest"]) if row is not None else None
+
+
+def upsert_review_report(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    verdict: str,
+    findings: list[dict[str, Any]],
+    human_input_notes: list[str],
+    sameness: dict[str, Any],
+    serp_digest: dict[str, Any] | None,
+    reviewer_model: str,
+    prompt_version: str,
+) -> dict[str, Any]:
+    """Persist the 1:1 editorial review report for a draft revision (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO review_reports (
+                workspace_id, draft_id, verdict, findings, human_input_notes,
+                sameness, serp_digest, reviewer_model, prompt_version
+            )
+            VALUES (
+                %(workspace_id)s, %(draft_id)s, %(verdict)s, %(findings)s, %(notes)s,
+                %(sameness)s, %(serp)s, %(model)s, %(prompt_version)s
+            )
+            ON CONFLICT (draft_id) DO UPDATE
+            SET verdict = EXCLUDED.verdict,
+                findings = EXCLUDED.findings,
+                human_input_notes = EXCLUDED.human_input_notes,
+                sameness = EXCLUDED.sameness,
+                serp_digest = EXCLUDED.serp_digest,
+                reviewer_model = EXCLUDED.reviewer_model,
+                prompt_version = EXCLUDED.prompt_version
+            WHERE review_reports.workspace_id = %(workspace_id)s
+            RETURNING workspace_id, draft_id, verdict, findings, human_input_notes,
+                      sameness, serp_digest, reviewer_model, prompt_version, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "verdict": verdict,
+                "findings": Jsonb(findings),
+                "notes": Jsonb(human_input_notes),
+                "sameness": Jsonb(sameness),
+                "serp": Jsonb(serp_digest) if serp_digest is not None else None,
+                "model": reviewer_model,
+                "prompt_version": prompt_version,
+            },
+        )
+        row = cur.fetchone()
+    conn.commit()
+    if row is None:  # pragma: no cover
+        msg = f"Failed to upsert review_report for draft {draft_id}"
+        raise RuntimeError(msg)
+    return dict(row)
+
+
+def get_review_report(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Retrieve the editorial review report for a draft within a workspace (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, draft_id, verdict, findings, human_input_notes,
+                   sameness, serp_digest, reviewer_model, prompt_version, created_at
+            FROM review_reports
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
+            """,
+            {"workspace_id": workspace_id, "draft_id": draft_id},
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
 def list_quality_reports(
     conn: psycopg.Connection[Any],
     *,

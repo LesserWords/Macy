@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -717,6 +718,15 @@ def _build_fake_quality_report(prompt: str) -> dict[str, Any]:
     }
 
 
+_FAKE_BUILDERS: dict[str, Callable[[str], dict[str, Any]]] = {
+    "Opportunity": lambda _prompt: _build_fake_opportunity(),
+    "EditorialBrief": _build_fake_editorial_brief,
+    "ContentDraft": _build_fake_content_draft,
+    "QualityReport": _build_fake_quality_report,
+    "ReviewReport": lambda _prompt: {"verdict": "PASS", "findings": [], "human_input_notes": []},
+}
+
+
 class FakeLLM:
     """Fake LLM adapter returning predetermined structured responses."""
 
@@ -741,31 +751,10 @@ class FakeLLM:
         if schema_name == "LLMExtractedResearch":
             return _build_fake_extracted_research(prompt)
         has_custom_response = self.settings.default_response != {"result": "fake_llm_completion"}
-        if schema_name == "Opportunity":
-            return (
-                dict(self.settings.default_response)
-                if has_custom_response
-                else _build_fake_opportunity()
-            )
-        if schema_name == "EditorialBrief":
-            return (
-                dict(self.settings.default_response)
-                if has_custom_response
-                else _build_fake_editorial_brief(prompt)
-            )
-        if schema_name == "ContentDraft":
-            return (
-                dict(self.settings.default_response)
-                if has_custom_response
-                else _build_fake_content_draft(prompt)
-            )
-        if schema_name == "QualityReport":
-            return (
-                dict(self.settings.default_response)
-                if has_custom_response
-                else _build_fake_quality_report(prompt)
-            )
-        return dict(self.settings.default_response)
+        builder = _FAKE_BUILDERS.get(schema_name)
+        if builder is None or has_custom_response:
+            return dict(self.settings.default_response)
+        return builder(prompt)
 
 
 class FakeFeedSource:

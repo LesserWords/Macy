@@ -223,6 +223,7 @@ def get_draft_studio(
     """Draft Studio view: editable fields (no frontmatter), sources, checklist, publish state."""
     bundle = _bundle(workspace_id, draft_id, user)
     report = bundle["quality_report"] or {}
+    review = bundle["review_report"]
     return {
         "draft": _draft_view(bundle["draft"]),
         "claims": bundle["claims"],
@@ -232,6 +233,7 @@ def get_draft_studio(
             "checks": report.get("checks") or {},
             "findings": report.get("findings") or [],
         },
+        "review": review and {k: review[k] for k in ("verdict", "human_input_notes")},
         "can_ask_ai_fix": bundle["draft"]["revision"] < 2,  # noqa: PLR2004 - F13 AC3 cap
         "publication": bundle["publication"],
         "has_publisher": bundle["has_publisher"],

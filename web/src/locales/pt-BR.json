@@ -119,6 +119,7 @@
     "facts": "Fatos com fonte",
     "factsOf": "{{sourced}} de {{total}}",
     "approveNext": "Aprovar e próximo ({{count}})",
+    "humanInput": "O que só você pode trazer",
     "askAiFixAll": "Pedir à IA para corrigir tudo",
     "sourceN": "Fonte {{n}}",
     "readTime": "{{count}} min de leitura"
