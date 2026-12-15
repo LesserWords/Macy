@@ -357,6 +357,9 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         panel = wide.get_by_role("complementary", name="Notes")
         panel.get_by_role("tab", name="Quality Checklist").click()
         assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
+        # Before the page scrolls the panel starts below the sticky bar; once it scrolls, it pins.
+        wide.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        wide.wait_for_function("() => window.scrollY > 0")
         box = panel.bounding_box()
         assert box is not None and box["y"] >= 0 and box["y"] + box["height"] <= 900
         title = wide.get_by_role("heading", level=1).first.bounding_box()
