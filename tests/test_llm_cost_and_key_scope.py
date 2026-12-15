@@ -637,6 +637,9 @@ def test_verify_claims_escalation_on_openrouter_records_provider_cost(
     rows = db.list_usage(db_conn, workspace_id=ws["workspace_id"])
     llm_rows = [(r["vendor"], Decimal(str(r["cost_usd"]))) for r in rows if r["generation_id"]]
     assert llm_rows == [("openrouter", Decimal("0.003000"))]
+    sent = instructor_client.chat.completions.create_with_completion.call_args.kwargs["messages"]
+    assert sent[-1]["role"] == "user"
+    assert "Optical sales grew 18% in 2026." in str(sent[-1]["content"])
 
 
 def _openrouter_transport(
@@ -703,6 +706,26 @@ def test_openrouter_provider_error_is_sent_once(
     with pytest.raises(InstructorRetryException):
         _call(db_conn, ws_id, adapter)
     assert requests[0] == 1
+
+    # A bad answer, then a 500: the bad answer was paid for and is charged.
+    flaky, flaky_requests = _openrouter_transport(monkeypatch, [(200, '{"topic": "x"}'), (500, "")])
+    with pytest.raises(InstructorRetryException):
+        _call(db_conn, ws_id, flaky)
+    assert flaky_requests[0] == 2
+    costs = [Decimal(str(r["cost_usd"])) for r in db.list_usage(db_conn, workspace_id=ws_id)]
+    assert costs == [Decimal("0.001")]
+
+
+def test_openrouter_404_still_uses_the_json_fallback(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OpenRouter answers 404 when no endpoint supports strict JSON schema (ADR-007)."""
+    ws_id = _workspace(db_conn)
+    adapter, requests = _openrouter_transport(
+        monkeypatch, [(404, ""), (200, '{"topic": "Lentes", "score": 90}')]
+    )
+    assert _call(db_conn, ws_id, adapter).model_dump() == {"topic": "Lentes", "score": 90}
+    assert requests[0] == 2
 
 
 def test_openrouter_failed_parse_attempts_are_charged(
@@ -859,4 +882,105 @@ def test_brief_keywords_fail_on_refused_endpoint(
             },
             offline=False,
             keyword_provider=None,
+        )
+
+
+def test_retry_checks_the_cap_with_earlier_attempts(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine import budget
+    from engine.llm import structured_call
+    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+    with db_conn.cursor() as cur:
+        cur.execute("UPDATE runs SET run_cap_usd = 0.03 WHERE id = %s", (run_id,))
+    adapter, requests = _transport_llm(
+        monkeypatch, [(200, '{"topic": "x"}'), (200, '{"topic": "Lentes", "score": 90}')], "0.02"
+    )
+
+    with pytest.raises(budget.BudgetCapReached):
+        structured_call(
+            stage="score",
+            model_cls=_Idea,
+            prompt="Score topic",
+            input={"title": "Lentes"},
+            workspace_id=ws_id,
+            run_id=run_id,
+            conn=db_conn,
+            plugin=adapter,
+        )
+    assert requests[0] == 1
+
+
+def test_run_stopping_errors_are_not_swallowed(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    import importlib
+
+    from engine import budget, research
+    from engine.contracts import ResearchRecord
+    from engine.integrations.fakes import FakeExtractor
+    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+    doc = db.upsert_document(
+        db_conn,
+        workspace_id=ws_id,
+        url="https://news.example.com/rerun",
+        canonical_url="https://news.example.com/rerun",
+        title="Lentes",
+        date_status="unverified",
+        fetch_status="ok",
+    )
+    failed = db.upsert_research_record(
+        db_conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        document_id=uuid.UUID(str(doc["id"])),
+        status="failed",
+        schema_version=1,
+        payload={"url": "https://news.example.com/rerun"},
+    )
+
+    # Re-running a failed item must not swallow a missing provider cost.
+    with pytest.raises(ValueError, match="usage.cost"):
+        research.re_run_failed_record(
+            db_conn,
+            workspace_id=ws_id,
+            record_id=uuid.UUID(str(failed["id"])),
+            llm_adapter=_no_cost_openrouter(),
+        )
+
+    # Brief evidence-fact extraction must not swallow it either.
+    brief_mod = importlib.import_module("engine.strategy.brief")
+    with pytest.raises(ValueError, match="usage.cost"):
+        brief_mod._maybe_extract_attached_facts(
+            db_conn,
+            workspace_id=ws_id,
+            doc_row=doc,
+            canonical=str(doc["canonical_url"]),
+            attach_cfg=brief_mod._EvidenceAttachmentConfig(
+                run_id=run_id, llm_adapter=_no_cost_openrouter(), extract_facts=True
+            ),
+            cap_state=None,
+        )
+
+    # A cap reached on a research item stops the stage instead of failing item by item.
+    with db_conn.cursor() as cur:
+        cur.execute("UPDATE runs SET run_cap_usd = 0.01 WHERE id = %s", (run_id,))
+    priced, _ = _compat("https://api.openai.com/v1", unit_cost_usd=Decimal("0.02"))
+    with pytest.raises(budget.BudgetCapReached):
+        research.process_feed_item(
+            db_conn,
+            workspace_id=ws_id,
+            run_id=run_id,
+            source_row={"name": "News", "role": "news"},
+            item=ResearchRecord(
+                headline="Lentes", source="News", url="https://news.example.com/cap", summary="s"
+            ),
+            extractor_adapter=FakeExtractor(),
+            llm_adapter=priced,
         )
