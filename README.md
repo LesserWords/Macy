@@ -53,6 +53,8 @@ Git Packs (industry, format, prompts) + Postgres Workspace Config (brand, campai
   ▼
 4. Write & Evaluate     ──► Draft with FK-enforced `draft_claims` ─► Free deterministic checks (lingua-py, SEO, brand)
   │                         └─► Isolated LLM evaluator ─► PASS, or REVISION (≤ 2 loops to brief/write), or REJECT
+  │                         └─► Editorial reviewer (on PASS): sameness vs recent drafts + top search results
+  │                             ─► invented or generic content goes back to write/brief (same ≤ 2 cap)
   ▼
 [GATE 2: Human Owner]   ──► Inspect Markdown, Claims & Sources table, findings, and run cost ─► Approve / Decline
   │
@@ -219,7 +221,7 @@ macy/
 ├── web/                    # Macy Studio React SPA (Vite + Tailwind; built into the image)
 ├── engine/                 # Modular monolith (audit, crawl, monitors, mcp, research, strategy, seo, production, quality, integrations)
 ├── packs/                  # Built-in OSS packs (industries/{general,b2b-saas}, formats/{blog,blog-short,blog-long} + rubric)
-├── prompts/                # Versioned domain-agnostic LLM prompts (extract_research, score, brief, write_blog, rewrite_draft, evaluate)
+├── prompts/                # Versioned domain-agnostic LLM prompts (extract_research, score, brief, write_blog, rewrite_draft, evaluate, review)
 ├── fixtures/               # Neutral starter brand fixture (seed_example.yaml)
 ├── context/                # Git-ignored private overlay drop-in (packs/industries/*, fixtures/seed_*.yaml)
 ├── db/                     # dbmate SQL migrations + committed db/schema.sql

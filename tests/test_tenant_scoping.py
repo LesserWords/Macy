@@ -338,6 +338,32 @@ def _seed_tenant_brief_bundle(
     return {"doc": doc, "opp": opp, "brief": brief}
 
 
+def _assert_review_reports_scoped(
+    db_conn: psycopg.Connection[Any], ws_1_id: Any, ws_2_id: Any, d1: dict[str, Any]
+) -> None:
+    """M18-02 review_reports and recent-draft reads stay inside the workspace."""
+    from engine import db
+
+    rr1 = db.upsert_review_report(
+        db_conn,
+        workspace_id=ws_1_id,
+        draft_id=d1["id"],
+        verdict="pass",
+        findings=[],
+        human_input_notes=["Ask a store owner for one real case"],
+        sameness={"compared": 0},
+        serp_digest=None,
+        reviewer_model="fake-review",
+        prompt_version="review.md:v1",
+    )
+    assert rr1["human_input_notes"] == ["Ask a store owner for one real case"]
+    assert db.get_review_report(db_conn, workspace_id=ws_2_id, draft_id=d1["id"]) is None
+    assert db.get_review_report(db_conn, workspace_id=ws_1_id, draft_id=d1["id"]) is not None
+    recent_ids = [r["id"] for r in db.list_recent_drafts(db_conn, workspace_id=ws_1_id)]
+    assert recent_ids == [d1["id"]]
+    assert d1["id"] not in [r["id"] for r in db.list_recent_drafts(db_conn, workspace_id=ws_2_id)]
+
+
 def test_multi_tenant_brief_and_evidence_isolation(db_conn: psycopg.Connection[Any]) -> None:
     """Verify M3-02 brief and evidence queries strictly enforce workspace_id tenant isolation."""
     from datetime import datetime, timedelta
@@ -507,6 +533,7 @@ def test_multi_tenant_brief_and_evidence_isolation(db_conn: psycopg.Connection[A
     assert [r["draft_id"] for r in db.list_quality_reports(db_conn, workspace_id=ws_1_id)] == [
         d1["id"]
     ]
+    _assert_review_reports_scoped(db_conn, ws_1_id, ws_2_id, d1)
     assert db.get_draft_evaluation_context(db_conn, workspace_id=ws_1_id, draft_id=d2["id"]) is None
     assert (
         db.transition_draft_status(

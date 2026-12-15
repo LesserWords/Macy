@@ -25,6 +25,12 @@ from engine.contracts import (
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
 from engine.quality import checks
+from engine.quality.review import (
+    ReviewInput,
+    SerpAdapters,
+    merge_into_quality_report,
+    review_draft,
+)
 
 EvaluatorFn = Callable[..., QualityReport]
 RouteTarget = Literal["pass", "write", "brief", "research"]
@@ -76,6 +82,7 @@ class EvalExecutionSpec:
     actor_user_id: uuid.UUID | None = None
     options: checks.DeterministicRunOptions | None = None
     deterministic_only: bool = False
+    serp_adapters: Callable[[uuid.UUID], SerpAdapters] | None = None
 
 
 def _resolve_word_bounds(
@@ -568,6 +575,24 @@ def _emit_draft_awaiting_approval_if_needed(
     )
 
 
+def _apply_review(
+    conn: psycopg.Connection[Any],
+    spec: EvalExecutionSpec,
+    item: ReviewInput,
+    report: QualityReport,
+    eval_model: str,
+) -> QualityReport:
+    if eval_model == "deterministic" or determine_revision_route(report) != "pass":
+        return report
+    adapter = spec.llm_adapter or (
+        FakeLLM() if spec.offline else llm._resolve_llm_adapter(conn, spec.workspace_id, None)
+    )
+    review = review_draft(
+        conn, item, llm_adapter=adapter, model=spec.model, serp_adapters=spec.serp_adapters
+    )
+    return merge_into_quality_report(report, review)
+
+
 def evaluate_persisted_draft(
     conn: psycopg.Connection[Any],
     spec: EvalExecutionSpec,
@@ -653,6 +678,21 @@ def evaluate_persisted_draft(
             run_id=uuid.UUID(str(ctx["run_id"])),
             model=spec.model,
         )
+    report = _apply_review(
+        conn,
+        spec,
+        ReviewInput(
+            ctx=ctx,
+            draft=draft_model,
+            brief=brief_model,
+            brand=brand_model,
+            evidence=_sanitize_eval_evidence(evidence_docs),
+            locale=locale,
+            funnel_stage=funnel_stage,
+        ),
+        report,
+        eval_model,
+    )
 
     route = determine_revision_route(report)
     qr_verdict, new_status, surfaced, returned = _resolve_persistence_outcome(

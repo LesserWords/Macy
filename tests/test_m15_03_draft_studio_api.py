@@ -157,6 +157,7 @@ def test_draft_studio_routes_roundtrip(
         assert body["checklist"]["findings"][0]["criterion"] == "clarity_and_structure"
         assert body["checklist"]["checks"]["language_match"]["passed"] is True
         assert body["can_ask_ai_fix"] is True
+        assert "review" in body
 
         patch_body = {"workspace_id": ws_id, "title": "Título novo"}
         assert client.patch(f"/api/v1/drafts/{draft_id}", json=patch_body).status_code == 403

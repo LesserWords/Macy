@@ -2987,7 +2987,7 @@ def verify_sources(  # noqa: PLR0913
     return results
 
 
-LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate")
+LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate", "review")
 
 
 def _unwrap_schema_prop(prop: dict[str, Any]) -> dict[str, Any]:
@@ -4912,8 +4912,34 @@ def _execute_evaluate_draft(
         actor_user_id=user_id,
         options=params.get("options"),
         deterministic_only=bool(params.get("deterministic_only", False)),
+        serp_adapters=lambda run_id: _resolve_serp_adapters(conn, ws_id, run_id, params),
     )
     return evaluate_persisted_draft(conn, spec)
+
+
+def _resolve_serp_adapters(
+    conn: psycopg.Connection[Any],
+    ws_id: uuid.UUID,
+    run_id: uuid.UUID,
+    params: dict[str, Any],
+) -> tuple[Any, Any]:
+    """Workspace search and extractor plugins for the review SERP digest; None when absent."""
+    from engine import pipeline
+
+    ns, ext = (
+        pipeline._resolve_port_adapter(
+            conn,
+            workspace_id=ws_id,
+            run_id=run_id,
+            port=port,
+            explicit=params.get(f"{port}_adapter"),
+            offline=params.get("offline"),
+            fallback_factory=lambda: None,
+            required_in_live=False,
+        )
+        for port in ("news_search", "extractor")
+    )
+    return ns, ext
 
 
 @_authorized
@@ -5263,6 +5289,7 @@ def _execute_get_draft_review_bundle(
         "context": ctx,
         "claims": claims,
         "quality_report": quality_report,
+        "review_report": db.get_review_report(conn, workspace_id=workspace_id, draft_id=draft_id),
         "revision_history": revision_history,
         "cost_breakdown": cost_breakdown,
         "total_run_cost_usd": total_run_cost,

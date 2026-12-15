@@ -17,6 +17,7 @@ export interface StudioDraft {
     checks: Record<string, { passed: boolean }>;
     findings: Array<{ criterion: string; severity: string; detail: string }>;
   };
+  review?: { verdict: string; human_input_notes: string[] } | null;
   can_ask_ai_fix: boolean;
   publication: Record<string, unknown> | null;
   has_publisher: boolean;
@@ -290,6 +291,16 @@ export function DraftStudio({
               <p className="text-meta text-on-surface-muted">
                 {data.can_ask_ai_fix ? t("studio.fixRewrites") : t("studio.fixLimit")}
               </p>
+              {!!data.review?.human_input_notes.length && (
+                <section aria-labelledby="human-input" className="card">
+                  <h3 id="human-input" className="font-semibold">{t("studio.humanInput")}</h3>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-on-surface-muted">
+                    {data.review.human_input_notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
             </div>
           )}
         </aside>

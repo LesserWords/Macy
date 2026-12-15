@@ -264,7 +264,7 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
 ### Editing Config Packs & Prompts
 - **Industry packs (`packs/industries/<slug>/`):** Loaded by `engine.config.load_industry_pack()` across the 3-layer overlay search path (`MACY_CONTEXT_DIR` → Pocket `/data/context` → built-in `packs/`). Built-in OSS packs include `general/` (default) and `b2b-saas/` (`profile.yaml`, `sources.yaml`, `audience.md`, `challenges.md`, `exclusions.md`, `terminology.md`). Place custom or proprietary packs and brand fixtures in git-ignored `./context/` without modifying tracked files.
 - **Format packs (`packs/formats/<slug>/`):** Loaded by `engine.config.load_format_pack()`. Includes `blog/` (`800–2500` words), `blog-short/` (`400–800`), and `blog-long/` (`1800–3500`), each defining `format.yaml` and `rubric.yaml`.
-- **Prompts (`prompts/*.md`):** `extract_research.md`, `score.md`, `brief.md`, `write_blog.md`, `rewrite_draft.md`, `evaluate.md`. Each prompt is SHA-256 hashed at load time so `usage_ledger` and `opportunities`/`briefs`/`drafts` track `prompt_version`.
+- **Prompts (`prompts/*.md`):** `extract_research.md`, `score.md`, `brief.md`, `write_blog.md`, `rewrite_draft.md`, `evaluate.md`, `review.md`. Each prompt is SHA-256 hashed at load time so `usage_ledger` and `opportunities`/`briefs`/`drafts` track `prompt_version`.
 - Whenever modifying `packs/` or `prompts/`, run the regression suite (`pytest -m eval`) and inspect `evals/cases/case_01.yaml`–`case_07.yaml`.
 
 ### Updating Studio Translations (`F19`, `ADR-036`)
