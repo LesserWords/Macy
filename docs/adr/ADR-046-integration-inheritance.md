@@ -22,11 +22,11 @@ Select **Option C**.
 1. **Inheritable ports:** `llm`, `news_search`, `extractor`, `keyword_provider`, `feed_source`. `publisher` and `analytics_source` stay per workspace.
 2. **Resolution at read time** in `plugin_config`, in this order:
    1. The own row has secrets → use the own row (own key wins).
-   2. The own row has no secrets, an active link exists, and the parent row has the same plugin and secrets → own settings plus parent secrets, **only** when every own setting equals the parent's except `CHILD_SETTINGS` (`default_model`, `model_name`, `models_by_stage`). Otherwise use the own row without the parent key.
+   2. The own row has no secrets, an active link exists, and the parent row has the same plugin and secrets → own settings plus parent secrets, **only** when every own setting equals the parent's except the plugin's `CHILD_SETTINGS`: `default_model` and `models_by_stage` for `openrouter` (`model_name` and `models_by_stage` for the test `fake`), none for every other plugin. Otherwise use the own row without the parent key.
    3. No own row and an active link → the parent row.
    4. Nothing → `IntegrationMissing`.
 
-   One hop only. The deny-by-default rule stops a child admin from sending the parent's key to another host, or from changing `unit_cost_usd`, `data_policy`, or result counts on the parent's account. Model choice may differ: `usage_ledger` records each model's real cost against the child's caps.
+   One hop only. The deny-by-default rule stops a child admin from sending the parent's key to another host, or from changing `unit_cost_usd`, `data_policy`, or result counts on the parent's account. Only `openrouter` lets the child pick another model, because its `usage_ledger` rows carry each model's real cost against the child's caps. `openai_compat` and `ollama` log calls at cost 0, so there every setting, model included, must match; this can loosen once those calls are priced.
 3. **Isolation:** setting a link needs `owner`/`admin` in the child and the parent, checked in `engine.services`. A link resolves only while its creator is still `owner`/`admin` of the parent (SQL join at read time).
 4. **Secrets:** never copied or returned. Masked values and `secret_set` booleans only.
 5. **Spend:** `usage_ledger` rows and caps stay with the child workspace (`ADR-016`).
@@ -34,6 +34,7 @@ Select **Option C**.
 ## Consequences
 - Easier: one key per provider; parent rotation reaches every child; brand workspaces keep their own CMS.
 - Harder: provider bills combine across linked workspaces; owners must read per-child spend to see who spent what.
+- Provider: on `openrouter` a child may pick a model from another provider family on the parent's account. The parent's `data_policy` still applies, but the upstream provider and its jurisdiction can change.
 - Trust: a child that uses the parent row (no own row) also uses the parent's settings at read time. Any parent admin can change them, for example an `openai_compat` `base_url`, and the child's prompts then go there. A child admin accepts this when they link; they keep control with an own row.
 - Gap: parent admins see each link and each clear in their audit log but cannot clear a link from the parent. They can remove the creator's `owner`/`admin` role in the parent (the link stops at once). When the creator is the parent's only owner, that is not possible: the parent owner must ask a child admin. A new parent key does not help, because links resolve at read time. A parent-side revoke is a follow-up.
 
