@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { DraftStudio, type StudioDraft } from "../pages/DraftStudio";
@@ -29,12 +29,20 @@ const DRAFT: StudioDraft = {
 };
 
 function screenWidth(wide: boolean) {
+  const state = { wide, listeners: [] as ((e: { matches: boolean }) => void)[] };
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: wide && query.includes("min-width"),
+    get matches() {
+      return state.wide && query.includes("min-width");
+    },
     media: query,
-    addEventListener: () => {},
+    addEventListener: (_: string, fn: (e: { matches: boolean }) => void) => state.listeners.push(fn),
     removeEventListener: () => {},
   }));
+  return (next: boolean) =>
+    act(() => {
+      state.wide = next;
+      state.listeners.forEach((fn) => fn({ matches: next }));
+    });
 }
 
 function renderStudio() {
@@ -81,9 +89,26 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     renderStudio();
     fireEvent.click(screen.getByRole("button", { name: "Notes (3)" }));
     const drawer = screen.getByRole("dialog", { name: "Notes" });
-    fireEvent.click(within(drawer).getByRole("heading", { name: "Notes" }).parentElement!.parentElement!);
+    fireEvent.click(within(drawer).getByRole("region", { name: "Notes" }));
     expect(screen.getByRole("dialog", { name: "Notes" })).toBeInTheDocument();
     fireEvent.click(drawer);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("returns focus to the citation that opened the drawer", () => {
+    screenWidth(false);
+    renderStudio();
+    const cite = screen.getByRole("link", { name: "Source 1" });
+    fireEvent.click(cite);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Notes" })).getByRole("button", { name: "Close notes" }));
+    expect(cite).toHaveFocus();
+  });
+
+  it("does not queue the drawer for a citation chosen on a wide screen", () => {
+    const setWide = screenWidth(true);
+    renderStudio();
+    fireEvent.click(screen.getByRole("link", { name: "Source 1" }));
+    setWide(false);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
