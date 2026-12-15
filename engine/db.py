@@ -523,19 +523,19 @@ def delete_integration_links(
     *,
     workspace_id: uuid.UUID,
     port: str | None,
-) -> list[str]:
-    """Remove the parent link of one port, or of every port when `port` is None."""
+) -> list[tuple[str, uuid.UUID]]:
+    """Remove the parent link of one port, or of every port; return (port, parent) pairs."""
     with conn.cursor() as cur:
         cur.execute(
             """
             DELETE FROM workspace_integration_links
             WHERE workspace_id = %(workspace_id)s
               AND (%(port)s::text IS NULL OR port = %(port)s::text)
-            RETURNING port
+            RETURNING port, parent_workspace_id
             """,
             {"workspace_id": workspace_id, "port": port},
         )
-        return sorted(str(r[0]) for r in cur.fetchall())
+        return sorted((str(r[0]), r[1]) for r in cur.fetchall())
 
 
 def delete_workspace_integrations(

@@ -179,7 +179,6 @@ def test_parent_key_never_goes_to_another_endpoint(
             user_id=family["user"],
             port="news_search",
             plugin="brave",
-            settings={"count": 5},
         )
         assert _api_key(db_conn, family["child"], "news_search") == PARENT_KEY
 

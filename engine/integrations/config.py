@@ -81,15 +81,11 @@ CHILD_SETTINGS = frozenset({"default_model", "model_name", "models_by_stage"})
 
 
 def _settings_match_parent(own: dict[str, Any], parent: dict[str, Any]) -> bool:
-    """Parent secrets go only to the parent's endpoints (ADR-046): URL and host settings match."""
-    keys = {
-        key
-        for settings in (own, parent)
-        for key, value in settings.items()
-        if "url" in key.lower()
-        or "host" in key.lower()
-        or (isinstance(value, str) and "://" in value)
-    }
+    """Parent secrets go only with the parent's settings (ADR-046): endpoints, cost, policy.
+
+    Deny by default: a new plugin field must equal the parent's unless it is in CHILD_SETTINGS.
+    """
+    keys = (own.keys() | parent.keys()) - CHILD_SETTINGS
     return all(own.get(key) == parent.get(key) for key in keys)
 
 
@@ -101,8 +97,8 @@ def effective_integration(
 ) -> dict[str, Any] | None:
     """Resolve the app a workspace uses for a port at read time; secrets are never copied.
 
-    Order (ADR-046): own row with secrets > own row + parent secrets (same plugin and
-    endpoints) > parent row > None.
+    Order (ADR-046): own row with secrets > own row + parent secrets (same plugin, and
+    settings equal to the parent's except CHILD_SETTINGS) > parent row > None.
     """
     from engine import db
 

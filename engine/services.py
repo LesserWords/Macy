@@ -3390,6 +3390,9 @@ def _inherit_ports(
         for row in db.list_workspace_integrations(conn, workspace_id=parent_workspace_id)
         if row["port"] in INHERITABLE_PORTS
     ]
+    if port is None and not parent_ports:
+        msg = "The parent workspace has no app to inherit"
+        raise ValueError(msg)
     if port is None:
         return parent_ports
     if port not in parent_ports:
@@ -3431,28 +3434,15 @@ def _execute_set_integration_parent(
         ]
         replaced = own if params["replace_own"] else []
         db.delete_workspace_integrations(conn, workspace_id=workspace_id, ports=replaced)
-        events.emit(
+        _emit_link_event(
             conn,
-            workspace_id=workspace_id,
-            event_type="settings.changed",
-            entity_type="integration_link",
-            entity_id=uuid.uuid5(workspace_id, "integration_link"),
-            payload={
-                "parent_workspace_id": str(parent_id),
-                "ports": ports,
-                "replaced_own": replaced,
-            },
-            actor_user_id=user_id,
+            workspace_id,
+            user_id,
+            {"parent_workspace_id": str(parent_id), "ports": ports, "replaced_own": replaced},
         )
         # The parent's audit log shows who lends its keys, and to which workspace.
-        events.emit(
-            conn,
-            workspace_id=parent_id,
-            event_type="settings.changed",
-            entity_type="integration_link",
-            entity_id=uuid.uuid5(parent_id, "integration_link"),
-            payload={"child_workspace_id": str(workspace_id), "ports": ports},
-            actor_user_id=user_id,
+        _emit_link_event(
+            conn, parent_id, user_id, {"child_workspace_id": str(workspace_id), "ports": ports}
         )
     return {"ports": ports, "kept_own": [p for p in own if p not in replaced]}
 
@@ -3477,18 +3467,37 @@ def _execute_clear_integration_parent(
 ) -> list[str]:
     with conn.transaction():
         removed = db.delete_integration_links(conn, workspace_id=workspace_id, port=port)
-        if not removed:
-            return removed
-        events.emit(
-            conn,
-            workspace_id=workspace_id,
-            event_type="settings.changed",
-            entity_type="integration_link",
-            entity_id=uuid.uuid5(workspace_id, "integration_link"),
-            payload={"parent_workspace_id": None, "ports": removed},
-            actor_user_id=user_id,
-        )
-    return removed
+        ports = [p for p, _ in removed]
+        if not ports:
+            return ports
+        _emit_link_event(conn, workspace_id, user_id, {"parent_workspace_id": None, "ports": ports})
+        for parent_id in {parent for _, parent in removed}:
+            cleared = [p for p, parent in removed if parent == parent_id]
+            _emit_link_event(
+                conn,
+                parent_id,
+                user_id,
+                {"child_workspace_id": str(workspace_id), "ports": [], "cleared": cleared},
+            )
+    return ports
+
+
+def _emit_link_event(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> None:
+    """Audit a link change; payloads hold ports and workspace ids, never secrets (ADR-046)."""
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="integration_link",
+        entity_id=uuid.uuid5(workspace_id, "integration_link"),
+        payload=payload,
+        actor_user_id=user_id,
+    )
 
 
 def list_integration_presets() -> list[dict[str, Any]]:
