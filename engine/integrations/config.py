@@ -76,6 +76,19 @@ def _side(row: dict[str, Any], prefix: str) -> dict[str, Any]:
     return {field: row[f"{prefix}_{field}"] for field in _ROW_FIELDS}
 
 
+def _same_endpoints(own: dict[str, Any], parent: dict[str, Any]) -> bool:
+    """Parent secrets go only to the parent's endpoints (ADR-046): URL and host settings match."""
+    keys = {
+        key
+        for settings in (own, parent)
+        for key, value in settings.items()
+        if "url" in key.lower()
+        or "host" in key.lower()
+        or (isinstance(value, str) and "://" in value)
+    }
+    return all(own.get(key) == parent.get(key) for key in keys)
+
+
 def effective_integration(
     conn: psycopg.Connection[Any],
     *,
@@ -84,8 +97,8 @@ def effective_integration(
 ) -> dict[str, Any] | None:
     """Resolve the app a workspace uses for a port at read time; secrets are never copied.
 
-    Order (ADR-046): own row with secrets > own row + parent secrets (same plugin)
-    > parent row > None.
+    Order (ADR-046): own row with secrets > own row + parent secrets (same plugin and
+    endpoints) > parent row > None.
     """
     from engine import db
 
@@ -107,6 +120,7 @@ def effective_integration(
             and parent is not None
             and row["parent_plugin"] == own["plugin"]
             and row["parent_secrets"] is not None
+            and _same_endpoints(own["settings"], row["parent_settings"])
         )
         own["secrets"] = row["parent_secrets"] if borrow else own["secrets"]
         own["inherited_from"] = parent if borrow else None

@@ -2025,11 +2025,12 @@ def _validate_locale_with_plugins(
     locale: str,
     market: str,
 ) -> None:
-    integrations = db.list_workspace_integrations(conn, workspace_id=workspace_id)
-    targets: list[tuple[str, str, dict[str, Any]]] = [
-        (str(row["port"]), str(row["plugin"]), dict(row.get("settings") or {}))
-        for row in integrations
-    ]
+    targets: list[tuple[str, str, dict[str, Any]]] = []
+    for port in db.list_effective_integration_ports(conn, workspace_id=workspace_id):
+        row = cast(
+            "dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port)
+        )
+        targets.append((port, str(row["plugin"]), dict(row["settings"] or {})))
     if not targets:
         targets = [("llm", "openrouter", {})]
 
@@ -3443,6 +3444,16 @@ def _execute_set_integration_parent(
             },
             actor_user_id=user_id,
         )
+        # The parent's audit log shows who lends its keys, and to which workspace.
+        events.emit(
+            conn,
+            workspace_id=parent_id,
+            event_type="settings.changed",
+            entity_type="integration_link",
+            entity_id=uuid.uuid5(parent_id, "integration_link"),
+            payload={"child_workspace_id": str(workspace_id), "ports": ports},
+            actor_user_id=user_id,
+        )
     return {"ports": ports, "kept_own": [p for p in own if p not in replaced]}
 
 
@@ -3466,6 +3477,8 @@ def _execute_clear_integration_parent(
 ) -> list[str]:
     with conn.transaction():
         removed = db.delete_integration_links(conn, workspace_id=workspace_id, port=port)
+        if not removed:
+            return removed
         events.emit(
             conn,
             workspace_id=workspace_id,

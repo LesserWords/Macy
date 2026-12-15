@@ -177,10 +177,20 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
   );
 }
 
-function InheritForm({ parents, onInherit }: Pick<ConnectedAppsProps, "parents" | "onInherit">) {
+// ADR-046: publisher and analytics_source always stay per workspace.
+const INHERITABLE = ["llm", "news_search", "extractor", "keyword_provider", "feed_source"];
+
+function InheritForm({ items, parents, onInherit }: Pick<ConnectedAppsProps, "items" | "parents" | "onInherit">) {
   const { t } = useTranslation();
   const [parent, setParent] = useState(parents[0]?.workspace_id ?? "");
   const [replaceOwn, setReplaceOwn] = useState(false);
+  const owned = items
+    .filter((i) => !i.inherited_from && INHERITABLE.includes(i.port))
+    .map((i) => t(`apps.ports.${i.port}`, { defaultValue: i.port }));
+  const submit = () => {
+    if (replaceOwn && owned.length > 0 && !window.confirm(t("apps.replaceConfirm", { apps: owned.join(", ") }))) return;
+    onInherit(parent, replaceOwn);
+  };
   return (
     <div className="space-y-2">
       <div className="flex items-end gap-2">
@@ -194,7 +204,7 @@ function InheritForm({ parents, onInherit }: Pick<ConnectedAppsProps, "parents" 
             ))}
           </select>
         </label>
-        <button type="button" onClick={() => onInherit(parent, replaceOwn)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+        <button type="button" onClick={submit} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
           {t("apps.inherit")}
         </button>
       </div>
@@ -235,7 +245,7 @@ export function ConnectedApps(props: ConnectedAppsProps) {
         </button>
       </div>
       {chosen && <p className="text-xs text-slate-500">{t(`presetNames.${chosen.name}.description`, { defaultValue: chosen.description })}</p>}
-      {parents.length > 0 && <InheritForm key={parents.map((p) => p.workspace_id).join()} parents={parents} onInherit={onInherit} />}
+      {parents.length > 0 && <InheritForm key={parents.map((p) => p.workspace_id).join()} items={items} parents={parents} onInherit={onInherit} />}
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold">{t("apps.verified", { ok: verifiedCount(items, results), count: items.length })}</p>
         {items.length > 0 && (
