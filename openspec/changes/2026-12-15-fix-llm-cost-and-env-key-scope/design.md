@@ -9,9 +9,9 @@
 ## Decisions
 
 1. **One host rule.** `resolves_to_local_only(hostname)` in `engine/safe_http.py` resolves with `getaddrinfo`. Every address must be loopback, RFC 1918 or IPv6 ULA (`fc00::/7`); IPv4-mapped IPv6 is unwrapped first. `ipaddress.is_private` is not used: it also accepts link-local and metadata (`169.254.169.254`, `fd00:ec2::254` is excluded explicitly), unspecified and other reserved ranges. A resolution failure counts as not local. CGNAT (`100.64.0.0/10`) is not local, so Tailscale hosts need a price. `M18-06` `require_local_llm_url` should wrap this helper, not add a second rule.
-2. **Price per call, not per token.** `UniversalOpenAILLM.complete` returns a `dict` without usage. A flat `unit_cost_usd` needs no port change and matches `brave` and `tinyfish`. Each retry counts as a call.
+2. **Price per HTTP request, not per token.** `UniversalOpenAILLM.complete` returns a `dict` without usage. A flat `unit_cost_usd` needs no port change and matches `brave` and `tinyfish`. The adapter counts requests (`calls_made`) and calls instructor with `max_retries=0`, so `structured_call` owns every retry and charges each one, also when the call fails. `verify_claims` escalations call `complete()` directly, so they are priced the same way and recorded as one `custom` row. `unit_cost_usd` has 6 decimal places, so it cannot round to 0 in `numeric(12,6)`.
 3. **Refuse before the call.** `call_cost_usd()` runs before the first request, so an unknown price spends nothing.
-4. **Key scope in `plugin_config`.** Both run paths (`pipeline._resolve_port_adapter`, `llm._resolve_llm_adapter`) and **Test** call it, so one check covers all of them. A secret counts as stored only when non-empty, because `dataforseo` falls back to the env when the stored password is empty.
+4. **Key scope in `plugin_config`.** Both run paths (`pipeline._resolve_port_adapter`, `llm._resolve_llm_adapter`) and **Test** call it, so one check covers all of them. It raises `IntegrationMisconfigured` (a `ValueError`): `execute_run` marks the run `failed` with the message, and **Test** sets `last_test_ok = false`. A secret counts as stored only when non-empty, because `dataforseo` falls back to the env when the stored password is empty.
 5. **Default endpoint.** `Settings.model_fields["base_url"].get_default(call_default_factory=True)`, compared after trimming `/`.
 
 ```mermaid

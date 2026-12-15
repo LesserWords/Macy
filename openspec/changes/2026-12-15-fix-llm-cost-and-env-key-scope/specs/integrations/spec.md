@@ -34,7 +34,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Universal OpenAI-compatible and local Ollama LLM plugins
-The system SHALL provide `openai_compat` and `ollama` plugins implementing `LLMPort` registered under `macy.llm`, supporting structured `instructor` outputs, per-stage model selection, SSRF validation on custom base URLs, a per-call `unit_cost_usd` setting, and `$0.000000` cost tracking only when the endpoint host resolves to loopback or private addresses (`ADR-016`, `ADR-031`, `F22 AC7`).
+The system SHALL provide `openai_compat` and `ollama` plugins implementing `LLMPort` registered under `macy.llm`, supporting structured `instructor` outputs, per-stage model selection, SSRF validation on custom base URLs, a per-call `unit_cost_usd` setting, and `$0.000000` cost tracking only when the endpoint host resolves only to loopback, RFC 1918 or IPv6 ULA addresses (not link-local, metadata or unspecified) (`ADR-016`, `ADR-031`, `F22 AC7`).
 
 #### Scenario: Local Ollama LLM completes structured prompt with zero USD spend
 - **WHEN** `ollama` executes `complete(prompt, schema=...)` against a configured local Ollama endpoint

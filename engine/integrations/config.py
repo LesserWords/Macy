@@ -10,7 +10,7 @@ import psycopg
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from pydantic import BaseModel
 
-from engine.integrations.registry import IntegrationMissing, get_plugin
+from engine.integrations.registry import IntegrationMisconfigured, IntegrationMissing, get_plugin
 
 
 def _get_fernet_instance(keys: Sequence[str | bytes] | str | bytes) -> MultiFernet:
@@ -158,7 +158,7 @@ def _refuse_env_key_on_custom_endpoint(plugin_cls: type[Any], combined: dict[str
         f"A custom base_url needs its own key: store {', '.join(missing)} for this "
         "integration. The operator's environment key is used only at the default endpoint."
     )
-    raise ValueError(msg)
+    raise IntegrationMisconfigured(msg)
 
 
 def plugin_config(

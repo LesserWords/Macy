@@ -64,6 +64,7 @@ from engine.integrations.ports import (
 from engine.integrations.registry import (
     DEFAULT_SUPPORTED_LOCALES,
     PORTS,
+    IntegrationMisconfigured,
     IntegrationMissing,
     UnsupportedLocale,
     discover_plugins,
@@ -3620,13 +3621,17 @@ def _execute_test_integration(
         allowed_roles=("admin",),
         action="testing integrations",
     )
-    plugin_cls, settings_instance = plugin_config(
-        conn,
-        workspace_id=workspace_id,
-        port=port,
-        encryption_key=encryption_key,
-    )
     now = datetime.now(UTC)
+    try:
+        plugin_cls, settings_instance = plugin_config(
+            conn,
+            workspace_id=workspace_id,
+            port=port,
+            encryption_key=encryption_key,
+        )
+    except IntegrationMisconfigured:
+        _record_test_status(conn, workspace_id=workspace_id, port=port, ok=False, at=now)
+        raise
     row = cast("dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port))
     masked = _resolve_integration_masked_secrets(row, encryption_key)
     try:
@@ -7088,6 +7093,49 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     return total_cost
 
 
+class _ClaimEscalationCost:
+    """Price `openai_compat`/`ollama` claim escalations per HTTP request (ADR-016).
+
+    Refuses an unpriced public endpoint before any request, and records one `custom`
+    ledger row on exit, also when verification fails part way.
+    """
+
+    def __init__(
+        self,
+        conn: psycopg.Connection[Any],
+        workspace_id: uuid.UUID,
+        run_id: uuid.UUID | None,
+        llm: LLMPort | None,
+    ) -> None:
+        from engine.integrations.openai_compat import UniversalOpenAILLM
+
+        self._conn, self._workspace_id, self._run_id = conn, workspace_id, run_id
+        self._llm = llm if isinstance(llm, UniversalOpenAILLM) else None
+        self._unit = self._llm.call_cost_usd() if self._llm is not None else Decimal("0")
+        self._before = self._llm.calls_made if self._llm is not None else 0
+        self.cost_usd = Decimal("0.000000")
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, *_exc: object) -> None:
+        calls = self._llm.calls_made - self._before if self._llm is not None else 0
+        if self._llm is None or calls == 0:
+            return
+        self.cost_usd = self._unit * calls
+        db.record_usage(
+            self._conn,
+            workspace_id=self._workspace_id,
+            run_id=self._run_id,
+            stage="verify_claims",
+            kind="llm",
+            vendor="custom",
+            model=self._llm.settings.default_model,
+            units=Decimal(calls),
+            cost_usd=self.cost_usd,
+        )
+
+
 def _execute_verify_claims(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -7117,10 +7165,12 @@ def _execute_verify_claims(
             llm_adapter=None,
         )
 
-    results = claims_mod.verify_claims_against_sources(
-        claim_texts, passages, llm=resolved_llm, jev_api_key=jev_api_key
-    )
-    total_cost = _record_verify_claims_usage(
+    llm_cost = _ClaimEscalationCost(conn, workspace_id, target_run_id, resolved_llm)
+    with llm_cost:
+        results = claims_mod.verify_claims_against_sources(
+            claim_texts, passages, llm=resolved_llm, jev_api_key=jev_api_key
+        )
+    total_cost = llm_cost.cost_usd + _record_verify_claims_usage(
         conn,
         workspace_id=workspace_id,
         run_id=target_run_id,

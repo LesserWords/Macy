@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Any, cast
 
 import psycopg
+from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, ValidationError
 
 from engine import db
@@ -105,18 +106,16 @@ def _execute_non_openrouter[T: BaseModel](
     model_cls: type[T],
     prompt: str,
     max_retries: int,
-) -> tuple[T, int]:
-    """Return the validated result and the number of calls made."""
+) -> T:
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
         feedback_prompt = prompt
         if attempt > 0 and last_error:
             feedback_prompt += f"\nValidation error in previous attempt: {last_error}"
 
-        raw_dict = adapter.complete(feedback_prompt, schema=model_cls)
         try:
-            return model_cls.model_validate(raw_dict), attempt + 1
-        except ValidationError as e:
+            return model_cls.model_validate(adapter.complete(feedback_prompt, schema=model_cls))
+        except (ValidationError, InstructorRetryException) as e:
             last_error = e
 
     if last_error is not None:
@@ -256,6 +255,62 @@ def _format_non_openrouter_prompt(
     return f"{prompt}\n\nInput:\n{serialized}"
 
 
+def _structured_call_non_openrouter[T: BaseModel](
+    adapter: LLMPort,
+    model_cls: type[T],
+    prompt: str,
+    input_payload: dict[str, Any] | str,
+    ctx: dict[str, Any],
+) -> T:
+    """Run a non-OpenRouter call; charge unit_cost_usd per HTTP request, also on failure."""
+    # ADR-016: the price is known (or the call refused) before the first request.
+    unit_cost = (
+        adapter.call_cost_usd() if isinstance(adapter, UniversalOpenAILLM) else Decimal("0.000000")
+    )
+    calls_before = getattr(adapter, "calls_made", 0)
+    request = {"prompt": prompt, "input": input_payload}
+    effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
+    try:
+        result = _execute_non_openrouter(adapter, model_cls, effective_prompt, ctx["max_retries"])
+    except Exception as exc:
+        if unit_cost > 0:
+            calls = getattr(adapter, "calls_made", 0) - calls_before
+            _record_non_openrouter(
+                adapter, ctx, unit_cost * calls, request, {"error": type(exc).__name__}
+            )
+        raise
+    calls = getattr(adapter, "calls_made", 0) - calls_before
+    _record_non_openrouter(adapter, ctx, unit_cost * calls, request, result.model_dump(mode="json"))
+    return result
+
+
+def _record_non_openrouter(
+    adapter: LLMPort,
+    ctx: dict[str, Any],
+    cost_usd: Decimal,
+    request_payload: dict[str, Any],
+    response_payload: dict[str, Any],
+) -> None:
+    conn, workspace_id = ctx["conn"], ctx["workspace_id"]
+    if conn is None or workspace_id is None:
+        return
+    vendor_name = "fake" if adapter.__class__.__name__.startswith("Fake") else "custom"
+    _persist_usage_and_payload(
+        conn,
+        workspace_id=workspace_id,
+        run_id=ctx["run_id"],
+        stage=ctx["stage"],
+        vendor=vendor_name,
+        model=_resolve_non_openrouter_model(adapter, ctx["stage"], ctx["model"]),
+        cost_usd=cost_usd,
+        latency_ms=int((time.perf_counter() - ctx["start_time"]) * 1000),
+        prompt_version=ctx["prompt_version"],
+        raw_completion=None,
+        request_payload=request_payload,
+        response_payload=response_payload,
+    )
+
+
 def structured_call[T: BaseModel](  # noqa: PLR0913
     *,
     stage: str,
@@ -281,34 +336,22 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
     )
 
     if not isinstance(adapter, OpenRouterLLM):
-        # ADR-016: price known (or refused) before the first request.
-        unit_cost = (
-            adapter.call_cost_usd()
-            if isinstance(adapter, UniversalOpenAILLM)
-            else Decimal("0.000000")
+        return _structured_call_non_openrouter(
+            adapter,
+            model_cls,
+            prompt,
+            input_payload,
+            {
+                "stage": stage,
+                "workspace_id": workspace_id,
+                "run_id": run_id,
+                "conn": conn,
+                "max_retries": max_retries,
+                "prompt_version": prompt_version,
+                "model": model,
+                "start_time": start_time,
+            },
         )
-        effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
-        result, calls = _execute_non_openrouter(adapter, model_cls, effective_prompt, max_retries)
-        if conn is not None and workspace_id is not None:
-            latency_ms = int((time.perf_counter() - start_time) * 1000)
-            is_fake = adapter.__class__.__name__.startswith("Fake")
-            vendor_name = "fake" if is_fake else "custom"
-            resolved_model = _resolve_non_openrouter_model(adapter, stage, model)
-            _persist_usage_and_payload(
-                conn,
-                workspace_id=workspace_id,
-                run_id=run_id,
-                stage=stage,
-                vendor=vendor_name,
-                model=resolved_model,
-                cost_usd=unit_cost * calls,
-                latency_ms=latency_ms,
-                prompt_version=prompt_version,
-                raw_completion=None,
-                request_payload={"prompt": prompt, "input": input_payload},
-                response_payload=result.model_dump(mode="json"),
-            )
-        return result
 
     target_model = model or adapter.settings.models_by_stage.get(
         stage, adapter.settings.default_model

@@ -77,12 +77,14 @@ class UniversalOpenAILLM:
         unit_cost_usd: Decimal = Field(
             default=Decimal("0"),
             ge=Decimal("0"),
-            description="US$ per call; must be above 0 unless the host is local or private",
+            decimal_places=6,
+            description="US$ per HTTP request; above 0 unless the host is loopback, LAN or ULA",
         )
 
     settings: Settings
     client: OpenAI
     instructor_client: Any
+    calls_made: int
 
     def __init__(
         self,
@@ -91,6 +93,7 @@ class UniversalOpenAILLM:
         instructor_client: Any | None = None,
     ) -> None:
         self.settings = settings or self.Settings()
+        self.calls_made = 0  # HTTP requests sent; the ledger charges unit_cost_usd for each
         api_key = (
             _resolve_secret(self.settings.api_key, self._API_KEY_ENV, "test-openai-key") or "ollama"
         )
@@ -127,7 +130,7 @@ class UniversalOpenAILLM:
         if cost > 0 or resolves_to_local_only(host):
             return cost
         msg = (
-            f"Unknown cost: LLM host '{host}' is not local or private. "
+            f"Unknown cost: LLM host '{host}' is not loopback, RFC 1918 or IPv6 ULA. "
             "Set unit_cost_usd (US$ per call) above 0 so the spend caps can count it."
         )
         raise ValueError(msg)
@@ -147,11 +150,13 @@ class UniversalOpenAILLM:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
 
+        self.calls_made += 1
         if schema is not None:
             resp = self.instructor_client.chat.completions.create(
                 model=target_model,
                 response_model=schema,
                 messages=messages,
+                max_retries=0,  # one request per call; structured_call owns retries (ADR-016)
             )
             if isinstance(resp, BaseModel):
                 return resp.model_dump()

@@ -13,7 +13,7 @@ Two shipped gaps let spend or keys escape the owner's controls:
 
 ## What Changes
 
-- **Host classification:** new helper `engine.safe_http.resolves_to_local_only(hostname)`. It resolves the host and returns `True` only when every address is loopback or private. `host.docker.internal` passes because it resolves to a private address. The name alone never decides.
+- **Host classification:** new helper `engine.safe_http.resolves_to_local_only(hostname)`. It resolves the host and returns `True` only when every address is loopback, RFC 1918 or IPv6 ULA (not link-local, metadata or unspecified). `host.docker.internal` passes because it resolves to a private address. The name alone never decides.
 - **Priced or refused LLM calls:**
   - `openai_compat` and `ollama` get `Settings.unit_cost_usd` (US$ per call, default `0`).
   - `UniversalOpenAILLM.call_cost_usd()` returns the price. It refuses with an **Unknown cost** error when the price is `0` and the host is not local.
