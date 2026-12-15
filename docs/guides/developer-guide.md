@@ -189,7 +189,7 @@ When you change a tier's services or default capabilities, update the claims blo
 3. CI job `red-evidence` checks out each `test(red):` commit and runs the test files it changed. The job passes only when pytest reports failed tests (exit `1`). An import or collection error does not count.
 4. A refactor with no behavior change adds the trailer `Red-Evidence: not-applicable (<reason>)` to one commit.
 
-Run the check locally before you push:
+The `pre-push` hook runs this check on every `git push` (install it once per clone with `uv run pre-commit install`). Red tests that use the database need `TEST_DATABASE_URL`. You can also run the check by hand:
 
 ```sh
 uv run python scripts/red_evidence.py --base origin/dev
