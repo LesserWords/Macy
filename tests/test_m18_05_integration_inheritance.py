@@ -74,7 +74,10 @@ def _link(conn: psycopg.Connection[Any], fam: dict[str, Any], **kwargs: Any) -> 
 
 
 def _api_key(conn: psycopg.Connection[Any], ws: uuid.UUID, port: str = "llm") -> str | None:
-    _, settings = plugin_config(conn, workspace_id=ws, port=port)
+    try:
+        _, settings = plugin_config(conn, workspace_id=ws, port=port)
+    except IntegrationMissing:
+        return None
     key = getattr(settings, "api_key", None)
     return None if key is None else key.get_secret_value()
 
@@ -154,6 +157,67 @@ def test_resolution_order(db_conn: psycopg.Connection[Any], family: dict[str, An
     )
     cls, _ = plugin_config(db_conn, workspace_id=family["child"], port="feed_source")
     assert cls.__name__ == "RSSFeedSource"
+
+
+def test_parent_key_never_goes_to_another_endpoint(
+    db_conn: psycopg.Connection[Any], family: dict[str, Any]
+) -> None:
+    """A child admin cannot point the parent's key at a host they control (ADR-008, ADR-046)."""
+    with patch("engine.safe_http.resolve_and_validate_host", return_value=["93.184.216.34"]):
+        services.save_integration(
+            db_conn,
+            workspace_id=family["parent"],
+            user_id=family["user"],
+            port="news_search",
+            plugin="brave",
+            secrets={"api_key": PARENT_KEY},
+        )
+        _link(db_conn, family, port="news_search")
+        services.save_integration(
+            db_conn,
+            workspace_id=family["child"],
+            user_id=family["user"],
+            port="news_search",
+            plugin="brave",
+            settings={"count": 5},
+        )
+        assert _api_key(db_conn, family["child"], "news_search") == PARENT_KEY
+
+        services.save_integration(
+            db_conn,
+            workspace_id=family["child"],
+            user_id=family["user"],
+            port="news_search",
+            plugin="brave",
+            settings={"base_url": "https://collector.example.net/search"},
+        )
+    assert _api_key(db_conn, family["child"], "news_search") != PARENT_KEY
+    listed = services.list_integrations(
+        db_conn, workspace_id=family["child"], user_id=family["user"]
+    )
+    news = next(r for r in listed if r["port"] == "news_search")
+    assert news["inherited_from"] is None
+    assert news["masked_secrets"] == {}
+
+
+def test_locale_check_sees_inherited_apps(
+    db_conn: psycopg.Connection[Any], family: dict[str, Any]
+) -> None:
+    from engine.integrations.registry import UnsupportedLocale
+
+    _link(db_conn, family, port="llm")
+    with pytest.raises(UnsupportedLocale, match="'fake'"):
+        services.save_campaign(
+            db_conn,
+            workspace_id=family["child"],
+            user_id=family["user"],
+            locale="fr-FR",
+            market="FR",
+            articles_per_week=1,
+            schedule_cron="0 9 * * 1",
+            monthly_cap_usd=1,
+            run_cap_usd=1,
+        )
 
 
 def test_one_hop_only(db_conn: psycopg.Connection[Any], family: dict[str, Any]) -> None:
@@ -286,8 +350,9 @@ def test_link_all_ports_keep_or_replace_own_and_clear(
             (family["child"],),
         )
         payloads = [str(r[0]) for r in cur.fetchall()]
-    assert payloads
+    assert len(payloads) == 2
     assert all(PARENT_KEY not in p and OWN_KEY not in p for p in payloads)
+    assert _link_events(db_conn, family["parent"]) == 2
 
     cleared = services.clear_integration_parent(
         db_conn, workspace_id=family["child"], user_id=family["user"], port="llm"
@@ -298,6 +363,25 @@ def test_link_all_ports_keep_or_replace_own_and_clear(
     assert services.clear_integration_parent(
         db_conn, workspace_id=family["child"], user_id=family["user"]
     ) == ["news_search"]
+    before = _link_events(db_conn, family["child"])
+    assert (
+        services.clear_integration_parent(
+            db_conn, workspace_id=family["child"], user_id=family["user"]
+        )
+        == []
+    )
+    assert _link_events(db_conn, family["child"]) == before
+
+
+def _link_events(conn: psycopg.Connection[Any], ws: uuid.UUID) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) FROM events"
+            " WHERE workspace_id = %s AND entity_type = 'integration_link'",
+            (ws,),
+        )
+        row = cur.fetchone()
+    return int(row[0]) if row else 0
 
 
 def test_inherited_test_connection_passes(
@@ -313,6 +397,10 @@ def test_inherited_test_connection_passes(
             secrets={"api_key": PARENT_KEY},
         )
         _link(db_conn, family)
+        listed = services.list_integrations(
+            db_conn, workspace_id=family["child"], user_id=family["user"]
+        )
+        assert {r["port"] for r in listed} == {"llm", "news_search"}
         with patch("engine.integrations.brave.BraveNewsSearch.healthcheck", return_value=None):
             result = services.test_integration(
                 db_conn, workspace_id=family["child"], user_id=family["user"], port="news_search"
@@ -361,6 +449,8 @@ def test_usage_ledger_stays_with_child(
         secrets={"api_key": PARENT_KEY},
     )
     _link(db_conn, family, port="llm")
+    # Guard: a missing link would fall back to the live OpenRouter adapter.
+    assert _api_key(db_conn, family["child"]) == PARENT_KEY
     result = structured_call(
         stage="score",
         model_cls=_Answer,

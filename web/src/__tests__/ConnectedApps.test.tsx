@@ -54,8 +54,13 @@ describe("Connected Apps", () => {
     rerender(<ConnectedApps {...base} parents={[{ workspace_id: "ws-parent", name: "Acme Group" }]} onInherit={onInherit} />);
     expect(screen.getByLabelText("Use apps from")).toHaveValue("ws-parent");
     fireEvent.click(screen.getByLabelText("Replace this workspace's own keys"));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole("button", { name: "Use these apps" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("AI writing model, Article reader"));
+    expect(onInherit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Use these apps" }));
     expect(onInherit).toHaveBeenCalledWith("ws-parent", true);
+    confirm.mockRestore();
   });
 
   it("applies a preset", () => {
