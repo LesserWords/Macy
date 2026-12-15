@@ -361,7 +361,7 @@ describe("v0.6.0 release-check findings (#97)", () => {
   it("translates quick setups in Connected Apps too", async () => {
     await i18n.changeLanguage("pt-BR");
     render(
-      <ConnectedApps items={[]} ports={{}} presets={apiPresets} results={{}} onApplyPreset={vi.fn()} onSave={vi.fn()} onTest={vi.fn()} />,
+      <ConnectedApps items={[]} ports={{}} presets={apiPresets} results={{}} onApplyPreset={vi.fn()} onSave={vi.fn()} onTest={vi.fn()} parents={[]} onInherit={vi.fn()} onStopInheriting={vi.fn()} />,
     );
     expect(screen.getByRole("option", { name: "Pro na Nuvem" })).toBeInTheDocument();
   });

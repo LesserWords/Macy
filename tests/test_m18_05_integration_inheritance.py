@@ -282,7 +282,7 @@ def test_link_all_ports_keep_or_replace_own_and_clear(
     with db_conn.cursor() as cur:
         cur.execute(
             "SELECT payload FROM events WHERE workspace_id = %s AND entity_type = "
-            "'integration_link' ORDER BY created_at",
+            "'integration_link' ORDER BY occurred_at",
             (family["child"],),
         )
         payloads = [str(r[0]) for r in cur.fetchall()]

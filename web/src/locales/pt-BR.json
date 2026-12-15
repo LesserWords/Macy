@@ -393,7 +393,14 @@
       "oauth2": "OAuth (login Google)",
       "scheduled": "Agendado",
       "service_account": "Conta de serviço"
-    }
+    },
+    "inheritFrom": "Usar apps de",
+    "inherit": "Usar estes apps",
+    "replaceOwn": "Substituir as chaves próprias deste workspace",
+    "inheritHint": "As chaves ficam no outro workspace. Uma troca de chave lá vale aqui também. Publicação e análise ficam separadas. Para usar outro app, salve sua própria chave abaixo.",
+    "inheritedFrom": "Herdado de {{name}}",
+    "stopInheriting": "Parar de herdar {{app}}",
+    "stopShort": "Parar"
   },
   "hooks": {
     "title": "Webhooks",

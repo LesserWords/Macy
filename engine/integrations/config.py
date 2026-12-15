@@ -65,6 +65,63 @@ def _resolve_keys(key_arg: str | list[str] | None) -> list[str]:
     return [k.strip() for k in env_key.split(",") if k.strip()]
 
 
+# ADR-046: ports a workspace may take from a parent. `publisher` and `analytics_source`
+# point at a brand's own CMS and data, so they stay per workspace (also a DB CHECK).
+INHERITABLE_PORTS = ("extractor", "feed_source", "keyword_provider", "llm", "news_search")
+
+_ROW_FIELDS = ("plugin", "settings", "secrets", "key_version", "updated_by", "updated_at")
+
+
+def _side(row: dict[str, Any], prefix: str) -> dict[str, Any]:
+    return {field: row[f"{prefix}_{field}"] for field in _ROW_FIELDS}
+
+
+def effective_integration(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+) -> dict[str, Any] | None:
+    """Resolve the app a workspace uses for a port at read time; secrets are never copied.
+
+    Order (ADR-046): own row with secrets > own row + parent secrets (same plugin)
+    > parent row > None.
+    """
+    from engine import db
+
+    row = db.get_integration_with_parent(conn, workspace_id=workspace_id, port=port)
+    parent = None
+    if row["parent_plugin"] is not None:
+        parent = {
+            "workspace_id": row["parent_workspace_id"],
+            "slug": row["parent_slug"],
+            "name": row["parent_name"],
+        }
+    base = {"workspace_id": workspace_id, "port": port}
+    if row["own_plugin"] is not None:
+        own = {**base, **_side(row, "own")}
+        own["last_test_ok"] = row["own_last_test_ok"]
+        own["last_tested_at"] = row["own_last_tested_at"]
+        borrow = (
+            own["secrets"] is None
+            and parent is not None
+            and row["parent_plugin"] == own["plugin"]
+            and row["parent_secrets"] is not None
+        )
+        own["secrets"] = row["parent_secrets"] if borrow else own["secrets"]
+        own["inherited_from"] = parent if borrow else None
+        return own
+    if parent is None:
+        return None
+    return {
+        **base,
+        **_side(row, "parent"),
+        "last_test_ok": row["link_last_test_ok"],
+        "last_tested_at": row["link_last_tested_at"],
+        "inherited_from": parent,
+    }
+
+
 def plugin_config(
     conn: psycopg.Connection[Any],
     *,
@@ -72,30 +129,19 @@ def plugin_config(
     port: str,
     encryption_key: str | list[str] | None = None,
 ) -> tuple[type[Any], BaseModel]:
-    """Fetch plugin class and validated Settings for a workspace and port."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT plugin, settings, secrets
-            FROM workspace_integrations
-            WHERE workspace_id = %s AND port = %s
-            """,
-            (workspace_id, port),
-        )
-        row = cur.fetchone()
-
+    """Fetch plugin class and validated Settings for a workspace and port (own or inherited)."""
+    row = effective_integration(conn, workspace_id=workspace_id, port=port)
     if row is None:
         raise IntegrationMissing(port)
 
-    plugin_name, settings_dict, secrets_bytes = row[0], row[1], row[2]
-    plugin_cls = get_plugin(port, plugin_name)
+    plugin_cls = get_plugin(port, row["plugin"])
 
     decrypted_secrets: dict[str, Any] = {}
-    if secrets_bytes is not None:
+    if row["secrets"] is not None:
         keys = _resolve_keys(encryption_key)
-        decrypted_secrets = decrypt_secrets(secrets_bytes, keys)
+        decrypted_secrets = decrypt_secrets(row["secrets"], keys)
 
-    combined = {**settings_dict, **decrypted_secrets}
+    combined = {**row["settings"], **decrypted_secrets}
     settings_instance = plugin_cls.Settings.model_validate(combined)
     return plugin_cls, settings_instance
 

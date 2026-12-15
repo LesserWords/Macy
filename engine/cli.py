@@ -102,6 +102,37 @@ def _handle_integrations_set(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_integrations_inherit(args: argparse.Namespace) -> str:
+    ws_id, owner_id = _resolve_workspace_and_owner(args.workspace)
+    user_id = uuid.UUID(args.user_id) if args.user_id else owner_id
+    if args.clear:
+        removed = services.clear_integration_parent(
+            workspace_id=ws_id, user_id=user_id, port=args.port
+        )
+        return f"Stopped inheriting: {', '.join(removed) or 'nothing'}"
+    parent = services.resolve_workspace(workspace_identifier=args.parent)
+    result = services.set_integration_parent(
+        workspace_id=ws_id,
+        user_id=user_id,
+        parent_workspace_id=uuid.UUID(str(parent["workspace_id"])),
+        port=args.port,
+        replace_own=args.replace_own,
+    )
+    return (
+        f"Inheriting from '{args.parent}': {', '.join(result['ports']) or 'nothing'}\n"
+        f"Own apps still used: {', '.join(result['kept_own']) or 'none'}"
+    )
+
+
+def _handle_integrations_inherit(args: argparse.Namespace) -> int:
+    try:
+        print(_run_integrations_inherit(args))
+    except (ValueError, PermissionError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _handle_integrations_preset_list(args: argparse.Namespace) -> int:
     presets = services.list_integration_presets()
     if getattr(args, "json_output", False):
@@ -828,6 +859,20 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     set_parser.add_argument("--secrets", default=None)
     set_parser.add_argument("--user-id", required=True)
     set_parser.set_defaults(func=_handle_integrations_set)
+
+    inherit_parser = integrations_subparsers.add_parser(
+        "inherit", help="Use another workspace's apps when this one has no key (ADR-046)"
+    )
+    inherit_parser.add_argument("--workspace", required=True, help="Workspace slug or UUID")
+    inherit_source = inherit_parser.add_mutually_exclusive_group(required=True)
+    inherit_source.add_argument("--from", dest="parent", help="Parent workspace slug or UUID")
+    inherit_source.add_argument("--clear", action="store_true", help="Stop inheriting")
+    inherit_parser.add_argument("--port", default=None, help="One port only (default: all)")
+    inherit_parser.add_argument(
+        "--replace-own", action="store_true", help="Delete this workspace's own apps for the ports"
+    )
+    inherit_parser.add_argument("--user-id", default=None, help="Acting user UUID (default: owner)")
+    inherit_parser.set_defaults(func=_handle_integrations_inherit)
 
     preset_parser = integrations_subparsers.add_parser("preset")
     preset_subparsers = preset_parser.add_subparsers(dest="preset_action")

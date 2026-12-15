@@ -317,6 +317,8 @@ export function App() {
   }
 
   const ws = me.workspaces.find((w) => w.workspace_id === wsId) ?? me.workspaces[0];
+  // ADR-046: workspaces this member administers can lend their apps to this one.
+  const appParents = me.workspaces.filter((w) => w.workspace_id !== ws?.workspace_id && studioRole(w.role) === "admin");
 
   async function openDraft(workspaceId: string, draftId: string) {
     setStudioError(null);
@@ -407,6 +409,14 @@ export function App() {
         setAppResults({});
         void run(`/api/v1/admin/integrations/${port}`, "PUT", { plugin, settings, secrets });
       },
+      onInheritApps: (parentWorkspaceId: string, replaceOwn: boolean) => {
+        setAppResults({});
+        void run("/api/v1/admin/integrations/inherit", "POST", { parent_workspace_id: parentWorkspaceId, replace_own: replaceOwn });
+      },
+      onStopInheriting: (port: string) => {
+        setAppResults({});
+        void run("/api/v1/admin/integrations/inherit/clear", "POST", { port });
+      },
       onCreateHook: (url: string, eventTypes: string[]) =>
         void run("/api/v1/admin/webhooks", "POST", { url, event_types: eventTypes }).then((res) => {
           if (res?.secret) setHookSecret(res.secret);
@@ -488,6 +498,9 @@ export function App() {
             onApplyPreset={a.onApplyPreset}
             onSave={a.onSaveApp}
             onTest={(port) => void a.onTestApp(port)}
+            parents={appParents}
+            onInherit={a.onInheritApps}
+            onStopInheriting={a.onStopInheriting}
           />
         ),
       },
