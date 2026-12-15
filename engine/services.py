@@ -3186,8 +3186,17 @@ def _execute_list_integrations(
             conn, workspace_id=workspace_id, port=str(row["port"])
         )
         masked = _resolve_integration_masked_secrets(full_row, encryption_key)
-        results.append(_format_integration_row(row, masked))
+        formatted = _format_integration_row(row, masked)
+        port_plugins = discover_plugins(formatted["port"]).get(formatted["port"], {})
+        if _missing_required_secrets(port_plugins.get(formatted["plugin"]), masked):
+            formatted["last_test_ok"] = False
+        results.append(formatted)
     return results
+
+
+def _missing_required_secrets(plugin_cls: type[Any] | None, masked: dict[str, str]) -> list[str]:
+    """Secrets the plugin needs that the workspace has not stored (env fallbacks don't count)."""
+    return [name for name in getattr(plugin_cls, "required_secrets", ()) if name not in masked]
 
 
 def _merge_secret_inputs(
@@ -3468,7 +3477,13 @@ def _execute_test_integration(
         encryption_key=encryption_key,
     )
     now = datetime.now(UTC)
+    row = db.get_workspace_integration(conn, workspace_id=workspace_id, port=port)
+    masked = _resolve_integration_masked_secrets(row, encryption_key)
     try:
+        missing = _missing_required_secrets(plugin_cls, masked)
+        if missing:
+            msg = f"Needs key: {', '.join(missing)}"
+            raise ValueError(msg)
         _validate_integration_urls(settings_instance.model_dump())
         adapter = plugin_cls(settings=settings_instance)
         adapter.healthcheck()

@@ -158,6 +158,7 @@ class _TinyFishPlugin[S: _TinyFishSettings]:
     """Shared key handling, health check and usage-ledger accounting."""
 
     SUPPORTED_LOCALES: tuple[str, ...] = ("pt-BR", "en-US")
+    required_secrets: tuple[str, ...] = ("api_key",)
     settings: S
 
     def __init__(
