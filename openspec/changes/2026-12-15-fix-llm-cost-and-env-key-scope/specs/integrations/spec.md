@@ -9,7 +9,12 @@
 - **WHEN** a workspace saves `openrouter`, `brave`, `tinyfish`, `dataforseo` or `openai_compat` with a custom `base_url` and no stored key
 - **THEN** `plugin_config` raises an error naming the missing secret
 - **AND** no adapter is built, so the environment key is never sent
-- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_custom_base_url_without_stored_key_is_refused`, `tests/test_llm_cost_and_key_scope.py::test_pipeline_and_llm_paths_refuse_env_key_on_custom_endpoint`
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_custom_base_url_without_stored_key_is_refused`, `tests/test_llm_cost_and_key_scope.py::test_structured_call_refuses_env_key_on_custom_endpoint`, `tests/test_llm_cost_and_key_scope.py::test_empty_stored_key_counts_as_missing`
+
+#### Scenario: A refused endpoint fails the run and the connection test
+- **WHEN** a run or Connected Apps **Test** meets that refusal
+- **THEN** the run moves to `failed` with the message, and the integration gets `last_test_ok = false`
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_run_with_refused_endpoint_fails_instead_of_staying_running`, `tests/test_llm_cost_and_key_scope.py::test_connection_test_records_refused_endpoint`
 
 #### Scenario: Default endpoint may use the environment key
 - **WHEN** a workspace saves a plugin at its default `base_url` with no stored key

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock
@@ -267,31 +268,70 @@ def test_empty_stored_key_counts_as_missing(
         plugin_config(db_conn, workspace_id=ws_id, port="keyword_provider", encryption_key=key)
 
 
-def test_pipeline_and_llm_paths_refuse_env_key_on_custom_endpoint(
+def test_structured_call_refuses_env_key_on_custom_endpoint(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from engine.llm import _resolve_llm_adapter
-    from engine.pipeline import _resolve_port_adapter
+    from engine.llm import structured_call
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "operator-env-key")
-    monkeypatch.setenv("BRAVE_API_KEY", "operator-env-key")
     ws_id = _workspace(db_conn)
     _save(db_conn, ws_id, "llm", "openrouter", {"base_url": _ATTACKER_URL})
-    _save(db_conn, ws_id, "news_search", "brave", {"base_url": _ATTACKER_URL})
 
     with pytest.raises(ValueError, match="api_key"):
-        _resolve_llm_adapter(db_conn, ws_id, None)
-    with pytest.raises(ValueError, match="api_key"):
-        _resolve_port_adapter(
-            db_conn,
+        structured_call(
+            stage="score",
+            model_cls=_Idea,
+            prompt="Score topic",
+            input="Lentes",
             workspace_id=ws_id,
-            run_id=uuid.uuid4(),
-            port="news_search",
-            explicit=None,
-            offline=False,
-            fallback_factory=MagicMock,
-            required_in_live=True,
+            conn=db_conn,
         )
+
+
+def test_run_with_refused_endpoint_fails_instead_of_staying_running(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine import pipeline
+    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("BRAVE_API_KEY", "operator-env-key")
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    _save(db_conn, ws_id, "news_search", "brave", {"base_url": _ATTACKER_URL})
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+
+    try:
+        run = pipeline.execute_run(db_conn, run_id, workspace_id=ws_id)
+    except ValueError:
+        run = db.get_run(db_conn, workspace_id=ws_id, run_id=run_id) or {}
+    assert run["status"] == "failed"
+    assert "api_key" in str(run["error"])
+
+
+def test_connection_test_records_refused_endpoint(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_mcp_spend import _seed_spend_workspace
+
+    monkeypatch.setenv("BRAVE_API_KEY", "operator-env-key")
+    ws = _seed_spend_workspace(db_conn, tag="keyscope")
+    ws_id = ws["workspace_id"]
+    _save(db_conn, ws_id, "news_search", "brave", {"base_url": _ATTACKER_URL})
+    db.update_workspace_integration_test_status(
+        db_conn,
+        workspace_id=ws_id,
+        port="news_search",
+        last_test_ok=True,
+        last_tested_at=datetime.now(UTC),
+    )
+
+    with pytest.raises(ValueError, match="api_key"):
+        services.test_integration(
+            db_conn, workspace_id=ws_id, user_id=ws["owner_id"], port="news_search"
+        )
+    row = db.get_workspace_integration(db_conn, workspace_id=ws_id, port="news_search")
+    assert row is not None
+    assert row["last_test_ok"] is False
 
 
 def test_default_base_url_may_use_env_key(
@@ -338,3 +378,109 @@ def test_ollama_never_reads_openai_api_key(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("OPENAI_API_KEY", "operator-env-key")
     adapter = OllamaLLM(settings=OllamaLLM.Settings(api_key=None))
     assert adapter.client.api_key == "ollama"
+
+
+def _transport_llm(contents: list[str], unit_cost: str) -> tuple[Any, list[int]]:
+    """Real instructor + openai client over a mock transport, so every HTTP request counts."""
+    import httpx2 as httpx
+    from openai import OpenAI
+
+    from engine.integrations.openai_compat import UniversalOpenAILLM
+
+    requests = [0]
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        content = contents[min(requests[0], len(contents) - 1)]
+        requests[0] += 1
+        return httpx.Response(
+            200,
+            json={
+                "id": "cmp",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "gpt-4o-mini",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": content},
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+        )
+
+    client = OpenAI(
+        api_key="sk-own",
+        base_url="https://api.openai.com/v1",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    adapter = UniversalOpenAILLM(
+        settings=UniversalOpenAILLM.Settings(
+            base_url="https://api.openai.com/v1",
+            api_key=SecretStr("sk-own"),
+            unit_cost_usd=Decimal(unit_cost),
+        ),
+        client=client,
+    )
+    return adapter, requests
+
+
+def test_every_http_request_is_recorded_including_failures(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    bad, good = '{"topic": "x"}', '{"topic": "Lentes", "score": 90}'
+    ws_id = _workspace(db_conn)
+
+    adapter, requests = _transport_llm([bad, good], "0.02")
+    assert _call(db_conn, ws_id, adapter) == _Idea(topic="Lentes", score=90)
+    assert requests[0] == 2
+    costs = [Decimal(str(r["cost_usd"])) for r in db.list_usage(db_conn, workspace_id=ws_id)]
+    assert costs == [Decimal("0.04")]
+
+    failing, failing_requests = _transport_llm([bad], "0.02")
+    with pytest.raises(Exception):  # noqa: B017 - any validation error type
+        _call(db_conn, ws_id, failing)
+    assert failing_requests[0] == 3
+    costs = sorted(Decimal(str(r["cost_usd"])) for r in db.list_usage(db_conn, workspace_id=ws_id))
+    assert costs == [Decimal("0.04"), Decimal("0.06")]
+
+
+def test_verify_claims_llm_escalation_is_priced_or_refused(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_mcp_spend import _seed_spend_workspace
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns(_DNS))
+    ws = _seed_spend_workspace(db_conn, tag="claims")
+    args = {
+        "workspace_id": ws["workspace_id"],
+        "user_id": ws["owner_id"],
+        "claims": ["Optical sales grew 18% in 2026."],
+        "passages": ["In 2026, optical sales grew 18% nationwide."],
+    }
+
+    unpriced, unpriced_instructor = _compat("https://api.openai.com/v1")
+    with pytest.raises(ValueError, match="Unknown cost"):
+        services.verify_claims(db_conn, llm_adapter=unpriced, **args)
+    assert unpriced_instructor.chat.completions.create.call_count == 0
+
+    priced, priced_instructor = _compat("https://api.openai.com/v1", unit_cost_usd=Decimal("0.02"))
+    priced_instructor.chat.completions.create.return_value = {
+        "verdict": "supported",
+        "confidence": 0.9,
+        "evidence_quote": "optical sales grew 18%",
+    }
+    services.verify_claims(db_conn, llm_adapter=priced, **args)
+    rows = db.list_usage(db_conn, workspace_id=ws["workspace_id"])
+    llm_rows = [r for r in rows if r["stage"] == "verify_claims" and r["vendor"] == "custom"]
+    assert [Decimal(str(r["cost_usd"])) for r in llm_rows] == [Decimal("0.02")]
+
+
+def test_unit_cost_keeps_ledger_precision() -> None:
+    from pydantic import ValidationError
+
+    from engine.integrations.openai_compat import UniversalOpenAILLM
+
+    with pytest.raises(ValidationError):
+        UniversalOpenAILLM.Settings(unit_cost_usd=Decimal("0.0000001"))

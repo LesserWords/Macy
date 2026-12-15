@@ -16,6 +16,21 @@ The system SHALL record a non-OpenRouter LLM call at `unit_cost_usd × calls mad
 - **THEN** `usage_ledger` records `0.04` for the two calls made
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_priced_public_endpoint_records_cost_per_call`
 
+#### Scenario: Every request is recorded, also when the call fails
+- **WHEN** the provider answers invalid JSON, so Macy retries, or every attempt fails
+- **THEN** `usage_ledger` records `unit_cost_usd` for each HTTP request sent; the client library makes no hidden retries
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_every_http_request_is_recorded_including_failures`
+
+#### Scenario: Claim verification escalations are priced or refused
+- **WHEN** `verify_claims` escalates a claim to an `openai_compat` LLM
+- **THEN** an unpriced public endpoint is refused before any request, and a priced one adds a `custom` row of `unit_cost_usd` per request
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_verify_claims_llm_escalation_is_priced_or_refused`
+
+#### Scenario: Price keeps ledger precision
+- **WHEN** `unit_cost_usd` has more than 6 decimal places
+- **THEN** the settings are refused, so a price cannot round to US$ 0 in `numeric(12,6)`
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_unit_cost_keeps_ledger_precision`
+
 #### Scenario: Local endpoint stays at US$ 0
 - **WHEN** the host resolves only to loopback or private addresses, including `host.docker.internal`
 - **THEN** the call runs and `usage_ledger` records US$ 0
