@@ -7,7 +7,7 @@ As an owner, I want every weekly run to gather recent, dated articles from my tr
 
 ## Scope
 - In:
-  - `rss`, `brave` and `trafilatura` plugins;
+  - `rss`, `tinyfish`, `brave`, `trafilatura` and `tinyfish_fetch` plugins;
   - the `site_search` fetch mode;
   - URL canonicalisation;
   - date extraction and verification;
