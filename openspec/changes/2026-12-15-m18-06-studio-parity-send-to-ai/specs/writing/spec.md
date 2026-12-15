@@ -27,3 +27,16 @@
 - **WHEN** `config.image_briefs` is false
 - **THEN** the brief has no `image_ideas` and the draft has no `image_slots`
 - **Tests:** `tests/test_m18_06_image_checks.py::test_image_briefs_off`
+
+### Requirement: Image slot changes are guarded and audited
+Image slots SHALL change only through `services.update_image_slot` (REST `PUT /drafts/{id}/image-slots/{slot}`, MCP, CLI), never through `PATCH /drafts/{id}`. It SHALL update the slot with `WHERE status = <status read>`, SHALL write `draft.image_asset_set` with the actor, and SHALL refuse `published` and `declined` drafts. `asset_url` alone keeps the status; `alt_text` or `prompt` returns it to `draft` (`M18-06`, `ADR-048`).
+
+#### Scenario: Asset on an approved draft
+- **WHEN** an editor sets `asset_url` on a slot of an `approved` draft
+- **THEN** the status stays `approved`, and one `draft.image_asset_set` event names the editor and the slot
+- **Tests:** `tests/test_m18_06_image_api.py::test_asset_url_keeps_gate_state`
+
+#### Scenario: Status changed meanwhile, or draft published
+- **WHEN** the draft status changes between the read and the update, or the draft is `published`
+- **THEN** the call fails with a conflict, and the slot is unchanged
+- **Tests:** `tests/test_m18_06_image_api.py::test_slot_update_guarded_by_status`

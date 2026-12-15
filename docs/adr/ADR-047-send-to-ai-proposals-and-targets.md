@@ -3,7 +3,7 @@
 **Status:** Accepted · **Date:** 2026-12-15 · **Deciders:** Product owner
 **Related:** features `F13`, `F15`, `F19`, `F21`, `ADR-002`, `ADR-016`, `ADR-028`, `ADR-031`, `ADR-037`, `ADR-042`, `ADR-048`
 
-> **Reference:** [M18-06 change](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/proposal.md) · [design](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/design.md) · [ADR-016](README.md) · [ADR-031](ADR-031-zero-key-adapters-and-guided-onboarding.md)
+> **Reference:** [M18-06 change](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/proposal.md) · [design](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/design.md) · [ADR-016](ADR-016-spend-control.md) · [ADR-031](ADR-031-zero-key-adapters-and-guided-onboarding.md)
 
 ## Context
 
@@ -15,7 +15,7 @@
 
 | Option | Complexity | Cost | Fit |
 |---|---|---|---|
-| **A. Server assembles once; targets `integrated`, `local`, `chat`; draft results are proposals that a human accepts as an inline edit** (chosen) | Medium | No spend for `local` and `chat` | Same prompt everywhere; manual edits kept; cap untouched; gates stay human |
+| **A. Server assembles once; targets `integrated`, `local`, `chat`; draft results are proposals that a human accepts as an inline edit** (chosen) | Medium | No spend for `local` (local hosts only) and `chat` | Same prompt everywhere; manual edits kept; cap untouched; gates stay human |
 | B. Keep `revise_draft` revisions for every target | Low | Same | Uses the 2-revision cap; no diff; chat results bypass review |
 | C. Embed a tool-calling chat agent in Studio | High | Many calls per request | Over budget; duplicates the chat apps the owner already has |
 | D. Build prompts in the browser | Low | Same | Drifts from CLI and MCP; templates and brand rules spread to the client |
@@ -31,16 +31,17 @@ Select **Option A**.
    It returns the template ID, `prompt_version`, the JSON input, `prompt_text` and the output schema.
 2. **Targets.**
    - `integrated` uses the workspace `llm` port.
-   - `local` uses a new optional port `llm_local` (`ollama`, `openai_compat` only; per workspace; not inheritable).
+   - `local` uses a new optional port `llm_local`: `ollama`, or `openai_compat` whose base URL host is a loopback or private IP literal, `localhost`, `host.docker.internal` or a single-label name. Per workspace, not inheritable. `validate_llm_base_url` alone allows public hosts, so the port adds this rule: a public, possibly paid endpoint is refused at save and can never run as US$ 0 outside the caps.
    - `chat` makes no server LLM call. Studio copies `prompt_text`, and MCP renders it as the prompt `macy_ai_action`.
 3. **Proposals.**
    - Draft kinds return a proposal, which Studio shows as a diff. **Accept** writes it through the inline edit (`PATCH /drafts/{id}`), so the status returns to `draft` and needs a check.
    - A proposal never creates a revision, approves, declines, publishes or decides a topic.
-   - Chat results come back by paste, or by `macy_propose_draft_edit` (stored in `ai_proposals`).
+   - Chat results come back by paste, or by `macy_propose_draft_edit` (stored in `ai_proposals`, with `base_revision` and `base_body_sha256`).
+   - Accepting checks that the proposal belongs to the same workspace and draft, and accepts it at most once. The `draft.edited` event carries `proposal_id`, the target and the actor.
    - `POST /drafts/{id}/fix` is removed.
 4. **Briefs.** Brief kinds create a new brief version: Gate 1 has passed, and older versions stay. They support `integrated` and `local` only, until a structured paste-back exists.
-5. **Spend** (`ADR-016`). A preview estimates the cost from `usage_ledger` history (stage and model, 90 days) with no network call. `integrated` reserves 1.5 × the estimate against the caps. An `unknown` estimate needs explicit confirmation.
-6. **Roles** (`ADR-037`, `ADR-042`). Any member may preview and copy. `editor` and above may run `integrated` or `local`, accept a proposal, or send `macy_propose_draft_edit`. `owner` and `admin` set `llm_local`.
+5. **Spend** (`ADR-016`). A preview estimates the cost from `usage_ledger` history (stage and model, 90 days) with no network call. Before an `integrated` call, `check_monthly_budget` gets `estimated_cost = 1.5 × estimate` and refuses when month spend plus it reaches the monthly cap; nothing is held, and the run cap does not apply. An `unknown` estimate needs explicit confirmation.
+6. **Roles** (`ADR-037`, `ADR-042`). Any member may preview and copy. `editor` and above may run `integrated` or `local`, accept a proposal, or send `macy_propose_draft_edit`. `owner` and `admin` set `llm_local`. Every new service and MCP tool gets an `ACTION_ROLES` entry and one owning capability, listed in the design's placement table: draft actions sit in `core-compliance`, brief actions in `editorial-pipeline`.
 
 ```mermaid
 flowchart LR
@@ -75,6 +76,6 @@ flowchart LR
 ## Action items
 
 - [ ] `M18-06` S3 — assembly, preview, chat paste-back.
-- [ ] `M18-06` S4 — integrated target, reservation, remove `/fix`.
+- [ ] `M18-06` S4 — integrated target, projected cap check, remove `/fix`.
 - [ ] `M18-06` S5 — `llm_local` port.
 - [ ] `M18-06` S15 — `macy_ai_action`, `macy_propose_draft_edit`, `ai_proposals`.

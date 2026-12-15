@@ -44,7 +44,7 @@ Ordered by owner value. Each group ships as small slices (see [tasks.md](tasks.m
      - image prompts.
    - The user picks a target:
      - **This workspace's AI:** the `llm` integration, checked against the caps and recorded in `usage_ledger`;
-     - **Local AI:** a new optional `llm_local` port, served by `ollama` or `openai_compat`, at US$ 0;
+     - **Local AI:** a new optional `llm_local` port, served by `ollama`, or `openai_compat` on a local or private address only, at US$ 0. A public (possibly paid) endpoint is refused, so the US$ 11 monthly budget cannot leak through it;
      - **Open chat:** copy the prompt or pull it over MCP; paste the result back, or send it back over MCP.
    - Draft results come back as a **proposal**. Studio shows a diff. **Accept** saves it as an inline edit, which needs a new check. A proposal never approves, publishes or decides a topic, and it does not use one of the 2 AI revisions.
    - The dialog shows the estimated US$ (from `usage_ledger` history), the remaining monthly budget, and the full prompt.
@@ -91,5 +91,6 @@ Ordered by owner value. Each group ships as small slices (see [tasks.md](tasks.m
 - `quality`: image-slot checks; the evaluator and the reviewer see image slots.
 - `publishing`: image placeholders in Markdown export, slots in the webhook payload, JSON-LD `image` from a delivered hero asset.
 - `mcp-server`: prompt `macy_ai_action`, tools `macy_propose_draft_edit` and `macy_set_image_asset`.
-- `spend`: estimate before an AI action; the estimate is the cap reservation.
-- `integrations`: optional `llm_local` port.
+- `spend`: estimate before an AI action; 1.5 × the estimate is checked against the monthly cap.
+- `integrations`: optional `llm_local` port, local and private hosts only.
+- `capabilities`: every new service and MCP tool has a role and one owning capability (`ADR-042`).

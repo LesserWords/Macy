@@ -57,13 +57,18 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 - **THEN** the slot shows the image, the draft status stays as it was, and Gate 2 state is unchanged
 - **Tests:** `web/src/__tests__/ImageSlots.test.tsx`, `tests/test_m18_06_image_api.py::test_asset_url_keeps_gate_state`
 
+#### Scenario: Viewer cannot change an image slot
+- **WHEN** a `viewer` calls `PUT /drafts/{id}/image-slots/{slot}` or `macy_set_image_asset`
+- **THEN** both fail with `PERMISSION_DENIED`, and the slot and the draft are unchanged
+- **Tests:** `tests/test_m18_06_image_api.py::test_viewer_cannot_change_image_slot`
+
 ### Requirement: Gate screens expose every decision option
 `web/` SHALL offer brief options, a note and **Reject the rest** at Gate 1, and **Decline** with a note, **Quick check (free)**, **Re-verify claims**, draft cost and publication state at Gate 2. Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`).
 
 #### Scenario: Owner approves one idea with a deep brief and rejects the rest
 - **WHEN** the owner chooses **Approve ▾** with depth `deep` on one idea, then **Reject the rest** and confirms the count
-- **THEN** the approval sends `brief_options.research_depth = "deep"`, and every other idea awaiting a decision is skipped
-- **Tests:** `web/src/__tests__/ContentIdeas.test.tsx`, `tests/test_m18_06_gate1.py::test_approve_with_brief_options`
+- **THEN** the approval sends `brief_options.research_depth = "deep"`, and every other idea awaiting a decision **in the current run** is skipped through `bulk_reject_topics(run_id=…)`, with one event per idea that names the actor; ideas of other runs are unchanged
+- **Tests:** `web/src/__tests__/ContentIdeas.test.tsx`, `tests/test_m18_06_gate1.py::test_approve_with_brief_options`, `tests/test_m18_06_gate1.py::test_reject_rest_scoped_to_run`
 
 #### Scenario: Editor declines a draft with a note
 - **WHEN** an editor chooses **Decline** and writes "angle is off-brand"
@@ -89,3 +94,46 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 - **WHEN** an admin imports `https://blog.example.com/sitemap.xml`
 - **THEN** Published posts shows the inserted, updated and total counts, and those URLs no longer come back as Gate 1 ideas
 - **Tests:** `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`
+
+#### Scenario: Private sitemap address refused
+- **WHEN** an admin imports `http://169.254.169.254/sitemap.xml` or `http://10.0.0.5/sitemap.xml`
+- **THEN** the route refuses with a validation error before any fetch; it always calls `import_sitemap` with `is_production=True` and never forwards a client value
+- **Tests:** `tests/test_m18_06_sitemap.py::test_import_sitemap_refuses_private_address`
+
+#### Scenario: Roles for run options and re-run
+- **WHEN** a `viewer` starts a run with options or re-runs a stage, and an `editor` imports a sitemap
+- **THEN** each call fails with `PERMISSION_DENIED` and changes nothing; `editor` and above may start runs with options and re-run a stage; only `owner` and `admin` import a sitemap
+- **Tests:** `tests/test_m18_06_runs.py::test_run_roles`, `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`
+
+## MODIFIED Requirements
+
+### Requirement: Draft Studio reading mode with decision bar and inspector
+`web/` SHALL open a draft in reading mode (title, search description, and Markdown body with numbered source markers) and SHALL keep a sticky decision bar with status, quality score, sourced facts, reading time, **Approve**, **Approve & next**, and **Publish**. **Edit text** SHALL show the fields without YAML frontmatter. The inspector SHALL have **Fact Check** (source badge per claim) and **Quality Checklist** (plain-language items with **Ask AI to Fix**, which opens Send to AI with `apply_findings`) (`ADR-036`, `M17-01`).
+
+#### Scenario: Draft opens for reading, not editing
+- **WHEN** a member opens a draft
+- **THEN** Studio shows the rendered article and no form fields; lists, emphasis, and `http`/`https` links render; `javascript:` links render as text; a claim found in the body gets a numbered marker tied to its source; **Edit text** shows the fields and **Save changes** sends only changed fields
+- **Tests:** `web/src/__tests__/DraftStudio.test.tsx`, `web/src/__tests__/UsabilityPolish.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_team_editor_and_solo_pocket`
+
+#### Scenario: Decisions stay in reach
+- **WHEN** a draft is ready for review
+- **THEN** **Approve** and **Publish** stay in the sticky decision bar, **Approve & next** opens the next draft waiting for review, **Ask AI to fix all** opens Send to AI with every finding, and **Publish** asks for confirmation in a modal dialog that `Escape` closes
+- **Tests:** `web/src/__tests__/DraftStudio.test.tsx`, `web/src/__tests__/UsabilityPolish.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_reader_desk_journey`
+
+### Requirement: Draft Studio API routes
+`engine/api` SHALL serve `GET`/`PATCH /api/v1/drafts/{id}` and `POST /api/v1/drafts/{id}/check`, `/publish`, each calling one `engine.services` function. `POST /drafts/{id}/fix` is removed; AI corrections use `/ai-actions` (`ADR-036`, `M17-01`, `ADR-047`).
+
+#### Scenario: Draft routes read, edit, check, fix, and publish through services
+- **WHEN** a signed-in `editor` opens, edits, checks, and publishes a draft through `/api/v1/drafts/{id}`
+- **THEN** each route returns the service result, writes need the CSRF header, the read view holds no YAML frontmatter, and `POST /drafts/{id}/fix` returns `404`
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_draft_studio_routes_roundtrip`
+
+#### Scenario: Viewer cannot change a draft
+- **WHEN** a `viewer` calls edit, check, publish, or an integrated AI action
+- **THEN** the API returns `403` `PERMISSION_DENIED` and the draft does not change
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_viewer_cannot_change_draft`
+
+#### Scenario: Budget errors show as plain language
+- **WHEN** an integrated AI action or a check stops on a budget cap
+- **THEN** the API returns `402` `BUDGET_CAP_EXCEEDED` with a recovery hint and no stack trace
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_budget_cap_is_plain_language`, `web/src/__tests__/DraftStudio.test.tsx`

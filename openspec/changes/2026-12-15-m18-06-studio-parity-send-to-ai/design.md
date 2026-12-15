@@ -1,6 +1,6 @@
 # Design
 
-> **Reference:** [proposal](proposal.md) · [audit](audit.md) · [tasks](tasks.md) · [ADR-047](../../../docs/adr/ADR-047-send-to-ai-proposals-and-targets.md) · [ADR-048](../../../docs/adr/ADR-048-passage-anchors-and-image-slots.md) · [ADR-016](../../../docs/adr/README.md) · [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md)
+> **Reference:** [proposal](proposal.md) · [audit](audit.md) · [tasks](tasks.md) · [ADR-047](../../../docs/adr/ADR-047-send-to-ai-proposals-and-targets.md) · [ADR-048](../../../docs/adr/ADR-048-passage-anchors-and-image-slots.md) · [ADR-016](../../../docs/adr/ADR-016-spend-control.md) · [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md)
 
 ## Context
 
@@ -33,21 +33,22 @@
      - `change_request`, with the instructions and the optional passage.
    - The input is the **saved** draft, so manual edits stay. Studio asks to save unsaved edits first.
    - **Accept** sends `PATCH /drafts/{id}`, so the status returns to `draft` and needs a check.
-   - The old `POST /drafts/{id}/fix` is removed in S4. Only Studio calls it.
+   - The old `POST /drafts/{id}/fix` is removed in S4. Only Studio calls it. The `admin-ui` delta modifies the live **Draft Studio API routes** requirement, and S4 retargets `test_draft_studio_routes_roundtrip`, `test_viewer_cannot_change_draft` and `test_budget_cap_is_plain_language` in `tests/test_m15_03_draft_studio_api.py`.
+   - Accepting checks that the proposal belongs to the same workspace and draft, and the `draft.edited` event carries `proposal_id`, the target and the actor.
 6. **Brief actions create a new brief version.** `force_regenerate` + `research_depth` or `revise_brief` create the version. Gate 1 is already passed, and old versions stay. They support the integrated and local targets only. The open chat for briefs is deferred (structured JSON paste-back has poor fit).
 7. **Targets.**
 
    | Target | Runs where | Cost | Result path |
    |---|---|---|---|
-   | `integrated` | server, workspace `llm` | estimate shown; reserved against caps; `usage_ledger` | proposal in the response |
-   | `local` | server, `llm_local` (`ollama` / `openai_compat`) | US$ 0, `usage_ledger` row with vendor `custom` | proposal in the response |
+   | `integrated` | server, workspace `llm` | estimate shown; projected check against the monthly cap; `usage_ledger` | proposal in the response |
+   | `local` | server, `llm_local`: `ollama`, or `openai_compat` on a loopback or private IP literal, `localhost`, `host.docker.internal` or a single-label name | US$ 0, `usage_ledger` row with vendor `custom`; a public host is refused at save, so a paid endpoint never runs as free | proposal in the response |
    | `chat` | user's chat app | US$ 0 in Macy | paste back (S3) or `macy_propose_draft_edit` (S15) → proposal |
 
-8. **Cost estimate** (`GET .../ai-actions/preview`, no LLM call).
+8. **Cost estimate** (`POST .../ai-actions/preview`, no LLM call; `POST` because the instructions and passage can be long).
    - **Tokens in:** `ceil(len(prompt_text) / 4)`.
    - **Tokens out:** `1.1 ×` the body tokens for drafts, or the median output tokens of earlier `brief` rows for briefs.
    - **Rate:** `sum(cost_usd) / sum(input_tokens + output_tokens)` over the last 90 days of `usage_ledger` rows for this workspace, stage and model. If there are none, use any model for the stage. If there are still none, the estimate is `unknown`.
-   - **Reservation:** the integrated run reserves `estimate × 1.5` against the caps (`ADR-016`). An `unknown` estimate needs the confirm box **Send without an estimate**. Search API costs of brief regeneration are labelled **not included**.
+   - **Projected check:** before an integrated call, `budget.check_monthly_budget` gets a new `estimated_cost` argument (`estimate × 1.5`) and refuses when month spend plus it reaches the campaign monthly cap (`ADR-016`). Nothing is held. The run cap does not apply: an AI action has no run. An `unknown` estimate needs the confirm box **Send without an estimate**. Search API costs of brief regeneration are labelled **not included**.
 9. **Image slots** (`ADR-048`).
    - The brief adds `image_ideas[]` (`section`, `purpose`, `idea`). The writer returns `image_slots[]` and puts one marker per `inline`/`diagram` slot. `hero` sits at the top and `social` has no marker.
    - `format.yaml` gets `image_slots: {min, max, require_hero}`:
@@ -59,7 +60,11 @@
      - `image_slot_count`;
      - `image_anchor`: marker and slot 1:1, unique IDs;
      - `image_aspect_ratio` in `16:9`, `4:3`, `3:2`, `1:1`, `9:16`.
-   - **Asset delivered** sets `asset_url` (`https` only) through `PUT /drafts/{id}/image-slots/{slot}`. A URL alone does not reset Gate 2; alt or prompt edits are normal edits.
+   - Slots change only through `services.update_image_slot` (`PUT /drafts/{id}/image-slots/{slot}`, `macy_set_image_asset`, CLI `macy image-asset`). `EDITABLE_DRAFT_FIELDS` stays as it is, so `PATCH /drafts/{id}` cannot touch slots.
+     - The update runs `WHERE status = <status read>` and writes `draft.image_asset_set` with the actor. `published` and `declined` drafts are refused.
+     - `asset_url` alone keeps the status and Gate 2 state; `alt_text` or `prompt` returns the draft to `draft`, like an inline edit.
+     - `asset_url` must be `https` and pass `validate_safe_url(url, is_production=True)`.
+   - **Export safety:** slot IDs match `^[a-z0-9-]{1,32}$`; `--` and `>` are neutralised in placeholder comments; alt text is Markdown-escaped; URLs are written percent-encoded.
    - Campaign switch `config.image_briefs` (default `true`).
    - **Token cost** (a 1,600-word draft, about 2,400 output tokens):
      - writer: +300–400 output tokens (about 4 slots);
@@ -73,6 +78,20 @@
     | Run `integrated` or `local`, accept a proposal, set an asset | — | ✓ | ✓ |
     | Gate decisions | unchanged | unchanged | unchanged |
     | Campaign, sitemap import, `llm_local` settings | — | — | ✓ |
+    | Run with options, re-run a stage | — | ✓ | ✓ |
+
+    **Placement** (`ADR-042`): each new service gets an `ACTION_ROLES` entry and sits in one capability manifest; the MCP tools go in the same manifest's `mcp_tools`.
+
+    | Service / tool | `ACTION_ROLES` | Capability |
+    |---|---|---|
+    | `build_ai_action` (preview), MCP prompt `macy_ai_action` | read | `core-compliance`; brief kinds also need `editorial-pipeline` |
+    | `run_ai_action` | write | `core-compliance`; brief kinds also need `editorial-pipeline` |
+    | `propose_draft_edit` (MCP `macy_propose_draft_edit`), `accept_ai_proposal`, `discard_ai_proposal` | write | `core-compliance` |
+    | `list_ai_proposals`, `list_publications` | read | `core-compliance` |
+    | `update_image_slot` (MCP `macy_set_image_asset`, CLI `image-asset`) | write | `core-compliance` |
+    | `get_brief_for_idea`, `estimate_campaign_cost` | read | `editorial-pipeline` |
+    | `rerun_stage` | write | `editorial-pipeline` |
+    | `import_sitemap` (exists) | admin | `editorial-pipeline` (exists) |
 
 11. **i18n.**
     - UI strings go in the new namespaces `ai`, `anchors` and `images` in `web/src/locales/{pt-BR,en-US}.json`; the parity test covers both.
@@ -94,5 +113,5 @@ flowchart LR
 
 - **A rewrite drops citations.** Mitigation: the diff lists removed claim quotes, and the check re-verifies them.
 - **Quote drift after edits.** Mitigation: unresolved items stay visible; Decision 2 sets the trigger for explicit anchors.
-- **The estimate is wrong on a new model.** Mitigation: label the basis (**from 14 earlier calls** or **unknown**), and keep the 1.5× reservation.
+- **The estimate is wrong on a new model.** Mitigation: label the basis (**from 14 earlier calls** or **unknown**), and keep the 1.5× margin in the projected check.
 - **`M18-05` adds a DB `CHECK` on inheritable ports.** `llm_local` stays per workspace (machine-specific) and needs no change there. Port registration in `engine/integrations/registry.py` may conflict: rebase after `M18-05`.
