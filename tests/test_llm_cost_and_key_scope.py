@@ -984,3 +984,51 @@ def test_run_stopping_errors_are_not_swallowed(
             extractor_adapter=FakeExtractor(),
             llm_adapter=priced,
         )
+
+
+def test_brief_evidence_sweep_does_not_swallow_missing_cost(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    import importlib
+
+    from engine.contracts import resolve_research_profile
+    from engine.integrations.fakes import FakeExtractor, FakeNewsSearch
+    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    brief_mod = importlib.import_module("engine.strategy.brief")
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+
+    with pytest.raises(ValueError, match="usage.cost"):
+        brief_mod._sync_evidence_sources(
+            db_conn,
+            opp_ctx={"workspace_id": ws_id, "run_id": run_id, "campaign_locale": "pt-BR"},
+            opp_title="Lentes de contato",
+            offline=False,
+            adapters=brief_mod.BriefAdapters(
+                llm_adapter=_no_cost_openrouter(),
+                news_search_adapter=FakeNewsSearch(),
+                extractor_adapter=FakeExtractor(),
+            ),
+            profile=resolve_research_profile("deep"),
+        )
+
+
+def test_cap_reached_mid_research_leaves_the_run_blocked(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    from engine import pipeline
+    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+    with db_conn.cursor() as cur:
+        cur.execute("UPDATE runs SET run_cap_usd = 0.01 WHERE id = %s", (run_id,))
+    priced, _ = _compat("https://api.openai.com/v1", unit_cost_usd=Decimal("0.02"))
+
+    run = pipeline.execute_run(
+        db_conn, run_id, workspace_id=ws_id, offline=True, llm_adapter=priced
+    )
+
+    assert run["status"] == "blocked"
+    assert db.list_events(db_conn, workspace_id=ws_id, event_type="run.failed") == []
