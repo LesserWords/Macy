@@ -24,24 +24,24 @@
 
 Select **Option A**.
 
-1. **Assembly.** `services.build_ai_action(kind, subject, instructions, passage?)` is the only prompt builder. Kinds:
+1. **Assembly.** One assembly helper behind two services: `build_ai_action(kind, subject, instructions, passage?)` for draft kinds (core) and `build_brief_ai_action` for brief kinds (`editorial-pipeline`, because `ADR-042` gates by service name). Kinds:
    - `apply_findings`, `change_request`, `improve`, `simplify`, `seo_optimize`, `adapt_brand`, `image_prompt`;
    - `regenerate_brief`, `revise_brief`.
 
    It returns the template ID, `prompt_version`, the JSON input, `prompt_text` and the output schema.
 2. **Targets.**
    - `integrated` uses the workspace `llm` port.
-   - `local` uses a new optional port `llm_local`: `ollama`, or `openai_compat` whose base URL host is a loopback or private IP literal, `localhost`, `host.docker.internal` or a single-label name. Per workspace, not inheritable. `validate_llm_base_url` alone allows public hosts, so the port adds this rule: a public, possibly paid endpoint is refused at save and can never run as US$ 0 outside the caps.
+   - `local` uses a new optional port `llm_local` (`ollama` or `openai_compat`). Per workspace, not inheritable. Both plugins take a configurable base URL and key, and `validate_llm_base_url` blocks only metadata and link-local hosts, so a new helper `require_local_llm_url` resolves the host and accepts it only when it is `host.docker.internal` or every address is loopback or private. It runs at save and again in `_resolve_llm_adapter(port="llm_local")`, which also covers `OLLAMA_BASE_URL` defaults. A paid endpoint therefore never runs as US$ 0 **through `llm_local`**. The shipped `llm` port still records non-OpenRouter adapters at US$ 0 (`engine/llm.py`); that gap is a separate task, outside `M18-06`.
    - `chat` makes no server LLM call. Studio copies `prompt_text`, and MCP renders it as the prompt `macy_ai_action`.
 3. **Proposals.**
    - Draft kinds return a proposal, which Studio shows as a diff. **Accept** writes it through the inline edit (`PATCH /drafts/{id}`), so the status returns to `draft` and needs a check.
    - A proposal never creates a revision, approves, declines, publishes or decides a topic.
    - Chat results come back by paste, or by `macy_propose_draft_edit` (stored in `ai_proposals`, with `base_revision` and `base_body_sha256`).
-   - Accepting checks that the proposal belongs to the same workspace and draft, and accepts it at most once. The `draft.edited` event carries `proposal_id`, the target and the actor.
+   - Until S15 adds `ai_proposals`, **Accept** is a plain inline edit: `draft.edited` carries `ai_action {kind, target}` and the actor, but no `proposal_id` (known provenance gap). From S15, accepting a stored proposal checks the workspace, the draft and once-only, and `draft.edited` carries `proposal_id`.
    - `POST /drafts/{id}/fix` is removed.
 4. **Briefs.** Brief kinds create a new brief version: Gate 1 has passed, and older versions stay. They support `integrated` and `local` only, until a structured paste-back exists.
 5. **Spend** (`ADR-016`). A preview estimates the cost from `usage_ledger` history (stage and model, 90 days) with no network call. Before an `integrated` call, `check_monthly_budget` gets `estimated_cost = 1.5 × estimate` and refuses when month spend plus it reaches the monthly cap; nothing is held, and the run cap does not apply. An `unknown` estimate needs explicit confirmation.
-6. **Roles** (`ADR-037`, `ADR-042`). Any member may preview and copy. `editor` and above may run `integrated` or `local`, accept a proposal, or send `macy_propose_draft_edit`. `owner` and `admin` set `llm_local`. Every new service and MCP tool gets an `ACTION_ROLES` entry and one owning capability, listed in the design's placement table: draft actions sit in `core-compliance`, brief actions in `editorial-pipeline`.
+6. **Roles** (`ADR-037`, `ADR-042`). Any member may preview and copy. `editor` and above may run `integrated` or `local`, accept or discard a proposal, or send `macy_propose_draft_edit`. `owner` and `admin` set `llm_local`. Every new service gets an `ACTION_ROLES` entry. Draft actions, proposals, image slots and the publications list are core: no manifest `services` entry, MCP tools in `core-compliance` `mcp_tools`. Brief actions, brief view, re-run stage and the campaign estimate are `editorial-pipeline` services.
 
 ```mermaid
 flowchart LR

@@ -36,7 +36,7 @@ Select **Option A**, with image slots written in the same `write` call.
 
    `inline` and `diagram` slots use a marker. `hero` sits at the top, and `social` has no marker.
 5. **Format pack limits:** `image_slots: {min, max, require_hero}` in `format.yaml`. The deterministic checks are not critical.
-6. **Assets.** Slots change only through `services.update_image_slot`, never through `PATCH /drafts/{id}`. The update is guarded by `WHERE status = <status read>`, writes a `draft.image_asset_set` event with the actor, and is refused on `published` and `declined` drafts. `asset_url` (`https`, public host) alone does not reset Gate 2; `alt_text` or `prompt` edits return the draft to `draft`. JSON-LD `image` comes only from a delivered `hero`. Exports write placeholders until delivery, with slot IDs matching `^[a-z0-9-]{1,32}$`, comment-safe prompts, escaped alt text and encoded URLs.
+6. **Assets.** Slots change only through `services.update_image_slot`, never through `PATCH /drafts/{id}`, on the latest revision only, guarded by `WHERE status = <status read>`, with an event naming the actor (`draft.image_asset_set`, or `draft.edited` for text). `asset_url` (`https`, public host) is allowed in `EDITABLE_DRAFT_STATUSES` and `approved` and does not reset Gate 2. `alt_text` and `prompt` follow `update_draft_payload`: editable statuses only, back to `draft`. `evaluating`, `published` and `declined` are refused. JSON-LD `image` comes only from a delivered `hero`. Exports write placeholders until delivery, with slot IDs matching `^[a-z0-9-]{1,32}$`, comment-safe prompts, escaped alt text and encoded URLs.
 7. **Switch:** `CampaignConfig.image_briefs` (default `true`). The cost is about +10–15 % of a draft's LLM tokens.
 
 ```mermaid

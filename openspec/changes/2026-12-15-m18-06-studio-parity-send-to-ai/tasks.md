@@ -34,7 +34,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
 - [ ] **S3. Action assembly, preview and open chat (#132)** (no spend). **Needs:** S2 for passage scope. Two PRs, each under the size gate.
   - **S3a — service and route.**
     - **Red:** `tests/test_m18_06_ai_actions.py`: `build_ai_action` output for `apply_findings`, `change_request`, `improve`, `simplify`, `seo_optimize` and `adapt_brand`; the chat prompt equals `template + Input JSON`; preview estimate from fake `usage_ledger` rows, or `unknown`; RBAC (viewer may preview, may not accept); `tests/test_m18_06_placement.py` for the new services.
-    - **Green:** `services.build_ai_action` with its `ACTION_ROLES` entry and manifest line; `POST /api/v1/drafts/{id}/ai-actions/preview`; new modes in `prompts/rewrite_draft.md`.
+    - **Green:** `services.build_ai_action` (draft kinds) with its `ACTION_ROLES` entry and no manifest `services` entry (core); `POST /api/v1/drafts/{id}/ai-actions/preview`; new modes in `prompts/rewrite_draft.md`.
     - **Verify:** `uv run pytest -k "ai_actions or placement"`; `uv run pytest -m eval -k rewrite` (live, costs money) before merge, for the two new modes.
   - **S3b — Studio dialog.**
     - **Red:** `web/src/__tests__/SendToAI.test.tsx`: target choice, prompt preview, copy, paste-back → diff → **Accept** sends `PATCH`.
@@ -43,16 +43,16 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
 
 - [ ] **S4. Integrated target and projected cap check (#133).** **Needs:** S3.
   - **Red:**
-    - `tests/test_m18_06_ai_actions_integrated.py`: the fake LLM returns a proposal and creates no draft revision; a `usage_ledger` row exists; `BUDGET_CAP_EXCEEDED` when month spend + `estimate × 1.5` reaches the monthly cap; `unknown` needs `confirm_unknown_cost`; accepting writes `draft.edited` with the action kind, target and actor;
+    - `tests/test_m18_06_ai_actions_integrated.py`: the fake LLM returns a proposal and creates no draft revision; a `usage_ledger` row exists; `BUDGET_CAP_EXCEEDED` when month spend + `estimate × 1.5` reaches the monthly cap; `unknown` or **cost not tracked** needs `confirm_unknown_cost`; accepting writes `draft.edited` with `ai_action {kind, target}` and the actor (no `proposal_id` until S15);
     - `tests/test_budget.py`: `check_monthly_budget(..., estimated_cost=)`;
     - retarget `test_draft_studio_routes_roundtrip`, `test_viewer_cannot_change_draft` and `test_budget_cap_is_plain_language` in `tests/test_m15_03_draft_studio_api.py`: `/fix` returns `404`, the viewer and budget cases use `/ai-actions`.
-  - **Green:** `POST /api/v1/drafts/{id}/ai-actions` with `target=integrated`; `estimated_cost` in `engine/budget.py`; remove `/fix`. Ask AI to Fix moves onto the dialog.
+  - **Green:** `POST /api/v1/drafts/{id}/ai-actions` with `target=integrated`; `estimated_cost` in `engine/budget.py`; remove `/fix`. Ask AI to Fix moves onto the dialog, so remove `can_ask_ai_fix` (`engine/api/routes_editorial.py:237`, `DraftStudio.tsx`, `DraftStudio.test.tsx`, `UsabilityPolish.test.tsx`) and `studio.fixLimit` / `studio.fixRewrites` in both locales.
   - **Verify:** `uv run pytest -k "ai_actions or budget"`; `npm --prefix web test`.
 
 - [ ] **S5. Local target (`llm_local`) (#134).** **Needs:** S4.
   - **Red:**
     - the registry test lists `llm_local`;
-    - the plugin allow-list accepts `ollama` and `openai_compat` only, and `openai_compat` only on a loopback or private IP, `localhost`, `host.docker.internal` or a single-label host (`https://api.openai.com/v1` is refused);
+    - the plugin allow-list accepts `ollama` and `openai_compat` only; `require_local_llm_url` (new helper, not `safe_http.is_ip_allowed`, whose meaning is the inverse) refuses a public host for **both** plugins at save (`openai_compat` → `https://api.openai.com/v1`, `ollama` → `https://openrouter.ai/api/v1`) and again in `_resolve_llm_adapter(port="llm_local")` (an `OLLAMA_BASE_URL` default on a public host fails before any call);
     - an `editor` cannot set `llm_local` through the API, MCP or CLI;
     - `target=local` uses the `llm_local` adapter and records vendor `custom` at US$ 0;
     - the target is disabled with a reason when it is not configured.
@@ -86,10 +86,10 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
     - **Red:**
       - `markdown_export`: placeholder, or `![alt](url)` once delivered; injection cases (`-->`, `](`, `)` and spaces in URLs);
       - the webhook payload has `image_slots`; JSON-LD `image` only from a delivered `hero`;
-      - `services.update_image_slot`: `https` and public host only; `WHERE status = <status read>`; `draft.image_asset_set` with the actor; `published` and `declined` refused; `asset_url` keeps Gate 2 state, `alt_text` or `prompt` returns the draft to `draft`; `PATCH /drafts/{id}` cannot change slots;
+      - `services.update_image_slot`: `https` and public host only; latest revision only; `WHERE status = <status read>`; event with the actor; `asset_url` allowed in `EDITABLE_DRAFT_STATUSES` and `approved` and keeps Gate 2 state; `alt_text` or `prompt` only in `EDITABLE_DRAFT_STATUSES`, back to `draft`; `evaluating`, `published` and `declined` refused; `PATCH /drafts/{id}` cannot change slots;
       - a viewer is refused on `PUT /drafts/{id}/image-slots/{slot}` and `macy_set_image_asset`;
       - MCP `macy_set_image_asset`, CLI `macy image-asset`.
-    - **Green:** the service, route, tool and command; `schema.py`, `markdown_export.py`; `ACTION_ROLES` and the `core-compliance` manifest.
+    - **Green:** the service, route, tool and command; `schema.py`, `markdown_export.py`; an `ACTION_ROLES` entry (no manifest `services` entry: core); `macy_set_image_asset` in `core-compliance` `mcp_tools`.
     - **Verify:** `uv run pytest -k "image and (export or mcp or api)"`.
   - **S8b — Studio.**
     - **Red:** Studio **Images** tab, slot in place, **Copy prompt**, **Asset delivered**.
@@ -99,7 +99,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
 ### Group 4 — Remaining parity
 
 - [ ] **S9. Brief panel (#138).** **Needs:** S4 for cost preview.
-  - **Red:** `GET /ideas/{id}/brief`; regenerate (`force_regenerate`, depth); revise with notes; `POST /briefs/{id}/write`; CLI `brief --force`; with `editorial-pipeline` off, brief actions fail with `CapabilityDisabled` on the API, MCP and CLI.
+  - **Red:** `GET /ideas/{id}/brief`; regenerate (`force_regenerate`, depth); revise with notes; `POST /briefs/{id}/write`; CLI `brief --force`; `build_brief_ai_action` and `run_brief_ai_action` are `editorial-pipeline` services and fail with `CapabilityDisabled` on the API, MCP and CLI when it is off; `build_ai_action` rejects brief kinds.
   - **Green:** routes, panel, Send to AI kinds `regenerate_brief` and `revise_brief`.
   - **Verify:** `uv run pytest -k m18_06_brief`.
 - [ ] **S10. Gate 1 options (#139).**
@@ -123,7 +123,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
   - **Green:** routes, Drafts › **Import draft**.
   - **Verify:** `uv run pytest -k m18_06_import`.
 - [ ] **S15. MCP round trip for the open chat (#144).** **Needs:** S3.
-  - **Red:** prompt `macy_ai_action` renders the same text as the preview; `macy_propose_draft_edit(workspace_id, draft_id, base_revision, base_body_sha256, body_md, title?, meta_description?, note?)` stores a proposal (new table `ai_proposals`, composite tenant FK); a viewer is refused; the Studio inbox accepts or discards it; accepting a proposal of another workspace or draft fails as not found; `draft.edited` carries `proposal_id`; a proposal is accepted at most once; `purge` and `anonymise-user` cover `ai_proposals`; `test_tenant_scoping.py`.
+  - **Red:** prompt `macy_ai_action` renders the same text as the preview; `macy_propose_draft_edit(workspace_id, draft_id, base_revision, base_body_sha256, body_md, title?, meta_description?, note?)` stores a proposal (new table `ai_proposals`, composite tenant FK); a viewer is refused on propose and on discard; the Studio inbox accepts or discards it; accepting a stale proposal needs a matching `base_body_sha256` or `confirm_stale: true`; `macy_propose_draft_edit` goes in `core-compliance` `mcp_tools`, and the services get `ACTION_ROLES` entries only; accepting a proposal of another workspace or draft fails as not found; `draft.edited` carries `proposal_id`; a proposal is accepted at most once; `purge` and `anonymise-user` cover `ai_proposals`; `test_tenant_scoping.py`.
   - **Green:** `engine/mcp/prompts.py`, `tools_editorial.py`; a migration in `db/migrations/` with the matching `db/schema.sql` diff, grants for the app role, and squawk-clean DDL (new table only, no table rewrite); `purge_expired_data` and `anonymise_user_record` in `engine/db.py`; Studio inbox; `docs/MCP.md`.
   - **Verify:** `uv run pytest -k "ai_proposals or macy_ai_action"`; `uv run pytest tests/test_tenant_scoping.py`.
 - [ ] **S16. Low-value parity (#145).** Publish mode and destination, SEO advanced options, **Check all** sources, brand fields. One PR per item if each is under the size gate.
@@ -131,5 +131,5 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
 
 - [ ] **17. Docs and Universal Quality Gate** (in every slice)
   - Update `F15`, `F19`, `F21`, `docs/MCP.md`, the developer guide and the roadmap row.
-  - Every new service or MCP tool gets an `ACTION_ROLES` entry, one capability manifest line (design placement table) and a row in `tests/test_m18_06_placement.py`.
+  - Every new service gets an `ACTION_ROLES` entry and a row in `tests/test_m18_06_placement.py`; only `editorial-pipeline` services go in a manifest `services` list (design placement table).
   - **Verify:** `sh scripts/check.sh`.

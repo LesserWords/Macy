@@ -29,14 +29,19 @@
 - **Tests:** `tests/test_m18_06_image_checks.py::test_image_briefs_off`
 
 ### Requirement: Image slot changes are guarded and audited
-Image slots SHALL change only through `services.update_image_slot` (REST `PUT /drafts/{id}/image-slots/{slot}`, MCP, CLI), never through `PATCH /drafts/{id}`. It SHALL update the slot with `WHERE status = <status read>`, SHALL write `draft.image_asset_set` with the actor, and SHALL refuse `published` and `declined` drafts. `asset_url` alone keeps the status; `alt_text` or `prompt` returns it to `draft` (`M18-06`, `ADR-048`).
+Image slots SHALL change only through `services.update_image_slot` (REST, MCP, CLI), never `PATCH /drafts/{id}`, on the latest revision, with `WHERE status = <status read>` and an event naming the actor. `asset_url` alone SHALL be allowed in `EDITABLE_DRAFT_STATUSES` and `approved` and keep the status. `alt_text` or `prompt` SHALL follow `update_draft_payload`: editable statuses only, status back to `draft`. Other cases SHALL be refused (`M18-06`, `ADR-048`).
 
 #### Scenario: Asset on an approved draft
 - **WHEN** an editor sets `asset_url` on a slot of an `approved` draft
 - **THEN** the status stays `approved`, and one `draft.image_asset_set` event names the editor and the slot
 - **Tests:** `tests/test_m18_06_image_api.py::test_asset_url_keeps_gate_state`
 
-#### Scenario: Status changed meanwhile, or draft published
-- **WHEN** the draft status changes between the read and the update, or the draft is `published`
+#### Scenario: Text edit follows the inline-edit rules
+- **WHEN** an editor changes `alt_text` on a `pass` draft, and then on an `approved` draft
+- **THEN** the first saves and returns the draft to `draft`; the second is refused and nothing changes
+- **Tests:** `tests/test_m18_06_image_api.py::test_slot_text_follows_edit_rules`
+
+#### Scenario: Refused states
+- **WHEN** the draft is `evaluating`, `published` or `declined`, the slot is on an older revision, or the status changes between the read and the update
 - **THEN** the call fails with a conflict, and the slot is unchanged
 - **Tests:** `tests/test_m18_06_image_api.py::test_slot_update_guarded_by_status`

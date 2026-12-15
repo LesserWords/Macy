@@ -105,6 +105,24 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 - **THEN** each call fails with `PERMISSION_DENIED` and changes nothing; `editor` and above may start runs with options and re-run a stage; only `owner` and `admin` import a sitemap
 - **Tests:** `tests/test_m18_06_runs.py::test_run_roles`, `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`
 
+### Requirement: Draft Studio routes after Send to AI
+`engine/api` SHALL serve `GET`/`PATCH /api/v1/drafts/{id}` and `POST /api/v1/drafts/{id}/check`, `/publish`, each calling one `engine.services` function. `POST /drafts/{id}/fix` is removed; AI corrections use `/ai-actions` (`ADR-036`, `M17-01`, `ADR-047`).
+
+#### Scenario: Draft routes read, edit, check, and publish through services
+- **WHEN** a signed-in `editor` opens, edits, checks, and publishes a draft through `/api/v1/drafts/{id}`
+- **THEN** each route returns the service result, writes need the CSRF header, the read view holds no YAML frontmatter, and `POST /drafts/{id}/fix` returns `404`
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_draft_studio_routes_roundtrip`
+
+#### Scenario: Viewer cannot change a draft
+- **WHEN** a `viewer` calls edit, check, publish, or an integrated AI action
+- **THEN** the API returns `403` `PERMISSION_DENIED` and the draft does not change
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_viewer_cannot_change_draft`
+
+#### Scenario: Budget errors show as plain language
+- **WHEN** an integrated AI action or a check stops on a budget cap
+- **THEN** the API returns `402` `BUDGET_CAP_EXCEEDED` with a recovery hint and no stack trace
+- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_budget_cap_is_plain_language`, `web/src/__tests__/DraftStudio.test.tsx`
+
 ## MODIFIED Requirements
 
 ### Requirement: Draft Studio reading mode with decision bar and inspector
@@ -120,20 +138,8 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 - **THEN** **Approve** and **Publish** stay in the sticky decision bar, **Approve & next** opens the next draft waiting for review, **Ask AI to fix all** opens Send to AI with every finding, and **Publish** asks for confirmation in a modal dialog that `Escape` closes
 - **Tests:** `web/src/__tests__/DraftStudio.test.tsx`, `web/src/__tests__/UsabilityPolish.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_reader_desk_journey`
 
+## REMOVED Requirements
+
 ### Requirement: Draft Studio API routes
-`engine/api` SHALL serve `GET`/`PATCH /api/v1/drafts/{id}` and `POST /api/v1/drafts/{id}/check`, `/publish`, each calling one `engine.services` function. `POST /drafts/{id}/fix` is removed; AI corrections use `/ai-actions` (`ADR-036`, `M17-01`, `ADR-047`).
-
-#### Scenario: Draft routes read, edit, check, fix, and publish through services
-- **WHEN** a signed-in `editor` opens, edits, checks, and publishes a draft through `/api/v1/drafts/{id}`
-- **THEN** each route returns the service result, writes need the CSRF header, the read view holds no YAML frontmatter, and `POST /drafts/{id}/fix` returns `404`
-- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_draft_studio_routes_roundtrip`
-
-#### Scenario: Viewer cannot change a draft
-- **WHEN** a `viewer` calls edit, check, publish, or an integrated AI action
-- **THEN** the API returns `403` `PERMISSION_DENIED` and the draft does not change
-- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_viewer_cannot_change_draft`
-
-#### Scenario: Budget errors show as plain language
-- **WHEN** an integrated AI action or a check stops on a budget cap
-- **THEN** the API returns `402` `BUDGET_CAP_EXCEEDED` with a recovery hint and no stack trace
-- **Tests:** `tests/test_m15_03_draft_studio_api.py::test_budget_cap_is_plain_language`, `web/src/__tests__/DraftStudio.test.tsx`
+**Reason:** `POST /drafts/{id}/fix` is removed; AI corrections move to `/ai-actions` proposals (`ADR-047`).
+**Migration:** replaced by **Draft Studio routes after Send to AI** in this change, with the same tests retargeted in S4.
