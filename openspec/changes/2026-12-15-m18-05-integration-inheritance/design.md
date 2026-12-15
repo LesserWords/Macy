@@ -31,7 +31,7 @@
      A["plugin_config(ws, port)"] --> B{"Own row?"}
      B -- "yes" --> C{"Own secrets?"}
      C -- "yes" --> O["Own row"]
-     C -- "no" --> D{"Active link + parent secrets, same plugin, same URL/host settings?"}
+     C -- "no" --> D{"Active link + parent secrets, same plugin, settings equal except model fields?"}
      D -- "yes" --> M["Own settings + parent secrets"]
      D -- "no" --> O
      B -- "no" --> E{"Active link + parent row?"}
@@ -47,7 +47,9 @@
    - The link table has no parent index: links are a few rows per workspace, and `squawk` requires `CONCURRENTLY`, which cannot run inside the migration transaction.
 5. **Events:** `settings.changed` with `entity_type="integration_link"` on the child and on the parent; payloads hold ports and workspace ids, never secrets. Clearing emits only when a link was removed.
    - Parent admins see links in their audit log but cannot clear a child's link themselves. They remove the creator's `owner`/`admin` role in the parent, which turns the link off at once, or ask a child admin to clear it.
-6. **Endpoint guard:** the child's own settings get the parent's secrets only when every URL or host setting (key contains `url`/`host`, or a value contains `://`) equals the parent's. Otherwise a child admin could point the parent's key at a host they control (`ADR-008`).
+6. **Settings guard (deny by default):** the child's own settings get the parent's secrets only when every setting equals the parent's except `CHILD_SETTINGS` (`default_model`, `model_name`, `models_by_stage`). This blocks another host (`ADR-008`) and changes to cost, data policy, or counts on the parent's account (`ADR-016`). A new plugin field is denied until someone adds it to `CHILD_SETTINGS`; `test_only_model_settings_may_differ_from_the_parent` checks every inheritable plugin.
+   - Without the parent key, a child row with no stored key fails Test connection with "Needs key". The pipeline's env-var fallback for keys is older behaviour and out of scope.
+   - `created_by` has no `ON DELETE`: Macy anonymises users and never deletes them.
 7. **UI:** **Replace this workspace's own keys** asks for confirmation and names the apps whose keys it deletes. Override = save an own key with the existing form; there is no separate Override button.
 8. **List shape:** each effective app adds `inherited_from: {workspace_id, slug, name} | null`. Masked secrets come from the effective source. The Studio API keeps `secret_set` booleans only.
 9. **Test connection:** runs the effective adapter. For an inherited app, `last_test_ok`/`last_tested_at` go to the link row; the parent row is not touched.
@@ -58,7 +60,8 @@
 | Risk | Mitigation |
 |---|---|
 | Parent admin loses access but the child keeps using the key | Read-time membership join on `created_by` |
-| Child points the parent key at its own host | Endpoint guard (decision 6), test `test_parent_key_never_goes_to_another_endpoint` |
+| Child points the parent key at its own host | Settings guard (decision 6), test `test_parent_key_never_goes_to_another_endpoint` |
+| Child sets `unit_cost_usd: 0` or `data_policy: allow` on the parent's key | Settings guard, `test_child_cannot_change_cost_or_policy_with_the_parent_key` |
 | Child publishes to the parent's CMS | `publisher` and `analytics_source` are not inheritable (DB `CHECK`) |
 | Hidden cost on the parent's provider account | Caps stay per child; docs say the provider bill is shared |
 | Cycles | One hop only; no recursion |

@@ -18,7 +18,7 @@
   - **Green:** `engine/cli.py`, `engine/api/routes_admin.py`.
 
 - [x] **5. Slice 4 — Connected Apps UI**
-  - **Red:** `web/src/__tests__/ConnectedApps*.test.tsx` cases for badge, override, stop inheriting.
+  - **Red:** `web/src/__tests__/ConnectedApps*.test.tsx` cases for the **Inherited from** label, **Stop**, **Use apps from**, and the replace-own confirmation.
   - **Green:** `ConnectedApps.tsx`, `App.tsx`, locales.
 
 - [x] **6. Docs and quality gate**

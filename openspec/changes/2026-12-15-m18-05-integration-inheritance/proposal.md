@@ -15,7 +15,7 @@ An owner with one workspace per brand must enter the same OpenRouter or TinyFish
 - **Inheritable ports:** `llm`, `news_search`, `extractor`, `keyword_provider`, `feed_source`. `publisher` and `analytics_source` stay per workspace: they point at a brand's own CMS and data.
 - **Resolution at read time** in `plugin_config` (one place for pipeline, LLM, brief, and Test connection):
   1. Own row with secrets → own row.
-  2. Own row without secrets + link + parent row with the same plugin, secrets, and the same URL/host settings → own settings + parent secrets. Otherwise the own row.
+  2. Own row without secrets + link + parent row with the same plugin and secrets, and own settings equal to the parent's except model choice → own settings + parent secrets. Otherwise the own row, without the parent key.
   3. No own row + link → parent row.
   4. Nothing → `IntegrationMissing` (callers keep their env fallback).
 - **Tenant isolation:** the acting user must be `owner`/`admin` of both workspaces to set a link. At read time, a link is used only while its creator is still `owner`/`admin` of the parent. One hop only: the parent's own links are not followed.

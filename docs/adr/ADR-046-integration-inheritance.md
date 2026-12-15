@@ -20,7 +20,13 @@
 Select **Option C**.
 
 1. **Inheritable ports:** `llm`, `news_search`, `extractor`, `keyword_provider`, `feed_source`. `publisher` and `analytics_source` stay per workspace.
-2. **Resolution at read time** in `plugin_config`: own row with secrets → own settings plus parent secrets for the same plugin, only when every URL and host setting equals the parent's → parent row → `IntegrationMissing`. One hop only. The endpoint rule stops a child admin from sending the parent's key to a host they control.
+2. **Resolution at read time** in `plugin_config`, in this order:
+   1. The own row has secrets → use the own row (own key wins).
+   2. The own row has no secrets, an active link exists, and the parent row has the same plugin and secrets → own settings plus parent secrets, **only** when every own setting equals the parent's except `CHILD_SETTINGS` (`default_model`, `model_name`, `models_by_stage`). Otherwise use the own row without the parent key.
+   3. No own row and an active link → the parent row.
+   4. Nothing → `IntegrationMissing`.
+
+   One hop only. The deny-by-default rule stops a child admin from sending the parent's key to another host, or from changing `unit_cost_usd`, `data_policy`, or result counts on the parent's account. Model choice may differ: `usage_ledger` records each model's real cost against the child's caps.
 3. **Isolation:** setting a link needs `owner`/`admin` in the child and the parent, checked in `engine.services`. A link resolves only while its creator is still `owner`/`admin` of the parent (SQL join at read time).
 4. **Secrets:** never copied or returned. Masked values and `secret_set` booleans only.
 5. **Spend:** `usage_ledger` rows and caps stay with the child workspace (`ADR-016`).
@@ -28,7 +34,7 @@ Select **Option C**.
 ## Consequences
 - Easier: one key per provider; parent rotation reaches every child; brand workspaces keep their own CMS.
 - Harder: provider bills combine across linked workspaces; owners must read per-child spend to see who spent what.
-- Gap: parent admins see each link in their audit log but cannot clear it from the parent. They remove the creator's role in the parent (the link stops at once) or ask a child admin.
+- Gap: parent admins see each link and each clear in their audit log but cannot clear a link from the parent. They can remove the creator's `owner`/`admin` role in the parent (the link stops at once). When the creator is the parent's only owner, that is not possible: the parent owner must ask a child admin. A new parent key does not help, because links resolve at read time. A parent-side revoke is a follow-up.
 
 ## Revisit when
 - An owner needs more than one hop (agency → client → brand), or
