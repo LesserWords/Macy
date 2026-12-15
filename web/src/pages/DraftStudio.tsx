@@ -116,6 +116,7 @@ export function DraftStudio({
   const dialog = useRef<HTMLDialogElement>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const notesButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const changes = Object.fromEntries(FIELDS.filter((f) => fields[f] !== d[f]).map((f) => [f, fields[f]]));
   const canPublish = data.has_publisher && (d.status === "approved" || d.status === "published");
   const sourced = data.claims.filter((c) => c.document_url).length;
@@ -128,7 +129,7 @@ export function DraftStudio({
     // Leave the modal first: while it is open the page behind it is inert and cannot take focus.
     if (typeof drawerRef.current?.close === "function") drawerRef.current.close();
     setDrawer(false);
-    notesButton.current?.focus();
+    (opener.current ?? notesButton.current)?.focus();
   };
   useModal(dialog, confirming);
   useModal(drawerRef, showDrawer);
@@ -254,7 +255,15 @@ export function DraftStudio({
         {(saved || d.status === "draft") && <p className="text-meta text-query">{t("studio.needsCheck")}</p>}
         <div className="ml-auto flex flex-wrap gap-2">
           {!wide && (
-            <button ref={notesButton} type="button" onClick={() => setDrawer(true)} className="btn">
+            <button
+              ref={notesButton}
+              type="button"
+              onClick={() => {
+                opener.current = notesButton.current;
+                setDrawer(true);
+              }}
+              className="btn"
+            >
               {t("studio.notesCount", { count: data.claims.length + data.checklist.findings.length })}
             </button>
           )}
@@ -333,10 +342,12 @@ export function DraftStudio({
                   citations={citations}
                   sourceLabel={(n) => t("studio.sourceN", { n })}
                   noSourceLabel={t("studio.noSource")}
-                  onCite={(n) => {
+                  onCite={(n, link) => {
                     setTab("facts");
                     setCited(n);
-                    if (!wide) setDrawer(true);
+                    if (wide) return;
+                    opener.current = link;
+                    setDrawer(true);
                   }}
                 />
               </div>
@@ -366,7 +377,7 @@ export function DraftStudio({
           onClick={(e) => e.target === e.currentTarget && closeDrawer()}
           className="mx-0 mt-auto mb-0 w-full max-w-none overflow-hidden rounded-t-lg bg-surface p-0 text-on-surface backdrop:bg-on-surface/40"
         >
-          <div className="max-h-[85dvh] overflow-y-auto p-4">
+          <section aria-labelledby="notes-title" className="max-h-[85dvh] overflow-y-auto p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 id="notes-title" className="text-label font-semibold">
                 {t("studio.notes")}
@@ -376,7 +387,7 @@ export function DraftStudio({
               </button>
             </div>
             {notes}
-          </div>
+          </section>
         </dialog>
       )}
 
