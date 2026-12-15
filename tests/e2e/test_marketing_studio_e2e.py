@@ -322,6 +322,40 @@ def test_j_studio_views_have_no_serious_axe_violations(studio: tuple[str, dict[s
     assert found == []
 
 
+def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S1 (#130): Draft Studio notes panel stays in view; drawer on narrow screens."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        wide = browser.new_context(
+            locale="en-US", viewport={"width": 1440, "height": 900}
+        ).new_page()
+        _sign_in(wide, base, users["editor"])
+        wide.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(wide, "^Drafts$")
+        wide.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        panel = wide.get_by_role("complementary", name="Notes")
+        expect(panel).to_be_visible()
+        assert panel.evaluate("el => getComputedStyle(el).overflowY") == "auto"
+        wide.mouse.wheel(0, 5000)
+        box = panel.bounding_box()
+        assert box is not None and box["y"] >= 0 and box["y"] + box["height"] <= 900
+
+        narrow = browser.new_context(
+            locale="en-US", viewport={"width": 390, "height": 844}
+        ).new_page()
+        _sign_in(narrow, base, users["editor"])
+        narrow.goto(wide.url)
+        expect(narrow.get_by_role("article")).to_be_visible()
+        expect(narrow.get_by_role("complementary")).to_have_count(0)
+        narrow.get_by_role("button", name=re.compile(r"^Notes \(\d+\)$")).click()
+        drawer = narrow.get_by_role("dialog", name="Notes")
+        expect(drawer).to_be_visible()
+        narrow.keyboard.press("Escape")
+        expect(drawer).to_be_hidden()
+        browser.close()
+
+
 def test_ci_builds_studio_spa_before_python_tests() -> None:
     """CI `test` job builds web/dist so J-STUDIO runs against the real SPA (M15-04)."""
     ci = (ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
