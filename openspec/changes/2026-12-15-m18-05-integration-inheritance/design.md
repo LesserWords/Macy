@@ -50,6 +50,7 @@
 6. **Settings guard (deny by default):** the child's own settings get the parent's secrets only when every setting equals the parent's except `CHILD_SETTINGS` (`default_model`, `model_name`, `models_by_stage`). This blocks another host (`ADR-008`) and changes to cost, data policy, or counts on the parent's account (`ADR-016`). A new plugin field is denied until someone adds it to `CHILD_SETTINGS`; `test_only_model_settings_may_differ_from_the_parent` checks every inheritable plugin.
    - Without the parent key, a child row with no stored key fails Test connection with "Needs key". The pipeline's env-var fallback for keys is older behaviour and out of scope.
    - `created_by` has no `ON DELETE`: Macy anonymises users and never deletes them.
+   - No index on `parent_workspace_id` yet: squawk needs `CREATE INDEX CONCURRENTLY`; add one when link counts grow.
 7. **UI:** **Replace this workspace's own keys** asks for confirmation and names the apps whose keys it deletes. Override = save an own key with the existing form; there is no separate Override button.
 8. **List shape:** each effective app adds `inherited_from: {workspace_id, slug, name} | null`. Masked secrets come from the effective source. The Studio API keeps `secret_set` booleans only.
 9. **Test connection:** runs the effective adapter. For an inherited app, `last_test_ok`/`last_tested_at` go to the link row; the parent row is not touched.
