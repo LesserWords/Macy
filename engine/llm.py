@@ -339,7 +339,10 @@ def _check_caps(ctx: dict[str, Any], cost: Decimal) -> None:
     if cost <= 0 or conn is None or workspace_id is None or run_id is None:
         return
     run_row = db.get_run(conn, workspace_id=workspace_id, run_id=run_id)
-    if run_row is None:
+    campaign = run_row and db.get_campaign(
+        conn, workspace_id=workspace_id, campaign_id=run_row["campaign_id"]
+    )
+    if run_row is None or campaign is None:  # pragma: no cover - a run always has both
         return
     budget.check_run_budget(
         conn,
@@ -348,9 +351,6 @@ def _check_caps(ctx: dict[str, Any], cost: Decimal) -> None:
         run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
         estimated_cost=cost,
     )
-    campaign = db.get_campaign(conn, workspace_id=workspace_id, campaign_id=run_row["campaign_id"])
-    if campaign is None:
-        return
     monthly_cap = Decimal(str(campaign["monthly_cap_usd"]))
     spent = budget.check_monthly_budget(
         conn, workspace_id=workspace_id, monthly_cap_usd=monthly_cap

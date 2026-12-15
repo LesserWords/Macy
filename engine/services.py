@@ -7109,17 +7109,15 @@ class _LedgeredClaimLLM:
     ) -> None:
         self._conn, self._workspace_id, self._run_id, self._llm = conn, workspace_id, run_id, llm
 
-    def healthcheck(self) -> None:
+    def healthcheck(self) -> None:  # pragma: no cover - verify_claims never health-checks
         self._llm.healthcheck()
 
     def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
         from engine import llm as llm_mod
 
-        if schema is None:
-            return dict(self._llm.complete(prompt))
         result = llm_mod.structured_call(
             stage="verify_claims",
-            model_cls=schema,
+            model_cls=cast(type[BaseModel], schema),  # claims always pass a schema
             prompt=prompt,
             input="",
             workspace_id=self._workspace_id,

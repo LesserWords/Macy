@@ -728,23 +728,28 @@ def test_openrouter_failed_parse_attempts_are_charged(
     assert spent() == Decimal("0.002") + Decimal("0.004")
 
 
+def _no_cost_openrouter() -> Any:
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    instructor_client = MagicMock()
+    instructor_client.chat.completions.create_with_completion.side_effect = lambda **kw: (
+        kw["response_model"](headline="Lentes", summary="Vendas subiram"),
+        _openrouter_completion(None),
+    )
+    return OpenRouterLLM(client=MagicMock(), instructor_client=instructor_client)
+
+
 def test_research_item_with_missing_cost_fails_the_run(
     db_conn: psycopg.Connection[Any],
 ) -> None:
     from engine import research
     from engine.contracts import ResearchRecord
     from engine.integrations.fakes import FakeExtractor
-    from engine.integrations.openrouter import OpenRouterLLM
+    from tests.test_m12_02_hydration_and_brief_depth import _seed_brief_env
     from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
 
     ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
     run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
-    instructor_client = MagicMock()
-    instructor_client.chat.completions.create_with_completion.side_effect = lambda **kw: (
-        kw["response_model"](headline="Lentes", summary="Vendas subiram"),
-        _openrouter_completion(None),
-    )
-    adapter = OpenRouterLLM(client=MagicMock(), instructor_client=instructor_client)
     url = "https://news.example.com/lentes"
 
     with pytest.raises(ValueError, match="usage.cost"):
@@ -755,7 +760,24 @@ def test_research_item_with_missing_cost_fails_the_run(
             source_row={"name": "News", "role": "news"},
             item=ResearchRecord(headline="Lentes", source="News", url=url, summary="s"),
             extractor_adapter=FakeExtractor(),
-            llm_adapter=adapter,
+            llm_adapter=_no_cost_openrouter(),
+        )
+
+    env = _seed_brief_env(db_conn, research_depth="shallow", extraction_status="snippet_only")
+
+    class _OkExtractor(FakeExtractor):
+        def extract(self, url: str, html: str | None = None) -> ResearchRecord:
+            record = super().extract(url, html)
+            return record.model_copy(update={"raw": {"fetch_status": "ok"}})
+
+    with pytest.raises(ValueError, match="usage.cost"):
+        research.hydrate_primary_document(
+            db_conn,
+            workspace_id=env["workspace_id"],
+            document_id=env["document_id"],
+            run_id=env["run_id"],
+            extractor_adapter=_OkExtractor(),
+            llm_adapter=_no_cost_openrouter(),
         )
 
 
@@ -772,17 +794,39 @@ def test_priced_call_checks_the_run_cap_before_the_request(
         cur.execute("UPDATE runs SET run_cap_usd = 0.01 WHERE id = %s", (run_id,))
     adapter, instructor_client = _compat("https://api.openai.com/v1", unit_cost_usd=Decimal("0.02"))
 
+    call: dict[str, Any] = {
+        "stage": "score",
+        "model_cls": _Idea,
+        "prompt": "Score topic",
+        "input": {"title": "Lentes"},
+        "workspace_id": ws_id,
+        "run_id": run_id,
+        "conn": db_conn,
+        "plugin": adapter,
+    }
     with pytest.raises(budget.BudgetCapReached):
-        structured_call(
-            stage="score",
-            model_cls=_Idea,
-            prompt="Score topic",
-            input={"title": "Lentes"},
-            workspace_id=ws_id,
-            run_id=run_id,
-            conn=db_conn,
-            plugin=adapter,
-        )
+        structured_call(**call)
+    assert instructor_client.chat.completions.create.call_count == 0
+
+    # The run cap fits, but this month already spent all but US$ 0.01 of the campaign cap.
+    campaign = db.get_campaign(db_conn, workspace_id=ws_id, campaign_id=camp_id)
+    assert campaign is not None
+    monthly_cap = Decimal(str(campaign["monthly_cap_usd"]))
+    with db_conn.cursor() as cur:
+        cur.execute("UPDATE runs SET run_cap_usd = %s WHERE id = %s", (monthly_cap, run_id))
+    db.record_usage(
+        db_conn,
+        workspace_id=ws_id,
+        run_id=None,
+        stage="score",
+        kind="llm",
+        vendor="custom",
+        model="m",
+        units=Decimal(1),
+        cost_usd=monthly_cap - Decimal("0.01"),
+    )
+    with pytest.raises(budget.MonthlyCapReached):
+        structured_call(**call)
     assert instructor_client.chat.completions.create.call_count == 0
 
 
