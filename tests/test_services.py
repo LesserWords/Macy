@@ -1853,9 +1853,10 @@ def test_integration_defensive_and_edge_branches(
             updated_by=user_id,
         )
 
+    # No own row to update (M18-05): the result goes to the parent link row instead.
     with (
         patch("engine.db.update_workspace_integration_test_status", return_value=None),
-        pytest.raises(RuntimeError, match="Failed to update test status"),
+        patch("engine.db.update_integration_link_test_status") as link_status,
     ):
         services.test_integration(
             db_conn,
@@ -1863,6 +1864,7 @@ def test_integration_defensive_and_edge_branches(
             user_id=user_id,
             port="feed_source",
         )
+    assert link_status.call_args.kwargs["port"] == "feed_source"
 
     # 6. structured_call when llm port is not configured in workspace (IntegrationMissing fallback)
     # and explicit model argument on non-OpenRouter adapter
