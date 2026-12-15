@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Megaphone, Palette } from "lucide-react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import i18n from "../i18n";
 import { ConnectAIDrawer } from "../components/ConnectAIDrawer";
@@ -274,14 +275,20 @@ describe("A5 Connect AI", () => {
 
 describe("Settings deck", () => {
   it("opens one settings form at a time from a tile", () => {
-    render(
-      <SettingsDeck
-        panels={[
-          { id: "campaign", title: "Campaign", summary: "2 articles a week", icon: Megaphone, content: <p>Campaign form</p> },
-          { id: "brand", title: "Brand Voice", summary: "Brand voice set", icon: Palette, content: <p>Brand form</p> },
-        ]}
-      />,
-    );
+    function Deck() {
+      const [open, setOpen] = useState<string | null>(null);
+      return (
+        <SettingsDeck
+          open={open}
+          onOpen={setOpen}
+          panels={[
+            { id: "campaign", title: "Campaign", summary: "2 articles a week", icon: Megaphone, content: <p>Campaign form</p> },
+            { id: "brand", title: "Brand Voice", summary: "Brand voice set", icon: Palette, content: <p>Brand form</p> },
+          ]}
+        />
+      );
+    }
+    render(<Deck />);
     expect(screen.queryByText("Campaign form")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
     expect(screen.getByText("Campaign form")).toBeInTheDocument();

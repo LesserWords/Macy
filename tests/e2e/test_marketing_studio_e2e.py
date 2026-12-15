@@ -144,10 +144,24 @@ def _seed(db_url: str) -> dict[str, Any]:
         db.set_user_password_hash(
             conn, user_id=solo["user"]["user_id"], password_hash=passwords.hash_password(PASSWORD)
         )
+        fresh_slug = f"fresh-{uuid.uuid4().hex[:6]}"
+        fresh_email = f"fresh-{uuid.uuid4().hex[:6]}@example.com"
+        services.create_workspace(conn, slug=fresh_slug, name="Fresh Desk")
+        fresh = services.add_workspace_owner(conn, workspace_slug=fresh_slug, email=fresh_email)
+        services.set_enabled_capabilities(
+            conn,
+            workspace_id=fresh["workspace"]["workspace_id"],
+            user_id=fresh["user"]["user_id"],
+            enabled_capabilities=["core-compliance", "editorial-pipeline"],
+        )
+        db.set_user_password_hash(
+            conn, user_id=fresh["user"]["user_id"], password_hash=passwords.hash_password(PASSWORD)
+        )
         conn.commit()
     return {
         "editor": bed["editor"]["email"],
         "solo": solo_email,
+        "fresh": fresh_email,
         "db_url": db_url,
         "workspace_id": str(bed["workspace_id"]),
     }
@@ -390,4 +404,40 @@ def test_j_studio_reader_desk_journey(studio: tuple[str, dict[str, Any]]) -> Non
         _check_gate1(page)
         _check_gate2_and_connect(page)
         _check_runs_refresh(page, users["db_url"], users["workspace_id"])
+        browser.close()
+
+
+def test_j_studio_m18_03_ux_review_fixes(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-03 (#117): readiness, one path per screen, unsaved Campaign changes, app count."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["fresh"])
+        if page.evaluate("document.documentElement.lang") == "pt-BR":
+            page.get_by_role("button", name="Português (BR)").click()
+        expect(page.locator("html")).to_have_attribute("lang", "en-US")
+
+        steps = page.get_by_role("list", name="Before your first run").locator("> li")
+        expect(steps).to_have_count(4)
+        expect(steps.nth(0)).to_contain_text("Not done")
+        steps.nth(0).get_by_role("button", name="Add trusted sources").click()
+        expect(page).to_have_url(f"{base}/configuracoes/fontes")
+
+        page.reload()
+        expect(page.get_by_role("button", name=re.compile("^Trusted Sources"))).to_have_attribute(
+            "aria-expanded", "true"
+        )
+        expect(page.get_by_role("button", name=re.compile("^Connected Apps"))).to_contain_text(
+            re.compile(r"\d+ of \d+ verified")
+        )
+
+        page.get_by_role("button", name=re.compile("^Campaign")).click()
+        expect(page).to_have_url(f"{base}/configuracoes/campanha")
+        page.get_by_role("checkbox", name="Monday").check()
+        _nav(page, "Home|Início")
+        expect(page).to_have_url(f"{base}/")
+        page.go_back()
+        expect(page.get_by_role("checkbox", name="Monday")).to_be_checked()
+        expect(page.get_by_role("status").filter(has_text="Unsaved changes")).to_be_visible()
         browser.close()

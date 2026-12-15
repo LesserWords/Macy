@@ -36,7 +36,7 @@ describe("Workspace Settings", () => {
     expect(screen.getByRole("checkbox", { name: /Content Compliance/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: /SEO & GEO Audit/ }));
     expect(p.onSetCapabilities).toHaveBeenCalledWith(["core-compliance", "team-collab", "seo-audit"]);
-    fireEvent.click(screen.getByRole("checkbox", { name: /Team Collaboration/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Team collaboration/ }));
     expect(p.onSetCapabilities).toHaveBeenLastCalledWith(["core-compliance"]);
   });
 

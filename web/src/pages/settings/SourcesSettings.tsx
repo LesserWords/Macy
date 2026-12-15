@@ -145,7 +145,7 @@ export function SourcesSettings({ sources, onSave, onToggle }: SourcesSettingsPr
             setEditing(null);
             setForm(blank);
           }}
-          className="rounded-lg bg-slate-900 px-3 py-1.5 text-white"
+          className="btn btn-primary"
         >
           {t("settings.sources.save")}
         </button>

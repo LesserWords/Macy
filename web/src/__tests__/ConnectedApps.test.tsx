@@ -55,13 +55,35 @@ describe("Connected Apps", () => {
     expect(onTest).toHaveBeenCalledWith("llm");
   });
 
+  it("counts verified apps and shows each state with colour, icon, and last test time (M18-03 R3)", () => {
+    const onTest = vi.fn();
+    const items = base.items.map((i) => (i.port === "llm" ? { ...i, last_tested_at: "2026-12-15T09:30:00Z" } : i));
+    render(<ConnectedApps {...base} items={items} onTest={onTest} />);
+    expect(screen.getByText("1 of 3 verified")).toBeInTheDocument();
+    const list = within(screen.getByRole("list", { name: "Connected apps" }));
+    const llm = list.getByText("AI writing model").closest("li")!;
+    expect(within(llm).getByText("Connected")).toHaveClass("text-sourced");
+    expect(within(llm).getByText("Connected").querySelector("svg")).not.toBeNull();
+    expect(llm).toHaveTextContent(/Last test/);
+    expect(within(list.getByText("Publishing").closest("li")!).getByText("Could not connect")).toHaveClass("text-strike");
+    expect(within(list.getByText("Article reader").closest("li")!).getByText("Not tested")).toHaveClass("text-query");
+    fireEvent.click(screen.getByRole("button", { name: "Test all" }));
+    expect(onTest.mock.calls.map((c) => c[0])).toEqual(["llm", "publisher", "extractor"]);
+  });
+
+  it("fills the app form when ports load after the panel opens", () => {
+    const { rerender } = render(<ConnectedApps {...base} items={[]} ports={{}} />);
+    rerender(<ConnectedApps {...base} />);
+    expect(screen.getByLabelText("App")).toHaveValue("openrouter");
+  });
+
   it("keeps a saved secret hidden and sends only a new one", () => {
     const onSave = vi.fn();
     render(<ConnectedApps {...base} onSave={onSave} />);
-    const key = screen.getByLabelText("Api Key");
+    const key = screen.getByLabelText("API key");
     expect(key).toHaveValue("");
     expect(key).toHaveAttribute("placeholder", "Saved (leave empty to keep)");
-    expect(screen.getByLabelText("Default Model")).toHaveValue("m-1");
+    expect(screen.getByLabelText("Default model")).toHaveValue("m-1");
     fireEvent.change(key, { target: { value: "sk-new" } });
     fireEvent.click(screen.getByRole("button", { name: "Save app" }));
     expect(onSave).toHaveBeenCalledWith("llm", "openrouter", { default_model: "m-1" }, { api_key: "sk-new" });

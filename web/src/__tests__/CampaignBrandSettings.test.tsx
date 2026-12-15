@@ -37,6 +37,23 @@ describe("Friendly schedule and strategy presets", () => {
   });
 });
 
+describe("Unsaved campaign changes (M18-03 R1)", () => {
+  it("keeps a ticked day after the form closes and warns until saved", () => {
+    sessionStorage.clear();
+    const first = render(<CampaignSettings campaign={null} onSave={vi.fn()} />);
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Monday" }));
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    first.unmount();
+
+    render(<CampaignSettings campaign={null} onSave={vi.fn()} />);
+    expect(screen.getByRole("checkbox", { name: "Monday" })).toBeChecked();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
+    expect(sessionStorage.length).toBe(0);
+  });
+});
+
 describe("Brand Voice", () => {
   it("adds and removes banned-word chips and saves", () => {
     const onSave = vi.fn();

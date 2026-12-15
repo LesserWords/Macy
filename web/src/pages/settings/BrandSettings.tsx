@@ -69,7 +69,7 @@ export function BrandSettings({ brand, onSave, onExportYaml, onImportYaml }: Bra
       <button
         type="button"
         onClick={() => onSave({ ...(brand ?? {}), voice, positioning, prohibited_phrases: chips })}
-        className="rounded-lg bg-slate-900 px-3 py-1.5 text-white"
+        className="btn btn-primary"
       >
         {t("settings.brand.save")}
       </button>

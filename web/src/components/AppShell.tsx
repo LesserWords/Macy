@@ -35,8 +35,6 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-const WIDE: StudioTab[] = ["home", "ideas", "drafts"];
-
 export function AppShell({
   workspaceName,
   role,
@@ -129,7 +127,7 @@ export function AppShell({
           )}
         </div>
       </header>
-      <main className={`mx-auto w-full px-4 py-6 md:px-8 ${WIDE.includes(activeTab) ? "max-w-[96rem]" : "max-w-5xl"}`}>
+      <main className="mx-auto w-full max-w-[96rem] px-4 py-6 md:px-8">
         {children}
       </main>
     </div>
