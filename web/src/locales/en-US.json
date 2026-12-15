@@ -167,7 +167,7 @@
       },
       "topics": {
         "title": "Review topics awaiting approval",
-        "text": "List scored topics awaiting Gate 1 approval in workspace '{{workspace}}'."
+        "text": "List scored topics waiting for your approval in workspace '{{workspace}}'."
       },
       "draft": {
         "title": "Evaluate a draft",
@@ -213,7 +213,7 @@
       "seo-audit": "SEO & GEO Audit",
       "editorial-pipeline": "Editorial Pipeline",
       "route-monitors": "Route Monitors & GSC",
-      "team-collab": "Team Collaboration & RBAC",
+      "team-collab": "Team collaboration & roles",
       "remote-mcp": "Remote MCP & AI Connectors"
     },
     "campaign": {
@@ -228,6 +228,7 @@
       "strategy": "Strategy",
       "keepStrategy": "Keep current strategy",
       "save": "Save campaign",
+      "unsaved": "Unsaved changes",
       "presets": {
         "growth_seo": "Growth / SEO",
         "thought_leadership": "Thought Leadership",
@@ -282,7 +283,7 @@
     "featuresOn": "{{count}} features on",
     "campaignSummary": "{{count}} articles a week",
     "sourcesSummary": "{{count}} sources",
-    "appsSummary": "{{count}} apps connected",
+    "appsSummary": "{{ok}} of {{count}} verified",
     "hooksSummary": "{{count}} notification endpoints",
     "brandSet": "Brand voice set",
     "brandUnset": "No brand voice yet"
@@ -321,6 +322,9 @@
     "untested": "Not tested",
     "test": "Test {{app}}",
     "testShort": "Test",
+    "testAll": "Test all",
+    "verified": "{{ok}} of {{count}} verified",
+    "lastTest": "Last test {{when}}",
     "port": "Service type",
     "plugin": "App",
     "save": "Save app",
@@ -333,6 +337,49 @@
       "extractor": "Article reader",
       "publisher": "Publishing",
       "analytics_source": "Analytics"
+    },
+    "fields": {
+      "api_key": "API key",
+      "api_login": "API login",
+      "api_password": "API password",
+      "auth_mode": "Sign-in method",
+      "auth_token": "Access token",
+      "base_url": "Service address (URL)",
+      "client_id": "Client ID",
+      "client_secret": "Client secret",
+      "count": "Results per search",
+      "data_policy": "Data use by AI providers",
+      "default_cpc": "Default cost per click",
+      "default_items_count": "Default item count",
+      "default_mode": "Publishing mode",
+      "default_model": "Default model",
+      "default_response": "Default response",
+      "default_results_count": "Default result count",
+      "default_volume": "Default search volume",
+      "endpoint_url": "Endpoint URL",
+      "export_dir": "Export folder",
+      "include_links": "Keep links",
+      "max_results": "Maximum results",
+      "model_name": "Model name",
+      "platform_name": "Platform name",
+      "refresh_token": "Refresh token",
+      "respect_robots_txt": "Respect robots.txt",
+      "service_account_json": "Service account (JSON)",
+      "signing_secret": "Signing secret",
+      "site_url": "Site URL",
+      "timeout_seconds": "Time limit (seconds)",
+      "unit_cost_usd": "Cost per request (US$)",
+      "user_agent": "Browser identity (user agent)",
+      "views_multiplier": "Views multiplier"
+    },
+    "options": {
+      "allow": "Allow",
+      "deny": "Do not allow",
+      "draft": "Draft",
+      "live": "Published",
+      "oauth2": "OAuth (Google sign-in)",
+      "scheduled": "Scheduled",
+      "service_account": "Service account"
     }
   },
   "hooks": {
@@ -404,6 +451,17 @@
       "review": "All caught up.",
       "ready": "Nothing to publish yet.",
       "published": "Nothing out yet."
+    },
+    "ready": {
+      "title": "Before your first run",
+      "sources": "Add trusted sources",
+      "sourcesDone": "{{count}} trusted sources",
+      "brand": "Set your brand voice",
+      "brandDone": "Brand voice set",
+      "done": "Done",
+      "todo": "Not done",
+      "runCap": "Limit: US$ {{cap}} per run",
+      "setCap": "Set the cost limit per run"
     },
     "firstRun": {
       "title": "Start your first run",

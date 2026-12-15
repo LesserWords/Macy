@@ -11,6 +11,9 @@ from typing import cast
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+from starlette.responses import Response
+from starlette.types import Scope
 
 from engine import __main__ as engine_main
 from engine import __version__, bootstrap, capabilities, services
@@ -24,6 +27,20 @@ from engine.api.routes_editorial import router as editorial_router
 from engine.api.routes_mcp import router as mcp_router
 from engine.mcp.oauth import build_authorization_server_routes, resolve_issuer
 from engine.pipeline import ActiveRunExistsError
+
+
+class _StudioFiles(StaticFiles):
+    """Serve `index.html` for Studio screen paths such as `/configuracoes/fontes` (M18-03)."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as exc:
+            parts = Path(path).parts  # `path` uses OS separators
+            # Files and `.well-known` keep their 404; so do unknown API routes.
+            if exc.status_code != 404 or parts[:1] == ("api",) or any("." in p for p in parts):
+                raise
+            return await super().get_response("index.html", scope)
 
 
 def create_api_app(
@@ -75,6 +92,6 @@ def create_api_app(
 
     web_dist = static_dir or (Path(__file__).resolve().parents[2] / "web" / "dist")
     if web_dist.is_dir():  # mounted last: API, OAuth, and health routes win (ADR-041 §3 ended)
-        app.mount("/", StaticFiles(directory=str(web_dist), html=True), name="studio-spa")
+        app.mount("/", _StudioFiles(directory=str(web_dist), html=True), name="studio-spa")
 
     return app

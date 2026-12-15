@@ -1,3 +1,4 @@
+import { CircleCheck, CircleDashed } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { StudioTab } from "../components/AppShell";
@@ -20,6 +21,60 @@ interface HomeProps {
   onOpenDraft?: (id: string) => void;
   canStartRun?: boolean;
   onStartRun?: () => void;
+  readiness?: Readiness;
+  onOpenSettings?: (panel: string) => void;
+}
+
+export interface Readiness {
+  sources: number;
+  brand: boolean;
+  appsVerified: number;
+  appsTotal: number;
+  runCapUsd: number | null;
+}
+
+/** Sources → brand voice → apps → run, so nobody starts a run blind (M18-03 R2). */
+function ReadinessList({ readiness: r, onOpenSettings, onStartRun }: { readiness: Readiness; onOpenSettings?: (panel: string) => void; onStartRun: () => void }) {
+  const { t } = useTranslation();
+  const steps = [
+    { panel: "sources", done: r.sources > 0, label: r.sources > 0 ? t("desk.ready.sourcesDone", { count: r.sources }) : t("desk.ready.sources") },
+    { panel: "brand", done: r.brand, label: r.brand ? t("desk.ready.brandDone") : t("desk.ready.brand") },
+    { panel: "apps", done: r.appsTotal > 0 && r.appsVerified === r.appsTotal, label: t("apps.verified", { ok: r.appsVerified, count: r.appsTotal }) },
+  ];
+  return (
+    <ol aria-label={t("desk.ready.title")} className="mt-3 space-y-2">
+      {steps.map(({ panel, done, label }) => {
+        const Icon = done ? CircleCheck : CircleDashed;
+        return (
+          <li key={panel} className="flex items-center gap-2">
+            <Icon aria-hidden size={16} className={done ? "text-sourced" : "text-query"} />
+            {onOpenSettings ? (
+              <button type="button" onClick={() => onOpenSettings(panel)} className="text-left font-semibold text-primary hover:underline">
+                {label}
+              </button>
+            ) : (
+              <span className="font-semibold">{label}</span>
+            )}
+            <span className={`text-meta ${done ? "text-sourced" : "text-query"}`}>{done ? t("desk.ready.done") : t("desk.ready.todo")}</span>
+          </li>
+        );
+      })}
+      <li className="flex flex-wrap items-center gap-3 pt-1">
+        <button type="button" onClick={onStartRun} className="btn btn-primary">
+          {t("runs.runNow")}
+        </button>
+        {r.runCapUsd !== null ? (
+          <span className="text-meta text-on-surface-muted">{t("desk.ready.runCap", { cap: r.runCapUsd.toFixed(2) })}</span>
+        ) : (
+          onOpenSettings && (
+            <button type="button" onClick={() => onOpenSettings("campaign")} className="text-meta font-semibold text-primary hover:underline">
+              {t("desk.ready.setCap")}
+            </button>
+          )
+        )}
+      </li>
+    </ol>
+  );
 }
 
 const LANES: Lane[] = ["ideas", "writing", "review", "ready", "published"];
@@ -71,6 +126,8 @@ export function Home({
   onOpenDraft,
   canStartRun = false,
   onStartRun,
+  readiness,
+  onOpenSettings,
 }: HomeProps) {
   const { t } = useTranslation();
   const [decided, setDecided] = useState<string[]>([]);
@@ -108,10 +165,15 @@ export function Home({
             {t("desk.firstRun.title")}
           </h3>
           <p className="mt-1 text-on-surface-muted">{t("desk.firstRun.text")}</p>
-          {canStartRun && onStartRun && (
-            <button type="button" onClick={onStartRun} className="btn btn-primary mt-3">
-              {t("runs.runNow")}
-            </button>
+          {canStartRun && onStartRun && readiness ? (
+            <ReadinessList readiness={readiness} onOpenSettings={onOpenSettings} onStartRun={onStartRun} />
+          ) : (
+            canStartRun &&
+            onStartRun && (
+              <button type="button" onClick={onStartRun} className="btn btn-primary mt-3">
+                {t("runs.runNow")}
+              </button>
+            )
           )}
         </section>
       )}

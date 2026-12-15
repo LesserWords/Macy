@@ -7,6 +7,7 @@ import { SettingsDeck, type SettingsPanel } from "./components/SettingsDeck";
 import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
+import { pathToRoute, routeToPath } from "./lib/routes";
 import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
@@ -18,7 +19,7 @@ import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth"
 import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
 import { CampaignSettings, type Campaign } from "./pages/settings/CampaignSettings";
-import { ConnectedApps, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
+import { ConnectedApps, verifiedCount, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
 import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
 import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
 
@@ -52,7 +53,10 @@ export function App() {
   const [wsId, setWsId] = useState<string | null>(null);
   const [tokens, setTokens] = useState<PersonalToken[]>([]);
   const [ideas, setIdeas] = useState<ContentIdeaItem[]>([]);
-  const [tab, setTab] = useState<StudioTab>("home");
+  const [initialRoute] = useState(() => pathToRoute(window.location.pathname));
+  const [tab, setTab] = useState<StudioTab>(initialRoute.tab);
+  const [panel, setPanel] = useState<string | null>(initialRoute.panel ?? null);
+  const [pendingDraft, setPendingDraft] = useState<string | null>(initialRoute.draftId ?? null);
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
@@ -93,17 +97,22 @@ export function App() {
   const [setup, setSetup] = useState<Pick<OnboardingWizardProps, "capabilities" | "presets"> | null>(null);
   const [setupBusy, setSetupBusy] = useState(false);
 
+  /** Campaign, sources, brand, and apps: Settings edits them and the Home checklist reads them. */
+  const loadSetup = async (workspaceId: string, editorial: boolean) => {
+    const q = `workspace_id=${workspaceId}`;
+    setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
+    setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
+    setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
+    setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
+  };
+
   const loadSettings = async (workspaceId: string) => {
     const q = `workspace_id=${workspaceId}`;
     const caps = await apiFetch<{ available_capabilities: SettingsProps["available"]; enabled_capabilities: string[] }>(
       `/api/v1/capabilities?${q}`,
     );
     const team = caps.enabled_capabilities.includes("team-collab");
-    const editorial = caps.enabled_capabilities.includes("editorial-pipeline");
-    setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
-    setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
-    setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
-    setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
+    await loadSetup(workspaceId, caps.enabled_capabilities.includes("editorial-pipeline"));
     setHooks({
       subscriptions: (await apiFetch<{ items: WebhooksProps["subscriptions"] }>(`/api/v1/webhooks?${q}`)).items,
       deliveries: (await apiFetch<{ items: WebhooksProps["deliveries"] }>(`/api/v1/webhooks/deliveries?${q}`)).items,
@@ -128,6 +137,8 @@ export function App() {
     setWsId(workspaceId);
     const homeData = await apiFetch<HomeResponse>(`/api/v1/home?workspace_id=${workspaceId}`);
     setHome(homeData);
+    if (homeData.enabled_capabilities.includes("editorial-pipeline"))
+      void loadSetup(workspaceId, true).catch(() => undefined);
     if (homeData.enabled_capabilities.includes("remote-mcp")) await loadTokens(workspaceId);
     else setTokens([]);
     const draftData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
@@ -163,6 +174,35 @@ export function App() {
       })),
     );
   };
+
+  useEffect(() => {
+    if (pendingDraft) return;
+    const draftId = tab === "drafts" ? studio?.draft.id : undefined;
+    const path = routeToPath({ tab, panel: panel ?? undefined, draftId });
+    if (path !== window.location.pathname) window.history.pushState(null, "", path);
+  }, [tab, panel, studio, pendingDraft]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const route = pathToRoute(window.location.pathname);
+      setTab(route.tab);
+      setPanel(route.panel ?? null);
+      setStudio(null);
+      setPendingDraft(route.draftId ?? null);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    if (!wsId) return;
+    if (tab === "settings") void loadSettings(wsId).catch(() => undefined);
+    if (tab === "runs") void loadRuns(wsId).catch(() => undefined);
+  }, [wsId, tab]);
+
+  useEffect(() => {
+    if (wsId && pendingDraft) void openDraft(wsId, pendingDraft).finally(() => setPendingDraft(null));
+  }, [wsId, pendingDraft]);
 
   useEffect(() => {
     apiFetch<{ mcp_url: string | null }>("/api/v1/mcp/connect")
@@ -343,7 +383,7 @@ export function App() {
         void run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }),
       onInvite: (email: string, role: string) =>
         void run("/api/v1/admin/invites", "POST", { email, role }).then((res) => {
-          if (res?.invite) setInviteLink(`${window.location.origin}${window.location.pathname}?invite=${res.invite.token}`);
+          if (res?.invite) setInviteLink(`${window.location.origin}/?invite=${res.invite.token}`);
         }),
       onRevokeInvite: (id: string) => void run(`/api/v1/admin/invites/${id}${q}`, "DELETE"),
       onSetRole: (userId: string, role: string) =>
@@ -376,7 +416,7 @@ export function App() {
           method: "POST",
           body: JSON.stringify({ workspace_id: workspaceId }),
         }).catch((err: unknown) => ({ ok: false, message: err instanceof Error ? err.message : String(err) }));
-        setAppResults((prev) => ({ ...prev, [port]: res }));
+        setAppResults((prev) => ({ ...prev, [port]: { ...res, at: new Date().toISOString() } }));
       },
     };
   }
@@ -384,6 +424,11 @@ export function App() {
   const actions = ws ? settingsActions(ws.workspace_id) : null;
   const caps = home?.enabled_capabilities ?? [];
   const editorial = caps.includes("editorial-pipeline");
+  // A restored path may name a screen this member cannot see; show Home instead.
+  const hidden =
+    (tab === "settings" && role !== "admin") ||
+    (home !== null && (((tab === "ideas" || tab === "runs") && !editorial) || (tab === "seo" && !caps.includes("seo-audit"))));
+  const shown: StudioTab = hidden ? "home" : tab;
 
   async function decideIdeas(ids: string[], decision: "approved" | "rejected") {
     if (!ws) return;
@@ -431,7 +476,7 @@ export function App() {
       {
         id: "apps",
         title: t("apps.title"),
-        summary: t("settings.appsSummary", { count: apps.items.length }),
+        summary: t("settings.appsSummary", { ok: verifiedCount(apps.items, appResults), count: apps.items.length }),
         icon: Plug,
         content: (
           <ConnectedApps
@@ -512,14 +557,12 @@ export function App() {
         void loadWorkspace(id);
       }}
       enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
-      activeTab={tab}
+      activeTab={shown}
       counts={{ ideas: home?.status.gate1_awaiting_count ?? 0, drafts: home?.status.gate2_awaiting_count ?? 0 }}
       onSelectTab={(next) => {
         withTransition(() => setTab(next));
         setInviteLink(null);
         setHookSecret(null);
-        if (next === "settings" && ws) void loadSettings(ws.workspace_id).catch(() => undefined);
-        if (next === "runs" && ws) void loadRuns(ws.workspace_id).catch(() => undefined);
       }}
       onToggleLocale={() => {
         const next = i18n.language === "pt-BR" ? "en-US" : "pt-BR";
@@ -527,7 +570,7 @@ export function App() {
         void saveLocale(next);
       }}
     >
-      {tab === "connect_ai" && ws && (
+      {shown === "connect_ai" && ws && (
         <ConnectAIDrawer
           enabledCapabilities={home?.enabled_capabilities ?? []}
           mcpUrl={mcpUrl}
@@ -549,16 +592,16 @@ export function App() {
           }}
         />
       )}
-      {tab === "settings" && actions ? (
+      {shown === "settings" && actions ? (
         <>
           {settingsError && (
             <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
               {settingsError}
             </p>
           )}
-          <SettingsDeck panels={settingsPanels(actions)} />
+          <SettingsDeck panels={settingsPanels(actions)} open={panel} onOpen={setPanel} />
         </>
-      ) : tab === "runs" && ws ? (
+      ) : shown === "runs" && ws ? (
         <Runs
           runs={runs}
           canStart={role !== "viewer"}
@@ -567,7 +610,7 @@ export function App() {
           onStart={() => void startRun(ws.workspace_id)}
           onRefresh={() => void loadRuns(ws.workspace_id).catch(() => undefined)}
         />
-      ) : tab === "seo" && ws ? (
+      ) : shown === "seo" && ws ? (
         <SeoHealth
           report={audit}
           crawl={crawl}
@@ -576,7 +619,7 @@ export function App() {
           onAudit={(url) => void runCheck<AuditReport>("/api/v1/audits/url", url, setAudit)}
           onCrawl={(url) => void runCheck<SiteReport>("/api/v1/audits/crawl", url, setCrawl)}
         />
-      ) : tab === "drafts" && ws ? (
+      ) : shown === "drafts" && ws ? (
         studio ? (
           <div className="space-y-3">
             <button type="button" onClick={() => withTransition(() => setStudio(null))} className="btn">
@@ -593,7 +636,7 @@ export function App() {
         ) : (
           <DraftQueue items={drafts} onOpen={(id) => void openDraft(ws.workspace_id, id)} />
         )
-      ) : tab === "ideas" ? (
+      ) : shown === "ideas" ? (
         <ContentIdeas
           items={ideas}
           onDecide={(id, decision) => void decideIdea(id, decision)}
@@ -613,6 +656,23 @@ export function App() {
           onOpenDraft={(id) => ws && void openDraft(ws.workspace_id, id)}
           canStartRun={editorial && role !== "viewer"}
           onStartRun={() => ws && void startRun(ws.workspace_id)}
+          readiness={{
+            sources: sources.length,
+            brand: brand !== null,
+            appsVerified: verifiedCount(apps.items, appResults),
+            appsTotal: apps.items.length,
+            // The API sends money as a decimal string.
+            runCapUsd: campaign?.run_cap_usd != null ? Number(campaign.run_cap_usd) : null,
+          }}
+          onOpenSettings={
+            role === "admin"
+              ? (next) =>
+                  withTransition(() => {
+                    setPanel(next);
+                    setTab("settings");
+                  })
+              : undefined
+          }
         />
       )}
     </AppShell>

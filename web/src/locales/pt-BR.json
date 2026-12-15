@@ -167,7 +167,7 @@
       },
       "topics": {
         "title": "Revisar temas aguardando aprovação",
-        "text": "Liste os temas pontuados aguardando aprovação no Gate 1 no workspace '{{workspace}}'."
+        "text": "Liste os temas pontuados aguardando sua aprovação no workspace '{{workspace}}'."
       },
       "draft": {
         "title": "Avaliar um rascunho",
@@ -213,7 +213,7 @@
       "seo-audit": "Auditoria SEO & GEO",
       "editorial-pipeline": "Pipeline Editorial",
       "route-monitors": "Monitores de Rotas & GSC",
-      "team-collab": "Colaboração em Equipe & RBAC",
+      "team-collab": "Colaboração em equipe e papéis",
       "remote-mcp": "MCP Remoto & Conectores de IA"
     },
     "campaign": {
@@ -228,6 +228,7 @@
       "strategy": "Estratégia",
       "keepStrategy": "Manter estratégia atual",
       "save": "Salvar campanha",
+      "unsaved": "Alterações não salvas",
       "presets": {
         "growth_seo": "Crescimento / SEO",
         "thought_leadership": "Liderança de Pensamento",
@@ -282,7 +283,7 @@
     "featuresOn": "{{count}} recursos ativos",
     "campaignSummary": "{{count}} artigos por semana",
     "sourcesSummary": "{{count}} fontes",
-    "appsSummary": "{{count}} apps conectados",
+    "appsSummary": "{{ok}} de {{count}} verificados",
     "hooksSummary": "{{count}} endpoints de notificação",
     "brandSet": "Voz da marca definida",
     "brandUnset": "Sem voz da marca ainda"
@@ -321,6 +322,9 @@
     "untested": "Não testado",
     "test": "Testar {{app}}",
     "testShort": "Testar",
+    "testAll": "Testar todos",
+    "verified": "{{ok}} de {{count}} verificados",
+    "lastTest": "Último teste {{when}}",
     "port": "Tipo de serviço",
     "plugin": "App",
     "save": "Salvar app",
@@ -333,6 +337,49 @@
       "extractor": "Leitor de artigos",
       "publisher": "Publicação",
       "analytics_source": "Análises"
+    },
+    "fields": {
+      "api_key": "Chave de API",
+      "api_login": "Login da API",
+      "api_password": "Senha da API",
+      "auth_mode": "Forma de acesso",
+      "auth_token": "Token de acesso",
+      "base_url": "Endereço do serviço (URL)",
+      "client_id": "ID do cliente",
+      "client_secret": "Segredo do cliente",
+      "count": "Resultados por busca",
+      "data_policy": "Uso de dados pelos provedores de IA",
+      "default_cpc": "Custo por clique padrão",
+      "default_items_count": "Quantidade padrão de itens",
+      "default_mode": "Modo de publicação",
+      "default_model": "Modelo padrão",
+      "default_response": "Resposta padrão",
+      "default_results_count": "Quantidade padrão de resultados",
+      "default_volume": "Volume de busca padrão",
+      "endpoint_url": "URL do endpoint",
+      "export_dir": "Pasta de exportação",
+      "include_links": "Manter links",
+      "max_results": "Máximo de resultados",
+      "model_name": "Nome do modelo",
+      "platform_name": "Nome da plataforma",
+      "refresh_token": "Token de renovação",
+      "respect_robots_txt": "Respeitar robots.txt",
+      "service_account_json": "Conta de serviço (JSON)",
+      "signing_secret": "Segredo de assinatura",
+      "site_url": "URL do site",
+      "timeout_seconds": "Tempo limite (segundos)",
+      "unit_cost_usd": "Custo por requisição (US$)",
+      "user_agent": "Identificação do navegador (user agent)",
+      "views_multiplier": "Multiplicador de visualizações"
+    },
+    "options": {
+      "allow": "Permitir",
+      "deny": "Não permitir",
+      "draft": "Rascunho",
+      "live": "Publicado",
+      "oauth2": "OAuth (login Google)",
+      "scheduled": "Agendado",
+      "service_account": "Conta de serviço"
     }
   },
   "hooks": {
@@ -404,6 +451,17 @@
       "review": "Tudo em dia.",
       "ready": "Nada para publicar ainda.",
       "published": "Nada publicado ainda."
+    },
+    "ready": {
+      "title": "Antes da primeira execução",
+      "sources": "Adicionar fontes confiáveis",
+      "sourcesDone": "{{count}} fontes confiáveis",
+      "brand": "Definir a voz da marca",
+      "brandDone": "Voz da marca definida",
+      "done": "Feito",
+      "todo": "Pendente",
+      "runCap": "Limite: US$ {{cap}} por execução",
+      "setCap": "Definir o limite de custo por execução"
     },
     "firstRun": {
       "title": "Comece sua primeira execução",

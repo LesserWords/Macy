@@ -43,6 +43,12 @@
 }
 
 @layer base {
+  /* Tailwind v4 resets buttons to the default arrow (M18-03 G4). */
+  button:not(:disabled),
+  [role="button"],
+  summary {
+    cursor: pointer;
+  }
   html {
     background: var(--color-neutral);
     color: var(--color-on-surface);
