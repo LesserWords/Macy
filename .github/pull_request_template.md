@@ -30,5 +30,9 @@
 - [ ] Docs updated: feature status, ADR if a decision changed, runbook if ops changed
 - [ ] PR ≤ ~400 changed lines excluding tests/fixtures (else split)
 
+### Code review
+- [ ] (agent-authored PRs) `macy-code-reviewer` ran on this branch, or its invariant list was applied by hand; every `block`/`high` finding fixed or answered here
+<!-- Paste its verdict and findings. -->
+
 ### Evidence
 <!-- red test output, screenshots, eval results, cost of eval run -->
