@@ -544,7 +544,7 @@ def delete_workspace_integrations(
     workspace_id: uuid.UUID,
     ports: list[str],
 ) -> None:
-    """Delete own integration rows so linked ports fall back to the parent (ADR-046)."""
+    """Remove own integration rows so linked ports fall back to the parent (ADR-046)."""
     conn.execute(
         "DELETE FROM workspace_integrations "
         "WHERE workspace_id = %(workspace_id)s AND port = ANY(%(ports)s)",
