@@ -99,7 +99,15 @@ def test_local_hosts_are_classified_on_resolved_address(monkeypatch: pytest.Monk
     assert resolves_to_local_only is not None, "engine.safe_http.resolves_to_local_only missing"
     monkeypatch.setattr(socket, "getaddrinfo", _fake_dns(_DNS))
 
-    for host in ("localhost", "host.docker.internal", "ollama.lan", "127.0.0.1", "10.1.2.3", "::1"):
+    for host in (
+        "localhost",
+        "host.docker.internal",
+        "ollama.lan",
+        "127.0.0.1",
+        "10.1.2.3",
+        "::1",
+        "::ffff:10.0.0.9",
+    ):
         assert resolves_to_local_only(host) is True, host
     for host in (
         "api.openai.com",
@@ -110,6 +118,18 @@ def test_local_hosts_are_classified_on_resolved_address(monkeypatch: pytest.Monk
         "",
     ):
         assert resolves_to_local_only(host) is False, host
+
+    for metadata_or_odd in (
+        "169.254.169.254",
+        "0.0.0.0",
+        "fe80::1",
+        "fd00:ec2::254",
+        "224.0.0.1",
+        "::ffff:8.8.8.8",
+    ):
+        assert resolves_to_local_only(metadata_or_odd) is False, metadata_or_odd
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns({"meta.example": ["169.254.169.254"]}))
+    assert resolves_to_local_only("meta.example") is False
 
     monkeypatch.setattr(socket, "getaddrinfo", _fake_dns({"host.docker.internal": ["8.8.8.8"]}))
     assert resolves_to_local_only("host.docker.internal") is False
