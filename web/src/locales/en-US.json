@@ -1,13 +1,14 @@
 {
   "nav": {
     "home": "Home",
-    "ideas": "Content Ideas",
-    "drafts": "Draft Studio",
-    "seoHealth": "Site & SEO Health",
+    "ideas": "Ideas",
+    "drafts": "Drafts",
+    "seoHealth": "SEO",
     "connectAi": "Connect AI",
-    "settings": "Workspace Settings",
+    "settings": "Settings",
     "workspace": "Workspace",
-    "runs": "Runs"
+    "runs": "Runs",
+    "language": "Language"
   },
   "home": {
     "welcome": "Your desk",
@@ -44,7 +45,8 @@
       "urgency": "Urgency"
     },
     "keyword": "Keyword: {{keyword}}",
-    "stage": "Stage: {{stage}}"
+    "stage": "Stage: {{stage}}",
+    "goToRuns": "Go to Runs"
   },
   "auth": {
     "signInTitle": "Sign in to Macy Studio",
@@ -122,7 +124,8 @@
     "humanInput": "What only you can add",
     "askAiFixAll": "Ask AI to fix all",
     "sourceN": "Source {{n}}",
-    "readTime": "{{count}} min read"
+    "readTime": "{{count}} min read",
+    "goToIdeas": "Go to Ideas"
   },
   "seo": {
     "title": "Site & SEO Health",
@@ -152,6 +155,8 @@
     "pages": "Pages checked"
   },
   "connect": {
+    "otherOrigin": "Studio runs at {{studio}}, but this address points to {{mcp}}. Check MCP_PUBLIC_URL or DOMAIN.",
+    "loopback": "Cloud AI services (claude.ai, ChatGPT) cannot reach localhost. Use a public HTTPS address, or the local command in an app on this computer.",
     "title": "Connect AI",
     "close": "Close",
     "urlHelp": "Paste this address into a custom connector in Claude or ChatGPT. You approve the connection in Studio.",
@@ -233,7 +238,9 @@
         "growth_seo": "Growth / SEO",
         "thought_leadership": "Thought Leadership",
         "product_led": "Product-Led"
-      }
+      },
+      "needDay": "Pick at least one day.",
+      "nothingToSave": "Nothing to save."
     },
     "brand": {
       "title": "Brand Voice",
@@ -277,7 +284,10 @@
       },
       "locales": "Languages (comma-separated)",
       "save": "Save source",
-      "cancel": "Cancel edit"
+      "cancel": "Cancel edit",
+      "nameRequired": "Enter a name.",
+      "urlRequired": "Enter an address that starts with http:// or https://.",
+      "requiredHint": "Fields with * are required."
     },
     "features": "Features and team",
     "featuresOn": "{{count}} features on",
@@ -286,7 +296,9 @@
     "appsSummary": "{{ok}} of {{count}} verified",
     "hooksSummary": "{{count}} notification endpoints",
     "brandSet": "Brand voice set",
-    "brandUnset": "No brand voice yet"
+    "brandUnset": "No brand voice yet",
+    "turnedOn": "Turned on: {{name}}",
+    "turnedOff": "Turned off: {{name}}"
   },
   "runs": {
     "title": "Runs",

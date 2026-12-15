@@ -17,10 +17,11 @@ describe("AppShell capability & role navigation", () => {
         <div>Body</div>
       </AppShell>,
     );
-    expect(screen.getByText("Home")).toBeInTheDocument();
-    expect(screen.queryByText("Content Ideas")).not.toBeInTheDocument();
-    expect(screen.queryByText("Site & SEO Health")).not.toBeInTheDocument();
-    expect(screen.queryByText("Workspace Settings")).not.toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation"));
+    expect(nav.getByText("Home")).toBeInTheDocument();
+    expect(nav.queryByText("Ideas")).not.toBeInTheDocument();
+    expect(nav.queryByText("SEO")).not.toBeInTheDocument();
+    expect(nav.queryByText("Settings")).not.toBeInTheDocument();
   });
 
   it("shows Workspace Settings for admins and renders enabled capability tabs", () => {
@@ -41,11 +42,41 @@ describe("AppShell capability & role navigation", () => {
         />
       </AppShell>,
     );
-    expect(screen.getByText("Content Ideas")).toBeInTheDocument();
-    expect(screen.getByText("Site & SEO Health")).toBeInTheDocument();
-    expect(screen.getByText("Workspace Settings")).toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation"));
+    expect(nav.getByText("Ideas")).toBeInTheDocument();
+    expect(nav.getByText("SEO")).toBeInTheDocument();
+    expect(nav.getByText("Settings")).toBeInTheDocument();
     expect(screen.getByText(/12\.50/)).toBeInTheDocument();
     expect(screen.getByText(/50\.00/)).toBeInTheDocument();
+  });
+});
+
+describe("Short menu and language menu (M18-04 Y4, Y9)", () => {
+  it("uses short labels and offers the languages in a menu", async () => {
+    const { default: i18n } = await import("../i18n");
+    await i18n.changeLanguage("pt-BR");
+    const onChangeLocale = vi.fn();
+    render(
+      <AppShell
+        workspaceName="Acme"
+        role="admin"
+        enabledCapabilities={["core-compliance", "editorial-pipeline", "seo-audit"]}
+        activeTab="home"
+        onSelectTab={() => {}}
+        onChangeLocale={onChangeLocale}
+      >
+        <div />
+      </AppShell>,
+    );
+    const nav = within(screen.getByRole("navigation"));
+    for (const label of ["Início", "Ideias", "Rascunhos", "SEO", "Configurações"]) {
+      expect(nav.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+    const language = screen.getByRole("combobox", { name: "Idioma" });
+    expect(within(language).getAllByRole("option").map((o) => o.textContent)).toEqual(["Português (BR)", "English (US)"]);
+    fireEvent.change(language, { target: { value: "en-US" } });
+    expect(onChangeLocale).toHaveBeenCalledWith("en-US");
+    await i18n.changeLanguage("en-US");
   });
 });
 

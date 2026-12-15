@@ -49,3 +49,40 @@ describe("ConnectAIDrawer", () => {
     expect(onRevokeToken).toHaveBeenCalledWith("t-1");
   });
 });
+
+describe("Connect AI as a modal (M18-04 Y1-Y3)", () => {
+  const props = {
+    enabledCapabilities: ["remote-mcp"],
+    workspaceSlug: "acme",
+    onCreateToken: vi.fn(),
+    tokens: [],
+    onRevokeToken: vi.fn(),
+  };
+
+  it("opens as a dialog with focus inside and closes on Escape and on an outside click", () => {
+    const onClose = vi.fn();
+    render(<ConnectAIDrawer {...props} mcpUrl={`${window.location.origin}/mcp`} onClose={onClose} />);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText(`${window.location.origin}/mcp`));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(dialog);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("warns when the MCP address is on another origin and on localhost", () => {
+    render(<ConnectAIDrawer {...props} mcpUrl="https://localhost/mcp" onClose={vi.fn()} />);
+    const alert = screen.getByRole("note");
+    expect(alert).toHaveTextContent(`Studio runs at ${window.location.origin}`);
+    expect(alert).toHaveTextContent("https://localhost");
+    expect(alert).toHaveTextContent(/cloud AI services .* cannot reach localhost/i);
+  });
+
+  it("does not warn about localhost for a public MCP address", () => {
+    render(<ConnectAIDrawer {...props} mcpUrl="https://studio.example.com/mcp" onClose={vi.fn()} />);
+    expect(screen.getByRole("note")).not.toHaveTextContent(/cannot reach localhost/i);
+  });
+});

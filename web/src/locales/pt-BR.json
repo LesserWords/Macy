@@ -1,13 +1,14 @@
 {
   "nav": {
     "home": "Início",
-    "ideas": "Ideias de Conteúdo",
-    "drafts": "Estúdio de Rascunhos",
-    "seoHealth": "Saúde do Site & SEO",
+    "ideas": "Ideias",
+    "drafts": "Rascunhos",
+    "seoHealth": "SEO",
     "connectAi": "Conectar IA",
-    "settings": "Configurações do Workspace",
+    "settings": "Configurações",
     "workspace": "Espaço de trabalho",
-    "runs": "Execuções"
+    "runs": "Execuções",
+    "language": "Idioma"
   },
   "home": {
     "welcome": "Sua mesa",
@@ -44,7 +45,8 @@
       "urgency": "Urgência"
     },
     "keyword": "Palavra-chave: {{keyword}}",
-    "stage": "Etapa: {{stage}}"
+    "stage": "Etapa: {{stage}}",
+    "goToRuns": "Ir para Execuções"
   },
   "auth": {
     "signInTitle": "Entrar no Macy Studio",
@@ -122,7 +124,8 @@
     "humanInput": "O que só você pode trazer",
     "askAiFixAll": "Pedir à IA para corrigir tudo",
     "sourceN": "Fonte {{n}}",
-    "readTime": "{{count}} min de leitura"
+    "readTime": "{{count}} min de leitura",
+    "goToIdeas": "Ir para Ideias"
   },
   "seo": {
     "title": "Saúde do site e SEO",
@@ -152,6 +155,8 @@
     "pages": "Páginas verificadas"
   },
   "connect": {
+    "otherOrigin": "O Studio roda em {{studio}}, mas este endereço aponta para {{mcp}}. Confira MCP_PUBLIC_URL ou DOMAIN.",
+    "loopback": "Serviços de IA na nuvem (claude.ai, ChatGPT) não acessam localhost. Use um endereço HTTPS público, ou o comando local em um app neste computador.",
     "title": "Conectar IA",
     "close": "Fechar",
     "urlHelp": "Cole este endereço em um conector personalizado no Claude ou no ChatGPT. Você aprova a conexão no Studio.",
@@ -233,7 +238,9 @@
         "growth_seo": "Crescimento / SEO",
         "thought_leadership": "Liderança de Pensamento",
         "product_led": "Guiada pelo Produto"
-      }
+      },
+      "needDay": "Escolha ao menos um dia.",
+      "nothingToSave": "Nada para salvar."
     },
     "brand": {
       "title": "Voz da Marca",
@@ -277,7 +284,10 @@
       },
       "locales": "Idiomas (separados por vírgula)",
       "save": "Salvar fonte",
-      "cancel": "Cancelar edição"
+      "cancel": "Cancelar edição",
+      "nameRequired": "Informe um nome.",
+      "urlRequired": "Informe um endereço que comece com http:// ou https://.",
+      "requiredHint": "Campos com * são obrigatórios."
     },
     "features": "Recursos e equipe",
     "featuresOn": "{{count}} recursos ativos",
@@ -286,7 +296,9 @@
     "appsSummary": "{{ok}} de {{count}} verificados",
     "hooksSummary": "{{count}} endpoints de notificação",
     "brandSet": "Voz da marca definida",
-    "brandUnset": "Sem voz da marca ainda"
+    "brandUnset": "Sem voz da marca ainda",
+    "turnedOn": "Ativado: {{name}}",
+    "turnedOff": "Desativado: {{name}}"
   },
   "runs": {
     "title": "Execuções",
