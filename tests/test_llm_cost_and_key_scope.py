@@ -300,10 +300,7 @@ def test_run_with_refused_endpoint_fails_instead_of_staying_running(
     _save(db_conn, ws_id, "news_search", "brave", {"base_url": _ATTACKER_URL})
     run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
 
-    try:
-        run = pipeline.execute_run(db_conn, run_id, workspace_id=ws_id)
-    except ValueError:
-        run = db.get_run(db_conn, workspace_id=ws_id, run_id=run_id) or {}
+    run = pipeline.execute_run(db_conn, run_id, workspace_id=ws_id)
     assert run["status"] == "failed"
     assert "api_key" in str(run["error"])
 
@@ -380,18 +377,22 @@ def test_ollama_never_reads_openai_api_key(monkeypatch: pytest.MonkeyPatch) -> N
     assert adapter.client.api_key == "ollama"
 
 
-def _transport_llm(contents: list[str], unit_cost: str) -> tuple[Any, list[int]]:
-    """Real instructor + openai client over a mock transport, so every HTTP request counts."""
+def _transport_llm(
+    monkeypatch: pytest.MonkeyPatch, replies: list[tuple[int, str]], unit_cost: str
+) -> tuple[Any, list[int]]:
+    """Adapter-built openai client + real instructor over a mock transport; counts requests."""
     import httpx2 as httpx
     from openai import OpenAI
 
-    from engine.integrations.openai_compat import UniversalOpenAILLM
+    from engine.integrations import openai_compat
 
     requests = [0]
 
     def handler(_request: httpx.Request) -> httpx.Response:
-        content = contents[min(requests[0], len(contents) - 1)]
+        status, content = replies[min(requests[0], len(replies) - 1)]
         requests[0] += 1
+        if status != 200:  # noqa: PLR2004
+            return httpx.Response(status, json={"error": {"message": "upstream"}})
         return httpx.Response(
             200,
             json={
@@ -410,40 +411,61 @@ def _transport_llm(contents: list[str], unit_cost: str) -> tuple[Any, list[int]]
             },
         )
 
-    client = OpenAI(
-        api_key="sk-own",
-        base_url="https://api.openai.com/v1",
-        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
-    )
-    adapter = UniversalOpenAILLM(
-        settings=UniversalOpenAILLM.Settings(
+    class _MockTransportOpenAI(OpenAI):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(
+                http_client=httpx.Client(transport=httpx.MockTransport(handler)), **kwargs
+            )
+
+    monkeypatch.setattr(openai_compat, "OpenAI", _MockTransportOpenAI)
+    adapter = openai_compat.UniversalOpenAILLM(
+        settings=openai_compat.UniversalOpenAILLM.Settings(
             base_url="https://api.openai.com/v1",
             api_key=SecretStr("sk-own"),
             unit_cost_usd=Decimal(unit_cost),
         ),
-        client=client,
     )
     return adapter, requests
 
 
 def test_every_http_request_is_recorded_including_failures(
-    db_conn: psycopg.Connection[Any],
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from instructor.core.exceptions import InstructorRetryException
+
     bad, good = '{"topic": "x"}', '{"topic": "Lentes", "score": 90}'
     ws_id = _workspace(db_conn)
 
-    adapter, requests = _transport_llm([bad, good], "0.02")
+    adapter, requests = _transport_llm(monkeypatch, [(200, bad), (200, good)], "0.02")
     assert _call(db_conn, ws_id, adapter) == _Idea(topic="Lentes", score=90)
     assert requests[0] == 2
     costs = [Decimal(str(r["cost_usd"])) for r in db.list_usage(db_conn, workspace_id=ws_id)]
     assert costs == [Decimal("0.04")]
 
-    failing, failing_requests = _transport_llm([bad], "0.02")
-    with pytest.raises(Exception):  # noqa: B017 - any validation error type
+    failing, failing_requests = _transport_llm(monkeypatch, [(200, bad)], "0.02")
+    with pytest.raises(InstructorRetryException):
         _call(db_conn, ws_id, failing)
     assert failing_requests[0] == 3
     costs = sorted(Decimal(str(r["cost_usd"])) for r in db.list_usage(db_conn, workspace_id=ws_id))
     assert costs == [Decimal("0.04"), Decimal("0.06")]
+
+
+@pytest.mark.parametrize("status", [500, 401])
+def test_provider_error_is_sent_once_and_charged(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    """No hidden SDK retry on 5xx and no re-ask on a non-validation error (ADR-016)."""
+    from instructor.core.exceptions import InstructorRetryException
+
+    ws_id = _workspace(db_conn)
+    adapter, requests = _transport_llm(
+        monkeypatch, [(status, ""), (200, '{"topic": "Lentes", "score": 90}')], "0.02"
+    )
+    with pytest.raises(InstructorRetryException):
+        _call(db_conn, ws_id, adapter)
+    assert requests[0] == 1
+    costs = [Decimal(str(r["cost_usd"])) for r in db.list_usage(db_conn, workspace_id=ws_id)]
+    assert costs == [Decimal("0.02")]
 
 
 def test_verify_claims_llm_escalation_is_priced_or_refused(
