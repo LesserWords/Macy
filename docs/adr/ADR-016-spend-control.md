@@ -16,6 +16,7 @@ Costs grow with the articles/week setting and the models the user picks. You dec
 A.
 - **Settings:** `campaigns.monthly_cap_usd` and `run_cap_usd` are required, with no default; the run cap must be ≤ the monthly cap.
 - **Ledger:** LLM cost comes from OpenRouter's `usage.cost`. API cost comes from each plugin's per-unit price (a `Settings` field, so the user can edit it).
+- **Other LLM endpoints** (amended 2026-12-15): `openai_compat` and `ollama` record `unit_cost_usd` per call. At price `0`, a call runs only when the host resolves to loopback or private addresses (`engine.safe_http.resolves_to_local_only`). Otherwise it is refused as **Unknown cost** before any request.
 - **Per-run cap reached:** the run moves to `blocked(cap_reached)` and can be resumed; a `budget.cap_reached` event is sent.
 - **Monthly cap reached:** new runs are refused.
 - **UI:** shows spend-to-date against both caps, and an estimate for the chosen volume.
@@ -32,3 +33,4 @@ Billing is introduced. The ledger is already the metering source.
 - [x] M0-07: ledger writes from the LLM helper
 - [x] M1-10: budget guard + caps UI
 - [x] M4-07: cost view per article
+- [x] Fix `2026-12-15-fix-llm-cost-and-env-key-scope`: price or refuse non-local LLM endpoints
