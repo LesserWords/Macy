@@ -423,9 +423,9 @@ def test_structured_call_openrouter_without_db_and_with_reasoning() -> None:
     )
     assert str_opp.title == "Myopia Prevention in Schools"
 
-    # _extract_cost_and_tokens with usage missing or empty extra
+    # _extract_cost_and_tokens with usage missing: unknown cost, never US$ 0 (ADR-016)
     cost, in_t, out_t, c_t, gen = _extract_cost_and_tokens(raw_completion)
-    assert cost == Decimal("0.000000")
+    assert cost is None
     assert in_t == 0 and out_t == 0 and c_t == 0 and gen is None
 
     empty_usage = MagicMock()

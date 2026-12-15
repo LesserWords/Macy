@@ -22,7 +22,7 @@ Select **Option C**.
 1. **Inheritable ports:** `llm`, `news_search`, `extractor`, `keyword_provider`, `feed_source`. `publisher` and `analytics_source` stay per workspace.
 2. **Resolution at read time** in `plugin_config`, in this order:
    1. The own row has secrets → use the own row (own key wins).
-   2. The own row has no secrets, an active link exists, and the parent row has the same plugin and secrets → own settings plus parent secrets, **only** when every own setting equals the parent's except the plugin's `CHILD_SETTINGS`: `default_model` and `models_by_stage` for `openrouter` (`model_name` and `models_by_stage` for the test `fake`), none for every other plugin. Otherwise use the own row without the parent key.
+   2. The own row has no secrets, an active link exists, and the parent row has the same plugin and secrets → own settings plus parent secrets, **only** when every own setting equals the parent's except the plugin's `CHILD_SETTINGS`: `default_model` and `models_by_stage` for `openrouter`, which declares `reports_real_cost` (its rows carry each model's provider cost); `model_name` and `models_by_stage` for the test `fake`, allowlisted for tests only; none for every other plugin. `CHILD_SETTINGS` is keyed by `(port, plugin)`. Otherwise use the own row without the parent key.
    3. No own row and an active link → the parent row.
    4. Nothing → `IntegrationMissing`.
 

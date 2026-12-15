@@ -31,7 +31,7 @@
      A["plugin_config(ws, port)"] --> B{"Own row?"}
      B -- "yes" --> C{"Own secrets?"}
      C -- "yes" --> O["Own row"]
-     C -- "no" --> D{"Active link + parent secrets, same plugin, settings equal except model fields?"}
+     C -- "no" --> D{"Active link + parent secrets, same plugin, settings equal except the plugin's CHILD_SETTINGS?"}
      D -- "yes" --> M["Own settings + parent secrets"]
      D -- "no" --> O
      B -- "no" --> E{"Active link + parent row?"}
@@ -47,8 +47,8 @@
    - The link table has no parent index: links are a few rows per workspace, and `squawk` requires `CONCURRENTLY`, which cannot run inside the migration transaction.
 5. **Events:** `settings.changed` with `entity_type="integration_link"` on the child and on the parent; payloads hold ports and workspace ids, never secrets. Clearing emits only when a link was removed.
    - Parent admins see links in their audit log but cannot clear a child's link themselves. They remove the creator's `owner`/`admin` role in the parent, which turns the link off at once, or ask a child admin to clear it.
-6. **Settings guard (deny by default):** the child's own settings get the parent's secrets only when every setting equals the parent's except that plugin's entry in `CHILD_SETTINGS`. Only `openrouter` (`default_model`, `models_by_stage`) and the test `fake` have one: their `usage_ledger` rows carry each model's real cost. `openai_compat` and `ollama` log cost 0, so a model change there would run on the parent's account past the child's caps; every field must match. This also blocks another host (`ADR-008`) and changes to cost, data policy, or counts (`ADR-016`). A new plugin or field is denied until classified; `test_only_priced_model_settings_may_differ_from_the_parent` asserts the exact set of inheritable plugins and every field.
-   - Without the parent key, a child row with no stored key fails Test connection with "Needs key". The pipeline's env-var fallback for keys is older behaviour and out of scope.
+6. **Settings guard (deny by default):** the child's own settings get the parent's secrets only when every setting equals the parent's except that plugin's entry in `CHILD_SETTINGS`, keyed by `(port, plugin)`. Only `openrouter` (`default_model`, `models_by_stage`) has one in production: it declares `reports_real_cost`, so its `usage_ledger` rows carry each model's provider cost. The test `fake` is allowlisted for tests only (it spends nothing). `openai_compat` and `ollama` charge one flat `unit_cost_usd` per request whatever the model, so a model change there would run on the parent's account past the child's caps; every field must match. This also blocks another host (`ADR-008`) and changes to cost, data policy, or counts (`ADR-016`). A new plugin or field is denied until classified; `test_only_priced_model_settings_may_differ_from_the_parent` asserts the exact set of inheritable plugins and every field.
+   - Without the parent key, a child row with no stored key fails Test connection with "Needs key". On a custom `base_url` it is refused earlier: an operator env key reaches only the plugin's default endpoint (`2026-12-15-fix-llm-cost-and-env-key-scope`, `ADR-031`).
    - `created_by` has no `ON DELETE`: Macy anonymises users and never deletes them.
    - No index on `parent_workspace_id` yet: squawk needs `CREATE INDEX CONCURRENTLY`; add one when link counts grow.
 7. **UI:** **Replace this workspace's own keys** asks for confirmation and names the apps whose keys it deletes. Override = save an own key with the existing form; there is no separate Override button.

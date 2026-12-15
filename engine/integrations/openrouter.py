@@ -14,6 +14,9 @@ class OpenRouterLLM:
 
     SUPPORTED_LOCALES: tuple[str, ...] = ("pt-BR", "en-US")
     required_secrets: tuple[str, ...] = ("api_key",)
+    # ADR-016/046: ledger rows carry OpenRouter's usage.cost per call; read by llm.py and
+    # tied to integrations.config.CHILD_SETTINGS by a test.
+    reports_real_cost: bool = True
 
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")

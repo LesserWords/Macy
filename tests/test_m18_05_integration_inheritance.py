@@ -276,7 +276,11 @@ def test_only_priced_model_settings_may_differ_from_the_parent() -> None:
         for field in parent:
             own = {**parent, field: "changed-by-child"}
             allowed = field in EXPECTED_CHILD_FIELDS.get((port, name), set())
-            assert config.parent_key_allowed(name, own, parent) is allowed, (port, name, field)
+            assert config.parent_key_allowed(port, name, own, parent) is allowed, (
+                port,
+                name,
+                field,
+            )
 
 
 def test_child_cannot_pick_an_unpriced_model_with_the_parent_key(

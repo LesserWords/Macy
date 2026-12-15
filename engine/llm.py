@@ -60,6 +60,7 @@ def build_openrouter_call_params(  # noqa: PLR0913
             "require_parameters": True,
             "data_collection": data_policy,
         },
+        "usage": {"include": True},  # ADR-016: every row carries the provider cost
     }
     if run_id is not None:
         extra_body["session_id"] = str(run_id)
@@ -75,7 +76,9 @@ def build_openrouter_call_params(  # noqa: PLR0913
     }
 
 
-def _extract_cost_and_tokens(completion: Any) -> tuple[Decimal, int, int, int, str | None]:
+def _extract_cost_and_tokens(
+    completion: Any,
+) -> tuple[Decimal | None, int, int, int, str | None]:
     usage = getattr(completion, "usage", None)
     cost: float | None = None
     input_tokens = 0
@@ -93,11 +96,7 @@ def _extract_cost_and_tokens(completion: Any) -> tuple[Decimal, int, int, int, s
         if hasattr(usage, "prompt_tokens_details") and usage.prompt_tokens_details:
             cached_tokens = getattr(usage.prompt_tokens_details, "cached_tokens", 0) or 0
 
-    cost_usd = (
-        Decimal(str(cost)).quantize(Decimal("0.000001"))
-        if cost is not None
-        else Decimal("0.000000")
-    )
+    cost_usd = Decimal(str(cost)).quantize(Decimal("0.000001")) if cost is not None else None
     return cost_usd, input_tokens, output_tokens, cached_tokens, generation_id
 
 
@@ -181,9 +180,18 @@ def _persist_usage_and_payload(  # noqa: PLR0913
     raw_completion: Any,
     request_payload: dict[str, Any],
     response_payload: dict[str, Any],
+    reports_real_cost: bool = False,
 ) -> None:
     cost_calc, in_toks, out_toks, cached_toks, gen_id = _extract_cost_and_tokens(raw_completion)
-    final_cost = cost_usd if vendor != "openrouter" else cost_calc
+    final_cost = cost_usd
+    if reports_real_cost:
+        if cost_calc is None:
+            msg = (
+                f"{vendor} returned no usage.cost for generation {gen_id}; "
+                "refusing to record US$ 0 (ADR-016)"
+            )
+            raise ValueError(msg)
+        final_cost = cost_calc
     usage_id = db.record_usage(
         conn,
         workspace_id=workspace_id,
@@ -378,6 +386,7 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
             vendor="openrouter",
             model=target_model,
             cost_usd=Decimal("0.000000"),
+            reports_real_cost=adapter.reports_real_cost,
             latency_ms=latency_ms,
             prompt_version=prompt_version,
             raw_completion=raw_completion,

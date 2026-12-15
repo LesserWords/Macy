@@ -76,21 +76,22 @@ def _side(row: dict[str, Any], prefix: str) -> dict[str, Any]:
     return {field: row[f"{prefix}_{field}"] for field in _ROW_FIELDS}
 
 
-# ADR-046: the only settings a child may change while it uses the parent's key. Only
-# plugins whose usage_ledger rows carry each model's real cost may switch models;
-# openai_compat and ollama log cost 0, so every field must match.
-CHILD_SETTINGS: dict[str, frozenset[str]] = {
-    "fake": frozenset({"model_name", "models_by_stage"}),
-    "openrouter": frozenset({"default_model", "models_by_stage"}),
+# ADR-046: the only settings a child may change while it uses the parent's key, keyed by
+# (port, plugin). Only plugins that declare `reports_real_cost` (their usage_ledger rows
+# carry each model's provider cost) may switch models; openai_compat and ollama charge a
+# flat unit_cost_usd, so every field must match. `fake` is allowlisted for tests only.
+CHILD_SETTINGS: dict[tuple[str, str], frozenset[str]] = {
+    ("llm", "fake"): frozenset({"model_name", "models_by_stage"}),
+    ("llm", "openrouter"): frozenset({"default_model", "models_by_stage"}),
 }
 
 
-def parent_key_allowed(plugin: str, own: dict[str, Any], parent: dict[str, Any]) -> bool:
+def parent_key_allowed(port: str, plugin: str, own: dict[str, Any], parent: dict[str, Any]) -> bool:
     """Parent secrets go only with the parent's settings (ADR-046): endpoints, cost, policy.
 
     Deny by default: a new plugin field must equal the parent's unless it is in CHILD_SETTINGS.
     """
-    keys = (own.keys() | parent.keys()) - CHILD_SETTINGS.get(plugin, frozenset())
+    keys = (own.keys() | parent.keys()) - CHILD_SETTINGS.get((port, plugin), frozenset())
     return all(own.get(key) == parent.get(key) for key in keys)
 
 
@@ -125,7 +126,7 @@ def effective_integration(
             and parent is not None
             and row["parent_plugin"] == own["plugin"]
             and row["parent_secrets"] is not None
-            and parent_key_allowed(own["plugin"], own["settings"], row["parent_settings"])
+            and parent_key_allowed(port, own["plugin"], own["settings"], row["parent_settings"])
         )
         own["secrets"] = row["parent_secrets"] if borrow else own["secrets"]
         own["inherited_from"] = parent if borrow else None

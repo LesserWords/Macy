@@ -15,7 +15,7 @@ The system SHALL let a workspace link each inheritable port (`llm`, `news_search
 - **WHEN** the child has its own row with a stored secret
 - **THEN** the own row is used
 - **AND** when the own row has no secret, the parent row uses the same plugin, and the own settings differ at most in model choice on `openrouter`, the own settings combine with the parent secrets
-- **Tests:** `tests/test_m18_05_integration_inheritance.py::test_resolution_order`
+- **Tests:** `tests/test_m18_05_integration_inheritance.py::test_resolution_order`, `tests/test_m18_05_integration_inheritance.py::test_child_cannot_change_cost_or_policy_with_the_parent_key`
 
 #### Scenario: Parent key never goes with child-changed settings
 - **WHEN** a child's own row has no secret and any setting differs from the parent's (for example `base_url`, `unit_cost_usd`, `data_policy`, or an `openai_compat` model), except `default_model` or `models_by_stage` on `openrouter`
