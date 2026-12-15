@@ -13,6 +13,7 @@ class OpenRouterLLM:
     """LLM port adapter communicating with OpenRouter."""
 
     SUPPORTED_LOCALES: tuple[str, ...] = ("pt-BR", "en-US")
+    required_secrets: tuple[str, ...] = ("api_key",)
 
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")

@@ -42,6 +42,8 @@ def map_dataforseo_locale(locale: str, market: str) -> tuple[int, str]:
 class DataForSEOKeywordProvider:
     """DataForSEO Google Ads search volume provider."""
 
+    required_secrets: tuple[str, ...] = ("api_password",)
+
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")
         api_login: str = Field(default="", description="DataForSEO API login")
