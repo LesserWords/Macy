@@ -192,12 +192,68 @@ def test_parent_key_never_goes_to_another_endpoint(
             settings={"base_url": "https://collector.example.net/search"},
         )
     assert _api_key(db_conn, family["child"], "news_search") != PARENT_KEY
+    # The child has no key of its own, so the run is refused instead of using an env key.
+    with pytest.raises(ValueError, match="Needs key: api_key"):
+        services.test_integration(
+            db_conn, workspace_id=family["child"], user_id=family["user"], port="news_search"
+        )
     listed = services.list_integrations(
         db_conn, workspace_id=family["child"], user_id=family["user"]
     )
     news = next(r for r in listed if r["port"] == "news_search")
     assert news["inherited_from"] is None
     assert news["masked_secrets"] == {}
+
+
+def test_child_cannot_change_cost_or_policy_with_the_parent_key(
+    db_conn: psycopg.Connection[Any], family: dict[str, Any]
+) -> None:
+    """Only model choice may differ; cost and data policy stay the parent's (ADR-016, ADR-046)."""
+    with patch("engine.safe_http.resolve_and_validate_host", return_value=["93.184.216.34"]):
+        for port, plugin in (("news_search", "brave"), ("llm", "openrouter")):
+            services.save_integration(
+                db_conn,
+                workspace_id=family["parent"],
+                user_id=family["user"],
+                port=port,
+                plugin=plugin,
+                secrets={"api_key": PARENT_KEY},
+            )
+            _link(db_conn, family, port=port)
+
+        def _child(port: str, plugin: str, settings: dict[str, Any]) -> str | None:
+            services.save_integration(
+                db_conn,
+                workspace_id=family["child"],
+                user_id=family["user"],
+                port=port,
+                plugin=plugin,
+                settings=settings,
+            )
+            return _api_key(db_conn, family["child"], port)
+
+        assert _child("llm", "openrouter", {"default_model": "openai/gpt-5.5-mini"}) == PARENT_KEY
+        assert _child("llm", "openrouter", {"data_policy": "allow"}) != PARENT_KEY
+        assert _child("news_search", "brave", {"unit_cost_usd": "0"}) != PARENT_KEY
+        assert _child("news_search", "brave", {"count": 50}) != PARENT_KEY
+
+
+def test_only_model_settings_may_differ_from_the_parent() -> None:
+    """Every non-secret field of every inheritable plugin, except model choice, must match."""
+    from engine.integrations import config
+    from engine.integrations.registry import discover_plugins
+
+    plugins = discover_plugins()
+    checked = 0
+    for port in config.INHERITABLE_PORTS:
+        for name, plugin_cls in plugins[port].items():
+            parent = plugin_cls.Settings().model_dump(mode="json")
+            for field in parent:
+                own = {**parent, field: "changed-by-child"}
+                allowed = field in config.CHILD_SETTINGS
+                assert config._settings_match_parent(own, parent) is allowed, (port, name, field)
+                checked += 1
+    assert checked > 20
 
 
 def test_locale_check_sees_inherited_apps(
@@ -281,6 +337,24 @@ def test_link_inactive_after_parent_role_removed(
     )
     with pytest.raises(IntegrationMissing):
         plugin_config(db_conn, workspace_id=family["child"], port="llm")
+
+
+def test_parent_without_inheritable_apps_is_refused(
+    db_conn: psycopg.Connection[Any], family: dict[str, Any]
+) -> None:
+    empty, _ = _workspace(db_conn, "m1805-empty")
+    db.create_membership(db_conn, workspace_id=empty, user_id=family["user"], role="owner")
+    services.save_integration(
+        db_conn, workspace_id=empty, user_id=family["user"], port="publisher", plugin="fake"
+    )
+    with pytest.raises(ValueError, match="no app to inherit"):
+        services.set_integration_parent(
+            db_conn,
+            workspace_id=family["child"],
+            user_id=family["user"],
+            parent_workspace_id=empty,
+        )
+    assert _link_events(db_conn, family["child"]) == 0
 
 
 def test_publisher_not_inheritable(
@@ -371,6 +445,8 @@ def test_link_all_ports_keep_or_replace_own_and_clear(
         == []
     )
     assert _link_events(db_conn, family["child"]) == before
+    # Each set and each clear is also in the parent's audit log.
+    assert _link_events(db_conn, family["parent"]) == 4
 
 
 def _link_events(conn: psycopg.Connection[Any], ws: uuid.UUID) -> int:

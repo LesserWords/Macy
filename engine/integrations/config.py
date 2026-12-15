@@ -76,7 +76,11 @@ def _side(row: dict[str, Any], prefix: str) -> dict[str, Any]:
     return {field: row[f"{prefix}_{field}"] for field in _ROW_FIELDS}
 
 
-def _same_endpoints(own: dict[str, Any], parent: dict[str, Any]) -> bool:
+# ADR-046: the only settings a child may change while it uses the parent's key.
+CHILD_SETTINGS = frozenset({"default_model", "model_name", "models_by_stage"})
+
+
+def _settings_match_parent(own: dict[str, Any], parent: dict[str, Any]) -> bool:
     """Parent secrets go only to the parent's endpoints (ADR-046): URL and host settings match."""
     keys = {
         key
@@ -120,7 +124,7 @@ def effective_integration(
             and parent is not None
             and row["parent_plugin"] == own["plugin"]
             and row["parent_secrets"] is not None
-            and _same_endpoints(own["settings"], row["parent_settings"])
+            and _settings_match_parent(own["settings"], row["parent_settings"])
         )
         own["secrets"] = row["parent_secrets"] if borrow else own["secrets"]
         own["inherited_from"] = parent if borrow else None
