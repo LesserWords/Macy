@@ -26,10 +26,15 @@ The system SHALL record a non-OpenRouter LLM call at `unit_cost_usd` × HTTP req
 - **THEN** Macy sends no further request for that call (no SDK retry, no re-ask) and `usage_ledger` records `unit_cost_usd` once
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_provider_error_is_sent_once_and_charged`
 
+#### Scenario: A priced request checks the caps first
+- **WHEN** a priced `openai_compat` request in a run would pass the run or monthly cap
+- **THEN** the cap error is raised before the request is sent
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_priced_call_checks_the_run_cap_before_the_request`
+
 #### Scenario: Claim verification escalations are priced or refused
-- **WHEN** `verify_claims` escalates a claim to an `openai_compat` LLM
-- **THEN** an unpriced public endpoint is refused before any request, and a priced one adds a `custom` row of `unit_cost_usd` per request
-- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_verify_claims_llm_escalation_is_priced_or_refused`
+- **WHEN** `verify_claims` escalates a claim to the workspace LLM
+- **THEN** the call goes through `structured_call` (stage `verify_claims`): an unpriced public `openai_compat` endpoint is refused before any request, a priced one adds a `custom` row per request, and OpenRouter adds a row with its `usage.cost`
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_verify_claims_llm_escalation_is_priced_or_refused`, `tests/test_llm_cost_and_key_scope.py::test_verify_claims_escalation_on_openrouter_records_provider_cost`
 
 #### Scenario: Price keeps ledger precision
 - **WHEN** `unit_cost_usd` has more than 6 decimal places
@@ -52,17 +57,25 @@ The system SHALL record a non-OpenRouter LLM call at `unit_cost_usd` × HTTP req
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_local_hosts_are_classified_on_resolved_address`
 
 ### Requirement: OpenRouter rows always carry the provider cost
-The system SHALL request OpenRouter usage accounting (`usage.include`) on every call. When a response has no `usage.cost`, the system SHALL fail the call with an error naming the generation, and SHALL NOT record US$ 0. Only plugins that declare `reports_real_cost` SHALL appear in `CHILD_SETTINGS` (`ADR-046`), keyed by `(port, plugin)`; the test plugin `fake` is allowlisted for tests only.
+The system SHALL request OpenRouter usage accounting (`usage.include`) on every call, and SHALL charge every OpenRouter request it sends: failed parse attempts, the JSON fallback, and no hidden SDK retry. When a response has no `usage.cost`, the system SHALL keep the ledger row (tokens and generation id, cost unknown) and SHALL fail the call and the run, so spending does not go on unseen.
 
 #### Scenario: Usage accounting is requested
 - **WHEN** an OpenRouter call is built
 - **THEN** `extra_body.usage` is `{"include": true}`
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_requests_usage_accounting`
 
-#### Scenario: Missing cost is an error, not US$ 0
+#### Scenario: Missing cost keeps the row and fails the run
 - **WHEN** an OpenRouter response has no `usage.cost`
-- **THEN** `structured_call` raises an error naming `usage.cost`, and `usage_ledger` gets no US$ 0 row
-- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_missing_cost_is_never_recorded_as_zero`
+- **THEN** `usage_ledger` keeps a row with the tokens and generation id, `structured_call` raises an error naming `usage.cost`, and a research item does not swallow it
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_missing_cost_keeps_the_row_and_fails`, `tests/test_llm_cost_and_key_scope.py::test_research_item_with_missing_cost_fails_the_run`
+
+#### Scenario: Every OpenRouter request is charged
+- **WHEN** an OpenRouter answer fails validation on every attempt, or the provider answers 5xx
+- **THEN** the failed attempts and the JSON fallback are charged, and a 5xx is not sent again
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_failed_parse_attempts_are_charged`, `tests/test_llm_cost_and_key_scope.py::test_openrouter_provider_error_is_sent_once`
+
+### Requirement: Child settings only on plugins that report a real cost
+Only plugins that declare `reports_real_cost` SHALL appear in `CHILD_SETTINGS` (`ADR-046`), keyed by `(port, plugin)`; the test plugin `fake` is allowlisted for tests only.
 
 #### Scenario: Child model choice only on priced plugins
 - **WHEN** `CHILD_SETTINGS` lists a plugin

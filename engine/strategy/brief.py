@@ -27,7 +27,7 @@ from engine.contracts import (
 from engine.integrations.config import plugin_config
 from engine.integrations.fakes import FakeExtractor, FakeKeywordProvider, FakeLLM, FakeNewsSearch
 from engine.integrations.ports import ExtractorPort, KeywordProviderPort, LLMPort, NewsSearchPort
-from engine.integrations.registry import IntegrationMissing
+from engine.integrations.registry import IntegrationMisconfigured, IntegrationMissing
 from engine.safe_http import SafeHTTPError
 
 logger = logging.getLogger(__name__)
@@ -876,6 +876,8 @@ def _resolve_brief_keywords(
         return _estimate_keywords_with_cache(
             conn, seed_terms=seed_terms, locale=locale, market=market
         )
+    except IntegrationMisconfigured:
+        raise  # a refused endpoint fails the run (ADR-031)
     except (ValueError, SafeHTTPError, OSError) as exc:
         _keyword_log.warning(
             "keyword provider failed (%s); falling back to estimated keywords", exc

@@ -7,14 +7,16 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any, cast
 
+import openai
 import psycopg
 from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, ValidationError
 
-from engine import db
+from engine import budget, db
 from engine.integrations.openai_compat import UniversalOpenAILLM
 from engine.integrations.openrouter import OpenRouterLLM
 from engine.integrations.ports import LLMPort
@@ -105,6 +107,7 @@ def _execute_non_openrouter[T: BaseModel](
     model_cls: type[T],
     prompt: str,
     max_retries: int,
+    before_request: Callable[[], None],
 ) -> T:
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
@@ -112,6 +115,7 @@ def _execute_non_openrouter[T: BaseModel](
         if attempt > 0 and last_error:
             feedback_prompt += f"\nValidation error in previous attempt: {last_error}"
 
+        before_request()
         try:
             return model_cls.model_validate(adapter.complete(feedback_prompt, schema=model_cls))
         except InstructorRetryException as e:
@@ -127,12 +131,28 @@ def _execute_non_openrouter[T: BaseModel](
     raise RuntimeError(msg)
 
 
-def _execute_openrouter[T: BaseModel](
+class UnknownLLMCost(ValueError):
+    """A provider that reports its cost sent none; the row is kept and the run must stop."""
+
+
+def _is_provider_error(exc: Exception) -> bool:
+    """401/403/429/5xx or no connection: no re-ask, no JSON fallback (ADR-016).
+
+    A 400 stays a schema problem, so the JSON fallback still runs for it (ADR-007).
+    """
+    cause = exc.__cause__ if isinstance(exc, InstructorRetryException) else exc
+    if isinstance(cause, openai.APIStatusError):
+        return cause.status_code != 400  # noqa: PLR2004
+    return isinstance(cause, openai.APIConnectionError)
+
+
+def _execute_openrouter[T: BaseModel](  # noqa: PLR0913
     adapter: OpenRouterLLM,
     target_model: str,
     model_cls: type[T],
     call_params: dict[str, Any],
     max_retries: int,
+    charge: Callable[[Any, dict[str, Any]], None],
 ) -> tuple[T, Any]:
     try:
         raw_result = adapter.instructor_client.chat.completions.create_with_completion(
@@ -144,30 +164,39 @@ def _execute_openrouter[T: BaseModel](
         )
         return cast(tuple[T, Any], raw_result)
     except Exception as exc:  # Fallback to JSON mode (ADR-007)
+        if _is_provider_error(exc):
+            raise
+        failed = getattr(exc, "failed_attempts", None)
+        if failed:  # instructor sums usage over attempts into the last completion
+            charge(failed[-1].completion, {"error": type(failed[-1].exception).__name__})
         logger.warning(
             "Structured call failed for %s (%s); using JSON fallback",
             target_model,
             type(exc).__name__,
         )
-        schema_message: Any = {
-            "role": "user",
-            "content": (
-                "Reply with only a JSON object matching this JSON Schema:\n"
-                f"{json.dumps(model_cls.model_json_schema())}"
-            ),
-        }
-        json_resp = adapter.client.chat.completions.create(
-            model=target_model,
-            messages=[*call_params["messages"], schema_message],
-            response_format={"type": "json_object"},
-            extra_body=call_params["extra_body"],
-        )
-        content = (
-            json_resp.choices[0].message.content
-            if json_resp.choices and json_resp.choices[0].message
-            else "{}"
-        )
+    schema_message: Any = {
+        "role": "user",
+        "content": (
+            "Reply with only a JSON object matching this JSON Schema:\n"
+            f"{json.dumps(model_cls.model_json_schema())}"
+        ),
+    }
+    json_resp = adapter.client.chat.completions.create(
+        model=target_model,
+        messages=[*call_params["messages"], schema_message],
+        response_format={"type": "json_object"},
+        extra_body=call_params["extra_body"],
+    )
+    content = (
+        json_resp.choices[0].message.content
+        if json_resp.choices and json_resp.choices[0].message
+        else "{}"
+    )
+    try:
         return model_cls.model_validate_json(content or "{}"), json_resp
+    except ValidationError as exc:
+        charge(json_resp, {"error": type(exc).__name__})
+        raise
 
 
 def _persist_usage_and_payload(  # noqa: PLR0913
@@ -187,15 +216,11 @@ def _persist_usage_and_payload(  # noqa: PLR0913
     reports_real_cost: bool = False,
 ) -> None:
     cost_calc, in_toks, out_toks, cached_toks, gen_id = _extract_cost_and_tokens(raw_completion)
-    final_cost = cost_usd
-    if reports_real_cost:
-        if cost_calc is None:
-            msg = (
-                f"{vendor} returned no usage.cost for generation {gen_id}; "
-                "refusing to record US$ 0 (ADR-016)"
-            )
-            raise ValueError(msg)
-        final_cost = cost_calc
+    cost_missing = reports_real_cost and cost_calc is None
+    final_cost = cost_calc if reports_real_cost and cost_calc is not None else cost_usd
+    if cost_missing:
+        # Keep tokens and generation id for reconciliation, then stop the run (ADR-016).
+        response_payload = {**response_payload, "error": "usage.cost missing"}
     usage_id = db.record_usage(
         conn,
         workspace_id=workspace_id,
@@ -219,6 +244,12 @@ def _persist_usage_and_payload(  # noqa: PLR0913
         request=request_payload,
         response=response_payload,
     )
+    if cost_missing:
+        msg = (
+            f"{vendor} returned no usage.cost for generation {gen_id}; "
+            "the row keeps its tokens, the run stops (ADR-016)"
+        )
+        raise UnknownLLMCost(msg)
 
 
 def _resolve_llm_adapter(
@@ -282,8 +313,14 @@ def _structured_call_non_openrouter[T: BaseModel](
     calls_before = getattr(adapter, "calls_made", 0)
     request = {"prompt": prompt, "input": input_payload}
     effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
+
+    def before_request() -> None:
+        _check_caps(ctx, unit_cost)
+
     try:
-        result = _execute_non_openrouter(adapter, model_cls, effective_prompt, ctx["max_retries"])
+        result = _execute_non_openrouter(
+            adapter, model_cls, effective_prompt, ctx["max_retries"], before_request
+        )
     except Exception as exc:
         if unit_cost > 0:
             calls = getattr(adapter, "calls_made", 0) - calls_before
@@ -294,6 +331,32 @@ def _structured_call_non_openrouter[T: BaseModel](
     calls = getattr(adapter, "calls_made", 0) - calls_before
     _record_non_openrouter(adapter, ctx, unit_cost * calls, request, result.model_dump(mode="json"))
     return result
+
+
+def _check_caps(ctx: dict[str, Any], cost: Decimal) -> None:
+    """Refuse a priced request that would pass the run or monthly cap (ADR-016)."""
+    conn, workspace_id, run_id = ctx["conn"], ctx["workspace_id"], ctx["run_id"]
+    if cost <= 0 or conn is None or workspace_id is None or run_id is None:
+        return
+    run_row = db.get_run(conn, workspace_id=workspace_id, run_id=run_id)
+    if run_row is None:
+        return
+    budget.check_run_budget(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
+        estimated_cost=cost,
+    )
+    campaign = db.get_campaign(conn, workspace_id=workspace_id, campaign_id=run_row["campaign_id"])
+    if campaign is None:
+        return
+    monthly_cap = Decimal(str(campaign["monthly_cap_usd"]))
+    spent = budget.check_monthly_budget(
+        conn, workspace_id=workspace_id, monthly_cap_usd=monthly_cap
+    )
+    if spent + cost > monthly_cap:
+        raise budget.MonthlyCapReached(workspace_id, monthly_cap, spent + cost)
 
 
 def _record_non_openrouter(
@@ -377,11 +440,10 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
         data_policy=adapter.settings.data_policy,
         reasoning_effort=reasoning_effort,
     )
-    response_model, raw_completion = _execute_openrouter(
-        adapter, target_model, model_cls, call_params, max_retries
-    )
-    if conn is not None and workspace_id is not None:
-        latency_ms = int((time.perf_counter() - start_time) * 1000)
+
+    def persist(raw: Any, response_payload: dict[str, Any]) -> None:
+        if conn is None or workspace_id is None:
+            return
         _persist_usage_and_payload(
             conn,
             workspace_id=workspace_id,
@@ -391,13 +453,18 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
             model=target_model,
             cost_usd=Decimal("0.000000"),
             reports_real_cost=adapter.reports_real_cost,
-            latency_ms=latency_ms,
+            latency_ms=int((time.perf_counter() - start_time) * 1000),
             prompt_version=prompt_version,
-            raw_completion=raw_completion,
+            raw_completion=raw,
             request_payload={
                 "messages": call_params["messages"],
                 "extra_body": call_params["extra_body"],
             },
-            response_payload=response_model.model_dump(mode="json"),
+            response_payload=response_payload,
         )
+
+    response_model, raw_completion = _execute_openrouter(
+        adapter, target_model, model_cls, call_params, max_retries, persist
+    )
+    persist(raw_completion, response_model.model_dump(mode="json"))
     return response_model

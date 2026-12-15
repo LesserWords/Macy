@@ -58,6 +58,7 @@ class OpenRouterLLM:
         base_client = client or OpenAI(
             base_url=self.settings.base_url,
             api_key=api_key,
+            max_retries=0,  # a 5xx is not re-sent unseen by the ledger (ADR-016)
         )
         self.client = base_client
         if instructor_client is not None:

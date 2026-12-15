@@ -7093,11 +7093,11 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     return total_cost
 
 
-class _ClaimEscalationCost:
-    """Price `openai_compat`/`ollama` claim escalations per HTTP request (ADR-016).
+class _LedgeredClaimLLM:
+    """Send claim escalations through `llm.structured_call`, so each is priced (ADR-016).
 
-    Refuses an unpriced public endpoint before any request, and records one `custom`
-    ledger row on exit, also when verification fails part way.
+    OpenRouter rows carry `usage.cost`; `openai_compat`/`ollama` rows carry
+    `unit_cost_usd` per request, and an unpriced public endpoint is refused first.
     """
 
     def __init__(
@@ -7105,39 +7105,31 @@ class _ClaimEscalationCost:
         conn: psycopg.Connection[Any],
         workspace_id: uuid.UUID,
         run_id: uuid.UUID | None,
-        draft_id: uuid.UUID | None,
-        llm: LLMPort | None,
+        llm: LLMPort,
     ) -> None:
-        from engine.integrations.openai_compat import UniversalOpenAILLM
+        self._conn, self._workspace_id, self._run_id, self._llm = conn, workspace_id, run_id, llm
 
-        self._conn, self._workspace_id, self._run_id = conn, workspace_id, run_id
-        self._draft_id = draft_id
-        self._llm = llm if isinstance(llm, UniversalOpenAILLM) else None
-        self._unit = self._llm.call_cost_usd() if self._llm is not None else Decimal("0")
-        self._before = self._llm.calls_made if self._llm is not None else 0
-        self.cost_usd = Decimal("0.000000")
+    def healthcheck(self) -> None:
+        self._llm.healthcheck()
 
-    def __enter__(self) -> None:
-        return None
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        from engine import llm as llm_mod
 
-    def __exit__(self, *_exc: object) -> None:
-        calls = self._llm.calls_made - self._before if self._llm is not None else 0
-        if self._llm is None or calls == 0:
-            return
-        self.cost_usd = self._unit * calls
-        db.record_usage(
-            self._conn,
+        if schema is None:
+            return dict(self._llm.complete(prompt))
+        result = llm_mod.structured_call(
+            stage="verify_claims",
+            model_cls=schema,
+            prompt=prompt,
+            input="",
             workspace_id=self._workspace_id,
             run_id=self._run_id,
-            stage="verify_claims",
-            kind="llm",
-            vendor="custom",
-            model=self._llm.settings.default_model,
-            units=Decimal(calls),
-            cost_usd=self.cost_usd,
-            entity_type="draft" if self._draft_id is not None else None,
-            entity_id=self._draft_id,
+            conn=self._conn,
+            plugin=self._llm,
+            max_retries=0,
         )
+        dumped: dict[str, Any] = result.model_dump()
+        return dumped
 
 
 def _execute_verify_claims(
@@ -7169,12 +7161,19 @@ def _execute_verify_claims(
             llm_adapter=None,
         )
 
-    llm_cost = _ClaimEscalationCost(conn, workspace_id, target_run_id, draft_id, resolved_llm)
-    with llm_cost:
-        results = claims_mod.verify_claims_against_sources(
-            claim_texts, passages, llm=resolved_llm, jev_api_key=jev_api_key
-        )
-    total_cost = llm_cost.cost_usd + _record_verify_claims_usage(
+    escalation_llm = (
+        _LedgeredClaimLLM(conn, workspace_id, target_run_id, resolved_llm)
+        if resolved_llm is not None and not claims_mod.is_unconfigured_fake_llm(resolved_llm)
+        else resolved_llm
+    )
+    # ponytail: month-spend delta; a concurrent row in the same window inflates only this
+    # reported total, never the ledger. Return the cost from structured_call if that matters.
+    spend_before = db.get_monthly_spend(conn, workspace_id=workspace_id)
+    results = claims_mod.verify_claims_against_sources(
+        claim_texts, passages, llm=escalation_llm, jev_api_key=jev_api_key
+    )
+    escalation_cost = db.get_monthly_spend(conn, workspace_id=workspace_id) - spend_before
+    total_cost = escalation_cost + _record_verify_claims_usage(
         conn,
         workspace_id=workspace_id,
         run_id=target_run_id,

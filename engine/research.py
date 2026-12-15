@@ -381,6 +381,8 @@ def _enrich_hydrated_doc_with_llm(  # noqa: PLR0913
             source_role=source_role,
             llm_adapter=llm_adapter,
         )
+    except llm.UnknownLLMCost:
+        raise
     except Exception as exc:
         _LOG.warning("Hydration LLM extraction skipped for %s: %s", document_id, exc)
         return
@@ -546,6 +548,8 @@ def process_feed_item(  # noqa: PLR0913
             source_role=str(source_row.get("role", "news")),
             llm_adapter=llm_adapter,
         )
+    except llm.UnknownLLMCost:
+        raise
     except Exception as exc:
         return db.upsert_research_record(
             conn,
