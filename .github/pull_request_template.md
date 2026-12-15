@@ -31,7 +31,7 @@
 - [ ] PR ≤ ~400 changed lines excluding tests/fixtures (else split)
 
 ### Code review
-- [ ] `macy-code-reviewer` ran on this branch; `block`/`high` findings fixed or answered here
+- [ ] (agent-authored PRs) `macy-code-reviewer` ran on this branch, or its invariant list was applied by hand; every `block`/`high` finding fixed or answered here
 <!-- Paste its verdict and findings. -->
 
 ### Evidence

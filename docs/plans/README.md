@@ -60,6 +60,7 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | Regression evals when `prompts/` or `packs/` changed | CI `eval` (path filter; costs money, capped) |
 | Red commit precedes green: new tests fail at the `test(red):` commit (`ADR-043`) | CI `red-evidence` |
 | Threat model / abuse cases filled; `/security-review` ran (auth, invites, tokens, OAuth, sessions, roles, capabilities) | Review (template section) |
+| Agent-authored PR: `macy-code-reviewer` verdict in the PR body; every `block`/`high` finding fixed or answered | Review (template section) |
 | PR ≤ ~400 changed lines (excluding tests and fixtures) | Review |
 | Feature, ADR and runbook docs updated (~80% ASD-STE100 + Mermaid diagrams + top `> **Reference:**` links per `docs/templates/guide.md`) | Review (template checkbox) + `check_oss_hygiene.py` |
 | Zero bloat on `macy[core]` (`--stateless`) and `compose.pocket.yaml` (Solo Pocket) | CI `test` + `compose-config` |
