@@ -357,10 +357,14 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         panel = wide.get_by_role("complementary", name="Notes")
         panel.get_by_role("tab", name="Quality Checklist").click()
         assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
-        wide.mouse.wheel(0, 5000)
-        wide.wait_for_function("() => window.scrollY > 0")
         box = panel.bounding_box()
         assert box is not None and box["y"] >= 0 and box["y"] + box["height"] <= 900
+        title = wide.get_by_role("heading", level=1).first.bounding_box()
+        # Scrolling over the panel scrolls the panel, not the text beside it.
+        wide.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        wide.mouse.wheel(0, 2000)
+        wide.wait_for_function("el => el.scrollTop > 0", arg=panel.element_handle())
+        assert wide.get_by_role("heading", level=1).first.bounding_box() == title
 
         narrow = browser.new_context(
             locale="en-US", viewport={"width": 390, "height": 844}
