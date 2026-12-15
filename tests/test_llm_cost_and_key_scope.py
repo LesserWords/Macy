@@ -247,6 +247,32 @@ def test_custom_base_url_without_stored_key_is_refused(  # noqa: PLR0913
         plugin_config(db_conn, workspace_id=ws_id, port=port)
 
 
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://OPENROUTER.AI/api/v1",
+        "https://openrouter.ai:443/api/v1",
+        "https://openrouter.ai@evil.invalid/api/v1",
+        "https://openrouter.ai\uff20evil.invalid/api/v1",
+        "https://openrouter.ai/api/v1?q=1",
+        "https://openrouter.ai/api/v1#frag",
+        "https://[2001:db8::1]/api/v1",
+    ],
+)
+def test_default_url_variants_do_not_get_the_env_key(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    from engine.integrations.config import plugin_config
+    from engine.integrations.registry import IntegrationMisconfigured
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "operator-env-key")
+    ws_id = _workspace(db_conn)
+    _save(db_conn, ws_id, "llm", "openrouter", {"base_url": base_url})
+
+    with pytest.raises(IntegrationMisconfigured, match="api_key"):
+        plugin_config(db_conn, workspace_id=ws_id, port="llm")
+
+
 def test_empty_stored_key_counts_as_missing(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
