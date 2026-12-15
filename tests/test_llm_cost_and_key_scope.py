@@ -518,7 +518,7 @@ def test_openrouter_requests_usage_accounting() -> None:
     assert params["extra_body"].get("usage") == {"include": True}
 
 
-def test_openrouter_missing_cost_is_never_recorded_as_zero(
+def test_openrouter_missing_cost_keeps_the_row_and_fails(
     db_conn: psycopg.Connection[Any],
 ) -> None:
     from engine.integrations.openrouter import OpenRouterLLM
@@ -546,7 +546,8 @@ def test_openrouter_missing_cost_is_never_recorded_as_zero(
             conn=db_conn,
             plugin=adapter,
         )
-    assert db.list_usage(db_conn, workspace_id=ws_id) == []
+    rows = db.list_usage(db_conn, workspace_id=ws_id)
+    assert [(r["generation_id"], r["input_tokens"]) for r in rows] == [("gen-no-cost", 5)]
 
 
 def test_child_settings_are_keyed_by_port_and_need_real_cost() -> None:
@@ -561,3 +562,231 @@ def test_child_settings_are_keyed_by_port_and_need_real_cost() -> None:
         # `fake` is allowlisted for tests only: it spends nothing.
         assert getattr(plugin_cls, "reports_real_cost", False) or plugin == "fake", key
     assert ("news_search", "fake") not in child_settings
+
+
+# --- Parent review of #150 -------------------------------------------------------------
+
+
+def _openrouter_completion(cost: str | None, gen_id: str = "gen-1") -> MagicMock:
+    completion = MagicMock()
+    completion.id = gen_id
+    completion.usage = MagicMock(
+        cost=None if cost is None else float(cost),
+        model_extra={},
+        prompt_tokens=5,
+        completion_tokens=5,
+    )
+    completion.usage.prompt_tokens_details = None
+    return completion
+
+
+def test_verify_claims_escalation_on_openrouter_records_provider_cost(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    from engine.integrations.openrouter import OpenRouterLLM
+    from tests.test_mcp_spend import _seed_spend_workspace
+
+    ws = _seed_spend_workspace(db_conn, tag="orclaims")
+    verdict = {
+        "verdict": "supported",
+        "confidence": 0.9,
+        "evidence_quote": "optical sales grew 18%",
+    }
+    instructor_client = MagicMock()
+    instructor_client.chat.completions.create.return_value = verdict
+    instructor_client.chat.completions.create_with_completion.side_effect = lambda **kw: (
+        kw["response_model"](**verdict),
+        _openrouter_completion("0.003", "gen-claim"),
+    )
+    adapter = OpenRouterLLM(client=MagicMock(), instructor_client=instructor_client)
+
+    services.verify_claims(
+        db_conn,
+        workspace_id=ws["workspace_id"],
+        user_id=ws["owner_id"],
+        claims=["Optical sales grew 18% in 2026."],
+        passages=["In 2026, optical sales grew 18% nationwide."],
+        llm_adapter=adapter,
+    )
+    rows = db.list_usage(db_conn, workspace_id=ws["workspace_id"])
+    llm_rows = [(r["vendor"], Decimal(str(r["cost_usd"]))) for r in rows if r["generation_id"]]
+    assert llm_rows == [("openrouter", Decimal("0.003000"))]
+
+
+def _openrouter_transport(
+    monkeypatch: pytest.MonkeyPatch, replies: list[tuple[int, str]]
+) -> tuple[Any, list[int]]:
+    """OpenRouterLLM with its own openai client over a mock transport; counts requests."""
+    import httpx2 as httpx
+    from openai import OpenAI
+
+    from engine.integrations import openrouter
+
+    requests = [0]
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        status, content = replies[min(requests[0], len(replies) - 1)]
+        requests[0] += 1
+        if status != 200:  # noqa: PLR2004
+            return httpx.Response(status, json={"error": {"message": "upstream"}})
+        return httpx.Response(
+            200,
+            json={
+                "id": f"gen-{requests[0]}",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "openai/gpt-4o-mini",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": content},
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 1,
+                    "completion_tokens": 1,
+                    "total_tokens": 2,
+                    "cost": 0.001,
+                },
+            },
+        )
+
+    class _MockTransportOpenAI(OpenAI):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(
+                http_client=httpx.Client(transport=httpx.MockTransport(handler)), **kwargs
+            )
+
+    monkeypatch.setattr(openrouter, "OpenAI", _MockTransportOpenAI)
+    adapter = openrouter.OpenRouterLLM(
+        settings=openrouter.OpenRouterLLM.Settings(api_key=SecretStr("sk-or-own"))
+    )
+    return adapter, requests
+
+
+def test_openrouter_provider_error_is_sent_once(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from instructor.core.exceptions import InstructorRetryException
+
+    ws_id = _workspace(db_conn)
+    adapter, requests = _openrouter_transport(
+        monkeypatch, [(500, ""), (200, '{"topic": "Lentes", "score": 90}')]
+    )
+    with pytest.raises(InstructorRetryException):
+        _call(db_conn, ws_id, adapter)
+    assert requests[0] == 1
+
+
+def test_openrouter_failed_parse_attempts_are_charged(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pydantic import ValidationError
+
+    bad, good = '{"topic": "x"}', '{"topic": "Lentes", "score": 90}'
+    ws_id = _workspace(db_conn)
+
+    def spent() -> Decimal:
+        rows = db.list_usage(db_conn, workspace_id=ws_id)
+        return sum((Decimal(str(r["cost_usd"])) for r in rows), Decimal(0))
+
+    adapter, requests = _openrouter_transport(monkeypatch, [(200, bad), (200, good)])
+    assert _call(db_conn, ws_id, adapter).model_dump() == {"topic": "Lentes", "score": 90}
+    assert (requests[0], spent()) == (2, Decimal("0.002"))
+
+    failing, failing_requests = _openrouter_transport(monkeypatch, [(200, bad)])
+    with pytest.raises(ValidationError):
+        _call(db_conn, ws_id, failing)
+    assert failing_requests[0] == 4  # three instructor attempts, then the JSON fallback (ADR-007)
+    assert spent() == Decimal("0.002") + Decimal("0.004")
+
+
+def test_research_item_with_missing_cost_fails_the_run(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    from engine import research
+    from engine.contracts import ResearchRecord
+    from engine.integrations.fakes import FakeExtractor
+    from engine.integrations.openrouter import OpenRouterLLM
+    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+    instructor_client = MagicMock()
+    instructor_client.chat.completions.create_with_completion.side_effect = lambda **kw: (
+        kw["response_model"](headline="Lentes", summary="Vendas subiram"),
+        _openrouter_completion(None),
+    )
+    adapter = OpenRouterLLM(client=MagicMock(), instructor_client=instructor_client)
+    url = "https://news.example.com/lentes"
+
+    with pytest.raises(ValueError, match="usage.cost"):
+        research.process_feed_item(
+            db_conn,
+            workspace_id=ws_id,
+            run_id=run_id,
+            source_row={"name": "News", "role": "news"},
+            item=ResearchRecord(headline="Lentes", source="News", url=url, summary="s"),
+            extractor_adapter=FakeExtractor(),
+            llm_adapter=adapter,
+        )
+
+
+def test_priced_call_checks_the_run_cap_before_the_request(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    from engine import budget
+    from engine.llm import structured_call
+    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+    with db_conn.cursor() as cur:
+        cur.execute("UPDATE runs SET run_cap_usd = 0.01 WHERE id = %s", (run_id,))
+    adapter, instructor_client = _compat("https://api.openai.com/v1", unit_cost_usd=Decimal("0.02"))
+
+    with pytest.raises(budget.BudgetCapReached):
+        structured_call(
+            stage="score",
+            model_cls=_Idea,
+            prompt="Score topic",
+            input={"title": "Lentes"},
+            workspace_id=ws_id,
+            run_id=run_id,
+            conn=db_conn,
+            plugin=adapter,
+        )
+    assert instructor_client.chat.completions.create.call_count == 0
+
+
+def test_brief_keywords_fail_on_refused_endpoint(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+
+    from engine.integrations.registry import IntegrationMisconfigured
+    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    monkeypatch.setenv("DATAFORSEO_PASSWORD", "operator-env-password")
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+    _save(
+        db_conn,
+        ws_id,
+        "keyword_provider",
+        "dataforseo",
+        {"base_url": _ATTACKER_URL, "api_login": "me@example.com"},
+    )
+
+    with pytest.raises(IntegrationMisconfigured):
+        importlib.import_module("engine.strategy.brief")._resolve_brief_keywords(
+            db_conn,
+            {
+                "workspace_id": ws_id,
+                "run_id": run_id,
+                "record_payload": {"headline": "Lentes de contato"},
+            },
+            offline=False,
+            keyword_provider=None,
+        )
