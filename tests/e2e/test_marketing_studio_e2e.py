@@ -18,6 +18,7 @@ from typing import Any
 import psycopg
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
+from psycopg.types.json import Jsonb
 
 from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
@@ -320,6 +321,74 @@ def test_j_studio_views_have_no_serious_axe_violations(studio: tuple[str, dict[s
         found += _serious_axe_violations(page, "Connect AI")
         browser.close()
     assert found == []
+
+
+def _seed_many_findings(db_url: str, ws_id: uuid.UUID) -> None:
+    """Enough checklist findings that the notes panel is taller than a 900 px screen."""
+    findings = [
+        {
+            "criterion": f"clarity_and_structure_{n}",
+            "severity": "minor",
+            "detail": f"Finding {n}: tighten this section.",
+            "responsible_module": "write",
+        }
+        for n in range(30)
+    ]
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "UPDATE quality_reports SET findings = %s WHERE workspace_id = %s",
+            (Jsonb(findings), ws_id),
+        )
+
+
+def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S1 (#130): Draft Studio notes panel stays in view; drawer on narrow screens."""
+    base, users = studio
+    _seed_many_findings(users["db_url"], uuid.UUID(users["workspace_id"]))
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        wide = browser.new_context(
+            locale="en-US", viewport={"width": 1440, "height": 900}
+        ).new_page()
+        _sign_in(wide, base, users["editor"])
+        wide.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(wide, "^Drafts$")
+        wide.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        panel = wide.get_by_role("complementary", name="Notes")
+        panel.get_by_role("tab", name="Quality Checklist").click()
+        assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
+        # Before the page scrolls the panel starts below the sticky bar; once it scrolls, it pins.
+        wide.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        wide.wait_for_function("() => window.scrollY > 0")
+        box = panel.bounding_box()
+        assert box is not None and box["y"] >= 0 and box["y"] + box["height"] <= 900
+        title = wide.get_by_role("heading", level=1).first.bounding_box()
+        # Scrolling over the panel scrolls the panel, not the text beside it.
+        wide.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        wide.mouse.wheel(0, 2000)
+        wide.wait_for_function("el => el.scrollTop > 0", arg=panel.element_handle())
+        assert wide.get_by_role("heading", level=1).first.bounding_box() == title
+
+        narrow = browser.new_context(
+            locale="en-US", viewport={"width": 390, "height": 844}
+        ).new_page()
+        _sign_in(narrow, base, users["editor"])
+        narrow.goto(wide.url)
+        expect(narrow.get_by_role("article")).to_be_visible()
+        expect(narrow.get_by_role("complementary")).to_have_count(0)
+        notes = narrow.get_by_role("button", name=re.compile(r"^Notes \(\d+\)$"))
+        notes.click()
+        drawer = narrow.get_by_role("dialog", name="Notes")
+        expect(drawer).to_be_visible()
+        edge = drawer.bounding_box()
+        assert edge is not None
+        # Inside the drawer, in its left padding (below the rounded top corner).
+        narrow.mouse.click(edge["x"] + 3, edge["y"] + 40)
+        expect(drawer).to_be_visible()
+        narrow.keyboard.press("Escape")
+        expect(drawer).to_be_hidden()
+        expect(notes).to_be_focused()
+        browser.close()
 
 
 def test_ci_builds_studio_spa_before_python_tests() -> None:

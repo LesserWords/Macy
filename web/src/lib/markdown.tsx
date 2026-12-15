@@ -10,7 +10,7 @@ export interface Citation {
 interface MarkdownProps {
   source: string;
   citations?: Citation[];
-  onCite?: (n: number) => void;
+  onCite?: (n: number, link: HTMLElement) => void;
   /** Leading `# Heading` equal to this is dropped: the page already shows the title. */
   title?: string;
   sourceLabel: (n: number) => string;
@@ -50,7 +50,7 @@ export function Markdown({ source, citations = [], onCite, title, sourceLabel, n
               aria-label={sourceLabel(hit.n)}
               onClick={(e) => {
                 e.preventDefault();
-                onCite?.(hit.n);
+                onCite?.(hit.n, e.currentTarget);
               }}
             >
               {hit.n}

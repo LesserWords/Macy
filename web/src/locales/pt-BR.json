@@ -99,6 +99,9 @@
     "publishConfirm": "Publicar \"{{title}}\" agora?",
     "publishYes": "Sim, publicar",
     "cancel": "Cancelar",
+    "notes": "Notas",
+    "notesCount": "Notas ({{count}})",
+    "closeNotes": "Fechar notas",
     "errors": {
       "BUDGET_CAP_EXCEEDED": "Você atingiu seu limite de gastos.",
       "PERMISSION_DENIED": "Seu papel não permite esta ação.",
