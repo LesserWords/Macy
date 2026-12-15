@@ -44,9 +44,11 @@ from engine.contracts import (
 )
 from engine.crawl import crawl_site as _run_site_crawl_core
 from engine.integrations.config import (
+    INHERITABLE_PORTS,
     _get_fernet_instance,
     _resolve_keys,
     decrypt_secrets,
+    effective_integration,
     encrypt_secrets,
     mask_secrets,
     plugin_config,
@@ -189,6 +191,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
         (
             "apply_integration_preset",
             "autoseed_from_url",
+            "clear_integration_parent",
             "create_workspace_invite",
             "delete_subscription",
             "import_brand_fixture_yaml",
@@ -203,6 +206,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "save_source",
             "save_subscription",
             "set_enabled_capabilities",
+            "set_integration_parent",
             "set_source_enabled",
             "set_workspace_member_role",
             "test_integration",
@@ -490,7 +494,7 @@ def _execute_get_workspace_status(
         industry_pack=str(ws["industry_pack"]),
         include_shared=True,
     )
-    integrations = db.list_workspace_integrations(conn, workspace_id=workspace_id)
+    configured_ports = db.list_effective_integration_ports(conn, workspace_id=workspace_id)
     awaiting_topics = db.list_opportunities(conn, workspace_id=workspace_id, status="scored")
     awaiting_drafts = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=("pass",))
     runs = db.list_runs(conn, workspace_id=workspace_id)
@@ -512,8 +516,8 @@ def _execute_get_workspace_status(
         ),
         "active_sources_count": sum(1 for s in sources if s.get("enabled")),
         "total_sources_count": len(sources),
-        "configured_integrations_count": len(integrations),
-        "configured_ports": [str(row["port"]) for row in integrations],
+        "configured_integrations_count": len(configured_ports),
+        "configured_ports": configured_ports,
         "gate1_awaiting_count": len(awaiting_topics),
         "gate2_awaiting_count": len(awaiting_drafts),
         "latest_run": _summarize_latest_run(runs[0] if runs else None),
@@ -2021,11 +2025,12 @@ def _validate_locale_with_plugins(
     locale: str,
     market: str,
 ) -> None:
-    integrations = db.list_workspace_integrations(conn, workspace_id=workspace_id)
-    targets: list[tuple[str, str, dict[str, Any]]] = [
-        (str(row["port"]), str(row["plugin"]), dict(row.get("settings") or {}))
-        for row in integrations
-    ]
+    targets: list[tuple[str, str, dict[str, Any]]] = []
+    for port in db.list_effective_integration_ports(conn, workspace_id=workspace_id):
+        row = cast(
+            "dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port)
+        )
+        targets.append((port, str(row["plugin"]), dict(row["settings"] or {})))
     if not targets:
         targets = [("llm", "openrouter", {})]
 
@@ -3135,6 +3140,7 @@ def _format_integration_row(
         "last_tested_at": row.get("last_tested_at"),
         "updated_by": row.get("updated_by"),
         "updated_at": row.get("updated_at"),
+        "inherited_from": row.get("inherited_from"),
     }
 
 
@@ -3179,13 +3185,12 @@ def _execute_list_integrations(
     encryption_key: str | list[str] | None,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    rows = db.list_workspace_integrations(conn, workspace_id=workspace_id)
     results: list[dict[str, Any]] = []
-    for row in rows:
-        full_row = db.get_workspace_integration(
-            conn, workspace_id=workspace_id, port=str(row["port"])
+    for port in db.list_effective_integration_ports(conn, workspace_id=workspace_id):
+        row = cast(
+            "dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port)
         )
-        masked = _resolve_integration_masked_secrets(full_row, encryption_key)
+        masked = _resolve_integration_masked_secrets(row, encryption_key)
         formatted = _format_integration_row(row, masked)
         port_plugins = discover_plugins(formatted["port"]).get(formatted["port"], {})
         if _missing_required_secrets(port_plugins.get(formatted["plugin"]), masked):
@@ -3350,6 +3355,151 @@ def _execute_save_integration(
         return _upsert_integration_inside_tx(conn, params)
 
 
+@_authorized
+def set_integration_parent(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    parent_workspace_id: uuid.UUID,
+    port: str | None = None,
+    replace_own: bool = False,
+) -> dict[str, list[str]]:
+    """Link inheritable ports of a workspace to a parent workspace's apps (ADR-046)."""
+    params: dict[str, Any] = {
+        "workspace_id": workspace_id,
+        "user_id": user_id,
+        "parent_workspace_id": parent_workspace_id,
+        "port": port,
+        "replace_own": replace_own,
+    }
+    if conn is not None:
+        return _execute_set_integration_parent(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_set_integration_parent(managed_conn, params)
+
+
+def _inherit_ports(
+    conn: psycopg.Connection[Any], parent_workspace_id: uuid.UUID, port: str | None
+) -> list[str]:
+    if port is not None and port not in INHERITABLE_PORTS:
+        msg = f"Port '{port}' cannot be inherited; it stays per workspace"
+        raise ValueError(msg)
+    parent_ports = [
+        str(row["port"])
+        for row in db.list_workspace_integrations(conn, workspace_id=parent_workspace_id)
+        if row["port"] in INHERITABLE_PORTS
+    ]
+    if port is None and not parent_ports:
+        msg = "The parent workspace has no app to inherit"
+        raise ValueError(msg)
+    if port is None:
+        return parent_ports
+    if port not in parent_ports:
+        msg = f"The parent workspace has no '{port}' app to inherit"
+        raise ValueError(msg)
+    return [port]
+
+
+def _execute_set_integration_parent(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, list[str]]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    parent_id: uuid.UUID = params["parent_workspace_id"]
+    user_id: uuid.UUID = params["user_id"]
+    if parent_id == workspace_id:
+        msg = "A workspace cannot inherit apps from itself"
+        raise ValueError(msg)
+    _execute_require_role(
+        conn,
+        workspace_id=parent_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="sharing this workspace's integrations",
+    )
+    ports = _inherit_ports(conn, parent_id, params["port"])
+    with conn.transaction():
+        for port in ports:
+            db.upsert_integration_link(
+                conn,
+                workspace_id=workspace_id,
+                port=port,
+                parent_workspace_id=parent_id,
+                created_by=user_id,
+            )
+        own = [
+            str(row["port"])
+            for row in db.list_workspace_integrations(conn, workspace_id=workspace_id)
+            if row["port"] in ports
+        ]
+        replaced = own if params["replace_own"] else []
+        db.delete_workspace_integrations(conn, workspace_id=workspace_id, ports=replaced)
+        _emit_link_event(
+            conn,
+            workspace_id,
+            user_id,
+            {"parent_workspace_id": str(parent_id), "ports": ports, "replaced_own": replaced},
+        )
+        # The parent's audit log shows who lends its keys, and to which workspace.
+        _emit_link_event(
+            conn, parent_id, user_id, {"child_workspace_id": str(workspace_id), "ports": ports}
+        )
+    return {"ports": ports, "kept_own": [p for p in own if p not in replaced]}
+
+
+@_authorized
+def clear_integration_parent(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    port: str | None = None,
+) -> list[str]:
+    """Remove parent links for one port or every port (ADR-046)."""
+    if conn is not None:
+        return _execute_clear_integration_parent(conn, workspace_id, user_id, port)
+    with db.get_connection() as managed_conn:
+        return _execute_clear_integration_parent(managed_conn, workspace_id, user_id, port)
+
+
+def _execute_clear_integration_parent(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, user_id: uuid.UUID, port: str | None
+) -> list[str]:
+    with conn.transaction():
+        removed = db.delete_integration_links(conn, workspace_id=workspace_id, port=port)
+        ports = [p for p, _ in removed]
+        if not ports:
+            return ports
+        _emit_link_event(conn, workspace_id, user_id, {"parent_workspace_id": None, "ports": ports})
+        for parent_id in {parent for _, parent in removed}:
+            cleared = [p for p, parent in removed if parent == parent_id]
+            _emit_link_event(
+                conn,
+                parent_id,
+                user_id,
+                {"child_workspace_id": str(workspace_id), "ports": [], "cleared": cleared},
+            )
+    return ports
+
+
+def _emit_link_event(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> None:
+    """Audit a link change; payloads hold ports and workspace ids, never secrets (ADR-046)."""
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="integration_link",
+        entity_id=uuid.uuid5(workspace_id, "integration_link"),
+        payload=payload,
+        actor_user_id=user_id,
+    )
+
+
 def list_integration_presets() -> list[dict[str, Any]]:
     """Return all predefined integration stack presets (ADR-031)."""
     from engine.integrations.presets import list_presets
@@ -3477,7 +3627,7 @@ def _execute_test_integration(
         encryption_key=encryption_key,
     )
     now = datetime.now(UTC)
-    row = db.get_workspace_integration(conn, workspace_id=workspace_id, port=port)
+    row = cast("dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port))
     masked = _resolve_integration_masked_secrets(row, encryption_key)
     try:
         missing = _missing_required_secrets(plugin_cls, masked)
@@ -3488,32 +3638,30 @@ def _execute_test_integration(
         adapter = plugin_cls(settings=settings_instance)
         adapter.healthcheck()
     except Exception as exc:
-        db.update_workspace_integration_test_status(
-            conn,
-            workspace_id=workspace_id,
-            port=port,
-            last_test_ok=False,
-            last_tested_at=now,
-        )
+        _record_test_status(conn, workspace_id=workspace_id, port=port, ok=False, at=now)
         raise ValueError(str(exc)) from exc
 
-    updated = db.update_workspace_integration_test_status(
-        conn,
-        workspace_id=workspace_id,
-        port=port,
-        last_test_ok=True,
-        last_tested_at=now,
-    )
-    if updated is None:
-        msg = f"Failed to update test status for port '{port}'"
-        raise RuntimeError(msg)
+    _record_test_status(conn, workspace_id=workspace_id, port=port, ok=True, at=now)
     return {
         "ok": True,
         "port": port,
-        "plugin": str(updated["plugin"]),
+        "plugin": str(row["plugin"]),
         "last_test_ok": True,
-        "last_tested_at": updated["last_tested_at"],
+        "last_tested_at": now,
     }
+
+
+def _record_test_status(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, port: str, ok: bool, at: datetime
+) -> None:
+    """Store the result on the own row, or on the parent link for an inherited app (ADR-046)."""
+    own = db.update_workspace_integration_test_status(
+        conn, workspace_id=workspace_id, port=port, last_test_ok=ok, last_tested_at=at
+    )
+    if own is None:
+        db.update_integration_link_test_status(
+            conn, workspace_id=workspace_id, port=port, last_test_ok=ok, last_tested_at=at
+        )
 
 
 @_authorized

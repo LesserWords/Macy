@@ -416,6 +416,166 @@ def update_workspace_integration_test_status(
         return cur.fetchone()
 
 
+def get_integration_with_parent(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+) -> dict[str, Any]:
+    """Own row, active parent link, and parent row for one port, side by side (ADR-046).
+
+    A link is active only while its creator is still owner or admin of the parent.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT q.workspace_id, q.port,
+                   own.plugin AS own_plugin, own.settings AS own_settings,
+                   own.secrets AS own_secrets, own.key_version AS own_key_version,
+                   own.last_test_ok AS own_last_test_ok,
+                   own.last_tested_at AS own_last_tested_at,
+                   own.updated_by AS own_updated_by, own.updated_at AS own_updated_at,
+                   l.parent_workspace_id, pw.slug AS parent_slug, pw.name AS parent_name,
+                   l.last_test_ok AS link_last_test_ok, l.last_tested_at AS link_last_tested_at,
+                   par.plugin AS parent_plugin, par.settings AS parent_settings,
+                   par.secrets AS parent_secrets, par.key_version AS parent_key_version,
+                   par.updated_by AS parent_updated_by, par.updated_at AS parent_updated_at
+            FROM (SELECT %(workspace_id)s::uuid AS workspace_id, %(port)s::text AS port) q
+            LEFT JOIN workspace_integrations own
+              ON own.workspace_id = q.workspace_id AND own.port = q.port
+            LEFT JOIN workspace_integration_links l
+              ON l.workspace_id = q.workspace_id AND l.port = q.port
+             AND EXISTS (
+                 SELECT 1 FROM memberships m
+                 WHERE m.workspace_id = l.parent_workspace_id AND m.user_id = l.created_by
+                   AND m.role IN ('owner', 'admin')
+             )
+            LEFT JOIN workspaces pw ON pw.id = l.parent_workspace_id
+            LEFT JOIN workspace_integrations par
+              ON par.workspace_id = l.parent_workspace_id AND par.port = q.port
+            """,
+            {"workspace_id": workspace_id, "port": port},
+        )
+        row = cur.fetchone()
+    return dict(row or {})
+
+
+def list_effective_integration_ports(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> list[str]:
+    """Ports with an own app or an active parent link to a parent app (ADR-046)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT port FROM workspace_integrations WHERE workspace_id = %(workspace_id)s
+            UNION
+            SELECT l.port FROM workspace_integration_links l
+            JOIN workspace_integrations par
+              ON par.workspace_id = l.parent_workspace_id AND par.port = l.port
+            WHERE l.workspace_id = %(workspace_id)s
+              AND EXISTS (
+                  SELECT 1 FROM memberships m
+                  WHERE m.workspace_id = l.parent_workspace_id AND m.user_id = l.created_by
+                    AND m.role IN ('owner', 'admin')
+              )
+            ORDER BY port
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return [str(r[0]) for r in cur.fetchall()]
+
+
+def upsert_integration_link(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+    parent_workspace_id: uuid.UUID,
+    created_by: uuid.UUID,
+) -> None:
+    """Point one port of a workspace at a parent workspace (ADR-046)."""
+    conn.execute(
+        """
+        INSERT INTO workspace_integration_links (
+            workspace_id, port, parent_workspace_id, created_by
+        )
+        VALUES (%(workspace_id)s, %(port)s, %(parent_workspace_id)s, %(created_by)s)
+        ON CONFLICT (workspace_id, port) DO UPDATE
+        SET parent_workspace_id = EXCLUDED.parent_workspace_id,
+            created_by = EXCLUDED.created_by,
+            created_at = now(),
+            last_test_ok = NULL,
+            last_tested_at = NULL
+        """,
+        {
+            "workspace_id": workspace_id,
+            "port": port,
+            "parent_workspace_id": parent_workspace_id,
+            "created_by": created_by,
+        },
+    )
+
+
+def delete_integration_links(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str | None,
+) -> list[tuple[str, uuid.UUID]]:
+    """Remove the parent link of one port, or of every port; return (port, parent) pairs."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM workspace_integration_links
+            WHERE workspace_id = %(workspace_id)s
+              AND (%(port)s::text IS NULL OR port = %(port)s::text)
+            RETURNING port, parent_workspace_id
+            """,
+            {"workspace_id": workspace_id, "port": port},
+        )
+        return sorted((str(r[0]), r[1]) for r in cur.fetchall())
+
+
+def delete_workspace_integrations(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    ports: list[str],
+) -> None:
+    """Remove own integration rows so linked ports fall back to the parent (ADR-046)."""
+    conn.execute(
+        "DELETE FROM workspace_integrations "
+        "WHERE workspace_id = %(workspace_id)s AND port = ANY(%(ports)s)",
+        {"workspace_id": workspace_id, "ports": ports},
+    )
+
+
+def update_integration_link_test_status(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+    last_test_ok: bool,
+    last_tested_at: datetime,
+) -> None:
+    """Record a Test connection result for an inherited app on its link row."""
+    conn.execute(
+        """
+        UPDATE workspace_integration_links
+        SET last_test_ok = %(last_test_ok)s, last_tested_at = %(last_tested_at)s
+        WHERE workspace_id = %(workspace_id)s AND port = %(port)s
+        """,
+        {
+            "workspace_id": workspace_id,
+            "port": port,
+            "last_test_ok": last_test_ok,
+            "last_tested_at": last_tested_at,
+        },
+    )
+
+
 def create_run(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,

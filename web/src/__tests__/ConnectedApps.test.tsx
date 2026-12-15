@@ -30,9 +30,39 @@ const base: ConnectedAppsProps = {
   onApplyPreset: vi.fn(),
   onSave: vi.fn(),
   onTest: vi.fn(),
+  parents: [],
+  onInherit: vi.fn(),
+  onStopInheriting: vi.fn(),
 };
 
 describe("Connected Apps", () => {
+  it("shows an inherited app and stops inheriting it (M18-05)", () => {
+    const onStopInheriting = vi.fn();
+    const parent = { workspace_id: "ws-parent", slug: "acme-group", name: "Acme Group" };
+    const items = base.items.map((i) => (i.port === "llm" ? { ...i, inherited_from: parent } : i));
+    render(<ConnectedApps {...base} items={items} onStopInheriting={onStopInheriting} />);
+    const llm = within(screen.getByRole("list", { name: "Connected apps" })).getByText("AI writing model").closest("li")!;
+    expect(llm).toHaveTextContent("Inherited from Acme Group");
+    fireEvent.click(within(llm).getByRole("button", { name: "Stop inheriting AI writing model" }));
+    expect(onStopInheriting).toHaveBeenCalledWith("llm");
+  });
+
+  it("uses apps from another workspace the member administers (M18-05)", () => {
+    const onInherit = vi.fn();
+    const { rerender } = render(<ConnectedApps {...base} />);
+    expect(screen.queryByLabelText("Use apps from")).not.toBeInTheDocument();
+    rerender(<ConnectedApps {...base} parents={[{ workspace_id: "ws-parent", name: "Acme Group" }]} onInherit={onInherit} />);
+    expect(screen.getByLabelText("Use apps from")).toHaveValue("ws-parent");
+    fireEvent.click(screen.getByLabelText("Replace this workspace's own keys"));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole("button", { name: "Use these apps" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("AI writing model, Article reader"));
+    expect(onInherit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Use these apps" }));
+    expect(onInherit).toHaveBeenCalledWith("ws-parent", true);
+    confirm.mockRestore();
+  });
+
   it("applies a preset", () => {
     const onApplyPreset = vi.fn();
     render(<ConnectedApps {...base} onApplyPreset={onApplyPreset} />);

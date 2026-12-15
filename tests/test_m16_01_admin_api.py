@@ -85,6 +85,14 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
             "/api/v1/admin/integrations/llm/test",
             {"workspace_id": ws_id},
         ),
+        ("POST", "/api/v1/admin/integrations/inherit"): (
+            "/api/v1/admin/integrations/inherit",
+            {"workspace_id": ws_id, "parent_workspace_id": str(uuid.uuid4())},
+        ),
+        ("POST", "/api/v1/admin/integrations/inherit/clear"): (
+            "/api/v1/admin/integrations/inherit/clear",
+            {"workspace_id": ws_id},
+        ),
         ("POST", "/api/v1/admin/webhooks"): (
             "/api/v1/admin/webhooks",
             {"workspace_id": ws_id, "url": "https://hooks.example.com/", "event_types": ["x"]},

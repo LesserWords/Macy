@@ -396,7 +396,15 @@
       "oauth2": "OAuth (Google sign-in)",
       "scheduled": "Scheduled",
       "service_account": "Service account"
-    }
+    },
+    "inheritFrom": "Use apps from",
+    "inherit": "Use these apps",
+    "replaceOwn": "Replace this workspace's own keys",
+    "inheritHint": "Keys stay in the other workspace. A key change there applies here too. Publishing and analytics stay separate. To override one app, save your own key below.",
+    "inheritedFrom": "Inherited from {{name}}",
+    "stopInheriting": "Stop inheriting {{app}}",
+    "stopShort": "Stop",
+    "replaceConfirm": "Delete this workspace's own keys for: {{apps}}? They cannot be recovered."
   },
   "hooks": {
     "title": "Webhooks",
