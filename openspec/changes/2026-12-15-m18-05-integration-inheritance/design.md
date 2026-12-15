@@ -1,0 +1,58 @@
+# Design — `M18-05` Integration inheritance
+
+## Context
+
+`workspace_integrations` holds one row per `(workspace_id, port)` with `plugin`, `settings`, and Fernet `secrets` (`ADR-008`). Every runtime read goes through `engine.integrations.config.plugin_config`. Test connection (`_execute_test_integration`) fails with "Needs key" when the row has no stored secret (#128).
+
+## Decisions
+
+1. **Data model — per-port link table** (see `ADR-046` for options).
+
+   ```sql
+   CREATE TABLE workspace_integration_links (
+     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+     port text NOT NULL CHECK (port IN ('llm','news_search','extractor','keyword_provider','feed_source')),
+     parent_workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+     created_by uuid NOT NULL REFERENCES users(id),
+     created_at timestamptz NOT NULL DEFAULT now(),
+     last_test_ok boolean,
+     last_tested_at timestamptz,
+     PRIMARY KEY (workspace_id, port),
+     CHECK (workspace_id <> parent_workspace_id)
+   );
+   ```
+
+   A plain `CREATE TABLE` passes `squawk`. No existing row changes.
+
+2. **Resolution order** (one SQL read joining own row, link, parent row, and parent membership of `created_by`):
+
+   ```mermaid
+   flowchart TD
+     A["plugin_config(ws, port)"] --> B{"Own row?"}
+     B -- "yes" --> C{"Own secrets, or plugin needs none?"}
+     C -- "yes" --> O["Own row"]
+     C -- "no" --> D{"Active link + parent row, same plugin?"}
+     D -- "yes" --> M["Own settings + parent secrets"]
+     D -- "no" --> O
+     B -- "no" --> E{"Active link + parent row?"}
+     E -- "yes" --> P["Parent plugin, settings, secrets"]
+     E -- "no" --> X["IntegrationMissing → caller env fallback"]
+   ```
+
+   "Active link" = link row exists and `created_by` is `owner`/`admin` of the parent now.
+
+3. **RBAC:** `set_integration_parent` and `clear_integration_parent` are `_ADMIN` in `ACTION_ROLES`. `set` also calls `_execute_require_role(... parent ..., ("admin",))`. No capability gate (`core`).
+4. **Set rules:** without `--port`, link every inheritable port that the parent has an own row for. With `--port`, the parent must have an own row for it. `--replace-own` deletes the child's own rows for the linked ports in the same transaction. Without it, the result names ports that an own row still overrides.
+5. **Events:** `settings.changed` on the child with `entity_type="integration_link"`; payload has ports and parent id, never secrets.
+6. **List shape:** each effective app adds `inherited_from: {workspace_id, slug, name} | null`. Masked secrets come from the effective source. The Studio API keeps `secret_set` booleans only.
+7. **Test connection:** runs the effective adapter. For an inherited app, `last_test_ok`/`last_tested_at` go to the link row; the parent row is not touched.
+8. **Spend:** callers pass the child `workspace_id` to adapters and `usage_ledger`; no change needed. A test asserts it.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Parent admin loses access but the child keeps using the key | Read-time membership join on `created_by` |
+| Child publishes to the parent's CMS | `publisher` and `analytics_source` are not inheritable (DB `CHECK`) |
+| Hidden cost on the parent's provider account | Caps stay per child; docs say the provider bill is shared |
+| Cycles | One hop only; no recursion |
