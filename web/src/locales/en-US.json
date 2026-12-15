@@ -368,6 +368,7 @@
       "signing_secret": "Signing secret",
       "site_url": "Site URL",
       "timeout_seconds": "Time limit (seconds)",
+      "ttl_seconds": "Cache time (seconds)",
       "unit_cost_usd": "Cost per request (US$)",
       "user_agent": "Browser identity (user agent)",
       "views_multiplier": "Views multiplier"
