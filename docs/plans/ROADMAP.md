@@ -61,6 +61,7 @@ flowchart LR
 | 26 | `M18-02` — Editorial reviewer stage and batch sameness check before Gate 2 | Feature | `M18-01` | [change](../../openspec/changes/2026-12-15-m18-02-editorial-reviewer/proposal.md) | #116 |
 | 27 | `M18-03` — Studio UX review fixes: one path per screen, unsaved changes, readiness checklist, verified app count, consistency | Feature | `v0.7.0` | [change](../../openspec/changes/2026-12-15-m18-03-studio-ux-review/proposal.md) | #117 |
 | 28 | `M18-04` — Studio UX feedback fixes: Connect AI modal, MCP address warning, short menu, language menu, form feedback, switches | Feature | `M18-03` | [change](../../openspec/changes/2026-12-15-m18-04-studio-ux-feedback/proposal.md) | #124 |
+| 29 | `M18-06` — Draft Studio reading layout and passage anchors, Send to AI (integrated, local, open chat), image briefs, Studio parity with API/MCP/CLI (slices S1–S16) | Feature | `M18-02`, `M18-04` | [change](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/proposal.md) | #130–#145 |
 
 ---
 
