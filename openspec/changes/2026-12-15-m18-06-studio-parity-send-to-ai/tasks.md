@@ -5,7 +5,8 @@
 Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the owner's review. Order follows owner value. **Needs** names the slices that must merge first.
 
 - [ ] **0. Scope approval**
-  - The owner approves the scope and the slice order. Open one issue per slice. `ADR-047` and `ADR-048` move to Accepted.
+  - Owner approved the scope and the slice order on 2026-12-15; `ADR-047` and `ADR-048` are Accepted. Still open: one issue per slice.
+  - Leave this box unticked until S1 adds its tests: one ticked task makes `check_traceability.py` require every scenario test to exist.
   - **Verify:** `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`.
 
 ### Group 1 — Reading layout and passage anchors

@@ -1,6 +1,6 @@
 # ADR-048: Passage Anchors by Quote Matching and Image Slots in the Draft Contract
 
-**Status:** Proposed · **Date:** 2026-12-15 · **Deciders:** Product owner
+**Status:** Accepted · **Date:** 2026-12-15 · **Deciders:** Product owner
 **Related:** features `F12`, `F13`, `F14`, `F15`, `F17`, `F19`, `ADR-002`, `ADR-028`, `ADR-036`, `ADR-047`
 
 > **Reference:** [M18-06 change](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/proposal.md) · [design](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/design.md) · [ADR-047](ADR-047-send-to-ai-proposals-and-targets.md)
