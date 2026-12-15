@@ -237,22 +237,80 @@ def test_child_cannot_change_cost_or_policy_with_the_parent_key(
         assert _child("news_search", "brave", {"count": 50}) != PARENT_KEY
 
 
-def test_only_model_settings_may_differ_from_the_parent() -> None:
-    """Every non-secret field of every inheritable plugin, except model choice, must match."""
+# Only plugins whose usage_ledger rows carry the model's real cost may switch models.
+EXPECTED_CHILD_FIELDS = {
+    ("llm", "openrouter"): {"default_model", "models_by_stage"},
+    ("llm", "fake"): {"model_name", "models_by_stage"},
+}
+INHERITABLE_PLUGINS = {
+    ("extractor", "fake"),
+    ("extractor", "tinyfish_fetch"),
+    ("extractor", "trafilatura"),
+    ("feed_source", "fake"),
+    ("feed_source", "rss"),
+    ("keyword_provider", "autocomplete"),
+    ("keyword_provider", "dataforseo"),
+    ("keyword_provider", "fake"),
+    ("llm", "fake"),
+    ("llm", "ollama"),
+    ("llm", "openai_compat"),
+    ("llm", "openrouter"),
+    ("news_search", "brave"),
+    ("news_search", "fake"),
+    ("news_search", "gnews_rss"),
+    ("news_search", "tinyfish"),
+}
+
+
+def test_only_priced_model_settings_may_differ_from_the_parent() -> None:
+    """Every field of every inheritable plugin is classified; a new plugin fails here first."""
     from engine.integrations import config
     from engine.integrations.registry import discover_plugins
 
     plugins = discover_plugins()
-    checked = 0
-    for port in config.INHERITABLE_PORTS:
-        for name, plugin_cls in plugins[port].items():
-            parent = plugin_cls.Settings().model_dump(mode="json")
-            for field in parent:
-                own = {**parent, field: "changed-by-child"}
-                allowed = field in config.CHILD_SETTINGS
-                assert config._settings_match_parent(own, parent) is allowed, (port, name, field)
-                checked += 1
-    assert checked > 20
+    found = {(port, name) for port in config.INHERITABLE_PORTS for name in plugins[port]}
+    assert found == INHERITABLE_PLUGINS
+    for port, name in sorted(found):
+        parent = plugins[port][name].Settings().model_dump(mode="json")
+        for field in parent:
+            own = {**parent, field: "changed-by-child"}
+            allowed = field in EXPECTED_CHILD_FIELDS.get((port, name), set())
+            assert config.parent_key_allowed(name, own, parent) is allowed, (port, name, field)
+
+
+def test_child_cannot_pick_an_unpriced_model_with_the_parent_key(
+    db_conn: psycopg.Connection[Any], family: dict[str, Any]
+) -> None:
+    """openai_compat usage is logged at cost 0, so a model change would bypass the child's caps."""
+    with patch("engine.safe_http.resolve_and_validate_host", return_value=["93.184.216.34"]):
+        services.save_integration(
+            db_conn,
+            workspace_id=family["parent"],
+            user_id=family["user"],
+            port="llm",
+            plugin="openai_compat",
+            settings={"base_url": "https://api.openai.com/v1", "default_model": "gpt-5.5-mini"},
+            secrets={"api_key": PARENT_KEY},
+        )
+        _link(db_conn, family, port="llm")
+        services.save_integration(
+            db_conn,
+            workspace_id=family["child"],
+            user_id=family["user"],
+            port="llm",
+            plugin="openai_compat",
+            settings={"base_url": "https://api.openai.com/v1", "default_model": "gpt-5.5-mini"},
+        )
+        assert _api_key(db_conn, family["child"], "llm") == PARENT_KEY
+        services.save_integration(
+            db_conn,
+            workspace_id=family["child"],
+            user_id=family["user"],
+            port="llm",
+            plugin="openai_compat",
+            settings={"base_url": "https://api.openai.com/v1", "default_model": "gpt-5.5-pro"},
+        )
+        assert _api_key(db_conn, family["child"], "llm") != PARENT_KEY
 
 
 def test_locale_check_sees_inherited_apps(

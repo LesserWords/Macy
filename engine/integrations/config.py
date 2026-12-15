@@ -77,15 +77,21 @@ def _side(row: dict[str, Any], prefix: str) -> dict[str, Any]:
 
 
 # ADR-046: the only settings a child may change while it uses the parent's key.
-CHILD_SETTINGS = frozenset({"default_model", "model_name", "models_by_stage"})
+_MODEL_FIELDS = frozenset({"default_model", "model_name", "models_by_stage"})
+CHILD_SETTINGS: dict[str, frozenset[str]] = {
+    "fake": _MODEL_FIELDS,
+    "ollama": _MODEL_FIELDS,
+    "openai_compat": _MODEL_FIELDS,
+    "openrouter": _MODEL_FIELDS,
+}
 
 
-def _settings_match_parent(own: dict[str, Any], parent: dict[str, Any]) -> bool:
+def parent_key_allowed(plugin: str, own: dict[str, Any], parent: dict[str, Any]) -> bool:
     """Parent secrets go only with the parent's settings (ADR-046): endpoints, cost, policy.
 
     Deny by default: a new plugin field must equal the parent's unless it is in CHILD_SETTINGS.
     """
-    keys = (own.keys() | parent.keys()) - CHILD_SETTINGS
+    keys = (own.keys() | parent.keys()) - CHILD_SETTINGS.get(plugin, frozenset())
     return all(own.get(key) == parent.get(key) for key in keys)
 
 
@@ -120,7 +126,7 @@ def effective_integration(
             and parent is not None
             and row["parent_plugin"] == own["plugin"]
             and row["parent_secrets"] is not None
-            and _settings_match_parent(own["settings"], row["parent_settings"])
+            and parent_key_allowed(own["plugin"], own["settings"], row["parent_settings"])
         )
         own["secrets"] = row["parent_secrets"] if borrow else own["secrets"]
         own["inherited_from"] = parent if borrow else None
