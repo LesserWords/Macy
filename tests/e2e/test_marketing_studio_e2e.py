@@ -375,7 +375,8 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         expect(drawer).to_be_visible()
         edge = drawer.bounding_box()
         assert edge is not None
-        narrow.mouse.click(edge["x"] + 3, edge["y"] + 3)  # inside the drawer, on its edge
+        # Inside the drawer, in its left padding (below the rounded top corner).
+        narrow.mouse.click(edge["x"] + 3, edge["y"] + 40)
         expect(drawer).to_be_visible()
         narrow.keyboard.press("Escape")
         expect(drawer).to_be_hidden()

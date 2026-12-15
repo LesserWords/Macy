@@ -115,6 +115,7 @@ export function DraftStudio({
   const wide = useWide();
   const dialog = useRef<HTMLDialogElement>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
+  const notesButton = useRef<HTMLButtonElement>(null);
   const changes = Object.fromEntries(FIELDS.filter((f) => fields[f] !== d[f]).map((f) => [f, fields[f]]));
   const canPublish = data.has_publisher && (d.status === "approved" || d.status === "published");
   const sourced = data.claims.filter((c) => c.document_url).length;
@@ -123,6 +124,12 @@ export function DraftStudio({
   const citations = data.claims.map((c, i) => ({ n: i + 1, text: c.text, sourced: Boolean(c.document_url) }));
 
   const showDrawer = drawer && !wide;
+  const closeDrawer = () => {
+    // Leave the modal first: while it is open the page behind it is inert and cannot take focus.
+    if (typeof drawerRef.current?.close === "function") drawerRef.current.close();
+    setDrawer(false);
+    notesButton.current?.focus();
+  };
   useModal(dialog, confirming);
   useModal(drawerRef, showDrawer);
 
@@ -247,7 +254,7 @@ export function DraftStudio({
         {(saved || d.status === "draft") && <p className="text-meta text-query">{t("studio.needsCheck")}</p>}
         <div className="ml-auto flex flex-wrap gap-2">
           {!wide && (
-            <button type="button" onClick={() => setDrawer(true)} className="btn">
+            <button ref={notesButton} type="button" onClick={() => setDrawer(true)} className="btn">
               {t("studio.notesCount", { count: data.claims.length + data.checklist.findings.length })}
             </button>
           )}
@@ -329,7 +336,7 @@ export function DraftStudio({
                   onCite={(n) => {
                     setTab("facts");
                     setCited(n);
-                    setDrawer(true);
+                    if (!wide) setDrawer(true);
                   }}
                 />
               </div>
@@ -353,20 +360,23 @@ export function DraftStudio({
           aria-labelledby="notes-title"
           onCancel={(e) => {
             e.preventDefault();
-            setDrawer(false);
+            closeDrawer();
           }}
-          onClick={(e) => e.target === e.currentTarget && setDrawer(false)}
-          className="mx-0 mt-auto mb-0 max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-lg bg-surface p-4 text-on-surface backdrop:bg-on-surface/40"
+          // The panel fills the dialog, so only a click on the backdrop targets the dialog itself.
+          onClick={(e) => e.target === e.currentTarget && closeDrawer()}
+          className="mx-0 mt-auto mb-0 w-full max-w-none overflow-hidden rounded-t-lg bg-surface p-0 text-on-surface backdrop:bg-on-surface/40"
         >
-          <div className="mb-3 flex items-center justify-between">
-            <h2 id="notes-title" className="text-label font-semibold">
-              {t("studio.notes")}
-            </h2>
-            <button type="button" onClick={() => setDrawer(false)} className="btn">
-              {t("studio.closeNotes")}
-            </button>
+          <div className="max-h-[85dvh] overflow-y-auto p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="notes-title" className="text-label font-semibold">
+                {t("studio.notes")}
+              </h2>
+              <button type="button" onClick={closeDrawer} className="btn">
+                {t("studio.closeNotes")}
+              </button>
+            </div>
+            {notes}
           </div>
-          {notes}
         </dialog>
       )}
 
