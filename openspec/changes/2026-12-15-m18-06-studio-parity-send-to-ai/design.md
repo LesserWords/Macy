@@ -34,7 +34,8 @@
    - The input is the **saved** draft, so manual edits stay. Studio asks to save unsaved edits first.
    - **Accept** sends `PATCH /drafts/{id}`, so the status returns to `draft` and needs a check.
    - The old `POST /drafts/{id}/fix` is removed in S4. Only Studio calls it. The `admin-ui` delta removes the live **Draft Studio API routes** requirement and adds **Draft Studio routes after Send to AI** without `/fix`, and S4 retargets `test_draft_studio_routes_roundtrip`, `test_viewer_cannot_change_draft` and `test_budget_cap_is_plain_language` in `tests/test_m15_03_draft_studio_api.py`.
-   - **Until S15** (no `ai_proposals` table yet), **Accept** is a plain `PATCH /drafts/{id}`: the `draft.edited` event carries `ai_action {kind, target}` and the actor, with no `proposal_id` and no once-only check. This provenance gap is accepted for S3–S4.
+   - **Until S15** (no `ai_proposals` table yet), **Accept** is a `PATCH /drafts/{id}` that also sends `base_body_sha256`, the hash of the body the action read. `edit_draft` gets an optional `expected_body_sha256` and refuses with a conflict when the saved body changed, so another editor's edit is never overwritten. `draft.edited` carries `ai_action {kind, target}` and the actor; until S15 this is **unverified client metadata**, with no `proposal_id` and no once-only check (accepted provenance gap).
+   - `run_ai_action` refuses a draft that is not in `EDITABLE_DRAFT_STATUSES` (`approved`, `evaluating`, `published`, `declined`) before any LLM call, because **Accept** could not save the result.
    - **From S15** every stored proposal (chat round trip) is accepted through `accept_ai_proposal`: it checks the workspace, the draft and once-only, and `draft.edited` carries `proposal_id`.
 6. **Brief actions create a new brief version.** `force_regenerate` + `research_depth` or `revise_brief` create the version. Gate 1 is already passed, and old versions stay. They support the integrated and local targets only. The open chat for briefs is deferred (structured JSON paste-back has poor fit).
 7. **Targets.**
@@ -42,7 +43,7 @@
    | Target | Runs where | Cost | Result path |
    |---|---|---|---|
    | `integrated` | server, workspace `llm` | estimate shown; projected check against the monthly cap; `usage_ledger` | proposal in the response |
-   | `local` | server, `llm_local` (`ollama` or `openai_compat`), base URL resolved by `require_local_llm_url` to `host.docker.internal` or to loopback or private addresses only, checked at save and again when the adapter is built | US$ 0, `usage_ledger` row with vendor `custom`; a public host is refused for both plugins, so a paid endpoint never runs as free through `llm_local` | proposal in the response |
+   | `local` | server, `llm_local` (`ollama` or `openai_compat`); `require_local_llm_url` runs after `validate_llm_base_url`, at save and when the adapter is built, and needs every resolved address loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`), and none link-local, unspecified, multicast or metadata (`169.254.0.0/16`, `fd00:ec2::254`). No fallback: without `llm_local` the action fails | US$ 0, `usage_ledger` row with vendor `custom`; public hosts are refused. Out of scope, named as residual risks: DNS rebinding between the check and the client's own lookup, HTTP redirects, and a LAN proxy (LiteLLM, Ollama cloud models) that forwards to a paid service from a private address. | proposal in the response |
    | `chat` | user's chat app | US$ 0 in Macy | paste back (S3) or `macy_propose_draft_edit` (S15) → proposal |
 
 8. **Cost estimate** (`POST .../ai-actions/preview`, no LLM call; `POST` because the instructions and passage can be long).
@@ -63,8 +64,10 @@
      - `image_aspect_ratio` in `16:9`, `4:3`, `3:2`, `1:1`, `9:16`.
    - Slots change only through `services.update_image_slot` (`PUT /drafts/{id}/image-slots/{slot}`, `macy_set_image_asset`, CLI `macy image-asset`). `EDITABLE_DRAFT_FIELDS` stays as it is, so `PATCH /drafts/{id}` cannot touch slots.
      - The update works on the latest revision only, runs `WHERE status = <status read>`, and writes `draft.image_asset_set` (or `draft.edited` for text) with the actor.
+     - **No lost updates.** Both writers merge in SQL instead of writing a Python snapshot: `update_image_slot` sets one slot with `jsonb_set(payload, '{image_slots,<i>}', …)` after locating it by `id`, and S8a changes `edit_draft` / `update_draft_payload` to `payload || %(changes)s`. A slot change and a concurrent body edit both survive.
      - `asset_url` alone is allowed in `EDITABLE_DRAFT_STATUSES` and `approved`, and keeps the status and Gate 2 state. `alt_text` or `prompt` follow `update_draft_payload`: `EDITABLE_DRAFT_STATUSES` only, and the draft returns to `draft`. `evaluating`, `published` and `declined` are refused, and so is an `approved` draft for text edits.
      - `asset_url` must be `https` and pass `validate_safe_url(url, is_production=True)`.
+     - **`image_prompt` results** have no `PATCH` path: Studio accepts them with `update_image_slot(prompt=…)`, under the text rules above.
    - **Export safety:** slot IDs match `^[a-z0-9-]{1,32}$`; `--` and `>` are neutralised in placeholder comments; alt text is Markdown-escaped; URLs are written percent-encoded.
    - Campaign switch `config.image_briefs` (default `true`).
    - **Token cost** (a 1,600-word draft, about 2,400 output tokens):

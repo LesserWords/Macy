@@ -43,7 +43,8 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
 
 - [ ] **S4. Integrated target and projected cap check (#133).** **Needs:** S3.
   - **Red:**
-    - `tests/test_m18_06_ai_actions_integrated.py`: the fake LLM returns a proposal and creates no draft revision; a `usage_ledger` row exists; `BUDGET_CAP_EXCEEDED` when month spend + `estimate × 1.5` reaches the monthly cap; `unknown` or **cost not tracked** needs `confirm_unknown_cost`; accepting writes `draft.edited` with `ai_action {kind, target}` and the actor (no `proposal_id` until S15);
+    - `tests/test_m18_06_ai_actions_integrated.py`: the fake LLM returns a proposal and creates no draft revision; a `usage_ledger` row exists; `BUDGET_CAP_EXCEEDED` when month spend + `estimate × 1.5` reaches the monthly cap; `unknown` or **cost not tracked** needs `confirm_unknown_cost`; an `approved`, `evaluating`, `published` or `declined` draft is refused before any LLM call; accepting sends `base_body_sha256`, a changed body gives a conflict, and `draft.edited` gets `ai_action {kind, target}` and the actor (unverified client metadata, no `proposal_id` until S15);
+    - `tests/test_m15_03_draft_studio_api.py`: `edit_draft` with `expected_body_sha256` refuses a stale body;
     - `tests/test_budget.py`: `check_monthly_budget(..., estimated_cost=)`;
     - retarget `test_draft_studio_routes_roundtrip`, `test_viewer_cannot_change_draft` and `test_budget_cap_is_plain_language` in `tests/test_m15_03_draft_studio_api.py`: `/fix` returns `404`, the viewer and budget cases use `/ai-actions`.
   - **Green:** `POST /api/v1/drafts/{id}/ai-actions` with `target=integrated`; `estimated_cost` in `engine/budget.py`; remove `/fix`. Ask AI to Fix moves onto the dialog, so remove `can_ask_ai_fix` (`engine/api/routes_editorial.py:237`, `DraftStudio.tsx`, `DraftStudio.test.tsx`, `UsabilityPolish.test.tsx`) and `studio.fixLimit` / `studio.fixRewrites` in both locales.
@@ -52,8 +53,9 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
 - [ ] **S5. Local target (`llm_local`) (#134).** **Needs:** S4.
   - **Red:**
     - the registry test lists `llm_local`;
-    - the plugin allow-list accepts `ollama` and `openai_compat` only; `require_local_llm_url` (new helper, not `safe_http.is_ip_allowed`, whose meaning is the inverse) refuses a public host for **both** plugins at save (`openai_compat` → `https://api.openai.com/v1`, `ollama` → `https://openrouter.ai/api/v1`) and again in `_resolve_llm_adapter(port="llm_local")` (an `OLLAMA_BASE_URL` default on a public host fails before any call);
-    - an `editor` cannot set `llm_local` through the API, MCP or CLI;
+    - the plugin allow-list accepts `ollama` and `openai_compat` only; `require_local_llm_url` (new helper, after `validate_llm_base_url`; not `safe_http.is_ip_allowed`, whose meaning is the inverse; not `ipaddress.is_private` alone) resolves the host and needs every address loopback or RFC 1918 / ULA, none link-local, unspecified, multicast or metadata. It refuses, for **both** plugins at save, `https://api.openai.com/v1`, `https://openrouter.ai/api/v1`, a hostname that resolves to `169.254.169.254`, and `http://[fd00:ec2::254]`; it runs again in `_resolve_llm_adapter(port="llm_local")` (an `OLLAMA_BASE_URL` default on a public host fails before any call);
+    - `target=local` without `llm_local` fails with a validation error: no fallback to `llm` or `OpenRouterLLM()`, no `usage_ledger` row;
+    - an `editor` cannot set `llm_local` through the API or the CLI (there is no MCP tool for integrations);
     - `target=local` uses the `llm_local` adapter and records vendor `custom` at US$ 0;
     - the target is disabled with a reason when it is not configured.
   - **Green:** port in `engine/integrations/registry.py`, resolution in `llm._resolve_llm_adapter(port=...)`, CLI `integrations set --port llm_local`.
@@ -87,6 +89,8 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
       - `markdown_export`: placeholder, or `![alt](url)` once delivered; injection cases (`-->`, `](`, `)` and spaces in URLs);
       - the webhook payload has `image_slots`; JSON-LD `image` only from a delivered `hero`;
       - `services.update_image_slot`: `https` and public host only; latest revision only; `WHERE status = <status read>`; event with the actor; `asset_url` allowed in `EDITABLE_DRAFT_STATUSES` and `approved` and keeps Gate 2 state; `alt_text` or `prompt` only in `EDITABLE_DRAFT_STATUSES`, back to `draft`; `evaluating`, `published` and `declined` refused; `PATCH /drafts/{id}` cannot change slots;
+      - concurrency: the slot update uses `jsonb_set` and `edit_draft` uses `payload || changes`, so a slot change and a body edit both survive (`test_slot_and_body_edits_both_survive`);
+      - an `image_prompt` result is accepted through `update_image_slot(prompt=…)` (`test_image_prompt_accept_uses_slot_rules`);
       - a viewer is refused on `PUT /drafts/{id}/image-slots/{slot}` and `macy_set_image_asset`;
       - MCP `macy_set_image_asset`, CLI `macy image-asset`.
     - **Green:** the service, route, tool and command; `schema.py`, `markdown_export.py`; an `ACTION_ROLES` entry (no manifest `services` entry: core); `macy_set_image_asset` in `core-compliance` `mcp_tools`.
@@ -99,7 +103,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
 ### Group 4 — Remaining parity
 
 - [ ] **S9. Brief panel (#138).** **Needs:** S4 for cost preview.
-  - **Red:** `GET /ideas/{id}/brief`; regenerate (`force_regenerate`, depth); revise with notes; `POST /briefs/{id}/write`; CLI `brief --force`; `build_brief_ai_action` and `run_brief_ai_action` are `editorial-pipeline` services and fail with `CapabilityDisabled` on the API, MCP and CLI when it is off; `build_ai_action` rejects brief kinds.
+  - **Red:** `GET /ideas/{id}/brief`; regenerate (`force_regenerate`, depth); revise with notes; `POST /briefs/{id}/write`; CLI `brief --force`; `build_brief_ai_action` and `run_brief_ai_action` are `editorial-pipeline` services and fail with `CapabilityDisabled` on the API when it is off, as do CLI `brief --force` and MCP `macy_get_editorial_brief` (no MCP tool is added for brief AI actions); `build_ai_action` rejects brief kinds.
   - **Green:** routes, panel, Send to AI kinds `regenerate_brief` and `revise_brief`.
   - **Verify:** `uv run pytest -k m18_06_brief`.
 - [ ] **S10. Gate 1 options (#139).**

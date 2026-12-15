@@ -45,3 +45,13 @@ Image slots SHALL change only through `services.update_image_slot` (REST, MCP, C
 - **WHEN** the draft is `evaluating`, `published` or `declined`, the slot is on an older revision, or the status changes between the read and the update
 - **THEN** the call fails with a conflict, and the slot is unchanged
 - **Tests:** `tests/test_m18_06_image_api.py::test_slot_update_guarded_by_status`
+
+#### Scenario: Slot change and body edit at the same time
+- **WHEN** one editor sets a slot's `asset_url` while another saves a body edit on the same draft revision
+- **THEN** after both commit, the payload has the new asset URL and the new body; neither write overwrote the other
+- **Tests:** `tests/test_m18_06_image_api.py::test_slot_and_body_edits_both_survive`
+
+#### Scenario: Image prompt from AI is accepted as a slot edit
+- **WHEN** an editor runs Send to AI with `image_prompt` on a slot of a `pass` draft and accepts the result
+- **THEN** Studio saves it with `update_image_slot(prompt=…)`, the draft returns to `draft`, and the same action on an `approved` draft is refused
+- **Tests:** `tests/test_m18_06_image_api.py::test_image_prompt_accept_uses_slot_rules`, `web/src/__tests__/ImageSlots.test.tsx`

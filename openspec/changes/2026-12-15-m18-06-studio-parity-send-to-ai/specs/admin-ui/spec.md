@@ -49,6 +49,21 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 - **THEN** Studio shows the diff first, then saves title and body through `PATCH /drafts/{id}`, the status is `draft`, and the revision number is unchanged
 - **Tests:** `web/src/__tests__/SendToAI.test.tsx`, `tests/test_m18_06_ai_actions_integrated.py::test_proposal_creates_no_revision`
 
+#### Scenario: Accept does not overwrite another editor
+- **WHEN** an editor runs an action, another editor saves a body edit, and the first editor chooses **Accept**
+- **THEN** the save fails with a conflict because `base_body_sha256` no longer matches, the other edit stays, and Studio offers to run the action again
+- **Tests:** `tests/test_m18_06_ai_actions_integrated.py::test_accept_refuses_changed_body`, `web/src/__tests__/SendToAI.test.tsx`
+
+#### Scenario: Accepted edit records the action
+- **WHEN** an editor accepts an integrated `apply_findings` result before S15
+- **THEN** `draft.edited` carries `ai_action {kind: "apply_findings", target: "integrated"}` and the actor, marked as client metadata, with no `proposal_id`
+- **Tests:** `tests/test_m18_06_ai_actions_integrated.py::test_accept_records_ai_action`
+
+#### Scenario: No AI action on a decided draft
+- **WHEN** an editor runs an integrated or local action on an `approved`, `evaluating`, `published` or `declined` draft
+- **THEN** the action is refused before any LLM call, and no `usage_ledger` row is written
+- **Tests:** `tests/test_m18_06_ai_actions_integrated.py::test_run_refuses_non_editable_draft`
+
 ### Requirement: Draft Studio shows image slots in place
 `web/` SHALL show each image slot at its anchor (top for `hero`, its marker for `inline` and `diagram`, the **Images** tab for `social`) with purpose, prompt, alt text and aspect ratio, a **Copy prompt** button, Send to AI for the prompt, and **Asset delivered** with an `https` URL field for editors (`M18-06`, `ADR-048`).
 
