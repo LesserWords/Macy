@@ -27,9 +27,9 @@ The system SHALL record a non-OpenRouter LLM call at `unit_cost_usd` × HTTP req
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_provider_error_is_sent_once_and_charged`
 
 #### Scenario: A priced request checks the caps first
-- **WHEN** a priced `openai_compat` request in a run would pass the run or monthly cap
-- **THEN** the cap error is raised before the request is sent
-- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_priced_call_checks_the_run_cap_before_the_request`
+- **WHEN** a priced `openai_compat` request in a run, counted with the earlier attempts of the same call, would pass the run or monthly cap
+- **THEN** the cap error is raised before the request is sent, and a research item re-raises it instead of recording a failed item
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_priced_call_checks_the_run_cap_before_the_request`, `tests/test_llm_cost_and_key_scope.py::test_retry_checks_the_cap_with_earlier_attempts`, `tests/test_llm_cost_and_key_scope.py::test_run_stopping_errors_are_not_swallowed`
 
 #### Scenario: Claim verification escalations are priced or refused
 - **WHEN** `verify_claims` escalates a claim to the workspace LLM
@@ -66,13 +66,18 @@ The system SHALL request OpenRouter usage accounting (`usage.include`) on every 
 
 #### Scenario: Missing cost keeps the row and fails the run
 - **WHEN** an OpenRouter response has no `usage.cost`
-- **THEN** `usage_ledger` keeps a row with the tokens and generation id, `structured_call` raises an error naming `usage.cost`, and a research item does not swallow it
-- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_missing_cost_keeps_the_row_and_fails`, `tests/test_llm_cost_and_key_scope.py::test_research_item_with_missing_cost_fails_the_run`
+- **THEN** `usage_ledger` keeps a row with the tokens and generation id, `structured_call` raises an error naming `usage.cost`, and no research item, research re-run, hydration or brief evidence step swallows it, so the error reaches the run
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_missing_cost_keeps_the_row_and_fails`, `tests/test_llm_cost_and_key_scope.py::test_research_item_with_missing_cost_fails_the_run`, `tests/test_llm_cost_and_key_scope.py::test_run_stopping_errors_are_not_swallowed`
 
 #### Scenario: Every OpenRouter request is charged
-- **WHEN** an OpenRouter answer fails validation on every attempt, or the provider answers 5xx
-- **THEN** the failed attempts and the JSON fallback are charged, and a 5xx is not sent again
+- **WHEN** an OpenRouter answer fails validation on every attempt, or the provider answers 401, 402, 403, 429 or 5xx
+- **THEN** the failed attempts and the JSON fallback are charged (also when a provider error follows a bad answer), and a provider error is not sent again
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_failed_parse_attempts_are_charged`, `tests/test_llm_cost_and_key_scope.py::test_openrouter_provider_error_is_sent_once`
+
+#### Scenario: Other 4xx keep the JSON fallback
+- **WHEN** OpenRouter answers 400 or 404 to the strict-schema request (no endpoint supports it)
+- **THEN** the JSON fallback request runs (`ADR-007`)
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_404_still_uses_the_json_fallback`
 
 ### Requirement: Child settings only on plugins that report a real cost
 Only plugins that declare `reports_real_cost` SHALL appear in `CHILD_SETTINGS` (`ADR-046`), keyed by `(port, plugin)`; the test plugin `fake` is allowlisted for tests only.

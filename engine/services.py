@@ -7118,8 +7118,8 @@ class _LedgeredClaimLLM:
         result = llm_mod.structured_call(
             stage="verify_claims",
             model_cls=cast(type[BaseModel], schema),  # claims always pass a schema
-            prompt=prompt,
-            input="",
+            prompt="Answer the request in the user message with JSON only.",
+            input=prompt,  # claim and source go in the user turn, not the cached system turn
             workspace_id=self._workspace_id,
             run_id=self._run_id,
             conn=self._conn,

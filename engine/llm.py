@@ -107,7 +107,7 @@ def _execute_non_openrouter[T: BaseModel](
     model_cls: type[T],
     prompt: str,
     max_retries: int,
-    before_request: Callable[[], None],
+    before_request: Callable[[int], None],
 ) -> T:
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
@@ -115,7 +115,7 @@ def _execute_non_openrouter[T: BaseModel](
         if attempt > 0 and last_error:
             feedback_prompt += f"\nValidation error in previous attempt: {last_error}"
 
-        before_request()
+        before_request(attempt)
         try:
             return model_cls.model_validate(adapter.complete(feedback_prompt, schema=model_cls))
         except InstructorRetryException as e:
@@ -135,14 +135,19 @@ class UnknownLLMCost(ValueError):
     """A provider that reports its cost sent none; the row is kept and the run must stop."""
 
 
-def _is_provider_error(exc: Exception) -> bool:
-    """401/403/429/5xx or no connection: no re-ask, no JSON fallback (ADR-016).
+# Errors that must reach the run: per-item handlers re-raise them instead of recording a
+# failed item (ADR-016).
+STOP_RUN_ERRORS = (UnknownLLMCost, budget.BudgetCapReached, budget.MonthlyCapReached)
 
-    A 400 stays a schema problem, so the JSON fallback still runs for it (ADR-007).
-    """
+# Auth, payment and rate errors: no re-ask, no JSON fallback (ADR-016). Other 4xx (400, 404
+# when no endpoint supports strict schema) keep the JSON fallback (ADR-007).
+_PROVIDER_ERROR_CODES = frozenset({401, 402, 403, 429})
+
+
+def _is_provider_error(exc: Exception) -> bool:
     cause = exc.__cause__ if isinstance(exc, InstructorRetryException) else exc
     if isinstance(cause, openai.APIStatusError):
-        return cause.status_code != 400  # noqa: PLR2004
+        return cause.status_code in _PROVIDER_ERROR_CODES or cause.status_code >= 500  # noqa: PLR2004
     return isinstance(cause, openai.APIConnectionError)
 
 
@@ -164,11 +169,11 @@ def _execute_openrouter[T: BaseModel](  # noqa: PLR0913
         )
         return cast(tuple[T, Any], raw_result)
     except Exception as exc:  # Fallback to JSON mode (ADR-007)
-        if _is_provider_error(exc):
-            raise
         failed = getattr(exc, "failed_attempts", None)
         if failed:  # instructor sums usage over attempts into the last completion
             charge(failed[-1].completion, {"error": type(failed[-1].exception).__name__})
+        if _is_provider_error(exc):
+            raise
         logger.warning(
             "Structured call failed for %s (%s); using JSON fallback",
             target_model,
@@ -314,8 +319,8 @@ def _structured_call_non_openrouter[T: BaseModel](
     request = {"prompt": prompt, "input": input_payload}
     effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
 
-    def before_request() -> None:
-        _check_caps(ctx, unit_cost)
+    def before_request(attempt: int) -> None:
+        _check_caps(ctx, unit_cost * (attempt + 1))  # earlier attempts are recorded after
 
     try:
         result = _execute_non_openrouter(

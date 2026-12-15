@@ -342,6 +342,8 @@ def _maybe_extract_attached_facts(  # noqa: PLR0913
     except budget.BudgetCapReached:
         if cap_state is not None:
             cap_state["capped"] = True
+    except llm.STOP_RUN_ERRORS:
+        raise
     except Exception as exc:
         logger.debug("Evidence fact extraction failed for '%s': %s", canonical, exc)
 
