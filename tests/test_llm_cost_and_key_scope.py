@@ -484,3 +484,58 @@ def test_unit_cost_keeps_ledger_precision() -> None:
 
     with pytest.raises(ValidationError):
         UniversalOpenAILLM.Settings(unit_cost_usd=Decimal("0.0000001"))
+
+
+# --- OpenRouter cost and ADR-046 child settings (#147 review) ----------------------------
+
+
+def test_openrouter_requests_usage_accounting() -> None:
+    from engine.llm import build_openrouter_call_params
+
+    params = build_openrouter_call_params(prompt="p", input_data="x")
+    assert params["extra_body"].get("usage") == {"include": True}
+
+
+def test_openrouter_missing_cost_is_never_recorded_as_zero(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    from engine.integrations.openrouter import OpenRouterLLM
+    from engine.llm import structured_call
+
+    completion = MagicMock()
+    completion.id = "gen-no-cost"
+    completion.usage = MagicMock(cost=None, model_extra={}, prompt_tokens=5, completion_tokens=5)
+    completion.usage.prompt_tokens_details = None
+    instructor_client = MagicMock()
+    instructor_client.chat.completions.create_with_completion.return_value = (
+        _Idea(topic="Lentes", score=90),
+        completion,
+    )
+    adapter = OpenRouterLLM(client=MagicMock(), instructor_client=instructor_client)
+    ws_id = _workspace(db_conn)
+
+    with pytest.raises(ValueError, match="usage.cost"):
+        structured_call(
+            stage="score",
+            model_cls=_Idea,
+            prompt="Score topic",
+            input="Lentes",
+            workspace_id=ws_id,
+            conn=db_conn,
+            plugin=adapter,
+        )
+    assert db.list_usage(db_conn, workspace_id=ws_id) == []
+
+
+def test_child_settings_are_keyed_by_port_and_need_real_cost() -> None:
+    from engine.integrations import config
+    from engine.integrations.registry import get_plugin
+
+    child_settings: dict[Any, Any] = dict(config.CHILD_SETTINGS)
+    for key in child_settings:
+        assert isinstance(key, tuple), key
+        port, plugin = key
+        plugin_cls = get_plugin(port, plugin)
+        # `fake` is allowlisted for tests only: it spends nothing.
+        assert getattr(plugin_cls, "reports_real_cost", False) or plugin == "fake", key
+    assert ("news_search", "fake") not in child_settings

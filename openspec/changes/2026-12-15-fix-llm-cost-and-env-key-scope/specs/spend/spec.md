@@ -45,3 +45,21 @@ The system SHALL record a non-OpenRouter LLM call at `unit_cost_usd` × HTTP req
 - **WHEN** a host named `host.docker.internal` resolves to a public address
 - **THEN** it is not local, and a price of `0` is refused
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_local_hosts_are_classified_on_resolved_address`
+
+### Requirement: OpenRouter rows always carry the provider cost
+The system SHALL request OpenRouter usage accounting (`usage.include`) on every call. When a response has no `usage.cost`, the system SHALL fail the call with an error naming the generation, and SHALL NOT record US$ 0. Only plugins that declare `reports_real_cost` SHALL appear in `CHILD_SETTINGS` (`ADR-046`), keyed by `(port, plugin)`; the test plugin `fake` is allowlisted for tests only.
+
+#### Scenario: Usage accounting is requested
+- **WHEN** an OpenRouter call is built
+- **THEN** `extra_body.usage` is `{"include": true}`
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_requests_usage_accounting`
+
+#### Scenario: Missing cost is an error, not US$ 0
+- **WHEN** an OpenRouter response has no `usage.cost`
+- **THEN** `structured_call` raises an error naming `usage.cost`, and `usage_ledger` gets no US$ 0 row
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_missing_cost_is_never_recorded_as_zero`
+
+#### Scenario: Child model choice only on priced plugins
+- **WHEN** `CHILD_SETTINGS` lists a plugin
+- **THEN** its key is `(port, plugin)` and the plugin declares `reports_real_cost`, or it is the test plugin `fake`
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_child_settings_are_keyed_by_port_and_need_real_cost`
