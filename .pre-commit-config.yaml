@@ -1,3 +1,6 @@
+# pre-push runs only the hooks that name it; everything else stays on pre-commit.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -53,3 +56,10 @@ repos:
         language: system
         files: ^db/migrations/.*\.sql$
         pass_filenames: true
+      - id: red-evidence
+        name: red-evidence (ADR-043)
+        entry: uv run python scripts/red_evidence.py --base origin/dev
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
