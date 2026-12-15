@@ -1,4 +1,5 @@
 import { ExternalLink } from "lucide-react";
+import type { StudioTab } from "../components/AppShell";
 import { useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { IdeaCard } from "../components/Cards";
@@ -25,6 +26,7 @@ interface ContentIdeasProps {
   items: ContentIdeaItem[];
   onDecide: (id: string, decision: Decision) => void;
   onBulkDecide: (ids: string[], decision: Decision) => void;
+  onNavigate?: (tab: StudioTab) => void;
 }
 
 const CRITERIA = ["novelty", "audience_fit", "brand_fit", "competitor_gap", "trend", "urgency"];
@@ -79,7 +81,7 @@ function IdeaDetails({ item }: { item: ContentIdeaItem }) {
   );
 }
 
-export function ContentIdeas({ items, onDecide, onBulkDecide }: ContentIdeasProps) {
+export function ContentIdeas({ items, onDecide, onBulkDecide, onNavigate }: ContentIdeasProps) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<string[]>([]);
   const [decided, setDecided] = useState<string[]>([]);
@@ -143,7 +145,14 @@ export function ContentIdeas({ items, onDecide, onBulkDecide }: ContentIdeasProp
       {open.length > 0 && <p className="text-meta text-on-surface-muted">{t("ideas.keysHint")}</p>}
 
       {open.length === 0 ? (
-        <p className="lane max-w-md px-4 py-6 text-on-surface-muted">{t("ideas.empty")}</p>
+        <div className="lane max-w-md space-y-3 px-4 py-6 text-on-surface-muted">
+          <p>{t("ideas.empty")}</p>
+          {onNavigate && (
+            <button type="button" onClick={() => onNavigate("runs")} className="btn">
+              {t("ideas.goToRuns")}
+            </button>
+          )}
+        </div>
       ) : (
         <div onKeyDown={onKeyDown} className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {open.map((item) => (

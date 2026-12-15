@@ -54,7 +54,9 @@ export function App() {
   const [tokens, setTokens] = useState<PersonalToken[]>([]);
   const [ideas, setIdeas] = useState<ContentIdeaItem[]>([]);
   const [initialRoute] = useState(() => pathToRoute(window.location.pathname));
-  const [tab, setTab] = useState<StudioTab>(initialRoute.tab);
+  // Connect AI is a modal over the current screen, not a screen (M18-04 Y1); its old path opens it over Home.
+  const [connectOpen, setConnectOpen] = useState(initialRoute.tab === "connect_ai");
+  const [tab, setTab] = useState<StudioTab>(initialRoute.tab === "connect_ai" ? "home" : initialRoute.tab);
   const [panel, setPanel] = useState<string | null>(initialRoute.panel ?? null);
   const [pendingDraft, setPendingDraft] = useState<string | null>(initialRoute.draftId ?? null);
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
@@ -185,7 +187,8 @@ export function App() {
   useEffect(() => {
     const onPop = () => {
       const route = pathToRoute(window.location.pathname);
-      setTab(route.tab);
+      setConnectOpen(route.tab === "connect_ai");
+      setTab(route.tab === "connect_ai" ? "home" : route.tab);
       setPanel(route.panel ?? null);
       setStudio(null);
       setPendingDraft(route.draftId ?? null);
@@ -557,25 +560,26 @@ export function App() {
         void loadWorkspace(id);
       }}
       enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
-      activeTab={shown}
+      activeTab={connectOpen ? "connect_ai" : shown}
       counts={{ ideas: home?.status.gate1_awaiting_count ?? 0, drafts: home?.status.gate2_awaiting_count ?? 0 }}
       onSelectTab={(next) => {
+        if (next === "connect_ai") return setConnectOpen(true);
+        setConnectOpen(false);
         withTransition(() => setTab(next));
         setInviteLink(null);
         setHookSecret(null);
       }}
-      onToggleLocale={() => {
-        const next = i18n.language === "pt-BR" ? "en-US" : "pt-BR";
+      onChangeLocale={(next) => {
         void i18n.changeLanguage(next);
         void saveLocale(next);
       }}
     >
-      {shown === "connect_ai" && ws && (
+      {connectOpen && ws && (
         <ConnectAIDrawer
           enabledCapabilities={home?.enabled_capabilities ?? []}
           mcpUrl={mcpUrl}
           workspaceSlug={ws.slug}
-          onClose={() => setTab("home")}
+          onClose={() => setConnectOpen(false)}
           onCreateToken={async (name) => {
             const res = await apiFetch<{ token: { token: string } }>("/api/v1/mcp/tokens", {
               method: "POST",
@@ -634,13 +638,18 @@ export function App() {
             />
           </div>
         ) : (
-          <DraftQueue items={drafts} onOpen={(id) => void openDraft(ws.workspace_id, id)} />
+          <DraftQueue
+            items={drafts}
+            onOpen={(id) => void openDraft(ws.workspace_id, id)}
+            onNavigate={editorial ? (next) => withTransition(() => setTab(next)) : undefined}
+          />
         )
       ) : shown === "ideas" ? (
         <ContentIdeas
           items={ideas}
           onDecide={(id, decision) => void decideIdea(id, decision)}
           onBulkDecide={(ids, decision) => void decideIdeas(ids, decision)}
+          onNavigate={(next) => withTransition(() => setTab(next))}
         />
       ) : (
         <Home

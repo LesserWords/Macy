@@ -68,6 +68,13 @@ export function CampaignSettings({ campaign, onSave }: CampaignSettingsProps) {
     else sessionStorage.removeItem(draftKey);
   }, [formJson, dirty]);
   const custom = parsed === null && days.length === 0;
+  // A disabled Save always says why (M18-04 Y5).
+  const saveBlocked =
+    days.length === 0 && !custom
+      ? t("settings.campaign.needDay")
+      : campaign && !dirty
+        ? t("settings.campaign.nothingToSave")
+        : null;
   // 2025-01-05 is a Sunday, so day d is 5 + d.
   const dayName = (d: number) =>
     new Intl.DateTimeFormat(i18n.language, { weekday: "long" }).format(new Date(2025, 0, 5 + d));
@@ -128,7 +135,8 @@ export function CampaignSettings({ campaign, onSave }: CampaignSettingsProps) {
       </label>
       <button
         type="button"
-        disabled={days.length === 0 && !custom}
+        disabled={Boolean(saveBlocked)}
+        aria-describedby={saveBlocked ? "campaign-save-reason" : undefined}
         onClick={() => {
           sessionStorage.removeItem(draftKey);
           onSave({
@@ -147,6 +155,11 @@ export function CampaignSettings({ campaign, onSave }: CampaignSettingsProps) {
       >
         {t("settings.campaign.save")}
       </button>
+      {saveBlocked && (
+        <span id="campaign-save-reason" className="ml-3 text-meta text-on-surface-muted">
+          {saveBlocked}
+        </span>
+      )}
       {dirty && (
         <span role="status" className="ml-3 text-meta font-semibold text-query">
           {t("settings.campaign.unsaved")}
