@@ -1,7 +1,7 @@
 # Proposal
 
 **Plan Item:** `M18-06` — Draft Studio reading layout and passage anchors, Send to AI (integrated, local or open chat), image briefs, and Studio parity with API/MCP/CLI
-**Issue:** none yet (open one per slice when the owner approves the scope)
+**Issues:** #130 (S1) to #145 (S16), one per slice
 **Features:** `F10`, `F12`, `F13`, `F14`, `F15`, `F17`, `F19`, `F21`
 **ADRs:** `ADR-002`, `ADR-016`, `ADR-028`, `ADR-031`, `ADR-035`, `ADR-036`, `ADR-037`, `ADR-042`, `ADR-047`, `ADR-048`
 
