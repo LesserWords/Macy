@@ -60,6 +60,7 @@ flowchart LR
 | 25 | `M18-01` — TinyFish search and fetch connector; `pro_cloud` uses `tinyfish` instead of `brave` | Feature | `v0.7.0` | [change](../../openspec/changes/2026-12-15-m18-01-tinyfish-connector/proposal.md) | #115 |
 | 26 | `M18-02` — Editorial reviewer stage and batch sameness check before Gate 2 | Feature | `M18-01` | [change](../../openspec/changes/2026-12-15-m18-02-editorial-reviewer/proposal.md) | #116 |
 | 27 | `M18-03` — Studio UX review fixes: one path per screen, unsaved changes, readiness checklist, verified app count, consistency | Feature | `v0.7.0` | [change](../../openspec/changes/2026-12-15-m18-03-studio-ux-review/proposal.md) | #117 |
+| 28 | `M18-04` — Studio UX feedback fixes: Connect AI modal, MCP address warning, short menu, language menu, form feedback, switches | Feature | `M18-03` | [change](../../openspec/changes/2026-12-15-m18-04-studio-ux-feedback/proposal.md) | #124 |
 
 ---
 
