@@ -17,6 +17,11 @@ The system SHALL let a workspace link each inheritable port (`llm`, `news_search
 - **AND** when the own row has no secret and the parent row uses the same plugin, the own settings combine with the parent secrets
 - **Tests:** `tests/test_m18_05_integration_inheritance.py::test_resolution_order`
 
+#### Scenario: Parent key never goes to another endpoint
+- **WHEN** a child's own row has no secret and a URL or host setting that differs from the parent's
+- **THEN** the parent's secrets are not used for that row
+- **Tests:** `tests/test_m18_05_integration_inheritance.py::test_parent_key_never_goes_to_another_endpoint`
+
 #### Scenario: Links require admin rights in both workspaces
 - **WHEN** a user who is not `owner` or `admin` of the parent tries to link a child to it
 - **THEN** the service refuses with `PermissionError` and stores no link

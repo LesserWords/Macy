@@ -15,7 +15,7 @@ An owner with one workspace per brand must enter the same OpenRouter or TinyFish
 - **Inheritable ports:** `llm`, `news_search`, `extractor`, `keyword_provider`, `feed_source`. `publisher` and `analytics_source` stay per workspace: they point at a brand's own CMS and data.
 - **Resolution at read time** in `plugin_config` (one place for pipeline, LLM, brief, and Test connection):
   1. Own row with secrets → own row.
-  2. Own row without secrets + link + parent row with the same plugin and secrets → own settings + parent secrets. Otherwise the own row.
+  2. Own row without secrets + link + parent row with the same plugin, secrets, and the same URL/host settings → own settings + parent secrets. Otherwise the own row.
   3. No own row + link → parent row.
   4. Nothing → `IntegrationMissing` (callers keep their env fallback).
 - **Tenant isolation:** the acting user must be `owner`/`admin` of both workspaces to set a link. At read time, a link is used only while its creator is still `owner`/`admin` of the parent. One hop only: the parent's own links are not followed.
@@ -23,7 +23,7 @@ An owner with one workspace per brand must enter the same OpenRouter or TinyFish
 - **Services:** `set_integration_parent` and `clear_integration_parent` (`ACTION_ROLES` `admin`). `list_integrations` returns effective apps with `inherited_from`. `test_integration` tests the effective app and stores the result on the link row.
 - **Spend:** `usage_ledger` and caps stay keyed to the child workspace.
 - **CLI:** `macy integrations inherit --workspace X --from Y [--port P] [--replace-own]` and `macy integrations inherit --workspace X --clear [--port P]`.
-- **Studio API + Connected Apps:** "Use apps from" selector, an **Inherited from \<workspace\>** badge, **Override** (save own app), and **Stop inheriting**.
+- **Studio API + Connected Apps:** **Use apps from** selector, **Replace this workspace's own keys** (with a confirmation that names the apps), an **Inherited from \<workspace\>** label, and **Stop**. Override = save an own key with the existing form.
 - **Docs:** `ADR-046`, `F05`, user guide, environment-and-credentials guide.
 
 ## Out of Scope

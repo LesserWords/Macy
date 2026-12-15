@@ -31,7 +31,7 @@
      A["plugin_config(ws, port)"] --> B{"Own row?"}
      B -- "yes" --> C{"Own secrets?"}
      C -- "yes" --> O["Own row"]
-     C -- "no" --> D{"Active link + parent row, same plugin?"}
+     C -- "no" --> D{"Active link + parent secrets, same plugin, same URL/host settings?"}
      D -- "yes" --> M["Own settings + parent secrets"]
      D -- "no" --> O
      B -- "no" --> E{"Active link + parent row?"}
@@ -45,16 +45,20 @@
 4. **Set rules:** without `--port`, link every inheritable port that the parent has an own row for. With `--port`, the parent must have an own row for it. `--replace-own` deletes the child's own rows for the linked ports in the same transaction. Without it, the result names ports that keep an own row (`kept_own`).
    - Studio API: `POST /api/v1/admin/integrations/inherit` and `POST /api/v1/admin/integrations/inherit/clear`. A `PUT` would collide with `PUT /admin/integrations/{port}`.
    - The link table has no parent index: links are a few rows per workspace, and `squawk` requires `CONCURRENTLY`, which cannot run inside the migration transaction.
-5. **Events:** `settings.changed` on the child with `entity_type="integration_link"`; payload has ports and parent id, never secrets.
-6. **List shape:** each effective app adds `inherited_from: {workspace_id, slug, name} | null`. Masked secrets come from the effective source. The Studio API keeps `secret_set` booleans only.
-7. **Test connection:** runs the effective adapter. For an inherited app, `last_test_ok`/`last_tested_at` go to the link row; the parent row is not touched.
-8. **Spend:** callers pass the child `workspace_id` to adapters and `usage_ledger`; no change needed. A test asserts it.
+5. **Events:** `settings.changed` with `entity_type="integration_link"` on the child and on the parent; payloads hold ports and workspace ids, never secrets. Clearing emits only when a link was removed.
+   - Parent admins see links in their audit log but cannot clear a child's link themselves. They remove the creator's `owner`/`admin` role in the parent, which turns the link off at once, or ask a child admin to clear it.
+6. **Endpoint guard:** the child's own settings get the parent's secrets only when every URL or host setting (key contains `url`/`host`, or a value contains `://`) equals the parent's. Otherwise a child admin could point the parent's key at a host they control (`ADR-008`).
+7. **UI:** **Replace this workspace's own keys** asks for confirmation and names the apps whose keys it deletes. Override = save an own key with the existing form; there is no separate Override button.
+8. **List shape:** each effective app adds `inherited_from: {workspace_id, slug, name} | null`. Masked secrets come from the effective source. The Studio API keeps `secret_set` booleans only.
+9. **Test connection:** runs the effective adapter. For an inherited app, `last_test_ok`/`last_tested_at` go to the link row; the parent row is not touched.
+10. **Spend:** callers pass the child `workspace_id` to adapters and `usage_ledger`; no change needed. A test asserts it.
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
 | Parent admin loses access but the child keeps using the key | Read-time membership join on `created_by` |
+| Child points the parent key at its own host | Endpoint guard (decision 6), test `test_parent_key_never_goes_to_another_endpoint` |
 | Child publishes to the parent's CMS | `publisher` and `analytics_source` are not inheritable (DB `CHECK`) |
 | Hidden cost on the parent's provider account | Caps stay per child; docs say the provider bill is shared |
 | Cycles | One hop only; no recursion |

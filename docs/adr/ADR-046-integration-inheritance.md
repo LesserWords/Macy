@@ -20,7 +20,7 @@
 Select **Option C**.
 
 1. **Inheritable ports:** `llm`, `news_search`, `extractor`, `keyword_provider`, `feed_source`. `publisher` and `analytics_source` stay per workspace.
-2. **Resolution at read time** in `plugin_config`: own row with secrets → own settings plus parent secrets for the same plugin → parent row → `IntegrationMissing`. One hop only.
+2. **Resolution at read time** in `plugin_config`: own row with secrets → own settings plus parent secrets for the same plugin, only when every URL and host setting equals the parent's → parent row → `IntegrationMissing`. One hop only. The endpoint rule stops a child admin from sending the parent's key to a host they control.
 3. **Isolation:** setting a link needs `owner`/`admin` in the child and the parent, checked in `engine.services`. A link resolves only while its creator is still `owner`/`admin` of the parent (SQL join at read time).
 4. **Secrets:** never copied or returned. Masked values and `secret_set` booleans only.
 5. **Spend:** `usage_ledger` rows and caps stay with the child workspace (`ADR-016`).
@@ -28,6 +28,7 @@ Select **Option C**.
 ## Consequences
 - Easier: one key per provider; parent rotation reaches every child; brand workspaces keep their own CMS.
 - Harder: provider bills combine across linked workspaces; owners must read per-child spend to see who spent what.
+- Gap: parent admins see each link in their audit log but cannot clear it from the parent. They remove the creator's role in the parent (the link stops at once) or ask a child admin.
 
 ## Revisit when
 - An owner needs more than one hop (agency → client → brand), or

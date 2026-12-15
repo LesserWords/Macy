@@ -19,7 +19,7 @@
 
 - [x] **5. Slice 4 — Connected Apps UI**
   - **Red:** `web/src/__tests__/ConnectedApps*.test.tsx` cases for badge, override, stop inheriting.
-  - **Green:** `ConnectedApps.tsx`, `Settings.tsx`, locales.
+  - **Green:** `ConnectedApps.tsx`, `App.tsx`, locales.
 
 - [x] **6. Docs and quality gate**
   - `F05`, user guide, environment-and-credentials guide, roadmap row.
