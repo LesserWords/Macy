@@ -66,6 +66,27 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("closes the drawer from Close notes and returns focus to Notes (n)", () => {
+    screenWidth(false);
+    renderStudio();
+    const notes = screen.getByRole("button", { name: "Notes (3)" });
+    fireEvent.click(notes);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Notes" })).getByRole("button", { name: "Close notes" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(notes).toHaveFocus();
+  });
+
+  it("closes on a backdrop click but not on a click inside the drawer", () => {
+    screenWidth(false);
+    renderStudio();
+    fireEvent.click(screen.getByRole("button", { name: "Notes (3)" }));
+    const drawer = screen.getByRole("dialog", { name: "Notes" });
+    fireEvent.click(within(drawer).getByRole("heading", { name: "Notes" }).parentElement!.parentElement!);
+    expect(screen.getByRole("dialog", { name: "Notes" })).toBeInTheDocument();
+    fireEvent.click(drawer);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("opens the drawer on the source when a citation is chosen on a narrow screen", () => {
     screenWidth(false);
     renderStudio();

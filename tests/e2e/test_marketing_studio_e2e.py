@@ -18,6 +18,7 @@ from typing import Any
 import psycopg
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
+from psycopg.types.json import Jsonb
 
 from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
@@ -322,9 +323,28 @@ def test_j_studio_views_have_no_serious_axe_violations(studio: tuple[str, dict[s
     assert found == []
 
 
+def _seed_many_findings(db_url: str, ws_id: uuid.UUID) -> None:
+    """Enough checklist findings that the notes panel is taller than a 900 px screen."""
+    findings = [
+        {
+            "criterion": f"clarity_and_structure_{n}",
+            "severity": "minor",
+            "detail": f"Finding {n}: tighten this section.",
+            "responsible_module": "write",
+        }
+        for n in range(30)
+    ]
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "UPDATE quality_reports SET findings = %s WHERE workspace_id = %s",
+            (Jsonb(findings), ws_id),
+        )
+
+
 def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> None:
     """M18-06 S1 (#130): Draft Studio notes panel stays in view; drawer on narrow screens."""
     base, users = studio
+    _seed_many_findings(users["db_url"], uuid.UUID(users["workspace_id"]))
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         wide = browser.new_context(
@@ -335,9 +355,10 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         _nav(wide, "^Drafts$")
         wide.get_by_role("button", name=re.compile("Varejo Optico")).click()
         panel = wide.get_by_role("complementary", name="Notes")
-        expect(panel).to_be_visible()
-        assert panel.evaluate("el => getComputedStyle(el).overflowY") == "auto"
+        panel.get_by_role("tab", name="Quality Checklist").click()
+        assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
         wide.mouse.wheel(0, 5000)
+        wide.wait_for_function("() => window.scrollY > 0")
         box = panel.bounding_box()
         assert box is not None and box["y"] >= 0 and box["y"] + box["height"] <= 900
 
@@ -348,11 +369,17 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         narrow.goto(wide.url)
         expect(narrow.get_by_role("article")).to_be_visible()
         expect(narrow.get_by_role("complementary")).to_have_count(0)
-        narrow.get_by_role("button", name=re.compile(r"^Notes \(\d+\)$")).click()
+        notes = narrow.get_by_role("button", name=re.compile(r"^Notes \(\d+\)$"))
+        notes.click()
         drawer = narrow.get_by_role("dialog", name="Notes")
+        expect(drawer).to_be_visible()
+        edge = drawer.bounding_box()
+        assert edge is not None
+        narrow.mouse.click(edge["x"] + 3, edge["y"] + 3)  # inside the drawer, on its edge
         expect(drawer).to_be_visible()
         narrow.keyboard.press("Escape")
         expect(drawer).to_be_hidden()
+        expect(notes).to_be_focused()
         browser.close()
 
 
