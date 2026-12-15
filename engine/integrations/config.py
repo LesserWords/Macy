@@ -76,13 +76,12 @@ def _side(row: dict[str, Any], prefix: str) -> dict[str, Any]:
     return {field: row[f"{prefix}_{field}"] for field in _ROW_FIELDS}
 
 
-# ADR-046: the only settings a child may change while it uses the parent's key.
-_MODEL_FIELDS = frozenset({"default_model", "model_name", "models_by_stage"})
+# ADR-046: the only settings a child may change while it uses the parent's key. Only
+# plugins whose usage_ledger rows carry each model's real cost may switch models;
+# openai_compat and ollama log cost 0, so every field must match.
 CHILD_SETTINGS: dict[str, frozenset[str]] = {
-    "fake": _MODEL_FIELDS,
-    "ollama": _MODEL_FIELDS,
-    "openai_compat": _MODEL_FIELDS,
-    "openrouter": _MODEL_FIELDS,
+    "fake": frozenset({"model_name", "models_by_stage"}),
+    "openrouter": frozenset({"default_model", "models_by_stage"}),
 }
 
 
