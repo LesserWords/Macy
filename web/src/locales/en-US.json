@@ -420,7 +420,7 @@
     },
     "pro_cloud": {
       "label": "Pro Cloud",
-      "description": "Cloud APIs: OpenRouter, Brave Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
+      "description": "Cloud APIs: OpenRouter, TinyFish Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
     }
   }
 }

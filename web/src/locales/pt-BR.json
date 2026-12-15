@@ -420,7 +420,7 @@
     },
     "pro_cloud": {
       "label": "Pro na Nuvem",
-      "description": "APIs na nuvem: OpenRouter, Brave Search, DataForSEO, feeds RSS, o leitor de artigos e publicação por webhook HTTP."
+      "description": "APIs na nuvem: OpenRouter, TinyFish Search, DataForSEO, feeds RSS, o leitor de artigos e publicação por webhook HTTP."
     }
   }
 }

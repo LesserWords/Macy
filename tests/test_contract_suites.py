@@ -142,6 +142,7 @@ def test_news_search_contract_suite(
     cls: type,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("TINYFISH_API_KEY", "test-tinyfish-key")
     monkeypatch.setattr(
         "engine.safe_http.resolve_and_validate_host",
         lambda host: ["93.184.216.34"],
@@ -207,7 +208,8 @@ def test_brave_domain_and_open_search_contract_suite(
 
 
 @pytest.mark.parametrize("name,cls", DISCOVERED.get("extractor", {}).items())
-def test_extractor_contract_suite(name: str, cls: type) -> None:
+def test_extractor_contract_suite(name: str, cls: type, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TINYFISH_API_KEY", "test-tinyfish-key")
     adapter = cls()
     assert isinstance(adapter, ExtractorPort)
     assert hasattr(cls, "Settings")

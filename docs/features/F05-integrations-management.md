@@ -39,7 +39,7 @@ As an owner, I connect the external services myself, entering keys once and test
 |---|---|---|
 | services | Encryption round-trip; secrets absent from returned objects and logs (caplog) | — |
 | plugins | Contract suite per port (fake + real plugins, recorded) | — |
-| UI | Configure OpenRouter, Brave and `http_webhook`; Test connection | **J8** |
+| UI | Configure OpenRouter, TinyFish, Brave and `http_webhook`; Test connection | **J8** |
 
 ## Dependencies
 F01, M0-06

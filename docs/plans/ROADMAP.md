@@ -57,6 +57,7 @@ flowchart LR
 | 22 | Release `v0.6.0` (`dev` → `main`) | Release | `M16` exit gate | [README.md](README.md) | — |
 | 23 | `M17-01` to `M17-03` — UX polish, Railway check, handoff (`M17-01` and `M17-02` done; `M17-03` drills done, hallway test pending) | Verification | `v0.6.0` | [M17.md](M17.md) | #29 |
 | 24 | Release `v0.7.0` (`dev` → `main`) | Release | `M17-01`–`M17-03` merged | [README.md](README.md) | — |
+| 25 | `M18-01` — TinyFish search and fetch connector; `pro_cloud` uses `tinyfish` instead of `brave` | Feature | `v0.7.0` | [change](../../openspec/changes/2026-12-15-m18-01-tinyfish-connector/proposal.md) | #115 |
 
 ---
 
