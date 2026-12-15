@@ -148,7 +148,7 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onNavigate }: Cont
         <div className="lane max-w-md space-y-3 px-4 py-6 text-on-surface-muted">
           <p>{t("ideas.empty")}</p>
           {onNavigate && (
-            <button type="button" onClick={() => onNavigate("runs")} className="btn">
+            <button type="button" onClick={() => onNavigate("runs")} className="btn w-fit">
               {t("ideas.goToRuns")}
             </button>
           )}

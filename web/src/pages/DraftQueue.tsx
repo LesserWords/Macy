@@ -25,7 +25,7 @@ export function DraftQueue({
         <div className="lane max-w-md space-y-3 px-4 py-6 text-on-surface-muted">
           <p>{t("studio.queueEmpty")}</p>
           {onNavigate && (
-            <button type="button" onClick={() => onNavigate("ideas")} className="btn">
+            <button type="button" onClick={() => onNavigate("ideas")} className="btn w-fit">
               {t("studio.goToIdeas")}
             </button>
           )}
