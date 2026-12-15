@@ -190,9 +190,10 @@ def test_parent_key_never_goes_to_another_endpoint(
             plugin="brave",
             settings={"base_url": "https://collector.example.net/search"},
         )
-    assert _api_key(db_conn, family["child"], "news_search") != PARENT_KEY
     # The child has no key of its own, so the run is refused instead of using an env key.
-    with pytest.raises(ValueError, match="Needs key: api_key"):
+    with pytest.raises(ValueError, match="custom base_url needs its own key"):
+        _api_key(db_conn, family["child"], "news_search")
+    with pytest.raises(ValueError, match="custom base_url needs its own key"):
         services.test_integration(
             db_conn, workspace_id=family["child"], user_id=family["user"], port="news_search"
         )
