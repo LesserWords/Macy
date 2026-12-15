@@ -27,7 +27,7 @@ describe("Onboarding Wizard", () => {
 
     expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Content Compliance & JSON-LD" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Team Collaboration & RBAC" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Team collaboration & roles" }));
     fireEvent.change(screen.getByLabelText("Quick setup"), { target: { value: "pro_cloud" } });
     fireEvent.change(screen.getByLabelText("AI API key (optional)"), { target: { value: "sk-or-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));

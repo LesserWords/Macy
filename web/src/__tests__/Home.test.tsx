@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { AppShell } from "../components/AppShell";
 import { Home } from "../pages/Home";
@@ -46,5 +46,75 @@ describe("AppShell capability & role navigation", () => {
     expect(screen.getByText("Workspace Settings")).toBeInTheDocument();
     expect(screen.getByText(/12\.50/)).toBeInTheDocument();
     expect(screen.getByText(/50\.00/)).toBeInTheDocument();
+  });
+});
+
+describe("Readiness checklist (M18-03 R2)", () => {
+  it("shows what is missing before a run, links each step, and shows the per-run cap", () => {
+    const onOpenSettings = vi.fn();
+    const onStartRun = vi.fn();
+    render(
+      <Home
+        pendingIdeasCount={0}
+        pendingDraftsCount={0}
+        monthlySpentUsd={0}
+        monthlyCapUsd={25}
+        onNavigate={() => {}}
+        canStartRun
+        onStartRun={onStartRun}
+        readiness={{ sources: 0, brand: false, appsVerified: 1, appsTotal: 6, runCapUsd: 5 }}
+        onOpenSettings={onOpenSettings}
+      />,
+    );
+    const steps = within(screen.getByRole("list", { name: "Before your first run" })).getAllByRole("listitem");
+    expect(steps.map((s) => s.textContent)).toEqual([
+      expect.stringContaining("Add trusted sources"),
+      expect.stringContaining("Set your brand voice"),
+      expect.stringContaining("1 of 6 verified"),
+      expect.stringContaining("Run now"),
+    ]);
+    expect(steps[0]).toHaveTextContent("Not done");
+    fireEvent.click(within(steps[0]).getByRole("button", { name: "Add trusted sources" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("sources");
+    expect(steps[3]).toHaveTextContent("Limit: US$ 5.00 per run");
+    fireEvent.click(within(steps[3]).getByRole("button", { name: "Run now" }));
+    expect(onStartRun).toHaveBeenCalled();
+  });
+
+  it("links to the cost limit when no campaign sets one", () => {
+    const onOpenSettings = vi.fn();
+    render(
+      <Home
+        pendingIdeasCount={0}
+        pendingDraftsCount={0}
+        monthlySpentUsd={0}
+        monthlyCapUsd={25}
+        onNavigate={() => {}}
+        canStartRun
+        onStartRun={() => {}}
+        readiness={{ sources: 0, brand: false, appsVerified: 0, appsTotal: 0, runCapUsd: null }}
+        onOpenSettings={onOpenSettings}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Set the cost limit per run" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("campaign");
+  });
+
+  it("marks finished steps as done", () => {
+    render(
+      <Home
+        pendingIdeasCount={0}
+        pendingDraftsCount={0}
+        monthlySpentUsd={0}
+        monthlyCapUsd={25}
+        onNavigate={() => {}}
+        canStartRun
+        onStartRun={() => {}}
+        readiness={{ sources: 3, brand: true, appsVerified: 6, appsTotal: 6, runCapUsd: 5 }}
+        onOpenSettings={() => {}}
+      />,
+    );
+    const steps = within(screen.getByRole("list", { name: "Before your first run" })).getAllByRole("listitem");
+    expect(steps.slice(0, 3).every((s) => s.textContent?.includes("Done"))).toBe(true);
   });
 });
