@@ -3350,6 +3350,32 @@ def _execute_save_integration(
         return _upsert_integration_inside_tx(conn, params)
 
 
+def set_integration_parent(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    parent_workspace_id: uuid.UUID,
+    port: str | None = None,
+    replace_own: bool = False,
+) -> dict[str, list[str]]:
+    """Link inheritable ports of a workspace to a parent workspace's apps (ADR-046)."""
+    del conn, workspace_id, user_id, parent_workspace_id, port, replace_own
+    raise NotImplementedError
+
+
+def clear_integration_parent(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    port: str | None = None,
+) -> list[str]:
+    """Remove parent links for one port or every port (ADR-046)."""
+    del conn, workspace_id, user_id, port
+    raise NotImplementedError
+
+
 def list_integration_presets() -> list[dict[str, Any]]:
     """Return all predefined integration stack presets (ADR-031)."""
     from engine.integrations.presets import list_presets
