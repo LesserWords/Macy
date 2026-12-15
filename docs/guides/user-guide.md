@@ -126,7 +126,8 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
    - **News** and **Company** sources suggest topics. **Data** and **Management** sources give facts for briefs.
 5. **Brand Voice:** Edit **Voice** and **Positioning**. Type a banned word and press **Enter**. Click **Save brand**. Every save makes a new brand version. Under **Advanced**, click **Export YAML** or **Import YAML**.
 6. **Connected Apps:** Pick a **Quick setup** and click **Apply preset**. To change one app, pick the **Service type** and the **App**, fill in the fields, and click **Save app**. Click **Test** to check it. Studio never shows a saved key; leave the key empty to keep it.
-7. **Webhooks:** Type the address that receives events, tick the events, and click **Add webhook**. Copy the signing secret at once, then click **I saved it**. See [n8n Webhooks Guide](n8n-webhooks.md).
+7. **Share keys between workspaces:** In **Use apps from**, pick a workspace that you administer. Click **Use these apps**. Apps show **Inherited from** that workspace. Tick **Replace this workspace's own keys** to drop keys saved here. Click **Stop** on an app to stop inheriting it. Publishing and analytics are never shared.
+8. **Webhooks:** Type the address that receives events, tick the events, and click **Add webhook**. Copy the signing secret at once, then click **I saved it**. See [n8n Webhooks Guide](n8n-webhooks.md).
 
 | Service type | Apps | Key settings |
 |---|---|---|

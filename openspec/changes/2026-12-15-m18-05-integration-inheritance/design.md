@@ -29,7 +29,7 @@
    ```mermaid
    flowchart TD
      A["plugin_config(ws, port)"] --> B{"Own row?"}
-     B -- "yes" --> C{"Own secrets, or plugin needs none?"}
+     B -- "yes" --> C{"Own secrets?"}
      C -- "yes" --> O["Own row"]
      C -- "no" --> D{"Active link + parent row, same plugin?"}
      D -- "yes" --> M["Own settings + parent secrets"]
@@ -42,7 +42,9 @@
    "Active link" = link row exists and `created_by` is `owner`/`admin` of the parent now.
 
 3. **RBAC:** `set_integration_parent` and `clear_integration_parent` are `_ADMIN` in `ACTION_ROLES`. `set` also calls `_execute_require_role(... parent ..., ("admin",))`. No capability gate (`core`).
-4. **Set rules:** without `--port`, link every inheritable port that the parent has an own row for. With `--port`, the parent must have an own row for it. `--replace-own` deletes the child's own rows for the linked ports in the same transaction. Without it, the result names ports that an own row still overrides.
+4. **Set rules:** without `--port`, link every inheritable port that the parent has an own row for. With `--port`, the parent must have an own row for it. `--replace-own` deletes the child's own rows for the linked ports in the same transaction. Without it, the result names ports that keep an own row (`kept_own`).
+   - Studio API: `POST /api/v1/admin/integrations/inherit` and `POST /api/v1/admin/integrations/inherit/clear`. A `PUT` would collide with `PUT /admin/integrations/{port}`.
+   - The link table has no parent index: links are a few rows per workspace, and `squawk` requires `CONCURRENTLY`, which cannot run inside the migration transaction.
 5. **Events:** `settings.changed` on the child with `entity_type="integration_link"`; payload has ports and parent id, never secrets.
 6. **List shape:** each effective app adds `inherited_from: {workspace_id, slug, name} | null`. Masked secrets come from the effective source. The Studio API keeps `secret_set` booleans only.
 7. **Test connection:** runs the effective adapter. For an inherited app, `last_test_ok`/`last_tested_at` go to the link row; the parent row is not touched.
