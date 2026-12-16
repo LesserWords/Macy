@@ -52,3 +52,4 @@ def _fresh_host_lookups() -> None:
     from engine import safe_http
 
     safe_http._lookup_cache.clear()
+    safe_http._lookup_pending.clear()
