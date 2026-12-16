@@ -102,7 +102,7 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 
 #### Scenario: Campaign shows the monthly estimate
 - **WHEN** an admin sets 3 articles per week, 20 candidate themes and depth `deep`
-- **THEN** the form shows the value of `estimate_monthly_cost(3, candidate_themes_count=20, research_depth="deep")`
+- **THEN** the form shows the value of `estimate_monthly_cost(3, candidate_themes_count=20, research_depth="deep", image_briefs=True)`
 - **Tests:** `web/src/__tests__/CampaignBrandSettings.test.tsx`, `tests/test_m18_06_campaign.py::test_estimate_route_matches_service`
 
 #### Scenario: Admin imports the published sitemap

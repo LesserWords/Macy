@@ -6,7 +6,7 @@
 The registry SHALL expose an optional port `llm_local` for `ollama` and `openai_compat`. After `validate_llm_base_url`, `require_local_llm_url` SHALL resolve the base URL host and need every address loopback or RFC 1918 / ULA, none link-local, unspecified, multicast or metadata, at save and in `_resolve_llm_adapter(port="llm_local")`. It is set by `owner` or `admin`, not inheritable, and serves only `target=local`, with no fallback (`M18-06`, `ADR-047`).
 
 #### Scenario: Local target uses the local port
-- **WHEN** a workspace has `llm` set to `openrouter` and `llm_local` set to `ollama` at `http://192.168.1.20:11434`, and an editor runs an AI action with `target=local`
+- **WHEN** a workspace has `llm` set to `openrouter` and `llm_local` set to `ollama` at `http://192.168.1.20:11434` with `free_local` (#151), and an editor runs an AI action with `target=local`
 - **THEN** the call uses the `ollama` adapter, and the `usage_ledger` row has vendor `custom` and cost `0`
 - **Tests:** `tests/test_m18_06_llm_local.py::test_local_target_uses_llm_local`
 

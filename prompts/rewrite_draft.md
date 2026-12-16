@@ -20,4 +20,5 @@ Act as a senior editorial specialist revising an existing `ContentDraft` JSON pa
 ## Non-Negotiable Rules
 1. Keep output strictly in the supplied `locale` (`pt-BR` or `en-US`).
 2. Preserve all factual provenance: every `"fact"` entry in `claims[]` MUST keep its verbatim `source_id` UUID from `draft.claims` / `brief.required_facts`. Never invent statistics or UUIDs.
-3. Return valid `ContentDraft` JSON (`title`, `meta_description`, `slug`, `body_md`, `faq`, `cta`, `claims`).
+3. Return valid `ContentDraft` JSON (`title`, `meta_description`, `slug`, `body_md`, `faq`, `cta`, `claims`, `image_slots`).
+4. Keep `draft.image_slots` unchanged (`adapt_brand` may rewrite their `prompt` and `alt_text` only) and keep each `<!-- macy:image <id> -->` marker once, on its own line, next to the passage it illustrates.

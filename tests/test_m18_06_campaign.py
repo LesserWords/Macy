@@ -42,15 +42,28 @@ def test_estimate_route_matches_service(
             },
         )
         assert resp.status_code == 200, resp.text
-        # 3 x (6.00 + 1.50) + 10.00 x (20 / 10) x 1.80 = 58.50
+        # 3 x (6.00 + 1.50) x 1.125 image briefs + 10.00 x (20 / 10) x 1.80 = 61.31
         # No llm app: runs fall back to OpenRouter, which reports real costs.
         assert resp.json() == {
-            "estimate_usd": "58.50",
+            "estimate_usd": "61.31",
             "basis": "fixed_rates",
             "cost_tracked": True,
         }
-        assert resp.json()["estimate_usd"] == str(
-            services.estimate_monthly_cost(3, candidate_themes_count=20, research_depth="deep")
+        no_images = client.get(
+            "/api/v1/campaign/estimate",
+            params={
+                "workspace_id": ws,
+                "articles_per_week": 3,
+                "candidate_themes_count": 20,
+                "research_depth": "deep",
+                "image_briefs": "false",
+            },
+        )
+        assert no_images.json()["estimate_usd"] == "58.50"
+        assert no_images.json()["estimate_usd"] == str(
+            services.estimate_monthly_cost(
+                3, candidate_themes_count=20, research_depth="deep", image_briefs=False
+            )
         )
         bad = client.get(
             "/api/v1/campaign/estimate",

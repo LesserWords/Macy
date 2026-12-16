@@ -134,15 +134,21 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
           </label>
           {chosen && <p className="text-xs text-slate-500">{t(`presetNames.${chosen.name}.description`, { defaultValue: chosen.description })}</p>}
           {preset === "local_ollama" && (
-            <label className={label}>
-              {t("wizard.baseUrl")}
-              <input
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="http://localhost:11434/v1"
-                className={input}
-              />
-            </label>
+            <>
+              <label className={label}>
+                {t("wizard.baseUrl")}
+                <input
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="http://localhost:11434/v1"
+                  aria-describedby="wizard-base-url-hint"
+                  className={input}
+                />
+              </label>
+              <p id="wizard-base-url-hint" className="text-xs text-slate-500">
+                {t("wizard.baseUrlHint")}
+              </p>
+            </>
           )}
           <label className={label}>
             {t("wizard.apiKey")}

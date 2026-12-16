@@ -11,7 +11,7 @@ from typing import Any
 import psycopg
 
 from engine import llm
-from engine.contracts import BrandProfile, ContentDraft
+from engine.contracts import BrandProfile, ContentDraft, ImageSlot
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
 
@@ -108,7 +108,7 @@ def rewrite_draft(  # noqa: PLR0913
         extra=extra,
     )
     resolved_llm = llm_adapter or (FakeLLM() if conn is None else None)
-    return llm.structured_call(
+    rewritten: ContentDraft = llm.structured_call(
         stage="write",
         model_cls=ContentDraft,
         prompt=prompt,
@@ -121,3 +121,27 @@ def rewrite_draft(  # noqa: PLR0913
         prompt_version=prompt_ver,
         model=model,
     )
+    rewritten.image_slots = _merge_image_slots(draft_model.image_slots, rewritten.image_slots)
+    return rewritten
+
+
+def _merge_image_slots(original: list[ImageSlot], proposed: list[ImageSlot]) -> list[ImageSlot]:
+    """Keep the original slots; take only `prompt` and `alt_text` from the model, by slot id.
+
+    A dropped slot stays (a lost marker is flagged by image_anchor), an extra one is ignored,
+    and `asset_url` never comes from the model (ADR-048 §6).
+    """
+    if not original:
+        return [slot.model_copy(update={"asset_url": None}) for slot in proposed]
+    by_id = {slot.id: slot for slot in proposed}
+    return [
+        slot.model_copy(
+            update={
+                "prompt": by_id[slot.id].prompt or slot.prompt,
+                "alt_text": by_id[slot.id].alt_text or slot.alt_text,
+            }
+        )
+        if slot.id in by_id
+        else slot
+        for slot in original
+    ]
