@@ -489,7 +489,7 @@ def test_j_studio_m18_03_ux_review_fixes(studio: tuple[str, dict[str, Any]]) -> 
         expect(page.locator("html")).to_have_attribute("lang", "en-US")
 
         steps = page.get_by_role("list", name="Before your first run").locator("> li")
-        expect(steps).to_have_count(4)
+        expect(steps).to_have_count(5)
         expect(steps.nth(0)).to_contain_text("Not done")
         steps.nth(0).get_by_role("button", name="Add trusted sources").click()
         expect(page).to_have_url(f"{base}/configuracoes/fontes")

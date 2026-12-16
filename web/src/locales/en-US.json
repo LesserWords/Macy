@@ -297,6 +297,7 @@
     "campaignSummary": "{{count}} articles a week",
     "sourcesSummary": "{{count}} sources",
     "appsSummary": "{{ok}} of {{count}} verified",
+    "postsSummary": "{{count}} published posts",
     "hooksSummary": "{{count}} notification endpoints",
     "brandSet": "Brand voice set",
     "brandUnset": "No brand voice yet",
@@ -406,6 +407,16 @@
     "stopShort": "Stop",
     "replaceConfirm": "Delete this workspace's own keys for: {{apps}}? They cannot be recovered."
   },
+  "posts": {
+    "title": "Published posts",
+    "help": "Macy skips ideas about posts you already published. Import your blog's sitemap to list them.",
+    "sitemap": "Sitemap address",
+    "fetchTitles": "Read each page title (slower)",
+    "import": "Import sitemap",
+    "result": "{{count}} posts read: {{inserted}} new, {{updated}} updated.",
+    "list": "Published posts",
+    "empty": "No published posts yet."
+  },
   "hooks": {
     "title": "Webhooks",
     "url": "Address that receives events",
@@ -482,6 +493,8 @@
       "sourcesDone": "{{count}} trusted sources",
       "brand": "Set your brand voice",
       "brandDone": "Brand voice set",
+      "posts": "Import your published posts",
+      "postsDone": "{{count}} published posts",
       "done": "Done",
       "todo": "Not done",
       "runCap": "Limit: US$ {{cap}} per run",

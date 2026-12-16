@@ -94,11 +94,12 @@ def _load_content(
     timeout: float = 10.0,
     is_production: bool | None = None,
 ) -> bytes:
-    """Load content safely from HTTP/HTTPS URL or local fixture file."""
-    if url_or_path.startswith("file://"):
+    """Load content safely from HTTP/HTTPS URL, or a local fixture file outside production."""
+    local_ok = not safe_http._is_production_environment(is_production)
+    if local_ok and url_or_path.startswith("file://"):
         local_path = url_or_path[7:]
         return Path(local_path).read_bytes()
-    if os.path.exists(url_or_path):
+    if local_ok and os.path.exists(url_or_path):
         return Path(url_or_path).read_bytes()
 
     safe_http.validate_safe_url(url_or_path, is_production=is_production)

@@ -53,66 +53,56 @@ def fetch_spy(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     return calls
 
 
-def test_m18_06_sitemap_import_is_production_and_list_is_workspace_scoped(
+def test_import_sitemap_route_admin_only(
     team: dict[str, Any],  # noqa: F811
-    db_conn: psycopg.Connection[Any],
     monkeypatch: pytest.MonkeyPatch,
     fetch_spy: list[dict[str, Any]],
 ) -> None:
     ws = str(team["workspace_id"])
-    other = services.create_workspace(db_conn, slug=f"ws-s13-{uuid.uuid4().hex[:8]}", name="Other")
-    _publish(db_conn, other["workspace_id"], "https://other.example.com/not-mine")
-    db_conn.commit()
-    with _client(monkeypatch) as client:
-        hdrs = _login(client, team["admin_email"])
-        resp = client.post(
-            IMPORT,
-            json={
-                "workspace_id": ws,
-                "url": "https://blog.example.com/sitemap.xml",
-                "fetch_titles": True,
-                "is_production": False,
-            },
-            headers=hdrs,
-        )
-        assert resp.status_code == 200, resp.text
-        assert resp.json() == {"total": 2, "inserted": 2, "updated": 0}
+    body = {
+        "workspace_id": ws,
+        "url": "https://blog.example.com/sitemap.xml",
+        "fetch_titles": True,
+        "is_production": False,  # a client value is never forwarded
+    }
+    for role in ("editor", "viewer"):
+        with _client(monkeypatch) as client:
+            resp = client.post(IMPORT, json=body, headers=_login(client, team[f"{role}_email"]))
+        assert resp.status_code == 403, role
+        assert resp.json()["code"] == "PERMISSION_DENIED", role
+    assert fetch_spy == []
 
     with _client(monkeypatch) as client:
-        _login(client, team["viewer_email"])
-        listed = client.get(f"/api/v1/publications?workspace_id={ws}")
-        assert listed.status_code == 200, listed.text
-        items = listed.json()["items"]
-        assert sorted(i["url"] for i in items) == [
-            "https://blog.example.com/post-1",
-            "https://blog.example.com/post-2",
-        ]
-        assert all("response" not in i and "error" not in i for i in items)
-
-        foreign = client.get(f"/api/v1/publications?workspace_id={other['workspace_id']}")
-        assert foreign.status_code == 403
-
+        resp = client.post(IMPORT, json=body, headers=_login(client, team["admin_email"]))
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"total": 2, "inserted": 2, "updated": 0}
     assert [(c["url"], c["is_production"], c["fetch_titles"]) for c in fetch_spy] == [
         ("https://blog.example.com/sitemap.xml", True, True)
     ]
 
 
-@pytest.mark.parametrize("role", ["editor", "viewer"])
-def test_m18_06_sitemap_import_refuses_editor_and_viewer(
+def test_list_publications_is_workspace_scoped(
     team: dict[str, Any],  # noqa: F811
+    db_conn: psycopg.Connection[Any],
     monkeypatch: pytest.MonkeyPatch,
-    fetch_spy: list[dict[str, Any]],
-    role: str,
 ) -> None:
-    body = {"workspace_id": str(team["workspace_id"]), "url": "https://blog.example.com/s.xml"}
+    ws = team["workspace_id"]
+    other = services.create_workspace(db_conn, slug=f"ws-s13-{uuid.uuid4().hex[:8]}", name="Other")
+    _publish(db_conn, ws, "https://blog.example.com/post-1")
+    _publish(db_conn, other["workspace_id"], "https://other.example.com/not-mine")
+    db_conn.commit()
     with _client(monkeypatch) as client:
-        resp = client.post(IMPORT, json=body, headers=_login(client, team[f"{role}_email"]))
-    assert resp.status_code == 403
-    assert resp.json()["code"] == "PERMISSION_DENIED"
-    assert fetch_spy == []
+        _login(client, team["viewer_email"])
+        listed = client.get(f"/api/v1/publications?workspace_id={ws}")
+        foreign = client.get(f"/api/v1/publications?workspace_id={other['workspace_id']}")
+    assert listed.status_code == 200, listed.text
+    items = listed.json()["items"]
+    assert [i["url"] for i in items] == ["https://blog.example.com/post-1"]
+    assert all("response" not in i and "error" not in i for i in items)
+    assert foreign.status_code == 403
 
 
-def test_m18_06_sitemap_import_refuses_unsafe_targets_before_any_fetch(
+def test_import_sitemap_refuses_private_address(
     team: dict[str, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

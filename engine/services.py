@@ -147,6 +147,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_draft_reviews",
             "list_drafts",
             "list_integrations",
+            "list_publications",
             "list_runs",
             "list_sources",
             "list_subscriptions",
@@ -6171,6 +6172,20 @@ def import_sitemap(  # noqa: PLR0913
         return _execute_import_sitemap(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_import_sitemap(managed_conn, params)
+
+
+@_authorized
+def list_publications(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List the workspace's published posts, newest first (F08 AC3, M18-06 S13)."""
+    if conn is not None:
+        return db.list_publications(conn, workspace_id=workspace_id)
+    with db.get_connection() as managed_conn:
+        return db.list_publications(managed_conn, workspace_id=workspace_id)
 
 
 def _execute_import_sitemap(

@@ -16,7 +16,7 @@ from starlette.responses import Response
 from starlette.types import Scope
 
 from engine import __main__ as engine_main
-from engine import __version__, bootstrap, capabilities, services
+from engine import __version__, bootstrap, capabilities, safe_http, services
 from engine.api.consent import CONSENT_ROUTES
 from engine.api.errors import PlainAPIError, plain_error_handler
 from engine.api.google_oidc import load_google_config
@@ -68,6 +68,7 @@ def create_api_app(
         PermissionError,
         LookupError,
         ValueError,
+        safe_http.SafeHTTPError,
     ):
         app.add_exception_handler(cast(type[Exception], exc_type), plain_error_handler)
 

@@ -297,6 +297,7 @@
     "campaignSummary": "{{count}} artigos por semana",
     "sourcesSummary": "{{count}} fontes",
     "appsSummary": "{{ok}} de {{count}} verificados",
+    "postsSummary": "{{count}} posts publicados",
     "hooksSummary": "{{count}} endpoints de notificação",
     "brandSet": "Voz da marca definida",
     "brandUnset": "Sem voz da marca ainda",
@@ -406,6 +407,16 @@
     "stopShort": "Parar",
     "replaceConfirm": "Apagar as chaves próprias deste workspace para: {{apps}}? Não é possível recuperá-las."
   },
+  "posts": {
+    "title": "Posts publicados",
+    "help": "A Macy pula ideias sobre posts que você já publicou. Importe o sitemap do seu blog para listá-los.",
+    "sitemap": "Endereço do sitemap",
+    "fetchTitles": "Ler o título de cada página (mais lento)",
+    "import": "Importar sitemap",
+    "result": "{{count}} posts lidos: {{inserted}} novos, {{updated}} atualizados.",
+    "list": "Posts publicados",
+    "empty": "Nenhum post publicado ainda."
+  },
   "hooks": {
     "title": "Webhooks",
     "url": "Endereço que recebe os eventos",
@@ -482,6 +493,8 @@
       "sourcesDone": "{{count}} fontes confiáveis",
       "brand": "Definir a voz da marca",
       "brandDone": "Voz da marca definida",
+      "posts": "Importar seus posts publicados",
+      "postsDone": "{{count}} posts publicados",
       "done": "Feito",
       "todo": "Pendente",
       "runCap": "Limite: US$ {{cap}} por execução",

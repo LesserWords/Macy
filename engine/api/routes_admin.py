@@ -501,3 +501,40 @@ def resend_webhook_delivery(
         user_id=user["user_id"],
         execute_immediately=True,
     )
+
+
+class SitemapImportRequest(BaseModel):
+    """Sitemap of the workspace's own site; the server always fetches it in production mode."""
+
+    workspace_id: uuid.UUID
+    url: str
+    fetch_titles: bool = False
+
+
+# The publisher's raw response and error text stay on the server.
+_PUBLICATION_FIELDS = ("id", "draft_id", "destination", "status", "url", "title", "published_at")
+
+
+@router.get("/publications")
+def list_publications(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List the posts already published, so ideas skip them (F08 AC3)."""
+    rows = services.list_publications(workspace_id=workspace_id, user_id=user["user_id"])
+    return {"items": [{key: row[key] for key in _PUBLICATION_FIELDS} for row in rows]}
+
+
+@router.post("/admin/publications/import-sitemap", dependencies=_CSRF)
+def import_sitemap(
+    payload: SitemapImportRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Import a sitemap's posts. Production mode: HTTPS only, no private hosts, no local files."""
+    return services.import_sitemap(
+        workspace_id=payload.workspace_id,
+        user_id=user["user_id"],
+        sitemap_url=payload.url,
+        fetch_titles=payload.fetch_titles,
+        is_production=True,
+    )
