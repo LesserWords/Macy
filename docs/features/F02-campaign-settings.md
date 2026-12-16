@@ -16,12 +16,14 @@ As an owner, I choose the language and market, how many articles per week, when 
 - **AC4** WHEN scoring weights are edited, THEN they must sum to 100; the defaults come from `CampaignConfig`.
 - **AC5** WHEN settings change, THEN the next run uses the new values and a run already in progress is unaffected (it uses a snapshot).
 - **AC6** WHEN the owner changes the volume, THEN the estimated monthly cost updates before saving.
+- **AC7 (`M18-06` S11, #140)** WHEN an admin saves the campaign with `candidate_themes_count` (5–30), `research_depth`, `auto_widen_window`, `image_briefs`, `max_per_source` or `cta_intensity_limits` (only `TOFU`/`MOFU`/`BOFU` set to `low`/`medium`/`high`, else 400), THEN `config` keeps each value; a viewer or editor is refused. `GET /api/v1/campaign/estimate` (`services.estimate_campaign_cost`, any member, `editorial-pipeline`) returns `{"estimate_usd", "basis": "fixed_rates", "cost_tracked"}`: a rough guide from `estimate_monthly_cost` at fixed rates (US$ 6.00 per weekly article and US$ 10.00 research base, scaled by themes and depth), not from `usage_ledger`, with no LLM or network call. `cost_tracked` is true only when the `llm` app runs would use reports the real cost of each call: OpenRouter, including the OpenRouter fallback when no `llm` app is set and an app inherited from a parent workspace (`ADR-046`). Other apps record no cost or a flat `unit_cost_usd`, so the monthly cap may not count the real spend. Stored `cta_intensity_limits` in any case (`tofu: Low`) are normalised on load and save. The estimate does not yet include image briefs (about +10–15 % of a draft's LLM tokens, S7). `pillars` and `goal` are stored but nothing reads them yet, so the form does not offer them.
 
 ## Data
 `campaigns` (locale, market, `articles_per_week`, `schedule_cron`, caps, config, `created_by`)
 
 ## Interfaces
 - `services.save_campaign()`
+- `services.estimate_campaign_cost()` → `GET /api/v1/campaign/estimate`
 - `CampaignConfig` contract
 - `UnsupportedLocale` raised by plugins
 
@@ -31,6 +33,7 @@ As an owner, I choose the language and market, how many articles per week, when 
 | contracts | `CampaignConfig` validation (Hypothesis: weights, caps) | — |
 | services | Save, validate, audit event, snapshot semantics | — |
 | UI | Set pt-BR, then en-US, volume 1 and caps | **J1** |
+| API | `tests/test_m18_06_campaign.py` (estimate route, research keys, viewer refused) | — |
 
 ## Dependencies
 F01, M0-06 (plugin registry, for the locale check)

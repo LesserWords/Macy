@@ -131,14 +131,15 @@ def _finish_run(  # noqa: PLR0913
     else:
         payload["finished_at"] = now_dt.isoformat()
 
-    db.update_run_status(
+    if not db.update_run_status(
         conn,
         workspace_id=ws_id,
         run_id=run_id,
         expected_status="running",
         new_status=status,
         **kwargs,
-    )
+    ):
+        return  # the run left `running` (e.g. blocked at the run cap): it did not finish
     events.emit(
         conn,
         workspace_id=ws_id,
