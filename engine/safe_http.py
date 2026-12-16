@@ -229,7 +229,7 @@ def lookup_host(hostname: str) -> tuple[str, ...]:
     return ips
 
 
-def resolves_to_local_only(hostname: str) -> bool:
+def resolves_to_local_only(hostname: str) -> bool:  # for M18-06 `require_local_llm_url`
     """True when every resolved address is loopback, RFC 1918 or IPv6 ULA (ADR-016, ADR-031).
 
     The name alone never decides: `host.docker.internal` passes because it resolves to a

@@ -297,3 +297,14 @@ def test_connection_to_another_host_is_refused_even_when_redirects_are_followed(
         assert calls["paid.example"] == 0
     finally:
         srv.close()
+
+
+def test_pinning_fails_loudly_if_httpcore2_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No silent fallback to an unpinned client after an httpx2/httpcore2 upgrade."""
+    from types import SimpleNamespace
+
+    import httpx2
+
+    monkeypatch.setattr(httpx2, "HTTPTransport", lambda: SimpleNamespace(_pool=object()))
+    with pytest.raises(RuntimeError, match="cannot pin"):
+        _adapter("http://localhost:11434/v1")

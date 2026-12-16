@@ -85,7 +85,7 @@ def _pinned_http_client(
     # every new connection. Fail loudly instead of silently unpinned after an upgrade.
     if not isinstance(pool, httpcore2.ConnectionPool) or not hasattr(pool, "_network_backend"):
         msg = "httpcore2 changed: cannot pin the LLM transport (issue #151)"
-        raise RuntimeError(msg)  # pragma: no cover - only on an incompatible httpcore2
+        raise RuntimeError(msg)
     pool._network_backend = _PinnedBackend(host, checked)
     return httpx2.Client(
         transport=transport, follow_redirects=False, trust_env=False, timeout=timeout
