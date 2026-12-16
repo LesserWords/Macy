@@ -246,18 +246,22 @@ def _post_jev_decisions(
 def _jev_paid_reply(resp: Any) -> tuple[dict[str, Any] | None, Decimal]:
     """A 2xx Jev reply and its cost (ADR-016).
 
-    Without `usage.cost` or valid JSON, the data is None and the cost is the ceiling estimate
-    of an LLM row without a cost, never US$ 0.
+    Without a valid `usage.cost` (missing, not a number, negative) or valid JSON, the data is
+    None and the cost is the ceiling estimate of an LLM row without a cost, never US$ 0.
     """
+    usage: Any = {}
     try:
         data = resp.json()
         usage = data.get("usage") or {}
-        raw_cost = usage.get("cost")
-    except (ValueError, AttributeError):
-        usage, raw_cost = {}, None
-    if raw_cost is not None:
-        return data, Decimal(str(raw_cost)).quantize(Decimal("0.000001"))
-    tokens = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+        cost = Decimal(str(usage["cost"])).quantize(Decimal("0.000001"))
+    except (ValueError, AttributeError, KeyError, TypeError, ArithmeticError):
+        cost = Decimal(-1)
+    if cost.is_finite() and cost >= 0:
+        return data, cost
+    counts = usage if isinstance(usage, dict) else {}
+    tokens = sum(
+        n for key in ("prompt_tokens", "completion_tokens") if isinstance(n := counts.get(key), int)
+    )
     return None, llm_mod.estimate_unknown_cost(tokens)
 
 
