@@ -8142,6 +8142,22 @@ def _ensure_external_brief(  # noqa: PLR0913
         decided_by=user_id,
         decided_at=datetime.now(UTC),
     )
+    # Importing a draft without a brief is the member's Gate 1 decision (ADR-034).
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="topic.decided",
+        entity_type="opportunity",
+        entity_id=uuid.UUID(str(opp["id"])),
+        payload={
+            "opportunity_id": str(opp["id"]),
+            "run_id": str(run_id),
+            "decision": "approved",
+            "source": "external-import",
+            "brief_queued": False,
+        },
+        actor_user_id=user_id,
+    )
     brand = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     if brand is None:
         msg = f"Workspace {workspace_id} has no active brand profile."
@@ -8184,8 +8200,21 @@ def _execute_import_external_draft(
     draft_model: ContentDraft = params["draft_model"]
     brief_id: uuid.UUID | None = params.get("brief_id")
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    resolved_brief_id: uuid.UUID | None = None
+    resolved_run_id: uuid.UUID | None = None
+    if brief_id is not None:
+        brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
+        if brief_ctx is None:
+            msg = f"Brief {brief_id} not found in workspace {workspace_id}"
+            raise ValueError(msg)
+        resolved_brief_id, resolved_run_id = brief_id, uuid.UUID(str(brief_ctx["run_id"]))
+    if not params.get("deterministic_only", True) and not params.get("offline"):
+        # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=resolved_run_id, estimated_cost=Decimal("0")
+        )
 
-    if brief_id is None:
+    if resolved_brief_id is None:
         resolved_brief_id, resolved_run_id = _ensure_external_brief(
             conn,
             workspace_id=workspace_id,
@@ -8196,13 +8225,6 @@ def _execute_import_external_draft(
             primary_keyword=params.get("primary_keyword"),
             sources=params.get("sources"),
         )
-    else:
-        brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
-        if brief_ctx is None:
-            msg = f"Brief {brief_id} not found in workspace {workspace_id}"
-            raise ValueError(msg)
-        resolved_brief_id = brief_id
-        resolved_run_id = uuid.UUID(str(brief_ctx["run_id"]))
 
     latest = db.get_latest_draft_for_brief(
         conn, workspace_id=workspace_id, brief_id=resolved_brief_id
@@ -8239,6 +8261,7 @@ def _execute_import_external_draft(
     report_obj = eval_res["report"]
     return {
         "draft_id": draft_id,
+        "title": draft_model.title,
         "brief_id": resolved_brief_id,
         "run_id": resolved_run_id,
         "revision": next_revision,
@@ -9015,11 +9038,10 @@ def _reingest_adaptation_sources(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
-    user_id: uuid.UUID,
+    run_id: uuid.UUID,
     source_urls: Mapping[str, str],
     sources: Sequence[dict[str, Any]] | None,
-) -> tuple[uuid.UUID, list[dict[str, Any]], dict[str, str]]:
-    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
     doc_specs = list(sources or [])
     for idx, (_doc_id, url) in enumerate(source_urls.items(), start=1):
         if not any(str(d.get("url") or "").rstrip("/") == url.rstrip("/") for d in doc_specs):
@@ -9038,7 +9060,7 @@ def _reingest_adaptation_sources(
         mapped = url_to_target_id.get(raw_url.rstrip("/"))
         if mapped:
             rebind_map[old_id] = mapped
-    return run_id, doc_specs, rebind_map
+    return doc_specs, rebind_map
 
 
 def _execute_adapt_draft_for_workspace(
@@ -9050,13 +9072,17 @@ def _execute_adapt_draft_for_workspace(
     workspace_id: uuid.UUID = params["workspace_id"]
     user_id: uuid.UUID = params["user_id"]
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
-
     ws_row = db.get_workspace(conn, workspace_id=workspace_id) or {}
     ws_cfg = ws_row.get("config") or {}
     brand_row = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     if brand_row is None:
         msg = f"Workspace {workspace_id} has no active brand profile."
         raise ValueError(msg)
+    if not params.get("offline"):
+        # The rewrite is paid: refuse at the monthly cap before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal("0")
+        )
     target_brand = BrandProfile.model_validate(brand_row["payload"])
     campaign_row = (
         _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) or {}
@@ -9075,13 +9101,8 @@ def _execute_adapt_draft_for_workspace(
         file_path=params.get("file_path"),
         markdown_text=params.get("markdown_text"),
     )
-    run_id, doc_specs, rebind_map = _reingest_adaptation_sources(
-        conn,
-        workspace_id=workspace_id,
-        user_id=user_id,
-        source_urls=source_urls,
-        sources=params.get("sources"),
-    )
+    # The rewrite records its spend against this run; source documents wait until it succeeds.
+    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
     offline = bool(params.get("offline", False))
     llm_adapter: Any = None
     if offline:
@@ -9099,6 +9120,13 @@ def _execute_adapt_draft_for_workspace(
         workspace_id=workspace_id,
         run_id=run_id,
         conn=conn,
+    )
+    doc_specs, rebind_map = _reingest_adaptation_sources(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        source_urls=source_urls,
+        sources=params.get("sources"),
     )
     rebound_claims = _rebind_claims_for_target(adapted_raw.claims, rebind_map)
     rebound_draft = adapted_raw.model_copy(update={"claims": rebound_claims})

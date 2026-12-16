@@ -12,6 +12,7 @@ _: Any = None
 
 # Pydantic contract attributes and validators
 _.validate_total = contracts.ScoringWeights.validate_total
+_._adapt_starts_its_own_brief = routes_editorial.DraftImportRequest._adapt_starts_its_own_brief
 _.goal = contracts.CampaignConfig.goal
 _.cta_intensity_limits = contracts.CampaignConfig.cta_intensity_limits
 _.pillars = contracts.CampaignConfig.pillars

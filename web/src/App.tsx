@@ -9,6 +9,7 @@ import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
 import { pathToRoute, routeToPath } from "./lib/routes";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
+import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
@@ -63,6 +64,7 @@ export function App() {
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [google, setGoogle] = useState(false);
   const [mcpUrl, setMcpUrl] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditReport | null>(null);
@@ -341,6 +343,20 @@ export function App() {
       });
     } catch (err) {
       setStudioError(err instanceof ApiError ? err : null);
+    }
+  }
+
+  async function importDraft(workspaceId: string, draft: DraftImport) {
+    setImportError(null);
+    try {
+      const res = await apiFetch<{ draft_id: string }>("/api/v1/drafts/import", {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: workspaceId, ...draft }),
+      });
+      await loadWorkspace(workspaceId);
+      await openDraft(workspaceId, res.draft_id);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -711,6 +727,11 @@ export function App() {
             items={drafts}
             onOpen={(id) => void openDraft(ws.workspace_id, id)}
             onNavigate={editorial ? (next) => withTransition(() => setTab(next)) : undefined}
+            importer={{
+              canImport: role !== "viewer",
+              onImport: (draft) => importDraft(ws.workspace_id, draft),
+              error: importError,
+            }}
           />
         )
       ) : shown === "ideas" ? (
