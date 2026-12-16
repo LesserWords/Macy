@@ -130,8 +130,9 @@ def _fake_image_ideas(plan: dict[str, Any], sections: list[str]) -> list[dict[st
 
 def _add_fake_image_slots(draft: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
     plan = payload.get("image_plan")
-    # A rewrite keeps the source draft's slots and puts their markers back.
-    slots = list((payload.get("draft") or {}).get("image_slots") or [])
+    # A rewrite or revision keeps the current slots and puts their markers back.
+    keep = plan.get("keep_slots") if isinstance(plan, dict) else None
+    slots = list((payload.get("draft") or {}).get("image_slots") or keep or [])
     if not slots and isinstance(plan, dict):
         brief = payload.get("brief") or {}
         ideas = brief.get("image_ideas") or _fake_image_ideas(plan, brief.get("outline") or [])

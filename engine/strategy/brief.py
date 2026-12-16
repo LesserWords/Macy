@@ -215,7 +215,7 @@ def image_briefs_enabled(campaign_config: Any) -> bool:
     return not isinstance(campaign_config, dict) or campaign_config.get("image_briefs") is not False
 
 
-def _apply_image_switch(brief_model: EditorialBrief, *, enabled: bool) -> None:
+def _drop_image_ideas(brief_model: EditorialBrief, *, enabled: bool) -> None:
     if not enabled:
         brief_model.image_ideas = []
 
@@ -281,7 +281,7 @@ def synthesize_brief_with_prompt(  # noqa: PLR0913
     )
     brief_model.brand_profile_id = brand_profile_id
     brief_model.brand_version = brand_version
-    _apply_image_switch(brief_model, enabled=image_briefs)
+    _drop_image_ideas(brief_model, enabled=image_briefs)
 
     if evidence_documents:
         valid_ids = {
@@ -1033,7 +1033,7 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
     editorial_brief.brand_version = brand_version
     editorial_brief.format = str(format_pack.get("slug", spec.format_slug))
     editorial_brief.funnel_stage = resolved_funnel_stage
-    _apply_image_switch(editorial_brief, enabled=image_briefs)
+    _drop_image_ideas(editorial_brief, enabled=image_briefs)
 
     validate_brief_evidence_references(editorial_brief, conn=conn, workspace_id=spec.workspace_id)
 

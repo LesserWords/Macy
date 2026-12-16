@@ -17,7 +17,7 @@ from engine.production import write
 from engine.production.rewrite import rewrite_draft
 from engine.production.writer import write_draft_with_prompt
 from engine.quality import checks
-from engine.quality.evaluate import _resolve_word_bounds, evaluate
+from engine.quality.evaluate import evaluate
 from engine.services import estimate_monthly_cost
 from engine.strategy.brief import synthesize_brief_with_prompt
 from tests.test_writer import _seed_workspace_and_brief
@@ -260,7 +260,18 @@ def test_image_briefs_off() -> None:
     )
     assert "macy:image" not in off.body_md
     assert off.model_dump().get("image_slots") == []
-    assert _fake_brief(**kwargs).model_dump().get("image_ideas") == []
+    # A brief model that returns ideas anyway still gives a brief without them.
+    brief_adapter = FakeLLM(FakeLLM.Settings(default_response=brief_on.model_dump(mode="json")))
+    brief_off = synthesize_brief_with_prompt(
+        opportunity=OPPORTUNITY,
+        evidence_documents=EVIDENCE,
+        keywords=[],
+        brand_profile=BRAND,
+        locale="en-US",
+        llm_adapter=brief_adapter,
+        **kwargs,
+    )
+    assert brief_off.model_dump().get("image_ideas") == []
 
 
 def test_image_briefs_off_in_campaign_config(db_conn: psycopg.Connection[Any]) -> None:
@@ -284,7 +295,10 @@ def test_image_slots_survive_revision_and_rewrite(db_conn: psycopg.Connection[An
     )
     assert int(revised["revision"]) == 1
     assert first["payload"].get("image_slots")
-    assert revised["payload"].get("image_slots")
+    assert revised["payload"]["image_slots"] == first["payload"]["image_slots"]
+    for slot in revised["payload"]["image_slots"]:
+        if slot["purpose"] in ("inline", "diagram"):
+            assert f"<!-- macy:image {slot['id']} -->" in revised["payload"]["body_md"]
 
     original = ContentDraft.model_validate(first["payload"])
     rewritten = rewrite_draft(original, mode="improve", locale="pt-BR")
@@ -333,15 +347,19 @@ def test_rewrite_restores_slots_a_model_dropped() -> None:
     assert rewritten.image_slots == original.image_slots
 
 
-def test_word_bounds_keep_given_image_limits() -> None:
-    limits = {"min": 1, "max": 1, "require_hero": False}
-    given = checks.DeterministicRunOptions.model_validate(
-        {"min_words": 10, "max_words": 20, "image_slots": limits}
-    )
-    assert _resolve_word_bounds("blog", given) is given
-    filled = _resolve_word_bounds(
-        "blog", checks.DeterministicRunOptions(min_words=10, max_words=20)
-    )
-    assert (filled.min_words, filled.max_words) == (10, 20)
-    assert filled.image_slots is not None
-    assert filled.image_slots.model_dump() == {"min": 2, "max": 4, "require_hero": True}
+def test_evaluate_keeps_given_image_limits_and_fills_pack_ones() -> None:
+    draft = _draft([_slot("hero", "hero")], "# T\n\nBody.\n")
+
+    def image_count_findings(options: dict[str, Any]) -> list[str]:
+        report = evaluate(
+            draft,
+            format_slug="blog",
+            deterministic_only=True,
+            options=checks.DeterministicRunOptions.model_validate(options),
+        )
+        return [f.detail for f in report.findings if f.criterion == "image_slot_count"]
+
+    own = {"min": 1, "max": 1, "require_hero": True}
+    assert image_count_findings({"min_words": 1, "max_words": 900, "image_slots": own}) == []
+    # Word bounds given but no image limits: the blog pack's 2-4 apply.
+    assert image_count_findings({"min_words": 1, "max_words": 900})

@@ -466,6 +466,8 @@ def _assert_image_slots_pass(draft: ContentDraft, brief: EditorialBrief) -> None
         draft, brief=brief, options=checks.DeterministicRunOptions(image_slots=limits)
     )
     names = ("image_alt_text", "image_slot_count", "image_anchor", "image_aspect_ratio")
+    missing = [n for n in names if n not in report.checks]
+    assert not missing, f"image checks did not run: {missing}"
     failed = {n: report.checks[n].detail for n in names if not report.checks[n].passed}
     assert not failed, failed
 
@@ -478,23 +480,8 @@ def test_write_cases_produce_grounded_drafts() -> None:
 
 
 @pytest.mark.eval
-def test_live_regression_cases_write() -> None:
-    """Run writer regression cases 6-7 against live LLM when OPENROUTER_API_KEY is available."""
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
-
-    from pydantic import SecretStr
-
-    from engine.integrations.openrouter import OpenRouterLLM
-
-    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-    _run_write_regression_cases(adapter, include_prohibited=False)
-
-
-@pytest.mark.eval
-def test_live_regression_cases_image_slots() -> None:
-    """M18-06 S7: live brief and write for cases 6-7 return slots that pass the image checks."""
+def test_live_regression_cases_write_with_images() -> None:
+    """Live writer cases 6-7: grounding and M18-06 S7 image checks (needs OPENROUTER_API_KEY)."""
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
         pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")

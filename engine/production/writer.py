@@ -16,7 +16,14 @@ import psycopg
 from pydantic import ValidationError
 
 from engine import db, events, llm
-from engine.contracts import IMAGE_MARKER_RE, BrandProfile, ContentDraft, EditorialBrief, Finding
+from engine.contracts import (
+    IMAGE_MARKER_RE,
+    BrandProfile,
+    ContentDraft,
+    EditorialBrief,
+    Finding,
+    ImageSlot,
+)
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
 from engine.strategy.brief import (
@@ -150,11 +157,28 @@ def _prepare_write_user_input(spec: _WritePromptInputSpec) -> dict[str, Any]:
     } | ({"image_plan": spec.image_plan} if spec.image_plan else {})
 
 
-def _apply_image_switch(draft: ContentDraft, *, enabled: bool) -> ContentDraft:
+def _apply_image_switch(
+    draft: ContentDraft, *, enabled: bool, keep: list[ImageSlot] | None = None
+) -> ContentDraft:
     if enabled:
-        return draft
+        # A revision keeps the previous revision's slots (ids, prompts, asset_url) as they were.
+        return draft.model_copy(update={"image_slots": keep}) if keep else draft
     body = IMAGE_MARKER_RE.sub("", draft.body_md)
     return draft.model_copy(update={"image_slots": [], "body_md": re.sub(r"\n{3,}", "\n\n", body)})
+
+
+def _previous_image_slots(latest_draft: dict[str, Any] | None) -> list[ImageSlot]:
+    payload = (latest_draft or {}).get("payload") or {}
+    return [ImageSlot.model_validate(s) for s in payload.get("image_slots") or []]
+
+
+def _revision_image_plan(
+    format_pack: dict[str, Any], enabled: bool, keep: list[ImageSlot]
+) -> dict[str, Any] | None:
+    plan = image_plan(format_pack, enabled=enabled)
+    if plan and keep:
+        return plan | {"keep_slots": [s.model_dump(mode="json") for s in keep]}
+    return plan
 
 
 def _parse_claim_source_uuid(raw_source: Any) -> uuid.UUID | None:
@@ -379,6 +403,7 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
     )
     format_pack = _safe_load_format_pack(brief_model.format or "blog")
     image_briefs = image_briefs_enabled(brief_ctx.get("campaign_config"))
+    keep_slots = _previous_image_slots(latest_draft)
     base_prompt, prompt_ver = get_write_prompt_and_version()
     system_prompt = build_write_system_prompt(
         base_prompt=base_prompt,
@@ -394,7 +419,7 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
             locale=locale,
             revision=next_revision,
             findings=spec.findings,
-            image_plan=image_plan(format_pack, enabled=image_briefs),
+            image_plan=_revision_image_plan(format_pack, image_briefs, keep_slots),
         )
     )
 
@@ -411,6 +436,7 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
             model=spec.model,
         ),
         enabled=image_briefs,
+        keep=keep_slots,
     )
 
     claim_rows = validate_draft_claim_provenance(
