@@ -248,4 +248,4 @@ def test_reject_rest_keeps_human_gate(  # noqa: PLR0913
     want = "rejected" if expected == 200 else "scored"
     assert _status(db_conn, env, env["opportunity"]["id"]) == want
     if expected == 403:
-        assert resp.json()["error"]["code"] == "PERMISSION_DENIED"
+        assert resp.json()["code"] == "PERMISSION_DENIED"

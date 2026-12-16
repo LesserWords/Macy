@@ -8,7 +8,7 @@ import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
 import { pathToRoute, routeToPath } from "./lib/routes";
-import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
+import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
@@ -173,6 +173,7 @@ export function App() {
         verifiedDate: Boolean(item.is_verified_date),
         recommended: Boolean(item.is_recommended),
         scores: item.scores as ContentIdeaItem["scores"],
+        runId: item.run_id ? String(item.run_id) : undefined,
       })),
     );
   };
@@ -443,17 +444,28 @@ export function App() {
     (home !== null && (((tab === "ideas" || tab === "runs") && !editorial) || (tab === "seo" && !caps.includes("seo-audit"))));
   const shown: StudioTab = hidden ? "home" : tab;
 
-  async function decideIdeas(ids: string[], decision: "approved" | "rejected") {
+  async function decideIdeas(ids: string[], decision: "approved" | "rejected", extra?: DecisionExtra) {
     if (!ws) return;
     for (const id of ids) {
       await apiFetch(`/api/v1/ideas/${id}/decide`, {
         method: "POST",
-        body: JSON.stringify({ workspace_id: ws.workspace_id, decision }),
+        body: JSON.stringify({ workspace_id: ws.workspace_id, decision, note: extra?.note, brief_options: extra?.briefOptions }),
       });
     }
     await loadWorkspace(ws.workspace_id);
   }
-  const decideIdea = (id: string, decision: "approved" | "rejected") => decideIdeas([id], decision);
+  const decideIdea = (id: string, decision: "approved" | "rejected", extra?: DecisionExtra) =>
+    decideIdeas([id], decision, extra);
+  async function rejectRestIdeas(runId: string, ids: string[]) {
+    if (!ws) return;
+    await apiFetch("/api/v1/ideas/reject-rest", {
+      method: "POST",
+      body: JSON.stringify({ workspace_id: ws.workspace_id, run_id: runId, opportunity_ids: ids }),
+    });
+    await loadWorkspace(ws.workspace_id);
+  }
+  // Gate 1 human gate (ADR-013, ADR-037): the campaign creator, or admins and editors with team-collab.
+  const canDecideIdeas = role === "admin" || (role === "editor" && caps.includes("team-collab"));
 
   function settingsPanels(a: NonNullable<typeof actions>): SettingsPanel[] {
     const panels: Array<SettingsPanel | false> = [
@@ -660,8 +672,10 @@ export function App() {
       ) : shown === "ideas" ? (
         <ContentIdeas
           items={ideas}
-          onDecide={(id, decision) => void decideIdea(id, decision)}
+          onDecide={(id, decision, extra) => void decideIdea(id, decision, extra)}
           onBulkDecide={(ids, decision) => void decideIdeas(ids, decision)}
+          onRejectRest={(runId, ids) => void rejectRestIdeas(runId, ids)}
+          readOnlyReason={canDecideIdeas ? undefined : t("ideas.readOnly")}
           onNavigate={(next) => withTransition(() => setTab(next))}
         />
       ) : (

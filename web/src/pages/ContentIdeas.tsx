@@ -18,14 +18,30 @@ export interface ContentIdeaItem {
   verifiedDate?: boolean;
   recommended?: boolean;
   scores?: Record<string, { score: number; evidence: string }>;
+  runId?: string;
 }
 
 type Decision = "approved" | "rejected";
 
+const BRIEF_OPTIONS = {
+  research_depth: ["shallow", "standard", "deep"],
+  format_slug: ["blog-short", "blog", "blog-long"],
+  funnel_stage: ["tofu", "mofu", "bofu"],
+} as const;
+export type BriefOptions = { [K in keyof typeof BRIEF_OPTIONS]?: (typeof BRIEF_OPTIONS)[K][number] };
+export interface DecisionExtra {
+  note?: string;
+  briefOptions?: BriefOptions;
+}
+
 interface ContentIdeasProps {
   items: ContentIdeaItem[];
-  onDecide: (id: string, decision: Decision) => void;
+  onDecide: (id: string, decision: Decision, extra?: DecisionExtra) => void;
   onBulkDecide: (ids: string[], decision: Decision) => void;
+  /** Skips the listed ideas of one run that still await a decision. */
+  onRejectRest?: (runId: string, ids: string[]) => void;
+  /** Set when this member cannot decide ideas: controls stay disabled and show the reason. */
+  readOnlyReason?: string;
   onNavigate?: (tab: StudioTab) => void;
 }
 
@@ -81,21 +97,85 @@ function IdeaDetails({ item }: { item: ContentIdeaItem }) {
   );
 }
 
-export function ContentIdeas({ items, onDecide, onBulkDecide, onNavigate }: ContentIdeasProps) {
+const field = "rounded-lg border border-slate-200 px-2 py-1 text-sm";
+
+interface DecisionOptionsProps {
+  id: string;
+  onDecide: (id: string, decision: Decision, extra: DecisionExtra) => void;
+  disabledReason?: string;
+}
+
+/** Approve with brief options, or skip with a note (Gate 1, M18-06). */
+function DecisionOptions({ id, onDecide, disabledReason }: DecisionOptionsProps) {
+  const { t } = useTranslation();
+  const [options, setOptions] = useState<BriefOptions>({});
+  const [note, setNote] = useState("");
+  const extra = (briefOptions?: BriefOptions): DecisionExtra => ({
+    ...(note.trim() && { note: note.trim() }),
+    ...(briefOptions && { briefOptions }),
+  });
+  const blocked = { disabled: disabledReason !== undefined, title: disabledReason };
+  return (
+    <details className="mt-2 text-meta text-on-surface-muted">
+      <summary className="cursor-pointer font-semibold">{t("ideas.options")}</summary>
+      <div className="mt-2 grid gap-2">
+        {(Object.keys(BRIEF_OPTIONS) as Array<keyof BriefOptions>).map((key) => (
+          <label key={key} className="flex items-center justify-between gap-2">
+            {t(`ideas.brief.${key}`)}
+            <select
+              value={options[key] ?? ""}
+              onChange={(e) => setOptions((prev) => ({ ...prev, [key]: e.target.value || undefined }))}
+              className={field}
+            >
+              <option value="">{t("ideas.brief.default")}</option>
+              {BRIEF_OPTIONS[key].map((value) => (
+                <option key={value} value={value}>
+                  {t(`ideas.brief.values.${value}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <label className="grid gap-1">
+          {t("ideas.note")}
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className={field} />
+        </label>
+        <span className="flex flex-wrap gap-2">
+          <button type="button" {...blocked} onClick={() => onDecide(id, "approved", extra(options))} className="btn btn-primary">
+            {t("ideas.approveWithOptions")}
+          </button>
+          <button type="button" {...blocked} onClick={() => onDecide(id, "rejected", extra())} className="btn">
+            {t("ideas.skipWithNote")}
+          </button>
+        </span>
+      </div>
+    </details>
+  );
+}
+
+export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, readOnlyReason, onNavigate }: ContentIdeasProps) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<string[]>([]);
   const [decided, setDecided] = useState<string[]>([]);
   const open = items.filter((i) => !decided.includes(i.id));
   const recommended = open.filter((i) => i.recommended).map((i) => i.id);
+  const restRunId = open[0]?.runId;
+  const rest = open.filter((i) => i.runId === restRunId).map((i) => i.id);
 
   const hide = (ids: string[]) =>
     withTransition(() => {
       setDecided((prev) => [...prev, ...ids]);
       setSelected((prev) => prev.filter((id) => !ids.includes(id)));
     });
-  const decide = (id: string, decision: Decision) => {
+  const decide = (id: string, decision: Decision, extra?: DecisionExtra) => {
     hide([id]);
-    onDecide(id, decision);
+    if (extra) onDecide(id, decision, extra);
+    else onDecide(id, decision);
+  };
+  const rejectRest = () => {
+    if (!restRunId || !onRejectRest || !window.confirm(t("ideas.rejectRestConfirm", { count: rest.length }))) return;
+    onRejectRest(restRunId, rest);
+    hide(rest);
   };
   const bulk = (ids: string[], decision: Decision) => {
     onBulkDecide(ids, decision);
@@ -109,7 +189,7 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onNavigate }: Cont
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const card = e.target as HTMLElement;
     const action = KEYS[e.key.toLowerCase()];
-    if (!card.dataset.idea || action === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!card.dataset.idea || action === undefined || readOnlyReason || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
     if (typeof action === "string") return decide(card.dataset.idea, action);
     const cards = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-idea]")];
@@ -124,18 +204,29 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onNavigate }: Cont
           <p className="mt-1 text-on-surface-muted">{t("ideas.subtitle")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {onRejectRest && restRunId && (
+            <button
+              type="button"
+              onClick={rejectRest}
+              disabled={readOnlyReason !== undefined}
+              title={readOnlyReason}
+              className="btn border-strike text-strike"
+            >
+              {t("ideas.rejectRest", { count: rest.length })}
+            </button>
+          )}
           {selected.length > 0 ? (
             <>
-              <button type="button" onClick={() => bulk(selected, "rejected")} className="btn border-strike text-strike">
+              <button type="button" onClick={() => bulk(selected, "rejected")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn border-strike text-strike">
                 {t("ideas.skipSelected", { count: selected.length })}
               </button>
-              <button type="button" onClick={() => bulk(selected, "approved")} className="btn btn-primary">
+              <button type="button" onClick={() => bulk(selected, "approved")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn btn-primary">
                 {t("ideas.approveSelected", { count: selected.length })}
               </button>
             </>
           ) : (
             recommended.length > 0 && (
-              <button type="button" onClick={() => bulk(recommended, "approved")} className="btn btn-primary">
+              <button type="button" onClick={() => bulk(recommended, "approved")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn btn-primary">
                 {t("ideas.approveRecommended", { count: recommended.length })}
               </button>
             )
@@ -163,8 +254,10 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onNavigate }: Cont
               onDecide={decide}
               selected={selected.includes(item.id)}
               onSelect={() => toggleSelection(item.id)}
+              disabledReason={readOnlyReason}
             >
               <IdeaDetails item={item} />
+              <DecisionOptions id={item.id} onDecide={decide} disabledReason={readOnlyReason} />
             </IdeaCard>
           ))}
         </div>
