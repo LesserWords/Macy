@@ -23,6 +23,7 @@ from engine.contracts import (
     EditorialBrief,
     Finding,
     ImageSlot,
+    image_briefs_enabled,
 )
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
@@ -30,7 +31,6 @@ from engine.strategy.brief import (
     _coerce_mapping,
     _safe_load_format_pack,
     _safe_load_industry_pack,
-    image_briefs_enabled,
     image_plan,
 )
 
@@ -162,7 +162,9 @@ def _apply_image_switch(
 ) -> ContentDraft:
     if enabled:
         # A revision keeps the previous revision's slots (ids, prompts, asset_url) as they were.
-        return draft.model_copy(update={"image_slots": keep}) if keep else draft
+        # A model never sets asset_url: only update_image_slot does (ADR-048 §6).
+        slots = keep or [s.model_copy(update={"asset_url": None}) for s in draft.image_slots]
+        return draft.model_copy(update={"image_slots": slots})
     body = IMAGE_MARKER_RE.sub("", draft.body_md)
     return draft.model_copy(update={"image_slots": [], "body_md": re.sub(r"\n{3,}", "\n\n", body)})
 

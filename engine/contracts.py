@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 
 class ScoringWeights(BaseModel):
@@ -167,6 +168,13 @@ class CampaignConfig(BaseModel):
             msg = f"cta_intensity_limits expects TOFU/MOFU/BOFU set to low/medium/high, got {bad}"
             raise ValueError(msg)
         return value
+
+
+def image_briefs_enabled(campaign_config: CampaignConfig | dict[str, Any] | Any) -> bool:
+    """Return the campaign `image_briefs` switch (default true, M18-06 S7)."""
+    if isinstance(campaign_config, CampaignConfig):
+        return campaign_config.image_briefs
+    return not isinstance(campaign_config, dict) or campaign_config.get("image_briefs") is not False
 
 
 class BrandProfile(BaseModel):
@@ -344,6 +352,7 @@ class RequiredFact(BaseModel):
 ImagePurpose = Literal["hero", "inline", "diagram", "social"]
 IMAGE_MARKER_RE = re.compile(r"<!--\s*macy:image\s+(\S+?)\s*-->")
 MARKED_IMAGE_PURPOSES = ("inline", "diagram")
+IMAGE_SLOT_ID_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 
 
 class ImageIdea(BaseModel):
@@ -360,7 +369,8 @@ class ImageSlot(BaseModel):
     The anchor is derived, not stored: an inline or diagram slot sits at the
     `<!-- macy:image <id> -->` marker in body_md, the hero at the top, and a
     social slot has no marker. `id` and `aspect_ratio` stay plain strings so one
-    bad model value fails a non-critical check, not the whole draft.
+    bad model value fails a non-critical check, not the whole draft. The delivered image
+    URL is left out of the model schema and set only by `update_image_slot` (ADR-048 §6).
     """
 
     id: str
@@ -369,7 +379,7 @@ class ImageSlot(BaseModel):
     alt_text: str = ""
     aspect_ratio: str = "16:9"
     style_notes: str = ""
-    asset_url: str | None = None
+    asset_url: SkipJsonSchema[str | None] = None
 
 
 class ImageSlotLimits(BaseModel):

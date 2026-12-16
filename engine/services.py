@@ -1892,6 +1892,7 @@ CRON_FIELD_LIMITS: tuple[tuple[str, int, int], ...] = (
 DEFAULT_PER_ARTICLE_MONTHLY_USD = Decimal("6.00")
 DEFAULT_FIXED_RESEARCH_MONTHLY_USD = Decimal("10.00")
 # Image briefs add about 10-15% to a draft's LLM tokens (M18-06 design §9); midpoint.
+# The fake-LLM fixture measured about +17% for the writer; revise after the live eval.
 IMAGE_BRIEFS_PER_ARTICLE_FACTOR = Decimal("1.125")
 
 
@@ -1914,7 +1915,7 @@ def estimate_monthly_cost(  # noqa: PLR0913
     fixed_research_monthly_usd: Decimal = DEFAULT_FIXED_RESEARCH_MONTHLY_USD,
     candidate_themes_count: int = 10,
     research_depth: str = "standard",
-    image_briefs: bool = False,
+    image_briefs: bool = True,
 ) -> Decimal:
     """Estimate monthly cost in USD across weekly volume, theme pool (5-30), depth and images."""
     if (

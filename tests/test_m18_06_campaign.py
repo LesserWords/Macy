@@ -61,7 +61,9 @@ def test_estimate_route_matches_service(
         )
         assert no_images.json()["estimate_usd"] == "58.50"
         assert no_images.json()["estimate_usd"] == str(
-            services.estimate_monthly_cost(3, candidate_themes_count=20, research_depth="deep")
+            services.estimate_monthly_cost(
+                3, candidate_themes_count=20, research_depth="deep", image_briefs=False
+            )
         )
         bad = client.get(
             "/api/v1/campaign/estimate",

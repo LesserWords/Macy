@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from engine.contracts import (
     IMAGE_MARKER_RE,
+    IMAGE_SLOT_ID_RE,
     MARKED_IMAGE_PURPOSES,
     BrandProfile,
     CampaignConfig,
@@ -20,6 +21,7 @@ from engine.contracts import (
     Finding,
     ImageSlotLimits,
     QualityReport,
+    image_briefs_enabled,
 )
 from engine.research import detect_language
 from engine.seo import normalize_keyword
@@ -965,8 +967,10 @@ def check_image_anchor(draft: ContentDraft) -> DeterministicCheckResult:
     """Verify slot IDs are unique and inline/diagram slots and markers match 1:1."""
     ids = [slot.id for slot in draft.image_slots]
     markers = IMAGE_MARKER_RE.findall(draft.body_md)
+    bad_ids = sorted({i for i in ids if not IMAGE_SLOT_ID_RE.match(i)})
     marked = {slot.id for slot in draft.image_slots if slot.purpose in MARKED_IMAGE_PURPOSES}
     checks_found = (
+        ("Slot IDs not lowercase letters, digits and hyphens (1-32)", bad_ids),
         ("Duplicate slot IDs", sorted({i for i in ids if ids.count(i) > 1})),
         ("Slots without exactly one marker", sorted(i for i in marked if markers.count(i) != 1)),
         ("Markers without an inline or diagram slot", sorted(set(markers) - marked)),
@@ -992,7 +996,12 @@ def _run_image_checks(
     draft: ContentDraft,
     brief: EditorialBrief | Mapping[str, Any] | None,
     limits: ImageSlotLimits | None,
+    campaign_config: CampaignConfig | Mapping[str, Any] | None = None,
 ) -> list[DeterministicCheckResult]:
+    # The campaign switched image briefs off: older briefs may still hold ideas, but the
+    # writer strips slots, so a count finding would ask for a fix nobody can make.
+    if not image_briefs_enabled(campaign_config):
+        return []
     # No slots and no brief image ideas means image briefs were off: nothing to check.
     raw_ideas = (
         brief.image_ideas if isinstance(brief, EditorialBrief) else (brief or {}).get("image_ideas")
@@ -1219,7 +1228,7 @@ def run(  # noqa: PLR0913
         )
     if opts.check_extended_seo:
         ordered_results.extend(_run_extended_seo_checks(draft_model, resolved_kw, locale=locale))
-    ordered_results.extend(_run_image_checks(draft_model, brief, opts.image_slots))
+    ordered_results.extend(_run_image_checks(draft_model, brief, opts.image_slots, campaign_config))
 
     findings: list[Finding] = []
     for res in ordered_results:

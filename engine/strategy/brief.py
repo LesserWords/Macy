@@ -22,6 +22,7 @@ from engine.contracts import (
     KeywordData,
     ResearchDepthProfile,
     ResearchRecord,
+    image_briefs_enabled,
     resolve_research_profile,
 )
 from engine.integrations.config import plugin_config
@@ -208,11 +209,6 @@ def _prepare_brief_input(ctx: _BriefPromptContext) -> dict[str, Any]:
         "evidence_documents": ctx.evidence_documents,
         "revision_findings": list(ctx.revision_findings or []),
     } | ({"image_plan": ctx.image_plan} if ctx.image_plan else {})
-
-
-def image_briefs_enabled(campaign_config: Any) -> bool:
-    """Return the campaign `image_briefs` switch (default true, M18-06 S7)."""
-    return not isinstance(campaign_config, dict) or campaign_config.get("image_briefs") is not False
 
 
 def _drop_image_ideas(brief_model: EditorialBrief, *, enabled: bool) -> None:
