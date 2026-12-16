@@ -5099,7 +5099,11 @@ def _ai_action_extra(
         extra["instructions"] = instructions
     if params.get("passage") is not None:
         extra["passage"] = _ai_action_passage(params["passage"])
-    if params["kind"] == "apply_findings":
+    if params["kind"] != "apply_findings":
+        if params.get("findings"):
+            msg = "Findings go only with apply_findings"
+            raise ValueError(msg)
+    else:
         extra["findings"] = _ai_action_findings(
             conn,
             workspace_id=params["workspace_id"],
@@ -5199,7 +5203,7 @@ def _ai_action_estimate(
 
 def _monthly_budget_view(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> dict[str, Any]:
     campaign = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
-    spend = db.get_monthly_spend(conn, workspace_id=workspace_id)
+    spend = db.get_monthly_spend(conn, workspace_id=workspace_id).quantize(Decimal("0.01"))
     if campaign is None:
         return {
             "monthly_cap_usd": None,

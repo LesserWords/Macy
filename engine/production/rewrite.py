@@ -68,6 +68,10 @@ def build_rewrite_input(  # noqa: PLR0913
         )
     if target_industry is not None:
         payload["target_industry"] = dict(target_industry)
+    clash = sorted(set(extra or {}) & set(payload))
+    if clash:
+        msg = f"Extra rewrite input cannot replace {', '.join(clash)}"
+        raise ValueError(msg)
     return {**payload, **(extra or {})}
 
 
