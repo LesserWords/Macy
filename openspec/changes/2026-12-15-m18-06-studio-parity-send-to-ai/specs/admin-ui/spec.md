@@ -132,7 +132,7 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 
 #### Scenario: Paid draft import checks the caps first
 - **WHEN** `adapt` is on, or `deterministic_only` is `false`, and the monthly cap (or, with a `brief_id`, that brief's run cap) is reached
-- **THEN** the call fails with `402 BUDGET_CAP_EXCEEDED` before any write. The CLI and MCP import and adapt share these services, so they refuse at the cap too
+- **THEN** the call fails with `402 BUDGET_CAP_EXCEEDED` before any draft or spend is written; a run over its cap is marked `blocked` with a `budget.cap_reached` event (F17 AC2). The CLI and MCP import and adapt share these services, so they refuse at the cap too
 - **Tests:** `tests/test_m18_06_import.py::test_m18_06_import_paid_paths_check_the_monthly_cap_first`, `tests/test_m18_06_import.py::test_m18_06_import_llm_judge_checks_the_brief_run_cap_first`, `tests/test_m18_06_import.py::test_m18_06_import_adapt_maps_to_adapt_service`
 
 ### Requirement: Draft Studio routes after Send to AI

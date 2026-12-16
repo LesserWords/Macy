@@ -255,3 +255,6 @@ def test_m18_06_import_llm_judge_checks_the_brief_run_cap_first(
     assert resp.status_code == 402, resp.text
     assert resp.json()["code"] == "BUDGET_CAP_EXCEEDED"
     assert _count(db_conn, "drafts", ws) == 1
+    with db_conn.cursor() as cur:
+        cur.execute("SELECT status, blocked_reason FROM runs WHERE id = %s", (run_id,))
+        assert cur.fetchone() == ("blocked", "cap_reached")  # F17 AC2

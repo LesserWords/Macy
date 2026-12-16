@@ -677,4 +677,6 @@ def test_j_studio_m18_06_import_draft(studio: tuple[str, dict[str, Any]]) -> Non
             "SELECT status FROM drafts WHERE workspace_id = %s AND prompt_version = %s",
             (users["workspace_id"], "external-import:v1"),
         )
-        assert [row[0] for row in cur.fetchall()] not in ([], ["approved"], ["published"])
+        statuses = [row[0] for row in cur.fetchall()]
+    assert len(statuses) == 1
+    assert statuses[0] in ("pass", "revision", "reject")  # a Gate 2 verdict, never approved
