@@ -310,11 +310,11 @@ def _resolve_non_openrouter_model(adapter: LLMPort, stage: str, explicit_model: 
     )
 
 
-def _format_non_openrouter_prompt(
+def format_prompt_input(
     prompt: str,
     input_payload: dict[str, Any] | str,
 ) -> str:
-    """Append serialized dynamic input to non-OpenRouter adapter prompts when non-empty."""
+    """Template + blank line + `Input:` + JSON: non-OpenRouter calls and Send to AI (ADR-047)."""
     if not input_payload:
         return prompt
     serialized = (
@@ -336,7 +336,7 @@ def _structured_call_non_openrouter[T: BaseModel](
     unit_cost = _unit_cost(adapter)
     calls_before = getattr(adapter, "calls_made", 0)
     request = {"prompt": prompt, "input": input_payload}
-    effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
+    effective_prompt = format_prompt_input(prompt, input_payload)
 
     model = _resolve_non_openrouter_model(adapter, ctx["stage"], ctx["model"])
 

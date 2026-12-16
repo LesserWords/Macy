@@ -266,7 +266,7 @@ def test_preview_estimate_from_ledger(db_conn: psycopg.Connection[Any]) -> None:
 
     body = out["input"]["draft"]["body_md"]
     tokens_in = math.ceil(len(out["prompt_text"]) / 4)
-    tokens_out = math.ceil(1.1 * math.ceil(len(body) / 4))
+    tokens_out = math.ceil(Decimal(math.ceil(len(body) / 4)) * Decimal("1.1"))
     est = out["estimate"]
     assert (est["status"], est["calls"], est["vendor"], est["model"]) == (
         "estimated",

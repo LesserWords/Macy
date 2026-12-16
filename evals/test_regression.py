@@ -726,3 +726,70 @@ def test_live_regression_cases_evaluate() -> None:
             assert bad_report.verdict in {"REVISION", "REJECT"}, (
                 f"Live evaluator passed known-bad draft {case['id']}:{label}"
             )
+
+
+_REWRITE_DOC_ID = "6f1c2a8e-5b3d-4c7a-9e21-0a1b2c3d4e5f"
+_REWRITE_PASSAGE = (
+    "Neste artigo, que é um artigo sobre estoque, vamos falar sobre estoque, porque o estoque "
+    "é um assunto importante e por isso vamos falar dele ao longo de todo este artigo."
+)
+_REWRITE_KEEP = "Controlar o giro de armações por faixa de preço melhora a liquidez da loja."
+
+
+def _rewrite_eval_draft() -> ContentDraft:
+    fact = "As vendas do varejo óptico cresceram 6,4% em 12 meses."
+    return ContentDraft(
+        title="Gestão de estoque em óticas independentes",
+        meta_description=(
+            "Como organizar o estoque de armações em óticas independentes para reduzir perdas "
+            "e aumentar o giro mensal, com passos práticos para a equipe."
+        ),
+        slug="gestao-estoque-oticas",
+        body_md=(
+            f"# Gestão de estoque em óticas independentes\n\n{_REWRITE_PASSAGE}\n\n"
+            f"## Diagnóstico semanal\n\n{_REWRITE_KEEP} {fact}\n\n"
+            "## Próximos passos\n\nRevise o inventário toda segunda-feira."
+        ),
+        claims=[DraftClaim(text=fact, kind="fact", source_id=_REWRITE_DOC_ID)],
+    )
+
+
+@pytest.mark.eval
+def test_live_rewrite_apply_findings_and_change_request() -> None:
+    """M18-06 S3: the two Send to AI modes change only the passage asked and keep sources."""
+    api_key = os.getenv("OPENROUTER_API_KEY")
+    if not api_key:
+        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
+
+    from pydantic import SecretStr
+
+    from engine.integrations.openrouter import OpenRouterLLM
+    from engine.production import rewrite
+
+    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
+    finding = {
+        "criterion": "clarity_and_structure",
+        "severity": "minor",
+        "detail": "The opening repeats itself; cut it to one short sentence.",
+        "quote": _REWRITE_PASSAGE,
+    }
+    extras: dict[str, dict[str, Any]] = {
+        "apply_findings": {"findings": [finding]},
+        "change_request": {
+            "instructions": "Encurte esta passagem para uma frase curta.",
+            "passage": {"text": _REWRITE_PASSAGE, "occurrence": 0},
+        },
+    }
+    for mode, extra in extras.items():
+        out = rewrite.rewrite_draft(
+            _rewrite_eval_draft(),
+            mode=mode,
+            primary_keyword="gestão de estoque em óticas",
+            locale="pt-BR",
+            extra=extra,
+            llm_adapter=adapter,
+        )
+        assert _REWRITE_PASSAGE not in out.body_md, mode
+        assert _REWRITE_KEEP in out.body_md, mode
+        facts = {str(c.source_id) for c in out.claims if c.kind == "fact"}
+        assert facts == {_REWRITE_DOC_ID}, mode
