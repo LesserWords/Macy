@@ -17,16 +17,16 @@ Also, the host lookup runs before every call with no timeout beyond the system r
 ## What Changes
 
 - **Bounded, cached lookup:** `engine.safe_http.lookup_host(hostname)` waits at most `LOOKUP_TIMEOUT_SECONDS` (2 s) and keeps each answer for `LOOKUP_CACHE_SECONDS` (30 s). A failure or timeout gives no address, so the host is not local. `resolves_to_local_only` uses it.
-- **Pinned transport:** `UniversalOpenAILLM` (and so `OllamaLLM` and the future `llm_local` port) sends requests through an `httpx2` transport that:
-  - refuses a request to any host other than the `base_url` host;
-  - connects to an address that the same cost rule accepts, with the original `Host` header and TLS SNI;
-  - never follows redirects and ignores proxy environment variables.
+- **Pinned transport:** `UniversalOpenAILLM` (and so `OllamaLLM` and the future `llm_local` port) sends requests through an `httpx2` client whose `httpcore2` network backend:
+  - refuses a connection to any host other than the `base_url` host;
+  - opens the socket only to an address that the same cost rule accepts, in order, so the URL, `Host` header and TLS SNI keep the name;
+  - the client never follows redirects and ignores proxy environment variables.
 - **Explicit free choice for private hosts:** at `unit_cost_usd = 0`, loopback hosts stay free. An RFC 1918 or ULA host needs the new setting `free_local = true` (set by an `admin`, shown with a warning in Connected Apps), else **Unknown cost**.
-- **Priced hosts:** a priced endpoint that resolves to a link-local, metadata, unspecified or multicast address is refused.
+- **Priced hosts:** a priced endpoint that resolves to a link-local, metadata, unspecified or multicast address is refused when it connects.
 
 ## Out of Scope
 
-- Happy-eyeballs fallback across several addresses: the transport uses the first accepted address.
+- Happy-eyeballs (parallel) connects: accepted addresses are tried one after another.
 - Per-token pricing (unchanged from `#150`).
 
 ## Capabilities

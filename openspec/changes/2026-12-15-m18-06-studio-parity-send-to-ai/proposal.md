@@ -44,7 +44,7 @@ Ordered by owner value. Each group ships as small slices (see [tasks.md](tasks.m
      - image prompts.
    - The user picks a target:
      - **This workspace's AI:** the `llm` integration, checked against the caps and recorded in `usage_ledger`;
-     - **Local AI:** a new optional `llm_local` port, served by `ollama` or `openai_compat` on loopback or private addresses only (resolved and checked at save and at call time; metadata and link-local refused), at US$ 0. Public hosts are refused, and there is no fallback to the paid `llm`. A LAN proxy to a paid service, DNS rebinding and redirects stay the owner's responsibility;
+     - **Local AI:** a new optional `llm_local` port, served by `ollama` or `openai_compat` on loopback or private addresses only (resolved and checked at save and at call time; metadata and link-local refused), at US$ 0. Public hosts are refused, and there is no fallback to the paid `llm`. the transport is pinned to the checked addresses with no redirects, and a non-loopback private host runs free only with `free_local` (#151);
      - **Open chat:** copy the prompt or pull it over MCP; paste the result back, or send it back over MCP.
    - Draft results come back as a **proposal**. Studio shows a diff. **Accept** saves it as an inline edit, which needs a new check. A proposal never approves, publishes or decides a topic, and it does not use one of the 2 AI revisions.
    - The dialog shows the estimated US$ (from `usage_ledger` history), the remaining monthly budget, and the full prompt.

@@ -10,6 +10,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from decimal import Decimal
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -241,5 +242,38 @@ def test_priced_endpoint_that_resolves_to_metadata_is_refused(
 
     for host in ("meta.test", "ula.test"):
         adapter = _adapter(f"http://{host}/v1", unit_cost_usd=Decimal("0.02"))
-        with pytest.raises(ValueError, match="link-local, metadata"):
-            adapter.call_cost_usd()
+        assert adapter.call_cost_usd() == Decimal("0.02")  # priced: checked at connect
+        error = _run(partial(adapter.complete, "hi"))
+        assert "link-local, metadata" in _chain(error)
+
+
+def test_localhost_falls_back_to_the_next_checked_address(
+    monkeypatch: pytest.MonkeyPatch, server: _Server
+) -> None:
+    """`localhost` often answers `::1` first; Ollama listens on `127.0.0.1` by default."""
+    _fake_dns(monkeypatch, {"localhost": [["::1", "127.0.0.1"]]})
+    adapter = _adapter(f"http://localhost:{server.port}/v1")
+
+    error = _run(lambda: adapter.complete("hi"))
+
+    assert server.hosts == [f"localhost:{server.port}"], _chain(error)
+
+
+def test_connection_to_another_host_is_refused_even_when_redirects_are_followed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from engine import safe_http
+    from engine.integrations import openai_compat
+
+    srv = _Server(redirect_to="http://paid.example/v1/chat/completions")
+    try:
+        calls = _fake_dns(monkeypatch, {"llm.test": [["127.0.0.1"]], "paid.example": [[_PUBLIC]]})
+        client = openai_compat._pinned_http_client(
+            "llm.test", lambda: safe_http.lookup_host("llm.test"), 1.0
+        )
+        with pytest.raises(ValueError, match="another host"):
+            client.post(f"http://llm.test:{srv.port}/v1/x", follow_redirects=True)
+        assert srv.hosts == [f"llm.test:{srv.port}"]
+        assert calls["paid.example"] == 0
+    finally:
+        srv.close()

@@ -44,3 +44,11 @@ def db_conn() -> Generator[psycopg.Connection[Any], None, None]:
     conn = db.get_connection(TEST_DATABASE_URL)
     yield conn
     conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_host_lookups() -> None:
+    """Tests fake DNS per test; never reuse another test's cached answer (#151)."""
+    from engine import safe_http
+
+    safe_http._lookup_cache.clear()

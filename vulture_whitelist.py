@@ -154,6 +154,8 @@ _.do_POST = test_webhooks.MockWebhookHandler.do_POST
 _.log_message = test_webhooks.MockWebhookHandler.log_message
 _.pytestmark = test_live_e2e_j0_j4.pytestmark
 _.pytest_configure = conftest.pytest_configure  # pytest hook (H2-01)
+_._fresh_host_lookups = conftest._fresh_host_lookups  # autouse fixture (#151)
+_._network_backend  # httpcore2 pool attribute set by openai_compat (#151)
 
 # M6-02 HTMLParser hooks and Pydantic contract fields
 from engine.audit import page_checks

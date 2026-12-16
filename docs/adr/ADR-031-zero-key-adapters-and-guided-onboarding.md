@@ -20,7 +20,8 @@ Users who want to run local models (`Ollama`), use a single direct LLM key (`Ope
 1. **Universal OpenAI-Compatible & Local Ollama LLM Adapter (`engine/integrations/openai_compat.py`):**
    - Register `openai_compat` and `ollama` under `macy.llm`.
    - Support custom `base_url` (defaulting to `http://host.docker.internal:11434/v1` for `ollama` with `$0.000000` ledger cost, or provider endpoints for direct OpenAI/Gemini/Anthropic keys) using `instructor` structured outputs.
-   - Amended 2026-12-15: `$0.000000` applies only when the host resolves only to loopback, RFC 1918 or IPv6 ULA addresses (not link-local, metadata or unspecified). A public endpoint needs `unit_cost_usd` above `0` (`ADR-016`).
+   - Amended 2026-12-15: `$0.000000` applies only when the host resolves only to loopback addresses. An RFC 1918 or IPv6 ULA host (for example `host.docker.internal` or a LAN server) also needs `free_local = true`, set by an admin; link-local, metadata and unspecified addresses never qualify. Any other endpoint needs `unit_cost_usd` above `0` (`ADR-016`).
+   - Amended 2026-12-15 (#151): the client connects only to the checked addresses, with the original `Host` header and TLS name, no redirects and no proxy variables. The host lookup has a 2 s timeout and a 30 s cache.
    - Amended 2026-12-15: an operator environment key (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `BRAVE_API_KEY`, `TINYFISH_API_KEY`, `DATAFORSEO_PASSWORD`) reaches only the plugin's default `base_url`. A workspace-set endpoint must store its own key (`plugin_config`). `ollama` never reads `OPENAI_API_KEY`.
 2. **Zero-Key News Search Adapter (`engine/integrations/gnews_rss.py`):**
    - Register `gnews_rss` under `macy.news_search`.

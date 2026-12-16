@@ -15,15 +15,19 @@ import ipaddress
 import json
 import os
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
 DEFAULT_TIMEOUT_SECONDS: float = 10.0
 DEFAULT_MAX_BYTES: int = 1_048_576  # 1 MB
 MAX_REDIRECTS: int = 3
+LOOKUP_TIMEOUT_SECONDS: float = 2.0
+LOOKUP_CACHE_SECONDS: float = 30.0
 
 CGNAT_NETWORK_V4 = ipaddress.ip_network("100.64.0.0/10")
 LINK_LOCAL_NETWORK_V4 = ipaddress.ip_network("169.254.0.0/16")
@@ -169,7 +173,9 @@ _LOCAL_NETWORKS = tuple(
 _METADATA_IPS = frozenset({ipaddress.ip_address("fd00:ec2::254")})
 
 
-def _is_local_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+def is_local_ip(ip_str: str) -> bool:
+    """True for loopback, RFC 1918 or IPv6 ULA; never link-local, metadata or unspecified."""
+    ip = ipaddress.ip_address(ip_str)
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     if ip.is_loopback:
@@ -177,22 +183,54 @@ def _is_local_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return ip not in _METADATA_IPS and any(ip in net for net in _LOCAL_NETWORKS)
 
 
+def is_loopback_ip(ip_str: str) -> bool:
+    """True for `127.0.0.0/8`, `::1` and IPv4-mapped loopback."""
+    ip = ipaddress.ip_address(ip_str)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
+# ponytail: a hung getaddrinfo keeps its thread until the OS resolver returns; when all 4
+# hang, every lookup times out and callers fail closed.
+_lookup_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="macy-dns")
+_lookup_cache: dict[str, tuple[float, tuple[str, ...]]] = {}
+
+
+def lookup_host(hostname: str) -> tuple[str, ...]:
+    """Resolve a host with a bounded wait and a short per-host cache (issue #151).
+
+    Returns the unique addresses (zone ids removed), or `()` when the lookup fails or
+    takes longer than `LOOKUP_TIMEOUT_SECONDS`. Answers are kept `LOOKUP_CACHE_SECONDS`.
+    """
+    host = hostname.strip().lower()
+    if not host:
+        return ()
+    now = time.monotonic()
+    hit = _lookup_cache.get(host)
+    if hit is not None and hit[0] > now:
+        return hit[1]
+    try:
+        infos = _lookup_pool.submit(socket.getaddrinfo, host, None).result(
+            timeout=LOOKUP_TIMEOUT_SECONDS
+        )
+    except (OSError, UnicodeError):  # gaierror and TimeoutError are OSError
+        return ()
+    ips = tuple(dict.fromkeys(str(info[4][0]).split("%")[0] for info in infos))
+    _lookup_cache[host] = (now + LOOKUP_CACHE_SECONDS, ips)
+    return ips
+
+
 def resolves_to_local_only(hostname: str) -> bool:
     """True when every resolved address is loopback, RFC 1918 or IPv6 ULA (ADR-016, ADR-031).
 
     The name alone never decides: `host.docker.internal` passes because it resolves to a
     private address. Link-local and metadata (`169.254.169.254`, `fd00:ec2::254`),
-    unspecified, multicast and CGNAT addresses are not local; a lookup failure is not local.
+    unspecified, multicast and CGNAT addresses are not local; a lookup failure or timeout
+    is not local.
     """
-    host = hostname.strip()
-    if not host:
-        return False
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except (socket.gaierror, UnicodeError):
-        return False
-    ips = {ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos}
-    return bool(ips) and all(_is_local_ip(ip) for ip in ips)
+    ips = lookup_host(hostname)
+    return bool(ips) and all(is_local_ip(ip) for ip in ips)
 
 
 def _is_production_environment(is_production: bool | None = None) -> bool:

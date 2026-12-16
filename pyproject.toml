@@ -7,6 +7,8 @@ dependencies = [
     "cryptography>=44.0",
     "defusedxml>=0.7.1",
     "feedparser>=6.0.14",
+    "httpcore2>=2.16.0",  # LLM transport pinned to checked addresses (#151)
+    "httpx2>=2.16.0",
     "instructor>=1.17.0",
     "lingua-language-detector>=2.2.0",
     "mcp>=1.2.0",
@@ -32,6 +34,8 @@ core = [
 ]
 editorial = [
     "feedparser>=6.0.14",
+    "httpcore2>=2.16.0",  # LLM transport pinned to checked addresses (#151)
+    "httpx2>=2.16.0",
     "instructor>=1.17.0",
     "lingua-language-detector>=2.2.0",
     "openai>=3.3.0",

@@ -18,11 +18,16 @@ The system SHALL send `openai_compat` and `ollama` requests only to an address o
 #### Scenario: Redirect to another host
 - **WHEN** the endpoint answers `302` to a different host, priced or not
 - **THEN** the call fails, and the other host is never resolved or contacted
-- **Tests:** `tests/test_llm_transport_pinning.py::test_redirect_to_a_public_host_is_not_followed`
+- **Tests:** `tests/test_llm_transport_pinning.py::test_redirect_to_a_public_host_is_not_followed`, `tests/test_llm_transport_pinning.py::test_connection_to_another_host_is_refused_even_when_redirects_are_followed`
+
+#### Scenario: Name with several loopback addresses
+- **WHEN** `localhost` resolves to `::1` first and the server listens only on `127.0.0.1`
+- **THEN** the request goes to `127.0.0.1`
+- **Tests:** `tests/test_llm_transport_pinning.py::test_localhost_falls_back_to_the_next_checked_address`
 
 #### Scenario: Priced host on a metadata address
 - **WHEN** a priced endpoint resolves to `169.254.169.254` or `fd00:ec2::254`
-- **THEN** the call is refused before any request
+- **THEN** the call fails when it connects, and no connection is made
 - **Tests:** `tests/test_llm_transport_pinning.py::test_priced_endpoint_that_resolves_to_metadata_is_refused`
 
 ### Requirement: Host lookups are bounded and cached
