@@ -121,7 +121,10 @@ def _merge_image_slots(original: list[ImageSlot], proposed: list[ImageSlot]) -> 
     by_id = {slot.id: slot for slot in proposed}
     return [
         slot.model_copy(
-            update={"prompt": by_id[slot.id].prompt, "alt_text": by_id[slot.id].alt_text}
+            update={
+                "prompt": by_id[slot.id].prompt or slot.prompt,
+                "alt_text": by_id[slot.id].alt_text or slot.alt_text,
+            }
         )
         if slot.id in by_id
         else slot

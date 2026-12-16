@@ -434,7 +434,6 @@ def test_rewrite_takes_only_prompt_and_alt_text_from_the_model() -> None:
 
 
 def test_image_checks_skip_when_campaign_switch_is_off() -> None:
-    assert hasattr(contracts, "image_briefs_enabled"), "the switch must live in contracts"
     brief = _brief(image_ideas=[{"section": "A", "purpose": "hero", "idea": "Shelf"}])
     draft = _draft([], "# T\n\nBody\n")
     opts = checks.DeterministicRunOptions.model_validate(
@@ -451,3 +450,21 @@ def test_image_anchor_flags_slot_ids_outside_the_id_pattern() -> None:
     result = checks.check_image_anchor(draft)
     assert not result.passed
     assert "Hero Image" in result.detail
+
+
+def test_rewrite_of_a_slotless_draft_drops_model_asset_urls() -> None:
+    original = _draft([], "# T\n")
+    reply = original.model_dump(mode="json") | {
+        "image_slots": [_slot("hero", "hero", asset_url="javascript:alert(1)")]
+    }
+    adapter = FakeLLM(FakeLLM.Settings(default_response=reply))
+    rewritten = rewrite_draft(original, mode="improve", locale="en-US", llm_adapter=adapter)
+    assert [slot.asset_url for slot in rewritten.image_slots] == [None]
+
+
+def test_rewrite_keeps_alt_text_a_model_leaves_empty() -> None:
+    original = _draft([_slot("hero", "hero", alt_text="Original alt")], "# T\n")
+    reply = original.model_dump(mode="json") | {"image_slots": [_slot("hero", "hero", alt_text="")]}
+    adapter = FakeLLM(FakeLLM.Settings(default_response=reply))
+    rewritten = rewrite_draft(original, mode="improve", locale="en-US", llm_adapter=adapter)
+    assert rewritten.image_slots[0].alt_text == "Original alt"

@@ -3,6 +3,7 @@
 import math
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Literal, Self
@@ -170,11 +171,13 @@ class CampaignConfig(BaseModel):
         return value
 
 
-def image_briefs_enabled(campaign_config: CampaignConfig | dict[str, Any] | Any) -> bool:
+def image_briefs_enabled(campaign_config: CampaignConfig | Mapping[str, Any] | None) -> bool:
     """Return the campaign `image_briefs` switch (default true, M18-06 S7)."""
     if isinstance(campaign_config, CampaignConfig):
         return campaign_config.image_briefs
-    return not isinstance(campaign_config, dict) or campaign_config.get("image_briefs") is not False
+    return (
+        not isinstance(campaign_config, Mapping) or campaign_config.get("image_briefs") is not False
+    )
 
 
 class BrandProfile(BaseModel):
