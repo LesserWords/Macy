@@ -16,7 +16,7 @@ from playwright.sync_api import Page, Playwright, expect, sync_playwright
 from tests.e2e.editorial_helpers import ROOT_DIR, create_isolated_modes_db, studio_server
 
 
-def _step_through_wizard(page: Page) -> None:
+def _step_through_wizard(page: Page, *, llm_base_url: str = "", free_local: bool = False) -> None:
     expect(page.get_by_text("Step 1 of 3")).to_be_visible()
     page.get_by_label("Email").fill("jpocket@example.com")
     page.get_by_label("Password").fill("pocket-e2e-pass-123")
@@ -28,7 +28,13 @@ def _step_through_wizard(page: Page) -> None:
     editorial = page.get_by_role("checkbox", name="Editorial Pipeline")
     if editorial.is_checked():
         editorial.uncheck()  # solo audit-only setup
-    page.get_by_label("Quick setup").select_option("pocket_free")
+    if llm_base_url:
+        page.get_by_label("Quick setup").select_option("local_ollama")
+        page.get_by_label("Local AI address").fill(llm_base_url)
+        if free_local:
+            page.get_by_role("checkbox", name=re.compile("Free on a private")).check()
+    else:
+        page.get_by_label("Quick setup").select_option("pocket_free")
     page.get_by_role("button", name="Next").click()
 
     expect(page.get_by_text("Step 3 of 3")).to_be_visible()
@@ -163,6 +169,26 @@ def test_j_pocket_private_llm_host_needs_free_local(tmp_path: Path) -> None:
 
         page.locator("label", has_text="Free on a private").locator("input").check()
         page.get_by_role("button", name="Save app").click()
+        row.get_by_role("button", name="Test AI writing model").click()
+        expect(row).to_contain_text("Connected")
+        browser.close()
+
+
+def test_j_pocket_wizard_free_local_makes_docker_host_test_ok(tmp_path: Path) -> None:
+    """#170: Docker-style address + wizard checkbox -> Connected apps **Test** is OK."""
+    with _pocket_studio(tmp_path) as (base_url, p):
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US")
+        page.goto(f"{base_url}/", wait_until="networkidle")
+        _step_through_wizard(page, llm_base_url="http://10.255.0.1:11434/v1", free_local=True)
+        expect(page.get_by_role("navigation")).to_be_visible()
+
+        page.goto(f"{base_url}/configuracoes/apps", wait_until="networkidle")
+        row = (
+            page.get_by_role("list", name="Connected apps")
+            .get_by_role("listitem")
+            .filter(has_text="ollama")
+        )
         row.get_by_role("button", name="Test AI writing model").click()
         expect(row).to_contain_text("Connected")
         browser.close()

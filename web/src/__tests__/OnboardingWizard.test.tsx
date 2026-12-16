@@ -43,6 +43,7 @@ describe("Onboarding Wizard", () => {
       enabled_capabilities: ["core-compliance", "seo-audit", "team-collab"],
       preset_name: "pro_cloud",
       llm_base_url: "",
+      free_local: false,
       api_key: "sk-or-1",
       site_url: "https://acme.example",
     });
@@ -61,6 +62,30 @@ describe("Onboarding Wizard", () => {
     const hint = document.getElementById(address.getAttribute("aria-describedby") ?? "");
     expect(hint).toHaveTextContent("host.docker.internal");
     expect(hint).toHaveTextContent("Free on a private (LAN) address");
+  });
+
+  it("offers free_local only for a non-loopback local AI address (#170)", () => {
+    const onFinish = vi.fn();
+    render(<OnboardingWizard capabilities={capabilities} presets={presets} busy={false} error={null} onFinish={onFinish} />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@acme.example" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "WizardPass!2026" } });
+    fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "Acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.change(screen.getByLabelText("Quick setup"), { target: { value: "local_ollama" } });
+
+    const free = /Free on a private \(LAN\) address/;
+    // An empty address falls back to the server's OLLAMA_BASE_URL, which can be a Docker host.
+    expect(screen.getByRole("checkbox", { name: free })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Local AI address"), { target: { value: "http://localhost:11434/v1" } });
+    expect(screen.queryByRole("checkbox", { name: free })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Local AI address"), { target: { value: "http://host.docker.internal:11434/v1" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: free }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
+    expect(onFinish).toHaveBeenCalledWith(
+      expect.objectContaining({ llm_base_url: "http://host.docker.internal:11434/v1", free_local: true }),
+    );
   });
 
   it("goes back without losing answers", () => {

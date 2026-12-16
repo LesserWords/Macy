@@ -112,3 +112,62 @@ def test_first_boot_wizard_needs_a_password(monkeypatch: pytest.MonkeyPatch) -> 
         assert local_site.status_code == 200, local_site.text
         assert local_site.json()["seed_error"]
         assert client.get("/api/v1/auth/setup").json()["needed"] is False
+
+
+def _setup_llm_settings(
+    monkeypatch: pytest.MonkeyPatch, extra: dict[str, object]
+) -> dict[str, object]:
+    """Run first-boot setup with the `local_ollama` preset; return the stored llm settings."""
+    from engine.api.app import create_api_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    body = {
+        "email": "a@b.example",
+        "password": PASSWORD,
+        "workspace_name": "A",
+        "workspace_slug": "a-ws",
+        "preset_name": "local_ollama",
+        **extra,
+    }
+    with TestClient(create_api_app()) as client:
+        done = client.post("/api/v1/auth/setup", json=body)
+    assert done.status_code == 200, done.text
+    with db.get_connection() as conn:
+        rows = db.list_workspace_integrations(
+            conn, workspace_id=uuid.UUID(done.json()["workspace_id"])
+        )
+    return dict(next(r for r in rows if r["port"] == "llm")["settings"])
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+@pytest.mark.parametrize(
+    ("extra", "base_url", "free_local"),
+    [
+        (
+            {"llm_base_url": "http://ollama.example:11434/v1", "free_local": True},
+            "http://ollama.example:11434/v1",
+            True,
+        ),
+        (
+            {"llm_base_url": "http://ollama.example:11434/v1"},
+            "http://ollama.example:11434/v1",
+            False,
+        ),
+        ({"free_local": True}, "http://localhost:11434/v1", True),
+    ],
+    ids=["set", "off-by-default", "without-address"],
+)
+def test_setup_stores_free_local_only_when_sent(
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, object],
+    base_url: str,
+    free_local: bool,
+) -> None:
+    """#170: the wizard's free_local answer lands in the llm settings, and only then.
+
+    Setup stores every non-secret field, so an address left empty keeps the default.
+    """
+    settings = _setup_llm_settings(monkeypatch, extra)
+    assert settings["base_url"] == base_url
+    assert settings["free_local"] is free_local
