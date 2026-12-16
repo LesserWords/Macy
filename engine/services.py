@@ -3138,9 +3138,10 @@ def _paid_search_refusal(
 ) -> str | None:
     """Why the next paid search call must not run, or None. Checked before every call."""
     unit = Decimal(str(getattr(getattr(adapter, "settings", None), "unit_cost_usd", 0)))
-    if unit <= 0:
-        return None
-    if _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) is None:
+    if (
+        unit > 0
+        and _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) is None
+    ):
         return "Set a monthly budget cap before checking search sources"
     try:
         _execute_preflight_mcp_spend(
