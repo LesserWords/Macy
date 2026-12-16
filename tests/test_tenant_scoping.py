@@ -954,6 +954,14 @@ def test_team_rbac_cross_tenant_isolation(db_conn: psycopg.Connection[Any]) -> N
             decision="approved",
             user_id=editor_a,
         )
+    # Neither can Editor A skip Workspace B's run through Reject the rest (M18-06 S10)
+    with pytest.raises(PermissionError, match="not a member"):
+        services.bulk_reject_topics(db_conn, workspace_id=ws_b, run_id=run_b, user_id=editor_a)
+    with pytest.raises(ValueError, match="not found"):
+        services.bulk_reject_topics(db_conn, workspace_id=ws_a, run_id=run_b, user_id=editor_a)
+    opp_b_after = db.get_opportunity(db_conn, workspace_id=ws_b, opportunity_id=opp_b_scored["id"])
+    assert opp_b_after is not None
+    assert opp_b_after["status"] == "scored"
 
 
 def test_workspace_invites_cross_tenant_isolation(db_conn: psycopg.Connection[Any]) -> None:

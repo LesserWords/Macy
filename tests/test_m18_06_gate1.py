@@ -89,18 +89,6 @@ def test_approve_with_brief_options(
     ws = str(env["workspace_id"])
     with _client(monkeypatch) as client:
         hdrs = admin_api._login(client, env["email"])
-        bad = client.post(
-            f"/api/v1/ideas/{opp_id}/decide",
-            json={
-                "workspace_id": ws,
-                "decision": "approved",
-                "brief_options": {"research_depth": "extreme"},
-            },
-            headers=hdrs,
-        )
-        assert bad.status_code == 422, bad.text
-        assert _status(db_conn, env, opp_id) == "scored"
-
         resp = client.post(
             f"/api/v1/ideas/{opp_id}/decide",
             json={
@@ -127,6 +115,61 @@ def test_approve_with_brief_options(
     assert brief["payload"]["research_depth"] == "deep"
     assert brief["payload"]["format"] == "blog-long"
     assert brief["payload"]["funnel_stage"] == "bofu"
+
+
+@pytest.mark.parametrize(
+    "bad_options",
+    [
+        {"research_depth": "extreme"},
+        {"format_slug": "../x"},
+        {"format_slug": "blog-xl"},
+        {"funnel_stage": "awareness"},
+    ],
+)
+def test_approve_refuses_unknown_brief_options(
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    bad_options: dict[str, str],
+) -> None:
+    env = _env(db_conn, "m1806g1bad", with_brand=True)
+    opp_id = env["opportunity"]["id"]
+    with _client(monkeypatch) as client:
+        resp = client.post(
+            f"/api/v1/ideas/{opp_id}/decide",
+            json={
+                "workspace_id": str(env["workspace_id"]),
+                "decision": "approved",
+                "brief_options": bad_options,
+            },
+            headers=admin_api._login(client, env["email"]),
+        )
+    assert resp.status_code == 422, resp.text
+    assert _status(db_conn, env, opp_id) == "scored"
+
+
+def test_reject_rest_refuses_other_workspace(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env_a = _env(db_conn, "m1806g1wsa", with_brand=False)
+    env_b = _env(db_conn, "m1806g1wsb", with_brand=False)
+    run_b = str(env_b["run_id"])
+    with _client(monkeypatch) as client:
+        hdrs = admin_api._login(client, env_a["email"])
+        spoofed = client.post(
+            "/api/v1/ideas/reject-rest",
+            json={"workspace_id": str(env_a["workspace_id"]), "run_id": run_b},
+            headers=hdrs,
+        )
+        foreign = client.post(
+            "/api/v1/ideas/reject-rest",
+            json={"workspace_id": str(env_b["workspace_id"]), "run_id": run_b},
+            headers=hdrs,
+        )
+    assert spoofed.status_code == 400, spoofed.text
+    assert spoofed.json()["code"] == "INVALID_REQUEST"
+    assert foreign.status_code == 403, foreign.text
+    assert foreign.json()["code"] == "PERMISSION_DENIED"
+    assert _status(db_conn, env_b, env_b["opportunity"]["id"]) == "scored"
 
 
 def test_reject_rest_scoped_to_run(

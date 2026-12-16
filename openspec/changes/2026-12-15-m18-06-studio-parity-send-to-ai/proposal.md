@@ -16,7 +16,7 @@ Four problems cost the most time:
 3. **Images.** Drafts carry no image ideas, so every image is planned by hand after Gate 2.
 4. **Parity.** Some options exist only outside Studio:
    - brief depth, regeneration and revision;
-   - **Reject the rest** at Gate 1;
+   - **Skip the rest** (reject the rest) at Gate 1;
    - **Decline** at Gate 2;
    - Campaign research settings and cost estimate;
    - **Run now** overrides;
@@ -63,7 +63,7 @@ Ordered by owner value. Each group ships as small slices (see [tasks.md](tasks.m
 4. **Remaining parity.** Each item has a slice in [tasks.md](tasks.md):
    - Gate 2: **Decline** with a note, a free **Quick check**, **Re-verify claims**, draft cost, publication state;
    - brief panel: view, regenerate at a chosen depth, revise, write a draft;
-   - Gate 1: options on **Approve**, **Reject the rest**, notes;
+   - Gate 1: **Brief options and note** on **Approve**, **Skip the rest**, notes;
    - Campaign: research settings and a live monthly estimate;
    - Runs: **Run now** options and **Re-run stage**;
    - published inventory and sitemap import;

@@ -130,6 +130,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "cost_summary",
             "create_user_mcp_token",
             "current_brand",
+            "estimate_campaign_cost",
             "export_brand_fixture_yaml",
             "get_active_campaign",
             "get_draft",
@@ -359,9 +360,7 @@ def list_user_workspaces(
 
 
 def _select_primary_campaign(campaigns: list[dict[str, Any]]) -> dict[str, Any] | None:
-    if not campaigns:
-        return None
-    return next((c for c in campaigns if c.get("status") == "active"), campaigns[0])
+    return budget.primary_campaign(campaigns)
 
 
 def _is_non_local_environment() -> bool:
@@ -1944,6 +1943,40 @@ def estimate_monthly_cost(
     )
     total = Decimal(articles_per_week) * effective_per_article + research_component
     return max(Decimal("0.01"), total.quantize(Decimal("0.01")))
+
+
+@_authorized
+def estimate_campaign_cost(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    articles_per_week: int,
+    candidate_themes_count: int = 10,
+    research_depth: str = "standard",
+) -> dict[str, Any]:
+    """Rough monthly estimate at fixed rates for the Campaign form; no LLM call (M18-06 S11).
+
+    `cost_tracked` is false unless the `llm` app runs would use reports the real cost of
+    each call (OpenRouter), so the monthly cap may not count the spend (design §8). With no
+    app, runs fall back to OpenRouter like `llm._resolve_llm_adapter`.
+    """
+    estimate = estimate_monthly_cost(
+        articles_per_week,
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+    )
+    if conn is None:
+        with db.get_connection() as managed_conn:
+            llm = effective_integration(managed_conn, workspace_id=workspace_id, port="llm")
+    else:
+        llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
+    del user_id
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    plugin_cls = get_plugin("llm", llm["plugin"]) if llm else OpenRouterLLM
+    tracked = bool(getattr(plugin_cls, "reports_real_cost", False))
+    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:
@@ -7036,6 +7069,10 @@ def _resolve_verify_claims_inputs(
     run_id: uuid.UUID | None = params.get("run_id")
     claim_texts = [str(c).strip() for c in (params.get("claims") or ()) if str(c).strip()]
     passages = [str(p).strip() for p in (params.get("passages") or ()) if str(p).strip()]
+    # The ledger row needs a run of this workspace (ADR-016): refuse before any paid request.
+    if run_id is not None and db.get_run(conn, workspace_id=workspace_id, run_id=run_id) is None:
+        msg = f"Run {run_id} not found"
+        raise ValueError(msg)
 
     if draft_id is None:
         if not claim_texts:
@@ -7070,13 +7107,19 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     run_id: uuid.UUID | None,
     draft_id: uuid.UUID | None,
     results: Sequence[Any],
-    jev_api_key: str | None,
+    jev_costs: Sequence[Decimal],
     jev_model: str,
-) -> Decimal:
-    total_cost = sum((r.cost_usd for r in results), Decimal("0.000000")).quantize(
-        Decimal("0.000001")
-    )
-    jev_used = bool(jev_api_key) or any(r.judge == "jev" for r in results)
+) -> None:
+    """One row for the Jev call and the claims Jev or the deterministic check judged.
+
+    LLM escalations have their own rows (structured_call), so they are not counted here.
+    When an escalation raises, `results` is empty: the Jev row keeps its cost with 0 units.
+    """
+    total_cost = sum(jev_costs, Decimal("0.000000")).quantize(Decimal("0.000001"))
+    units = sum(1 for r in results if r.judge != "llm")
+    jev_used = bool(jev_costs)
+    if not units and not jev_used:
+        return
     db.record_usage(
         conn,
         workspace_id=workspace_id,
@@ -7085,12 +7128,11 @@ def _record_verify_claims_usage(  # noqa: PLR0913
         kind="llm",
         vendor="openrouter" if jev_used else "deterministic",
         model=jev_model if jev_used else "deterministic:v1",
-        units=Decimal(len(results)),
+        units=Decimal(units),
         cost_usd=total_cost,
         entity_type="draft" if draft_id is not None else None,
         entity_id=draft_id,
     )
-    return total_cost
 
 
 class _LedgeredClaimLLM:
@@ -7106,8 +7148,10 @@ class _LedgeredClaimLLM:
         workspace_id: uuid.UUID,
         run_id: uuid.UUID | None,
         llm: LLMPort,
+        draft_id: uuid.UUID | None = None,
     ) -> None:
         self._conn, self._workspace_id, self._run_id, self._llm = conn, workspace_id, run_id, llm
+        self._entity = ("draft", draft_id) if draft_id is not None else None
 
     def healthcheck(self) -> None:  # pragma: no cover - verify_claims never health-checks
         self._llm.healthcheck()
@@ -7125,6 +7169,7 @@ class _LedgeredClaimLLM:
             conn=self._conn,
             plugin=self._llm,
             max_retries=0,
+            entity=self._entity,
         )
         dumped: dict[str, Any] = result.model_dump()
         return dumped
@@ -7160,26 +7205,34 @@ def _execute_verify_claims(
         )
 
     escalation_llm = (
-        _LedgeredClaimLLM(conn, workspace_id, target_run_id, resolved_llm)
+        _LedgeredClaimLLM(conn, workspace_id, target_run_id, resolved_llm, draft_id)
         if resolved_llm is not None and not claims_mod.is_unconfigured_fake_llm(resolved_llm)
         else resolved_llm
     )
     # ponytail: month-spend delta; a concurrent row in the same window inflates only this
     # reported total, never the ledger. Return the cost from structured_call if that matters.
     spend_before = db.get_monthly_spend(conn, workspace_id=workspace_id)
-    results = claims_mod.verify_claims_against_sources(
-        claim_texts, passages, llm=escalation_llm, jev_api_key=jev_api_key
-    )
-    escalation_cost = db.get_monthly_spend(conn, workspace_id=workspace_id) - spend_before
-    total_cost = escalation_cost + _record_verify_claims_usage(
-        conn,
-        workspace_id=workspace_id,
-        run_id=target_run_id,
-        draft_id=draft_id,
-        results=results,
-        jev_api_key=jev_api_key,
-        jev_model=claims_mod.JEV_MODEL,
-    )
+    results: list[Any] = []
+    jev_costs: list[Decimal] = []
+    try:
+        results = claims_mod.verify_claims_against_sources(
+            claim_texts,
+            passages,
+            llm=escalation_llm,
+            jev_api_key=jev_api_key,
+            on_jev_cost=jev_costs.append,
+        )
+    finally:  # the Jev call is paid even when an escalation raises (ADR-016)
+        _record_verify_claims_usage(
+            conn,
+            workspace_id=workspace_id,
+            run_id=target_run_id,
+            draft_id=draft_id,
+            results=results,
+            jev_costs=jev_costs,
+            jev_model=claims_mod.JEV_MODEL,
+        )
+    total_cost = db.get_monthly_spend(conn, workspace_id=workspace_id) - spend_before
 
     serialized = [
         {
