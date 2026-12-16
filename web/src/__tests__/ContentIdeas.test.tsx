@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { ContentIdeas, type ContentIdeaItem } from "../pages/ContentIdeas";
@@ -132,7 +132,17 @@ describe("ContentIdeas", () => {
     render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={onDecide} onBulkDecide={vi.fn()} />);
 
     fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
-    await Promise.resolve();
+    await act(async () => {});
     expect(screen.queryByText("B2B Content Ops Checklist")).toBeNull();
+  });
+
+  it("keeps the selection of cards whose bulk decision failed", async () => {
+    const onBulkDecide = vi.fn().mockResolvedValue(false);
+    render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={vi.fn()} onBulkDecide={onBulkDecide} />);
+
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Skip selected/i }));
+    await waitFor(() => expect(screen.getByText("B2B Content Ops Checklist")).toBeInTheDocument());
+    expect(screen.getAllByRole("checkbox")[0]).toBeChecked();
   });
 });
