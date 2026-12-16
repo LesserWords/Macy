@@ -838,6 +838,46 @@ def get_monthly_spend(
         return Decimal(str(row[0])) if row and row[0] is not None else Decimal("0.000000")
 
 
+def get_entity_usage_cost(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    entity_type: str,
+    entity_id: uuid.UUID,
+) -> Decimal:
+    """Sum usage_ledger cost tagged to one entity (for example re-verifications of a draft)."""
+    row = conn.execute(
+        """
+        SELECT COALESCE(SUM(cost_usd), 0.000000)
+        FROM usage_ledger
+        WHERE workspace_id = %s AND entity_type = %s AND entity_id = %s
+        """,
+        (workspace_id, entity_type, entity_id),
+    ).fetchone()
+    return Decimal(str(row[0])) if row else Decimal("0.000000")
+
+
+def get_average_entity_stage_cost(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    stage: str,
+    entity_type: str,
+    days: int = 90,
+) -> Decimal | None:
+    """Average paid cost of `stage` per entity over the last `days`; None with no paid rows."""
+    row = conn.execute(
+        """
+        SELECT SUM(cost_usd) / NULLIF(COUNT(DISTINCT entity_id), 0)
+        FROM usage_ledger
+        WHERE workspace_id = %s AND stage = %s AND entity_type = %s
+          AND cost_usd > 0 AND created_at >= now() - make_interval(days => %s)
+        """,
+        (workspace_id, stage, entity_type, days),
+    ).fetchone()
+    return Decimal(str(row[0])) if row and row[0] is not None else None
+
+
 def insert_event(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,

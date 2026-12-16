@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
 from tests.test_m15_03_draft_studio_api import PASSWORD, _bed
+from tests.test_m18_06_gate2 import make_evaluable
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 WEB_DIST = ROOT_DIR / "web" / "dist"
@@ -125,6 +126,7 @@ def _seed_ideas(conn: psycopg.Connection[Any], ws_id: uuid.UUID, user_id: uuid.U
 def _seed(db_url: str) -> dict[str, Any]:
     with psycopg.connect(db_url) as conn:
         bed = _bed(conn, "jstudio")
+        make_evaluable(conn, bed["draft"]["id"], long_body=False)
         services.set_enabled_capabilities(
             conn,
             workspace_id=bed["workspace_id"],
@@ -224,6 +226,14 @@ def _nav(page: Page, label: str) -> None:
     page.get_by_role("navigation").get_by_role("button", name=re.compile(label)).click()
 
 
+def _quick_check(page: Page) -> None:
+    """M18-06 S6: the free Quick check runs only the deterministic checks and leaves `draft`."""
+    full = page.get_by_role("button", name=re.compile("^(Full check|Verificação completa)$"))
+    expect(full).to_be_visible()
+    page.get_by_role("button", name=re.compile("Quick check|Verificação rápida")).click()
+    expect(full).to_be_hidden()
+
+
 def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]) -> None:
     base, users = studio
     page_errors: list[str] = []
@@ -242,7 +252,7 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
         title = page.get_by_label(re.compile("^(Title|Título)"))
         title.fill("Varejo: guia de lentes digitais")
         page.get_by_role("button", name=re.compile("Save changes|Salvar")).click()
-        expect(page.get_by_role("button", name=re.compile("Check again|Verificar"))).to_be_visible()
+        _quick_check(page)
         page.get_by_role("tab", name=re.compile("Fact Check|Checagem")).click()
         expect(page.get_by_text(re.compile("Verified source|Fonte verificada"))).to_be_visible()
 
@@ -659,6 +669,47 @@ def test_j_studio_m18_06_campaign_research(studio: tuple[str, dict[str, Any]]) -
             page.get_by_role("status").filter(has_text="Estimated monthly cost")
         ).to_contain_text("Estimated monthly cost: $61.31 (rough guide at fixed rates)")
         browser.close()
+
+
+def test_j_studio_m18_06_brand_fields_and_check_all(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S16 (#145): every brand field saves, and Sources › Check all lists each source."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["fresh"])
+        page.goto(f"{base}/configuracoes/marca")
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        page.get_by_label("Voice").fill("Plain and warm")
+        page.get_by_label("Positioning").fill("Help small shops sell online")
+        page.get_by_label("Brand name").fill("Desk Co")
+        page.get_by_label("Call-to-action rules (one per line)").fill("One CTA per post")
+        with page.expect_response(re.compile("/api/v1/admin/brand$")) as saved:
+            page.get_by_role("button", name="Save brand").click()
+        assert saved.value.ok
+        page.goto(f"{base}/configuracoes/fontes")
+        page.get_by_label("Source name").fill("Desk Search")
+        page.get_by_label("Address", exact=True).fill("https://search-desk.example.com/")
+        page.get_by_label("How Macy reads it").select_option("site_search")
+        page.get_by_role("button", name="Save source").click()
+        listed = page.get_by_role("list", name="Trusted sources").get_by_role("listitem")
+        expect(listed.filter(has_text="Desk Search")).to_have_count(1)
+        with page.expect_response(re.compile("/api/v1/admin/sources/verify$")) as checked:
+            page.get_by_role("button", name="Check all").click()
+        assert checked.value.ok
+        results = page.get_by_role("list", name="Check results").get_by_role("listitem")
+        expect(results).to_have_count(listed.count())
+        expect(results.filter(has_text=re.compile("^Desk Search: "))).to_have_count(1)
+        browser.close()
+    with psycopg.connect(users["db_url"]) as conn:
+        row = conn.execute(
+            "SELECT b.payload FROM brand_profiles b JOIN memberships m "
+            "ON m.workspace_id = b.workspace_id JOIN users u ON u.id = m.user_id "
+            "WHERE u.email = %s AND b.is_current",
+            (users["fresh"],),
+        ).fetchone()
+    assert row is not None
+    assert (row[0]["brand_name"], row[0]["cta_rules"]) == ("Desk Co", ["One CTA per post"])
 
 
 def _check_connect_ai_modal(page: Page, base: str) -> None:

@@ -5,6 +5,11 @@ export interface BrandProfile {
   voice: string;
   positioning: string;
   prohibited_phrases?: string[];
+  brand_name?: string | null;
+  target_persona?: string | null;
+  canonical_domain?: string | null;
+  prohibited_claims?: string[];
+  cta_rules?: string[];
   [key: string]: unknown;
 }
 
@@ -16,6 +21,17 @@ interface BrandSettingsProps {
 }
 
 const field = "w-full rounded-lg border border-slate-200 px-2 py-1 text-sm";
+const TEXT_FIELDS = [
+  ["brand_name", "name"],
+  ["target_persona", "persona"],
+  ["canonical_domain", "domain"],
+] as const;
+const LIST_FIELDS = [
+  ["prohibited_claims", "claims"],
+  ["cta_rules", "ctaRules"],
+] as const;
+type TextKey = (typeof TEXT_FIELDS)[number][0];
+type ListKey = (typeof LIST_FIELDS)[number][0];
 
 export function BrandSettings({ brand, onSave, onExportYaml, onImportYaml }: BrandSettingsProps) {
   const { t } = useTranslation();
@@ -23,6 +39,12 @@ export function BrandSettings({ brand, onSave, onExportYaml, onImportYaml }: Bra
   const [positioning, setPositioning] = useState(brand?.positioning ?? "");
   const [chips, setChips] = useState<string[]>(brand?.prohibited_phrases ?? []);
   const [draft, setDraft] = useState("");
+  const [texts, setTexts] = useState(
+    () => Object.fromEntries(TEXT_FIELDS.map(([key]) => [key, brand?.[key] ?? ""])) as Record<TextKey, string>,
+  );
+  const [lists, setLists] = useState(
+    () => Object.fromEntries(LIST_FIELDS.map(([key]) => [key, (brand?.[key] ?? []).join("\n")])) as Record<ListKey, string>,
+  );
   const [yamlText, setYamlText] = useState("");
 
   return (
@@ -36,6 +58,18 @@ export function BrandSettings({ brand, onSave, onExportYaml, onImportYaml }: Bra
         {t("settings.brand.positioning")}
         <textarea value={positioning} onChange={(e) => setPositioning(e.target.value)} className={field} />
       </label>
+      {TEXT_FIELDS.map(([key, label]) => (
+        <label key={key} className="block">
+          {t(`settings.brand.${label}`)}
+          <input value={texts[key]} onChange={(e) => setTexts({ ...texts, [key]: e.target.value })} className={field} />
+        </label>
+      ))}
+      {LIST_FIELDS.map(([key, label]) => (
+        <label key={key} className="block">
+          {t(`settings.brand.${label}`)}
+          <textarea value={lists[key]} onChange={(e) => setLists({ ...lists, [key]: e.target.value })} className={field} />
+        </label>
+      ))}
       <div>
         <ul className="flex flex-wrap gap-2">
           {chips.map((chip) => (
@@ -68,7 +102,19 @@ export function BrandSettings({ brand, onSave, onExportYaml, onImportYaml }: Bra
       </div>
       <button
         type="button"
-        onClick={() => onSave({ ...(brand ?? {}), voice, positioning, prohibited_phrases: chips })}
+        onClick={() =>
+          onSave({
+            ...(brand ?? {}),
+            voice,
+            positioning,
+            prohibited_phrases: chips,
+            // Blank text means "not set": the API refuses empty strings.
+            ...Object.fromEntries(TEXT_FIELDS.map(([key]) => [key, texts[key].trim() || null])),
+            ...Object.fromEntries(
+              LIST_FIELDS.map(([key]) => [key, lists[key].split("\n").map((line) => line.trim()).filter(Boolean)]),
+            ),
+          })
+        }
         className="btn btn-primary"
       >
         {t("settings.brand.save")}

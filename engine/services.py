@@ -15,6 +15,7 @@ import math
 import os
 import re
 import secrets
+import time
 import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping, Sequence
@@ -157,6 +158,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_topics_for_approval",
             "list_user_mcp_tokens",
             "list_workspace_members",
+            "preview_verify_claims",
             "revoke_user_mcp_token",
         ),
         _READ,
@@ -216,6 +218,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "set_source_enabled",
             "set_workspace_member_role",
             "test_integration",
+            "verify_workspace_sources",
         ),
         _ADMIN,
     ),
@@ -1980,15 +1983,20 @@ def estimate_campaign_cost(  # noqa: PLR0913
     )
     if conn is None:
         with db.get_connection() as managed_conn:
-            llm = effective_integration(managed_conn, workspace_id=workspace_id, port="llm")
+            tracked = _llm_reports_real_cost(managed_conn, workspace_id)
     else:
-        llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
+        tracked = _llm_reports_real_cost(conn, workspace_id)
     del user_id
+    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
+
+
+def _llm_reports_real_cost(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> bool:
+    """True when the `llm` app runs would use (OpenRouter when none is set) reports real cost."""
     from engine.integrations.openrouter import OpenRouterLLM
 
+    llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
     plugin_cls = get_plugin("llm", llm["plugin"]) if llm else OpenRouterLLM
-    tracked = bool(getattr(plugin_cls, "reports_real_cost", False))
-    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
+    return bool(getattr(plugin_cls, "reports_real_cost", False))
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:
@@ -2910,11 +2918,14 @@ def _fetch_verification_records(  # noqa: PLR0913
     since_dt: datetime,
     since_date: date,
     feed_adapter: FeedSourcePort,
-    search_adapter: NewsSearchPort,
+    search_adapter: NewsSearchPort | None,
 ) -> list[ResearchRecord]:
     if fetch_mode == "feed":
         feed_url = str(src.get("feed_url") or "")
         return feed_adapter.fetch_feed(feed_url, since=since_dt)
+    if search_adapter is None:
+        msg = "No news search app is connected"
+        raise ValueError(msg)
 
     locales = src.get("locales") or ["pt-BR"]
     primary_locale = str(locales[0])
@@ -2951,7 +2962,7 @@ def _verify_single_source(
     since_dt: datetime,
     since_date: date,
     feed_adapter: FeedSourcePort,
-    search_adapter: NewsSearchPort,
+    search_adapter: NewsSearchPort | None,
 ) -> dict[str, Any]:
     name = str(src.get("name") or src.get("domain") or "")
     domain = str(src.get("domain") or "")
@@ -3036,6 +3047,144 @@ def verify_sources(  # noqa: PLR0913
         res = _verify_single_source(src, since_dt, since_date, feed_adapter, search_adapter)
         results.append(res)
     return results
+
+
+# Check all stops fetching after this long; the rest report a timeout (one request holds a worker).
+CHECK_ALL_SECONDS = 60.0
+
+
+@_authorized
+def verify_workspace_sources(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    days: int = 30,
+) -> list[dict[str, Any]]:
+    """Check that each source the workspace lists returns dated records (Sources › Check all)."""
+    if conn is not None:
+        return _execute_verify_workspace_sources(
+            conn, workspace_id=workspace_id, user_id=user_id, days=days
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_verify_workspace_sources(
+            managed_conn, workspace_id=workspace_id, user_id=user_id, days=days
+        )
+
+
+def _execute_verify_workspace_sources(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    days: int,
+) -> list[dict[str, Any]]:
+    from engine import pipeline
+    from engine.integrations.fakes import FakeFeedSource, FakeNewsSearch
+    from engine.integrations.rss import RSSFeedSource
+
+    live = pipeline._is_live_mode(None)
+
+    def resolve(port: str, fallback: Any) -> Any:
+        return pipeline._resolve_port_adapter(
+            conn,
+            workspace_id=workspace_id,
+            run_id=None,
+            port=port,
+            explicit=None,
+            offline=None,
+            fallback_factory=fallback,
+            required_in_live=False,
+        )
+
+    # Workspace apps only: a live workspace with no search app gets None, never the env key.
+    try:
+        feed_adapter = resolve("feed_source", RSSFeedSource if live else FakeFeedSource)
+    except ValueError:  # a misconfigured app falls back to the plain feed reader
+        feed_adapter = RSSFeedSource() if live else FakeFeedSource()
+    try:
+        search_adapter = resolve("news_search", (lambda: None) if live else FakeNewsSearch)
+    except ValueError:  # a misconfigured app counts as not connected
+        search_adapter = None
+    since_dt = datetime.now(UTC) - timedelta(days=days)
+    sources = _execute_list_sources(
+        conn, workspace_id=workspace_id, user_id=user_id, include_shared=True
+    )
+    if search_adapter is not None and any(_is_search_source(s) for s in sources):
+        # Already at the monthly cap: refuse the whole check (402) before any call (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal(0)
+        )
+    deadline = time.monotonic() + CHECK_ALL_SECONDS
+    rows: list[dict[str, Any]] = []
+    for src in sources:
+        row = _check_one_source(
+            conn,
+            src,
+            workspace_id=workspace_id,
+            expired=time.monotonic() >= deadline,
+            since_dt=since_dt,
+            adapters=(feed_adapter, search_adapter),
+        )
+        rows.append({"source_id": str(src["id"]), **row})
+    return rows
+
+
+def _is_search_source(src: dict[str, Any]) -> bool:
+    return bool(src.get("enabled", True)) and src.get("fetch_mode") != "feed"
+
+
+def _failed_source_row(src: dict[str, Any], message: str) -> dict[str, Any]:
+    return {
+        "name": str(src.get("name") or src.get("domain") or ""),
+        "domain": str(src.get("domain") or ""),
+        "fetch_mode": str(src.get("fetch_mode") or "site_search"),
+        "enabled": True,
+        "records_found": 0,
+        "dated_records_count": 0,
+        "dated_pct": 0.0,
+        "status": "error",
+        "error": message,
+        "notes": src.get("notes"),
+    }
+
+
+def _paid_search_refusal(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, adapter: Any
+) -> str | None:
+    """Why the next paid search call must not run, or None. Checked before every call."""
+    unit = Decimal(str(getattr(getattr(adapter, "settings", None), "unit_cost_usd", 0)))
+    if (
+        unit > 0
+        and _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) is None
+    ):
+        return "Set a monthly budget cap before checking search sources"
+    try:
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=unit
+        )
+    except budget.MonthlyCapReached:
+        return "Monthly budget cap reached"
+    return None
+
+
+def _check_one_source(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    src: dict[str, Any],
+    *,
+    workspace_id: uuid.UUID,
+    expired: bool,
+    since_dt: datetime,
+    adapters: tuple[Any, Any],
+) -> dict[str, Any]:
+    feed_adapter, search_adapter = adapters
+    if expired and src.get("enabled", True):
+        return _failed_source_row(src, "Timed out; check again")
+    if _is_search_source(src) and search_adapter is not None:
+        refusal = _paid_search_refusal(conn, workspace_id, search_adapter)
+        if refusal:
+            return _failed_source_row(src, refusal)
+    return _verify_single_source(src, since_dt, since_dt.date(), feed_adapter, search_adapter)
 
 
 LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate", "review")
@@ -5848,6 +5997,9 @@ def _execute_get_draft_review_bundle(
         conn, workspace_id=workspace_id, draft_id=draft_id
     )
     has_publisher = db.get_workspace_integration(conn, workspace_id=workspace_id, port="publisher")
+    draft_cost = db.get_entity_usage_cost(
+        conn, workspace_id=workspace_id, entity_type="draft", entity_id=draft_id
+    )
     surfaced = _is_surfaced_after_max_revisions(
         status=draft_row["status"],
         revision=draft_row["revision"],
@@ -5862,6 +6014,7 @@ def _execute_get_draft_review_bundle(
         "revision_history": revision_history,
         "cost_breakdown": cost_breakdown,
         "total_run_cost_usd": total_run_cost,
+        "draft_cost_usd": draft_cost,
         "surfaced_after_max_revisions": surfaced,
         "publication": publication,
         "publications": publications,
@@ -6160,6 +6313,26 @@ def _record_successful_publication(
             response=published.raw,
         )
         db.mark_draft_published(conn, workspace_id=workspace_id, draft_id=draft_id)
+        if (
+            existing_pub is not None
+            and existing_pub.get("status") == "published"
+            and existing_pub.get("mode") != meta["mode"]
+        ):
+            # Taking a published article live (or back) is a decision; keep who made it.
+            events.emit(
+                conn,
+                workspace_id=workspace_id,
+                event_type="publication.mode_changed",
+                entity_type="draft",
+                entity_id=draft_id,
+                payload={
+                    "draft_id": str(draft_id),
+                    "destination": destination,
+                    "from_mode": existing_pub.get("mode"),
+                    "to_mode": meta["mode"],
+                },
+                actor_user_id=meta["user_id"],
+            )
         if existing_pub is None or existing_pub.get("status") != "published":
             events.emit(
                 conn,
@@ -7675,6 +7848,44 @@ def verify_claims(  # noqa: PLR0913
         return _execute_verify_claims(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_verify_claims(managed_conn, params)
+
+
+def _execute_preview_verify_claims(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> dict[str, Any]:
+    draft_row = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+    if draft_row is None:
+        msg = f"Draft {draft_id} not found"
+        raise ValueError(msg)
+    claim_rows = db.list_draft_claims(conn, workspace_id=workspace_id, draft_id=draft_id)
+    # ponytail: average paid re-verification per draft, not per claim; the ledger has no
+    # claim count for LLM escalations. Scale by claims if drafts vary a lot in size.
+    average = db.get_average_entity_stage_cost(
+        conn, workspace_id=workspace_id, stage="verify_claims", entity_type="draft"
+    )
+    return {
+        "claims_count": len(_load_draft_claim_texts(draft_row, claim_rows)),
+        "estimate_usd": None if average is None else str(average.quantize(Decimal("0.000001"))),
+        "cost_tracked": _llm_reports_real_cost(conn, workspace_id),
+    }
+
+
+@_authorized
+def preview_verify_claims(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Claim count and rough cost of Re-verify claims from usage_ledger; no LLM call (M18-06)."""
+    del user_id
+    if conn is not None:
+        return _execute_preview_verify_claims(conn, workspace_id=workspace_id, draft_id=draft_id)
+    with db.get_connection() as managed_conn:
+        return _execute_preview_verify_claims(
+            managed_conn, workspace_id=workspace_id, draft_id=draft_id
+        )
 
 
 def get_draft_workspace_id(

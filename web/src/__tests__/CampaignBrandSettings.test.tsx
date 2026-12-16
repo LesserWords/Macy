@@ -100,6 +100,38 @@ describe("Brand Voice", () => {
     );
   });
 
+  it("saves brand name, reader, domain, claims and CTA rules (M18-06 S16)", () => {
+    const onSave = vi.fn();
+    render(
+      <BrandSettings
+        brand={{ voice: "Warm", positioning: "Helpful", brand_name: "Old Name", cta_rules: ["Old rule"] }}
+        onSave={onSave}
+        onExportYaml={vi.fn()}
+        onImportYaml={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Brand name")).toHaveValue("Old Name");
+    fireEvent.change(screen.getByLabelText("Brand name"), { target: { value: "  " } });
+    fireEvent.change(screen.getByLabelText("Target reader"), { target: { value: "Shop owners" } });
+    fireEvent.change(screen.getByLabelText("Website domain"), { target: { value: "shop.example.com" } });
+    fireEvent.change(screen.getByLabelText("Claims never to make (one per line)"), {
+      target: { value: "Best in the world\n\n Cures everything " },
+    });
+    fireEvent.change(screen.getByLabelText("Call-to-action rules (one per line)"), {
+      target: { value: "One CTA per post" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save brand" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        brand_name: null,
+        target_persona: "Shop owners",
+        canonical_domain: "shop.example.com",
+        prohibited_claims: ["Best in the world", "Cures everything"],
+        cta_rules: ["One CTA per post"],
+      }),
+    );
+  });
+
   it("keeps YAML import and export under Advanced", async () => {
     const onImportYaml = vi.fn();
     const onExportYaml = vi.fn().mockResolvedValue("voice: Warm\n");

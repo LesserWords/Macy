@@ -20,7 +20,7 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
 - **No Silent Mock Fallback:** `--mock` / `MACY_MCP_STANDALONE=1` boots an isolated in-memory `acme-demo` store (`owner@example.com`) exclusively for local development and is rejected with `MOCK_FORBIDDEN` in `staging`/`production`/`prod`. Normal DB mode fails closed if PostgreSQL is unreachable.
 - **Human-in-the-Loop Approvals & Staging Guard:**
   - **Gate 1 (`macy_decide_topic`):** Only `owner` matching `campaign.created_by` may approve/reject `'scored'` topics, enforcing weekly `articles_per_week` caps.
-  - **Gate 2 (`macy_decide_draft`) & Publish (`macy_publish_draft`):** Require campaign-creator `owner`; when `APP_ENV=staging`, publishing always forces `mode="draft"`.
+  - **Gate 2 (`macy_decide_draft`) & Publish (`macy_publish_draft`):** Require campaign-creator `owner`; when `APP_ENV=staging`, publishing always forces `mode="draft"`. Studio's Publish dialog offers the same draft or live choice (`F16` AC7).
 - **Zero `evals/` Runtime Dependency:** Claim grounding in `macy_verify_claims` executes inside runtime `engine/quality/claims.py`; `evals/` stays excluded from `infra/Dockerfile`.
 - **No Raw HTTP Port Exposure in Prod:** In `infra/compose.prod.yaml`, `mcp:8765` binds only on the internal Docker network behind Caddy (`/mcp*` HTTPS reverse proxy).
 

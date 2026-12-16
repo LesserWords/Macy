@@ -106,7 +106,9 @@
       "body_md": "Article body"
     },
     "save": "Save changes",
-    "checkAgain": "Check again",
+    "quickCheck": "Quick check (free)",
+    "quickCheckOnly": "Quick check only — no AI review",
+    "fullCheck": "Full check",
     "needsCheck": "Your edit needs a new quality check before approval.",
     "tabs": {
       "findings": "Findings",
@@ -140,6 +142,8 @@
     "publish": "Publish",
     "publishConfirm": "Publish \"{{title}}\" now?",
     "publishYes": "Yes, publish",
+    "publishAs": "Publish as",
+    "publishModes": { "default": "Publisher default", "draft": "Draft (not public)", "live": "Live (public)" },
     "cancel": "Cancel",
     "notes": "Notes",
     "notesCount": "Notes ({{count}})",
@@ -170,7 +174,23 @@
     "askAiFixAll": "Ask AI to fix all",
     "sourceN": "Source {{n}}",
     "readTime": "{{count}} min read",
-    "goToIdeas": "Go to Ideas"
+    "goToIdeas": "Go to Ideas",
+    "decline": "Decline",
+    "declineTitle": "Decline this draft?",
+    "declineNote": "Note (optional)",
+    "declineYes": "Decline draft",
+    "declineNoteLabel": "Decline note",
+    "reverify": "Re-verify claims",
+    "reverifyAsk": "Re-verify {{count}} claims? Recent re-checks averaged {{cost}} per draft.",
+    "reverifyAskUnknown": "Re-verify {{count}} claims? Cost unknown.",
+    "reverifyAskUntracked": "Re-verify {{count}} claims? Cost not tracked.",
+    "reverifyYes": "Re-verify now",
+    "verdicts": { "supported": "Supported", "refuted": "Contradicted", "unverifiable": "Can't verify" },
+    "cost": "Cost",
+    "costValue": "Run {{run}}, including {{draft}} of re-checks on this draft",
+    "costHint": "The run cost covers every article the run wrote. Re-checks of this draft are part of it.",
+    "publishedOn": "Published {{date}}",
+    "readOnly": "Viewers can read drafts but not change them."
   },
   "seo": {
     "title": "Site & SEO Health",
@@ -197,7 +217,10 @@
     "brokenLinks": "Broken internal links: {{count}}",
     "duplicateTitles": "Repeated page titles: {{count}}",
     "orphanPages": "Pages with no links to them: {{count}}",
-    "pages": "Pages checked"
+    "pages": "Pages checked",
+    "advanced": "Advanced",
+    "checkExternal": "Also check links to other sites",
+    "maxPages": "Max pages"
   },
   "connect": {
     "otherOrigin": "Studio runs at {{studio}}, but this address points to {{mcp}}. Check MCP_PUBLIC_URL or DOMAIN.",
@@ -312,7 +335,12 @@
       "advanced": "Advanced",
       "exportYaml": "Export YAML",
       "importYaml": "Import YAML",
-      "yaml": "Brand YAML"
+      "yaml": "Brand YAML",
+      "name": "Brand name",
+      "persona": "Target reader",
+      "domain": "Website domain",
+      "claims": "Claims never to make (one per line)",
+      "ctaRules": "Call-to-action rules (one per line)"
     },
     "sources": {
       "title": "Trusted Sources",
@@ -347,7 +375,17 @@
       "cancel": "Cancel edit",
       "nameRequired": "Enter a name.",
       "urlRequired": "Enter an address that starts with http:// or https://.",
-      "requiredHint": "Fields with * are required."
+      "requiredHint": "Fields with * are required.",
+      "checkAll": "Check all",
+      "checking": "Checking…",
+      "checkResults": "Check results",
+      "checkStatus": {
+        "ok_one": "{{count}} dated item found",
+        "ok_other": "{{count}} dated items found",
+        "no_records": "nothing recent found",
+        "disabled": "switched off, not checked",
+        "error": "failed: {{error}}"
+      }
     },
     "features": "Features and team",
     "featuresOn": "{{count}} features on",

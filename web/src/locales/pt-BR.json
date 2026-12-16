@@ -106,7 +106,9 @@
       "body_md": "Texto do artigo"
     },
     "save": "Salvar alterações",
-    "checkAgain": "Verificar de novo",
+    "quickCheck": "Verificação rápida (grátis)",
+    "quickCheckOnly": "Só verificação rápida — sem revisão por IA",
+    "fullCheck": "Verificação completa",
     "needsCheck": "Sua edição precisa de uma nova verificação de qualidade antes da aprovação.",
     "tabs": {
       "findings": "Apontamentos",
@@ -140,6 +142,8 @@
     "publish": "Publicar",
     "publishConfirm": "Publicar \"{{title}}\" agora?",
     "publishYes": "Sim, publicar",
+    "publishAs": "Publicar como",
+    "publishModes": { "default": "Padrão do publicador", "draft": "Rascunho (não público)", "live": "No ar (público)" },
     "cancel": "Cancelar",
     "notes": "Notas",
     "notesCount": "Notas ({{count}})",
@@ -170,7 +174,23 @@
     "askAiFixAll": "Pedir à IA para corrigir tudo",
     "sourceN": "Fonte {{n}}",
     "readTime": "{{count}} min de leitura",
-    "goToIdeas": "Ir para Ideias"
+    "goToIdeas": "Ir para Ideias",
+    "decline": "Recusar",
+    "declineTitle": "Recusar este rascunho?",
+    "declineNote": "Nota (opcional)",
+    "declineYes": "Recusar rascunho",
+    "declineNoteLabel": "Nota da recusa",
+    "reverify": "Verificar fatos de novo",
+    "reverifyAsk": "Verificar {{count}} fatos de novo? As últimas verificações custaram em média {{cost}} por rascunho.",
+    "reverifyAskUnknown": "Verificar {{count}} fatos de novo? Custo desconhecido.",
+    "reverifyAskUntracked": "Verificar {{count}} fatos de novo? Custo não registrado.",
+    "reverifyYes": "Verificar agora",
+    "verdicts": { "supported": "Confirmado", "refuted": "Contradito", "unverifiable": "Não verificável" },
+    "cost": "Custo",
+    "costValue": "Execução {{run}}, incluindo {{draft}} de verificações deste rascunho",
+    "costHint": "O custo da execução cobre todos os artigos que ela escreveu. As verificações deste rascunho fazem parte dele.",
+    "publishedOn": "Publicado em {{date}}",
+    "readOnly": "Leitores veem os rascunhos, mas não os alteram."
   },
   "seo": {
     "title": "Saúde do site e SEO",
@@ -197,7 +217,10 @@
     "brokenLinks": "Links internos quebrados: {{count}}",
     "duplicateTitles": "Títulos de página repetidos: {{count}}",
     "orphanPages": "Páginas sem links para elas: {{count}}",
-    "pages": "Páginas verificadas"
+    "pages": "Páginas verificadas",
+    "advanced": "Avançado",
+    "checkExternal": "Verificar também links para outros sites",
+    "maxPages": "Máximo de páginas"
   },
   "connect": {
     "otherOrigin": "O Studio roda em {{studio}}, mas este endereço aponta para {{mcp}}. Confira MCP_PUBLIC_URL ou DOMAIN.",
@@ -312,7 +335,12 @@
       "advanced": "Avançado",
       "exportYaml": "Exportar YAML",
       "importYaml": "Importar YAML",
-      "yaml": "YAML da marca"
+      "yaml": "YAML da marca",
+      "name": "Nome da marca",
+      "persona": "Leitor-alvo",
+      "domain": "Domínio do site",
+      "claims": "Afirmações que nunca devem ser feitas (uma por linha)",
+      "ctaRules": "Regras de chamada para ação (uma por linha)"
     },
     "sources": {
       "title": "Fontes Confiáveis",
@@ -347,7 +375,17 @@
       "cancel": "Cancelar edição",
       "nameRequired": "Informe um nome.",
       "urlRequired": "Informe um endereço que comece com http:// ou https://.",
-      "requiredHint": "Campos com * são obrigatórios."
+      "requiredHint": "Campos com * são obrigatórios.",
+      "checkAll": "Verificar todas",
+      "checking": "Verificando…",
+      "checkResults": "Resultado da verificação",
+      "checkStatus": {
+        "ok_one": "{{count}} item datado encontrado",
+        "ok_other": "{{count}} itens datados encontrados",
+        "no_records": "nada recente encontrado",
+        "disabled": "desligada, não verificada",
+        "error": "falhou: {{error}}"
+      }
     },
     "features": "Recursos e equipe",
     "featuresOn": "{{count}} recursos ativos",
