@@ -355,7 +355,7 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         _nav(wide, "^Drafts$")
         wide.get_by_role("button", name=re.compile("Varejo Optico")).click()
         panel = wide.get_by_role("complementary", name="Notes")
-        panel.get_by_role("tab", name="Quality Checklist").click()
+        panel.get_by_role("tab", name="Findings").click()
         assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
         # Before the page scrolls the panel starts below the sticky bar; once it scrolls, it pins.
         wide.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")

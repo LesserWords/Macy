@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, Pencil, BookOpen } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { findingAnchor, resolveAnchor } from "../lib/anchors";
 import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
@@ -17,7 +18,7 @@ export interface StudioDraft {
     verdict: string | null;
     score: number | null;
     checks: Record<string, { passed: boolean }>;
-    findings: Array<{ criterion: string; severity: string; detail: string }>;
+    findings: StudioFinding[];
   };
   review?: { verdict: string; human_input_notes: string[]; findings?: StudioFinding[] } | null;
   can_ask_ai_fix: boolean;
@@ -38,12 +39,26 @@ interface DraftStudioProps {
   onApproveNext?: () => void;
 }
 
-type InspectorTab = "facts" | "quality";
+type InspectorTab = "findings" | "facts" | "quality";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
 const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND"];
 const humanize = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const SCORE_TEXT = { sourced: "text-sourced", query: "text-query", strike: "text-strike", work: "text-primary" };
 const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body text-on-surface";
+// Findings are lettered (A, B, …) so they never read as the numbered sources.
+const letter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
+
+/** Quality findings, then review findings the quality report does not already hold. */
+function studioFindings(data: StudioDraft) {
+  const quality = data.checklist.findings;
+  const review = (data.review?.findings ?? []).filter(
+    (r) => !quality.some((q) => q.criterion === r.criterion && q.detail === r.detail),
+  );
+  return [...quality, ...review].map((f, i) => {
+    const anchor = findingAnchor(f);
+    return { ...f, n: i + 1, label: letter(i), anchor, found: resolveAnchor(data.draft.body_md, anchor) !== null, fixable: i < quality.length };
+  });
+}
 
 function ErrorBanner({ error }: { error: ApiError }) {
   const { t } = useTranslation();
@@ -113,6 +128,7 @@ export function DraftStudio({
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
   const [cited, setCited] = useState<number | null>(null);
+  const [active, setActive] = useState<{ n: number; to: "passage" | "finding" } | null>(null);
   const [drawer, setDrawer] = useState(false);
   const wide = useWide();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -125,6 +141,10 @@ export function DraftStudio({
   const score = data.checklist.score;
   const mark = draftMark(d.status);
   const citations = data.claims.map((c, i) => ({ n: i + 1, text: c.text, sourced: Boolean(c.document_url) }));
+  const findings = studioFindings(data);
+  const marks = findings.flatMap((f) =>
+    f.anchor.kind === "quote" && f.found ? [{ n: f.n, label: f.label, text: f.anchor.text, active: active?.n === f.n }] : [],
+  );
 
   const showDrawer = drawer && !wide;
   const closeDrawer = () => {
@@ -143,10 +163,17 @@ export function DraftStudio({
     el?.focus();
   }, [cited, tab, showDrawer]);
 
+  useEffect(() => {
+    if (!active) return;
+    const el = document.getElementById(`${active.to}-${active.n}`);
+    el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    if (active.to === "finding") el?.focus();
+  }, [active, tab, showDrawer]);
+
   const notes = (
     <>
       <div role="tablist" className="mb-3 flex gap-1 rounded-md bg-surface-sunk p-1">
-        {(["facts", "quality"] as InspectorTab[]).map((id) => (
+        {(["findings", "facts", "quality"] as InspectorTab[]).map((id) => (
           <button
             key={id}
             type="button"
@@ -189,28 +216,62 @@ export function DraftStudio({
       )}
 
       {tab === "quality" && (
+        <ul className="space-y-1.5 text-sm">
+          {Object.entries(data.checklist.checks).map(([name, check]) => (
+            <li key={name} className="flex items-center gap-2">
+              {check.passed ? (
+                <CircleCheck aria-hidden size={16} className="shrink-0 text-sourced" />
+              ) : (
+                <CircleAlert aria-hidden size={16} className="shrink-0 text-query" />
+              )}
+              <span>{t(`studio.checks.${name}`, { defaultValue: humanize(name) })}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {tab === "findings" && (
         <div className="space-y-3 text-sm">
-          <ul className="space-y-1.5">
-            {Object.entries(data.checklist.checks).map(([name, check]) => (
-              <li key={name} className="flex items-center gap-2">
-                {check.passed ? (
-                  <CircleCheck aria-hidden size={16} className="shrink-0 text-sourced" />
-                ) : (
-                  <CircleAlert aria-hidden size={16} className="shrink-0 text-query" />
-                )}
-                <span>{t(`studio.checks.${name}`, { defaultValue: humanize(name) })}</span>
+          <ul className="space-y-3">
+            {findings.map((f) => (
+              <li
+                key={f.n}
+                id={`finding-${f.n}`}
+                tabIndex={-1}
+                aria-current={active?.n === f.n ? "true" : undefined}
+                className={`card mark-query outline-offset-4 ${active?.n === f.n ? "bg-query-soft" : ""}`}
+              >
+                <p className="flex items-baseline gap-2 font-semibold">
+                  <span className="text-on-surface-muted">{f.label}.</span>
+                  {t(`studio.criteria.${f.criterion}`, { defaultValue: humanize(f.criterion) })}
+                  <span className="chip ml-auto">{t(`anchors.severity.${f.severity}`, { defaultValue: f.severity })}</span>
+                </p>
+                <p className="text-on-surface-muted">{f.detail}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {f.anchor.kind === "quote" &&
+                    (f.found ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActive({ n: f.n, to: "passage" });
+                          if (!wide && drawer) closeDrawer();
+                        }}
+                        className="btn"
+                      >
+                        {t("anchors.showInText")}
+                      </button>
+                    ) : (
+                      <span className="text-meta text-query">{t("anchors.notFound")}</span>
+                    ))}
+                  {f.fixable && (
+                    <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn">
+                      {t("studio.askAiFix")}
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
-          {data.checklist.findings.map((f) => (
-            <div key={f.criterion} className="card mark-query">
-              <p className="font-semibold">{t(`studio.criteria.${f.criterion}`, { defaultValue: humanize(f.criterion) })}</p>
-              <p className="text-on-surface-muted">{f.detail}</p>
-              <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn mt-2">
-                {t("studio.askAiFix")}
-              </button>
-            </div>
-          ))}
           {data.checklist.findings.length > 1 && (
             <button
               type="button"
@@ -266,7 +327,7 @@ export function DraftStudio({
               }}
               className="btn"
             >
-              {t("studio.notesCount", { count: data.claims.length + data.checklist.findings.length })}
+              {t("studio.notesCount", { count: data.claims.length + findings.length })}
             </button>
           )}
           {d.status === "draft" && (
@@ -347,6 +408,15 @@ export function DraftStudio({
                   onCite={(n, link) => {
                     setTab("facts");
                     setCited(n);
+                    if (wide) return;
+                    opener.current = link;
+                    setDrawer(true);
+                  }}
+                  findings={marks}
+                  findingLabel={(label) => t("anchors.openFinding", { label })}
+                  onFinding={(n, link) => {
+                    setTab("findings");
+                    setActive({ n, to: "finding" });
                     if (wide) return;
                     opener.current = link;
                     setDrawer(true);

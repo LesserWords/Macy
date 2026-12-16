@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { resolveAnchor, type Range } from "./anchors";
 
 /** A claim to mark in the text: `n` is its number in the fact panel, `sourced` whether it has a document. */
 export interface Citation {
@@ -7,10 +8,21 @@ export interface Citation {
   sourced: boolean;
 }
 
+/** A finding to mark in the text: `label` is its letter in the Findings tab, `active` highlights it. */
+export interface FindingMark {
+  n: number;
+  label: string;
+  text: string;
+  active: boolean;
+}
+
 interface MarkdownProps {
   source: string;
   citations?: Citation[];
   onCite?: (n: number, link: HTMLElement) => void;
+  findings?: FindingMark[];
+  onFinding?: (n: number, link: HTMLElement) => void;
+  findingLabel?: (label: string) => string;
   /** Leading `# Heading` equal to this is dropped: the page already shows the title. */
   title?: string;
   sourceLabel: (n: number) => string;
@@ -31,18 +43,54 @@ const LIST = /^\s*([-*+]|\d+[.)])\s+/;
  * headings, paragraphs, lists, quotes, code blocks, emphasis, inline code and safe links.
  * Tables and images render as text; add them when drafts start using them.
  */
-export function Markdown({ source, citations = [], onCite, title, sourceLabel, noSourceLabel }: MarkdownProps) {
-  const used = new Set<number>();
+export function Markdown(props: MarkdownProps) {
+  const { source, citations = [], onCite, findings = [], onFinding, findingLabel, title, sourceLabel, noSourceLabel } = props;
+  const used = new Set<string>();
 
+  // ponytail: marks the first match inside one inline run; a quote that spans emphasis or links stays unmarked.
   const cite = (text: string, key: string): ReactNode[] => {
-    const hit = citations.find((c) => !used.has(c.n) && c.text && text.includes(c.text));
-    if (!hit) return [text];
-    used.add(hit.n);
-    const at = text.indexOf(hit.text);
+    const items = [
+      ...citations.filter((c) => c.text).map((c) => ({ id: `c${c.n}`, quote: c.text, claim: c })),
+      ...findings.map((f) => ({ id: `f${f.n}`, quote: f.text, finding: f })),
+    ];
+    let best: ((typeof items)[number] & Range) | undefined;
+    for (const item of items) {
+      const at = used.has(item.id) ? null : resolveAnchor(text, { kind: "quote", text: item.quote });
+      if (at && (!best || at.start < best.start || (at.start === best.start && at.end > best.end))) best = { ...item, ...at };
+    }
+    if (!best) return [text];
+    used.add(best.id);
+    // A claim inside a finding's quote (or the other way round) gets its own mark inside.
+    const inner = cite(text.slice(best.start, best.end), `${key}i`);
+    const rest = cite(text.slice(best.end), `${key}r`);
+    const before = text.slice(0, best.start);
+    if ("finding" in best) {
+      const f = best.finding;
+      return [
+        before,
+        <mark key={`${key}m`} id={`passage-${f.n}`} className={`cite cite-finding${f.active ? " anchor-active" : ""}`}>
+          {inner}
+          <sup>
+            <a
+              href={`#finding-${f.n}`}
+              aria-label={findingLabel?.(f.label) ?? f.label}
+              onClick={(e) => {
+                e.preventDefault();
+                onFinding?.(f.n, e.currentTarget);
+              }}
+            >
+              {f.label}
+            </a>
+          </sup>
+        </mark>,
+        ...rest,
+      ];
+    }
+    const hit = best.claim;
     return [
-      text.slice(0, at),
+      before,
       <mark key={`${key}m`} className={hit.sourced ? "cite" : "cite cite-missing"}>
-        {hit.text}
+        {inner}
         <sup>
           {hit.sourced ? (
             <a
@@ -60,7 +108,7 @@ export function Markdown({ source, citations = [], onCite, title, sourceLabel, n
           )}
         </sup>
       </mark>,
-      ...cite(text.slice(at + hit.text.length), `${key}r`),
+      ...rest,
     ];
   };
 

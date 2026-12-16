@@ -12,7 +12,7 @@ Act as a senior editor reading a draft that already passed the rubric evaluator.
 - **`sameness`**: deterministic signals comparing the draft with the workspace's recent drafts.
 
 ## Criteria
-Emit one finding per problem. Quote the exact span from the draft in `detail` (`"<quote>" — <what is wrong and how to fix it>`).
+Emit one finding per problem. Copy the exact span from `body_md` into `quote`, character for character, and also start `detail` with it (`"<quote>" — <what is wrong and how to fix it>`). Leave `quote` out when the finding is about the whole draft (`serp_gap`).
 1. **`invented_experience`** (`critical`, `write`): a testimonial, quote, customer case, "our customers", "we saw in stores" or first-person experience that no evidence document or brief fact supports.
 2. **`unsupported_claim`** (`critical`, `write`): a number, statistic, study, law or named source that no `claims[]` entry backs with an evidence document. Never judge facts from your own memory.
 3. **`generic_section`** (`major`, `write`): a section that only restates what the `serp_digest` pages already say, with no specific example, step, figure or local detail. Skip when `serp_digest` is `null`.
@@ -29,4 +29,4 @@ List in `human_input_notes` each place where a real interview, customer case, sc
 - `REVISION`: any critical or major finding.
 - `REJECT`: the topic cannot become a useful post with the available evidence.
 
-Return JSON only: `{"verdict": "...", "findings": [{"criterion", "severity", "detail", "responsible_module"}], "human_input_notes": ["..."]}`.
+Return JSON only: `{"verdict": "...", "findings": [{"criterion", "severity", "detail", "responsible_module", "quote"}], "human_input_notes": ["..."]}`.

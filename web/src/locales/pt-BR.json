@@ -74,6 +74,7 @@
     "checkAgain": "Verificar de novo",
     "needsCheck": "Sua edição precisa de uma nova verificação de qualidade antes da aprovação.",
     "tabs": {
+      "findings": "Apontamentos",
       "facts": "Checagem de fatos",
       "quality": "Lista de qualidade"
     },
@@ -88,7 +89,13 @@
       "audience_relevance": "Adequado ao público",
       "brand_voice_alignment": "Tom da sua marca",
       "editorial_review": "Revisão editorial",
-      "overall_quality": "Qualidade geral"
+      "overall_quality": "Qualidade geral",
+      "invented_experience": "Experiência inventada",
+      "unsupported_claim": "Afirmação sem fonte",
+      "generic_section": "Seção genérica",
+      "serp_gap": "Tema que outras páginas cobrem",
+      "voice_drift": "Fora da voz da marca",
+      "structure_repeat": "Mesma estrutura de um rascunho recente"
     },
     "askAiFix": "Pedir à IA para corrigir",
     "fixRewrites": "A IA escreve uma nova versão a partir do briefing. Ela não mantém suas edições manuais.",
@@ -504,6 +511,16 @@
     "pro_cloud": {
       "label": "Pro na Nuvem",
       "description": "APIs na nuvem: OpenRouter, TinyFish Search, DataForSEO, feeds RSS, o leitor de artigos e publicação por webhook HTTP."
+    }
+  },
+  "anchors": {
+    "showInText": "Mostrar no texto",
+    "notFound": "Não encontrado no texto",
+    "openFinding": "Abrir apontamento {{label}}",
+    "severity": {
+      "critical": "Crítico",
+      "major": "Importante",
+      "minor": "Menor"
     }
   }
 }

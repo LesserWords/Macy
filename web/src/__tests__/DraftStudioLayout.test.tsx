@@ -158,7 +158,7 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     expect(scroll).toHaveBeenCalled();
 
     fireEvent.click(within(panel).getByRole("tab", { name: "Fact Check" }));
-    fireEvent.click(screen.getByRole("link", { name: "Open finding A" }));
+    fireEvent.click(screen.getByRole("link", { name: "Open finding B" }));
     expect(within(panel).getByRole("tab", { name: "Findings" })).toHaveAttribute("aria-selected", "true");
     expect(within(panel).getByText("No evidence backs this testimonial.").closest("li")).toHaveAttribute("aria-current", "true");
   });

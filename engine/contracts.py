@@ -442,6 +442,7 @@ class Finding(BaseModel):
     severity: str  # critical, major, minor
     detail: str
     responsible_module: str  # research, brief, write
+    quote: str | None = None  # exact draft text the finding is about (M18-06, ADR-048)
 
 
 class QualityReport(BaseModel):
