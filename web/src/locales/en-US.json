@@ -408,6 +408,7 @@
       "site_url": "Site URL",
       "timeout_seconds": "Time limit (seconds)",
       "ttl_seconds": "Cache time (seconds)",
+      "free_local": "Free on a private (LAN) address — a LAN proxy to a paid API is then not counted",
       "unit_cost_usd": "Cost per request (US$)",
       "user_agent": "Browser identity (user agent)",
       "views_multiplier": "Views multiplier"
@@ -474,6 +475,7 @@
     "features": "Features",
     "preset": "Quick setup",
     "baseUrl": "Local AI address",
+    "baseUrlHint": "A Docker or LAN address (such as host.docker.internal) runs free only after an admin ticks “Free on a private (LAN) address” in Connected apps. localhost is always free.",
     "apiKey": "AI API key (optional)",
     "apiKeyHint": "Leave empty to start without paid AI. You can add it later in Connected apps.",
     "site": "Your website (optional)",

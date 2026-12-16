@@ -183,6 +183,14 @@ def is_local_ip(ip_str: str) -> bool:
     return ip not in _METADATA_IPS and any(ip in net for net in _LOCAL_NETWORKS)
 
 
+def is_forbidden_llm_ip(ip_str: str) -> bool:
+    """True for link-local, multicast, unspecified or metadata addresses (IPv4-mapped too)."""
+    ip = ipaddress.ip_address(ip_str)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _METADATA_IPS
+
+
 def is_loopback_ip(ip_str: str) -> bool:
     """True for `127.0.0.0/8`, `::1` and IPv4-mapped loopback."""
     ip = ipaddress.ip_address(ip_str)
@@ -210,11 +218,11 @@ def lookup_host(hostname: str) -> tuple[str, ...]:
     hit = _lookup_cache.get(host)
     if hit is not None and hit[0] > now:
         return hit[1]
+    future = _lookup_pool.submit(socket.getaddrinfo, host, None)
     try:
-        infos = _lookup_pool.submit(socket.getaddrinfo, host, None).result(
-            timeout=LOOKUP_TIMEOUT_SECONDS
-        )
+        infos = future.result(timeout=LOOKUP_TIMEOUT_SECONDS)
     except (OSError, UnicodeError):  # gaierror and TimeoutError are OSError
+        future.cancel()  # drops it if still queued behind hung lookups
         return ()
     ips = tuple(dict.fromkeys(str(info[4][0]).split("%")[0] for info in infos))
     _lookup_cache[host] = (now + LOOKUP_CACHE_SECONDS, ips)

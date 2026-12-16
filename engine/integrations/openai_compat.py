@@ -17,16 +17,9 @@ from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from engine.safe_http import is_local_ip, is_loopback_ip, lookup_host
+from engine.safe_http import is_forbidden_llm_ip, is_local_ip, is_loopback_ip, lookup_host
 
 _METADATA_HOSTNAMES = frozenset({"metadata.google.internal", "metadata"})
-_METADATA_IPS = frozenset({ipaddress.ip_address("fd00:ec2::254")})
-
-
-def _is_forbidden_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _METADATA_IPS
 
 
 def validate_llm_base_url(url: str) -> str:
@@ -47,7 +40,7 @@ def validate_llm_base_url(url: str) -> str:
     except ValueError:
         ip_obj = None
 
-    if ip_obj is not None and _is_forbidden_ip(ip_obj):
+    if ip_obj is not None and is_forbidden_llm_ip(str(ip_obj)):
         msg = f"Unsafe link-local/unspecified IP is forbidden: {host}"
         raise ValueError(msg)
 
@@ -86,10 +79,14 @@ class _PinnedBackend(httpcore2.SyncBackend):
 def _pinned_http_client(
     host: str, checked: Callable[[], tuple[str, ...]], timeout: float
 ) -> httpx2.Client:
-    transport = httpx2.HTTPTransport(trust_env=False)
-    # ponytail: httpx2 takes no network_backend argument; httpcore2's pool reads this
-    # attribute for every new connection. The pinning tests fail if that ever changes.
-    transport._pool._network_backend = _PinnedBackend(host, checked)
+    transport = httpx2.HTTPTransport()  # an explicit transport already skips env proxies
+    pool = transport._pool
+    # httpx2 takes no network_backend argument; httpcore2's pool reads this attribute for
+    # every new connection. Fail loudly instead of silently unpinned after an upgrade.
+    if not isinstance(pool, httpcore2.ConnectionPool) or not hasattr(pool, "_network_backend"):
+        msg = "httpcore2 changed: cannot pin the LLM transport (issue #151)"
+        raise RuntimeError(msg)  # pragma: no cover - only on an incompatible httpcore2
+    pool._network_backend = _PinnedBackend(host, checked)
     return httpx2.Client(
         transport=transport, follow_redirects=False, trust_env=False, timeout=timeout
     )
@@ -128,7 +125,7 @@ class UniversalOpenAILLM:
             default=Decimal("0"),
             ge=Decimal("0"),
             decimal_places=6,
-            description="US$ per HTTP request; above 0 unless the host is loopback, LAN or ULA",
+            description="US$ per HTTP request; above 0 unless loopback, or LAN/ULA with free_local",
         )
         free_local: bool = Field(
             default=False,
@@ -193,7 +190,7 @@ class UniversalOpenAILLM:
         host = self._host()
         ips = lookup_host(host)
         if self.settings.unit_cost_usd > 0:
-            if ips and not any(_is_forbidden_ip(ipaddress.ip_address(ip)) for ip in ips):
+            if ips and not any(is_forbidden_llm_ip(ip) for ip in ips):
                 return ips
             msg = (
                 f"LLM host '{host}' did not resolve, or resolves to a link-local, metadata, "

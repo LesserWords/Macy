@@ -142,6 +142,7 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
                 placeholder="http://localhost:11434/v1"
                 className={input}
               />
+              <span className="mt-1 block text-xs font-normal text-slate-500">{t("wizard.baseUrlHint")}</span>
             </label>
           )}
           <label className={label}>

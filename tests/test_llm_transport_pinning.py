@@ -197,6 +197,8 @@ def test_slow_resolver_times_out_as_not_local(monkeypatch: pytest.MonkeyPatch) -
     try:
         started = time.monotonic()
         local = safe_http.resolves_to_local_only("slow.test")
+        with pytest.raises(ValueError, match="Unknown cost"):
+            _adapter("http://slow.test/v1", free_local=True).call_cost_usd()
         elapsed = time.monotonic() - started
     finally:
         release.set()
@@ -212,6 +214,8 @@ def test_lookup_is_cached_per_host(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert safe_http.resolves_to_local_only("ollama.lan") is True
     assert safe_http.resolves_to_local_only("ollama.lan") is True
+    adapter = _adapter("http://ollama.lan:11434/v1", free_local=True)
+    assert adapter.call_cost_usd() == Decimal("0")
     assert calls["ollama.lan"] == 1
 
 
@@ -220,7 +224,11 @@ def test_private_endpoint_without_price_needs_an_explicit_free_choice(
 ) -> None:
     _fake_dns(
         monkeypatch,
-        {"proxy.lan": [["192.168.1.20"]], "localhost": [["127.0.0.1", "::1"]]},
+        {
+            "proxy.lan": [["192.168.1.20"]],
+            "localhost": [["127.0.0.1", "::1"]],
+            "mapped.lo": [["::ffff:127.0.0.1"]],
+        },
     )
 
     lan = _adapter("http://proxy.lan:4000/v1")
@@ -230,6 +238,7 @@ def test_private_endpoint_without_price_needs_an_explicit_free_choice(
         lan.healthcheck()
 
     assert _adapter("http://localhost:11434/v1").call_cost_usd() == Decimal("0")
+    assert _adapter("http://mapped.lo:11434/v1").call_cost_usd() == Decimal("0")
     assert _adapter("http://proxy.lan:4000/v1", free_local=True).call_cost_usd() == Decimal("0")
     priced = _adapter("http://proxy.lan:4000/v1", unit_cost_usd=Decimal("0.01"))
     assert priced.call_cost_usd() == Decimal("0.01")
@@ -238,9 +247,20 @@ def test_private_endpoint_without_price_needs_an_explicit_free_choice(
 def test_priced_endpoint_that_resolves_to_metadata_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _fake_dns(monkeypatch, {"meta.test": [["169.254.169.254"]], "ula.test": [["fd00:ec2::254"]]})
+    from engine.integrations.openai_compat import validate_llm_base_url
 
-    for host in ("meta.test", "ula.test"):
+    _fake_dns(
+        monkeypatch,
+        {
+            "meta.test": [["169.254.169.254"]],
+            "ula.test": [["fd00:ec2::254"]],
+            "mapped.test": [["::ffff:169.254.169.254"]],
+        },
+    )
+    with pytest.raises(ValueError, match="link-local"):
+        validate_llm_base_url("http://[fd00:ec2::254]/v1")
+
+    for host in ("meta.test", "ula.test", "mapped.test"):
         adapter = _adapter(f"http://{host}/v1", unit_cost_usd=Decimal("0.02"))
         assert adapter.call_cost_usd() == Decimal("0.02")  # priced: checked at connect
         error = _run(partial(adapter.complete, "hi"))
