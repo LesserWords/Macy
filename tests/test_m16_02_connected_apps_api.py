@@ -72,9 +72,11 @@ def test_presets_apply_and_test_connection_reports_status(
         assert _test("extractor")["ok"] is True
 
         assert _preset("local_ollama") == 200
+        assert _test("llm")["ok"] is True  # localhost is free; Test skips the public-host check
+        monkeypatch.setenv("OLLAMA_BASE_URL", "http://no-such-host.invalid:11434/v1")
         failed = _test("llm")
         assert failed["ok"] is False
-        assert failed["message"]
+        assert "Unknown cost" in failed["message"]
         assert _preset("no_such_preset") == 400
 
         items = client.get(f"/api/v1/integrations?workspace_id={ws}").json()["items"]
