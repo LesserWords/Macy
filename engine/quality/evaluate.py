@@ -40,7 +40,16 @@ EVALUATE_VERSION_PREFIX = "evaluate.md"
 DEFAULT_PASS_SCORE = 70.0
 MAX_EVAL_REVISION = 2
 
-_ALLOWED_DRAFT_KEYS = ("title", "meta_description", "slug", "body_md", "faq", "cta", "claims")
+_ALLOWED_DRAFT_KEYS = (
+    "title",
+    "meta_description",
+    "slug",
+    "body_md",
+    "faq",
+    "cta",
+    "claims",
+    "image_slots",
+)
 _ALLOWED_BRIEF_KEYS = (
     "topic",
     "target_audience",
@@ -89,15 +98,19 @@ def _resolve_word_bounds(
     format_slug: str,
     options: checks.DeterministicRunOptions | None = None,
 ) -> checks.DeterministicRunOptions:
-    """Populate min_words/max_words from format pack unless already set in options."""
+    """Fill word bounds and image-slot limits from the format pack unless already set."""
     base = options or checks.DeterministicRunOptions()
-    if base.min_words is not None or base.max_words is not None:
+    has_words = base.min_words is not None or base.max_words is not None
+    if has_words and base.image_slots is not None:
         return base
     try:
         fmt = config.load_format_pack(format_slug)
     except (FileNotFoundError, ValueError, config.PackValidationError):
         return base
-    return base.model_copy(update={"min_words": fmt.min_words, "max_words": fmt.max_words})
+    update: dict[str, Any] = {"image_slots": base.image_slots or fmt.image_slots}
+    if not has_words:
+        update |= {"min_words": fmt.min_words, "max_words": fmt.max_words}
+    return base.model_copy(update=update)
 
 
 def get_evaluate_prompt_and_version() -> tuple[str, str]:

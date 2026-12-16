@@ -170,6 +170,7 @@ class _BriefPromptContext:
     locale: str
     target_format: str
     revision_findings: list[dict[str, Any] | str] | None
+    image_plan: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -206,7 +207,17 @@ def _prepare_brief_input(ctx: _BriefPromptContext) -> dict[str, Any]:
         "keywords": kw_dicts,
         "evidence_documents": ctx.evidence_documents,
         "revision_findings": list(ctx.revision_findings or []),
-    }
+    } | ({"image_plan": ctx.image_plan} if ctx.image_plan else {})
+
+
+def image_briefs_enabled(campaign_config: Any) -> bool:
+    """Return the campaign `image_briefs` switch (default true, M18-06 S7)."""
+    return not isinstance(campaign_config, dict) or campaign_config.get("image_briefs") is not False
+
+
+def image_plan(format_pack: dict[str, Any], *, enabled: bool) -> dict[str, Any] | None:
+    """Return the format pack's image-slot limits for the prompt input, or None when off."""
+    return format_pack.get("image_slots") if enabled else None
 
 
 def synthesize_brief_with_prompt(  # noqa: PLR0913
@@ -223,6 +234,7 @@ def synthesize_brief_with_prompt(  # noqa: PLR0913
     revision_findings: list[dict[str, Any] | str] | None = None,
     llm_adapter: LLMPort | None = None,
     model: str | None = None,
+    image_briefs: bool = True,
 ) -> EditorialBrief:
     """Pure editorial brief synthesis helper evaluated against prompts/brief.md and contracts."""
     validated_brand = (
@@ -249,6 +261,7 @@ def synthesize_brief_with_prompt(  # noqa: PLR0913
             locale=locale,
             target_format=str(resolved_format.get("slug", "blog")),
             revision_findings=revision_findings,
+            image_plan=image_plan(resolved_format, enabled=image_briefs),
         )
     )
 
@@ -263,6 +276,8 @@ def synthesize_brief_with_prompt(  # noqa: PLR0913
     )
     brief_model.brand_profile_id = brand_profile_id
     brief_model.brand_version = brand_version
+    if not image_briefs:
+        brief_model.image_ideas = []
 
     if evidence_documents:
         valid_ids = {
@@ -969,6 +984,7 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
     )
 
     record_payload = opp_ctx.get("record_payload") or {}
+    image_briefs = image_briefs_enabled(opp_ctx.get("campaign_config"))
     resolved_funnel_stage = _resolve_opp_funnel_stage(opp_ctx, spec.funnel_stage)
     opp_summary = {
         "title": str(record_payload.get("headline") or opp_ctx.get("document_title") or ""),
@@ -987,6 +1003,7 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
             locale=str(opp_ctx.get("campaign_locale") or "pt-BR"),
             target_format=str(format_pack.get("slug", "blog")),
             revision_findings=spec.revision_findings,
+            image_plan=image_plan(format_pack, enabled=image_briefs),
         )
     )
 
@@ -1005,6 +1022,8 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
     editorial_brief.brand_version = brand_version
     editorial_brief.format = str(format_pack.get("slug", spec.format_slug))
     editorial_brief.funnel_stage = resolved_funnel_stage
+    if not image_briefs:
+        editorial_brief.image_ideas = []
 
     validate_brief_evidence_references(editorial_brief, conn=conn, workspace_id=spec.workspace_id)
 

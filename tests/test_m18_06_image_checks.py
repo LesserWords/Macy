@@ -31,6 +31,7 @@ EVIDENCE = [
         "source_name": "IBGE",
         "source_role": "data",
         "url": "https://example.com/pmc",
+        "fetch_status": "ok",
         "published_at": "2026-12-10",
         "summary": "Optical retail sales grew 6.4% in 12 months.",
         "facts": ["Optical retail sales grew 6.4% in 12 months."],
@@ -322,3 +323,11 @@ def test_estimate_includes_image_briefs() -> None:
         3, candidate_themes_count=20, research_depth="deep", **kwargs
     )
     assert str(with_images) == "61.31"
+
+
+def test_rewrite_restores_slots_a_model_dropped() -> None:
+    original = _draft([_slot("hero", "hero"), _slot("b")], "# T\n\n<!-- macy:image b -->\n")
+    no_slots = original.model_dump(mode="json", exclude={"image_slots"})
+    adapter = FakeLLM(FakeLLM.Settings(default_response=no_slots))
+    rewritten = rewrite_draft(original, mode="improve", locale="en-US", llm_adapter=adapter)
+    assert rewritten.image_slots == original.image_slots

@@ -33,6 +33,7 @@ As an owner, every draft is checked by code and by an independent evaluator befo
 - **AC6** WHEN the evaluator runs, THEN it never receives the writer's prompt or reasoning.
 - **AC7 (`M18-02`)** WHEN a draft passes the rubric, THEN the review stage runs and stores a `review_reports` row. Its critical and major findings route like evaluator findings and share the 2-revision cap. Without a search plugin, the SERP digest is skipped and so are `serp_gap` and `generic_section`.
 - **AC8 (`M18-02`)** WHEN a draft has the same shape as at least 3 of the last 5 drafts, or its opening, headings or closing are too similar to a recent draft, THEN a `structure_repeat` finding routes to `brief`.
+- **AC9 (`M18-06` S7, #136)** WHEN a draft has image slots, or its brief has `image_ideas`, THEN `checks.run` adds the `minor` checks `image_alt_text` (1–125 characters, not equal to the prompt), `image_slot_count` (format pack limits and one `hero`), `image_anchor` (unique IDs; each `inline`/`diagram` slot has exactly one marker; no marker without such a slot) and `image_aspect_ratio` (16:9, 4:3, 3:2, 1:1, 9:16). They never change the verdict. The evaluator and reviewer inputs include `image_slots`.
 
 ## Data
 `quality_reports` (1:1 per draft revision), `review_reports` (1:1 per reviewed revision: findings, human-input notes, sameness signals, cached SERP digest), `drafts.status`

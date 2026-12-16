@@ -341,6 +341,45 @@ class RequiredFact(BaseModel):
         return _validate_document_uuid(value)
 
 
+ImagePurpose = Literal["hero", "inline", "diagram", "social"]
+IMAGE_MARKER_RE = re.compile(r"<!--\s*macy:image\s+(\S+?)\s*-->")
+MARKED_IMAGE_PURPOSES = ("inline", "diagram")
+
+
+class ImageIdea(BaseModel):
+    """Brief-level image suggestion for one outline section (M18-06 S7, ADR-048)."""
+
+    section: str
+    purpose: ImagePurpose
+    idea: str
+
+
+class ImageSlot(BaseModel):
+    """Draft image placeholder (M18-06 S7, ADR-048).
+
+    The anchor is derived, not stored: an inline or diagram slot sits at the
+    `<!-- macy:image <id> -->` marker in body_md, the hero at the top, and a
+    social slot has no marker. `id` and `aspect_ratio` stay plain strings so one
+    bad model value fails a non-critical check, not the whole draft.
+    """
+
+    id: str
+    purpose: ImagePurpose
+    prompt: str
+    alt_text: str = ""
+    aspect_ratio: str = "16:9"
+    style_notes: str = ""
+    asset_url: str | None = None
+
+
+class ImageSlotLimits(BaseModel):
+    """Format-pack bounds for the number of image slots in a draft."""
+
+    min: int = Field(ge=0)
+    max: int = Field(ge=0)
+    require_hero: bool = True
+
+
 class EditorialBrief(BaseModel):
     """Editorial brief approved for writing."""
 
@@ -357,6 +396,7 @@ class EditorialBrief(BaseModel):
     outline: list[str] = Field(default_factory=list)
     required_facts: list[RequiredFact] = Field(default_factory=list)
     cta_goal: str
+    image_ideas: list[ImageIdea] = Field(default_factory=list)
 
     @field_validator("funnel_stage", mode="before")
     @classmethod
@@ -454,6 +494,7 @@ class ContentDraft(BaseModel):
     faq: list[FAQItem] = Field(default_factory=list)
     cta: DraftCTA = Field(default_factory=DraftCTA)
     claims: list[DraftClaim] = Field(default_factory=list)
+    image_slots: list[ImageSlot] = Field(default_factory=list)
 
 
 class Finding(BaseModel):

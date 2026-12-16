@@ -173,20 +173,22 @@ def get_campaign(
 
 
 @router.get("/campaign/estimate")
-def estimate_campaign(
+def estimate_campaign(  # noqa: PLR0913
     workspace_id: uuid.UUID = Query(...),  # noqa: B008
     articles_per_week: int = Query(...),
     candidate_themes_count: int = Query(10),
     research_depth: str = Query("standard"),
+    image_briefs: bool = Query(True),
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
-    """Rough monthly cost in USD at fixed rates for the Campaign form (M18-06 S11)."""
+    """Rough monthly cost in USD at fixed rates for the Campaign form (M18-06 S11, S7)."""
     return services.estimate_campaign_cost(
         workspace_id=workspace_id,
         user_id=user["user_id"],
         articles_per_week=articles_per_week,
         candidate_themes_count=candidate_themes_count,
         research_depth=research_depth,
+        image_briefs=image_briefs,
     )
 
 

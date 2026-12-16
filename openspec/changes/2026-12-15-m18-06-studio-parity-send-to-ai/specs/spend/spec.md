@@ -30,7 +30,7 @@
 
 #### Scenario: Estimate above the monthly cap
 - **WHEN** an admin sets 3 articles per week, 20 themes and depth `deep` with an OpenRouter `llm` and a US$ 25 monthly cap
-- **THEN** the form shows **Estimated monthly cost: $58.50 (rough guide at fixed rates)** and warns that runs stop when the cap is reached
+- **THEN** the form shows **Estimated monthly cost: $61.31 (rough guide at fixed rates)** (image briefs on: the per-article part ×1.125) and warns that runs stop when the cap is reached
 - **Tests:** `web/src/__tests__/CampaignBrandSettings.test.tsx`
 
 #### Scenario: Estimate with no AI app set

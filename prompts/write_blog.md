@@ -27,6 +27,7 @@ You will receive structured JSON containing:
    - Provide at least 2 relevant Q&A pairs in `faq` (`[{"question": "...", "answer": "..."}]`) and a structured `cta` (`{"headline": "...", "body": "...", "button_text": "..."}`) aligned with `brief.cta_goal`.
 4. **Brand Safety & Canonical Naming**: Never use any phrase matching `prohibited_phrases` or assert capabilities outside `capabilities` / `prohibited_claims`. When `brand_profile.brand_name` is supplied, always refer to the product by that exact canonical name (never substitute parent or sibling white-label brand names).
 5. **Revision Resolution (`F13 AC3`)**: When `findings` is non-empty, address every critique directly while preserving all valid factual provenance.
+6. **Image Slots**: Only when the input has `image_plan`; otherwise return `image_slots: []` and no markers. Return `image_plan.min`–`image_plan.max` slots that follow `brief.image_ideas` when present, with exactly one `hero` when `image_plan.require_hero` is true. Put `<!-- macy:image <id> -->` on its own line in `body_md` once for each `inline` or `diagram` slot, next to the passage it illustrates; `hero` and `social` slots have no marker.
 
 ## Structured Response Shape (`ContentDraft`)
 Produce JSON validating against `ContentDraft`:
@@ -37,3 +38,4 @@ Produce JSON validating against `ContentDraft`:
 - `faq`: List of `{"question": "...", "answer": "..."}` objects.
 - `cta`: Dictionary with `"headline"`, `"body"`, and `"button_text"` (or `"goal"`).
 - `claims`: Non-empty list of `DraftClaim` objects (`{"text": "...", "kind": "fact"|"analysis"|"recommendation", "source_id": "<uuid-or-null>"}`).
+- `image_slots`: List of `{"id": "<unique-kebab-case>", "purpose": "hero"|"inline"|"diagram"|"social", "prompt": "<image-generator prompt>", "alt_text": "<locale language, at most 125 characters, describes the image, not the prompt>", "aspect_ratio": "16:9"|"4:3"|"3:2"|"1:1"|"9:16", "style_notes": "..."}`.

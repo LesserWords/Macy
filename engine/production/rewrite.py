@@ -93,7 +93,7 @@ def rewrite_draft(  # noqa: PLR0913
         target_industry=target_industry,
     )
     resolved_llm = llm_adapter or (FakeLLM() if conn is None else None)
-    return llm.structured_call(
+    rewritten: ContentDraft = llm.structured_call(
         stage="write",
         model_cls=ContentDraft,
         prompt=prompt,
@@ -106,3 +106,7 @@ def rewrite_draft(  # noqa: PLR0913
         prompt_version=prompt_ver,
         model=model,
     )
+    # A model that drops the slots must not lose them; a lost marker is flagged by image_anchor.
+    if draft_model.image_slots and not rewritten.image_slots:
+        rewritten.image_slots = list(draft_model.image_slots)
+    return rewritten

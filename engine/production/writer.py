@@ -16,13 +16,15 @@ import psycopg
 from pydantic import ValidationError
 
 from engine import db, events, llm
-from engine.contracts import BrandProfile, ContentDraft, EditorialBrief, Finding
+from engine.contracts import IMAGE_MARKER_RE, BrandProfile, ContentDraft, EditorialBrief, Finding
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
 from engine.strategy.brief import (
     _coerce_mapping,
     _safe_load_format_pack,
     _safe_load_industry_pack,
+    image_briefs_enabled,
+    image_plan,
 )
 
 PROMPT_FILE = Path(__file__).resolve().parent.parent.parent / "prompts" / "write_blog.md"
@@ -49,6 +51,7 @@ class _WritePromptInputSpec:
     locale: str
     revision: int
     findings: Sequence[Finding | dict[str, Any] | str] | None
+    image_plan: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -144,7 +147,14 @@ def _prepare_write_user_input(spec: _WritePromptInputSpec) -> dict[str, Any]:
         "brief": spec.brief.model_dump(mode="json"),
         "evidence_documents": spec.evidence_documents,
         "findings": normalized_findings,
-    }
+    } | ({"image_plan": spec.image_plan} if spec.image_plan else {})
+
+
+def _apply_image_switch(draft: ContentDraft, *, enabled: bool) -> ContentDraft:
+    if enabled:
+        return draft
+    body = IMAGE_MARKER_RE.sub("", draft.body_md)
+    return draft.model_copy(update={"image_slots": [], "body_md": re.sub(r"\n{3,}", "\n\n", body)})
 
 
 def _parse_claim_source_uuid(raw_source: Any) -> uuid.UUID | None:
@@ -238,6 +248,7 @@ def write_draft_with_prompt(  # noqa: PLR0913
     format_pack: dict[str, Any] | None = None,
     llm_adapter: LLMPort | None = None,
     model: str | None = None,
+    image_briefs: bool = True,
 ) -> ContentDraft:
     """Pure article drafting helper evaluated against prompts/write_blog.md and ContentDraft."""
     validated_brief = (
@@ -264,15 +275,19 @@ def write_draft_with_prompt(  # noqa: PLR0913
             locale=locale,
             revision=revision,
             findings=findings,
+            image_plan=image_plan(resolved_format, enabled=image_briefs),
         )
     )
 
-    draft_model = _call_write_llm(
-        prompt=system_prompt,
-        input=input_payload,
-        plugin=llm_adapter,
-        prompt_version=prompt_ver,
-        model=model,
+    draft_model = _apply_image_switch(
+        _call_write_llm(
+            prompt=system_prompt,
+            input=input_payload,
+            plugin=llm_adapter,
+            prompt_version=prompt_ver,
+            model=model,
+        ),
+        enabled=image_briefs,
     )
 
     if evidence_documents:
@@ -363,6 +378,7 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
         brief_ctx.get("industry_pack"), brief_ctx.get("workspace_config")
     )
     format_pack = _safe_load_format_pack(brief_model.format or "blog")
+    image_briefs = image_briefs_enabled(brief_ctx.get("campaign_config"))
     base_prompt, prompt_ver = get_write_prompt_and_version()
     system_prompt = build_write_system_prompt(
         base_prompt=base_prompt,
@@ -378,19 +394,23 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
             locale=locale,
             revision=next_revision,
             findings=spec.findings,
+            image_plan=image_plan(format_pack, enabled=image_briefs),
         )
     )
 
     resolved_llm = spec.llm_adapter or (FakeLLM() if spec.offline else None)
-    draft_model = _call_write_llm(
-        prompt=system_prompt,
-        input=input_payload,
-        workspace_id=spec.workspace_id,
-        run_id=uuid.UUID(str(brief_ctx["run_id"])),
-        conn=conn,
-        plugin=resolved_llm,
-        prompt_version=prompt_ver,
-        model=spec.model,
+    draft_model = _apply_image_switch(
+        _call_write_llm(
+            prompt=system_prompt,
+            input=input_payload,
+            workspace_id=spec.workspace_id,
+            run_id=uuid.UUID(str(brief_ctx["run_id"])),
+            conn=conn,
+            plugin=resolved_llm,
+            prompt_version=prompt_ver,
+            model=spec.model,
+        ),
+        enabled=image_briefs,
     )
 
     claim_rows = validate_draft_claim_provenance(
