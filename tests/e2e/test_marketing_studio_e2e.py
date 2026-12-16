@@ -483,7 +483,9 @@ def test_j_studio_m18_06_send_to_ai_dialog(studio: tuple[str, dict[str, Any]]) -
         page.get_by_role("button", name="Send to AI").click()
         dialog = page.get_by_role("dialog", name="Send to AI")
         dialog.get_by_role("button", name="Preview prompt").click()
-        expect(dialog.get_by_label("Prompt")).to_have_value(re.compile("Draft Rewriter"))
+        expect(dialog.get_by_role("textbox", name="Prompt")).to_have_value(
+            re.compile("Draft Rewriter")
+        )
         axe = _serious_axe_violations(page, "Send to AI dialog")
         dialog.get_by_label("Paste the AI's answer").fill(new_body)
         dialog.get_by_role("button", name="Show changes").click()
