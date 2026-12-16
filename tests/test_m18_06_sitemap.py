@@ -202,10 +202,14 @@ def web(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, bytes], list[str]]:
     pages: dict[str, bytes] = {}
     requested: list[str] = []
 
-    def _resolve(host: str, *_: Any, **__: Any) -> list[Any]:
-        if host not in HOSTS:
+    real_resolve = socket.getaddrinfo
+
+    def _resolve(host: str, *args: Any, **kwargs: Any) -> list[Any]:
+        if host in HOSTS:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (HOSTS[host], 443))]
+        if host.endswith("example.com"):
             raise socket.gaierror(host)
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (HOSTS[host], 443))]
+        return real_resolve(host, *args, **kwargs)  # the test database host
 
     def _fetch(req: Any, **_: Any) -> _Resp:
         requested.append(req.full_url)
