@@ -103,11 +103,10 @@ def _extract_cost_and_tokens(
 
 
 def _execute_non_openrouter[T: BaseModel](
-    adapter: LLMPort,
     model_cls: type[T],
     prompt: str,
     max_retries: int,
-    before_request: Callable[[int], None],
+    send: Callable[[int, str], dict[str, Any]],
 ) -> T:
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
@@ -115,9 +114,8 @@ def _execute_non_openrouter[T: BaseModel](
         if attempt > 0 and last_error:
             feedback_prompt += f"\nValidation error in previous attempt: {last_error}"
 
-        before_request(attempt)
         try:
-            return model_cls.model_validate(adapter.complete(feedback_prompt, schema=model_cls))
+            return model_cls.model_validate(send(attempt, feedback_prompt))
         except InstructorRetryException as e:
             if not e.failed_attempts:  # provider error, not a bad answer: do not re-ask
                 raise
@@ -129,6 +127,12 @@ def _execute_non_openrouter[T: BaseModel](
         raise last_error
     msg = f"Failed to complete structured call for {model_cls.__name__}"
     raise RuntimeError(msg)
+
+
+# ponytail: one ceiling for every model (US$ 150 per million tokens) and a US$ 0.01 floor
+# per call; a per-model price table if estimates ever matter beyond stopping the run.
+_UNKNOWN_COST_USD_PER_TOKEN = Decimal("0.000150")
+_UNKNOWN_COST_FLOOR_USD = Decimal("0.010000")
 
 
 class UnknownLLMCost(ValueError):
@@ -224,8 +228,15 @@ def _persist_usage_and_payload(  # noqa: PLR0913
     cost_missing = reports_real_cost and cost_calc is None
     final_cost = cost_calc if reports_real_cost and cost_calc is not None else cost_usd
     if cost_missing:
-        # Keep tokens and generation id for reconciliation, then stop the run (ADR-016).
-        response_payload = {**response_payload, "error": "usage.cost missing"}
+        # Keep tokens and generation id for reconciliation, record a ceiling estimate so the
+        # caps count it, then stop the run (ADR-016).
+        final_cost = max(
+            (Decimal(in_toks + out_toks) * _UNKNOWN_COST_USD_PER_TOKEN).quantize(
+                Decimal("0.000001")
+            ),
+            _UNKNOWN_COST_FLOOR_USD,
+        )
+        response_payload = {**response_payload, "error": "usage.cost missing; cost estimated"}
     usage_id = db.record_usage(
         conn,
         workspace_id=workspace_id,
@@ -285,7 +296,11 @@ def _resolve_non_openrouter_model(adapter: LLMPort, stage: str, explicit_model: 
     stage_map = getattr(settings_obj, "models_by_stage", None)
     if isinstance(stage_map, dict) and stage in stage_map and stage_map[stage]:
         return str(stage_map[stage])
-    return str(getattr(settings_obj, "model_name", "fake"))
+    return str(
+        getattr(settings_obj, "model_name", None)
+        or getattr(settings_obj, "default_model", None)
+        or "fake"
+    )
 
 
 def _format_non_openrouter_prompt(
@@ -319,13 +334,16 @@ def _structured_call_non_openrouter[T: BaseModel](
     request = {"prompt": prompt, "input": input_payload}
     effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
 
-    def before_request(attempt: int) -> None:
+    model = _resolve_non_openrouter_model(adapter, ctx["stage"], ctx["model"])
+
+    def send(attempt: int, attempt_prompt: str) -> dict[str, Any]:
         _check_caps(ctx, unit_cost * (attempt + 1))  # earlier attempts are recorded after
+        if isinstance(adapter, UniversalOpenAILLM):  # send the model the ledger names
+            return adapter.complete(attempt_prompt, schema=model_cls, model=model)
+        return adapter.complete(attempt_prompt, schema=model_cls)
 
     try:
-        result = _execute_non_openrouter(
-            adapter, model_cls, effective_prompt, ctx["max_retries"], before_request
-        )
+        result = _execute_non_openrouter(model_cls, effective_prompt, ctx["max_retries"], send)
     except Exception as exc:
         if unit_cost > 0:
             calls = getattr(adapter, "calls_made", 0) - calls_before
