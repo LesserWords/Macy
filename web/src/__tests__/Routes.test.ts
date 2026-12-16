@@ -11,6 +11,7 @@ describe("Studio routes (M18-03 R4)", () => {
 
   it("reads a path back into a screen", () => {
     expect(pathToRoute("/configuracoes/fontes")).toEqual({ tab: "settings", panel: "sources" });
+    expect(pathToRoute("/configuracoes/publicados")).toEqual({ tab: "settings", panel: "posts" });
     expect(pathToRoute("/rascunhos/abc")).toEqual({ tab: "drafts", draftId: "abc" });
     expect(pathToRoute("/execucoes/")).toEqual({ tab: "runs" });
   });

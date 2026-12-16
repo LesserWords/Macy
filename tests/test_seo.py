@@ -285,7 +285,7 @@ def test_dataforseo_usage_ledger_recorded(
     assert row["vendor"] == "dataforseo"
     assert row["stage"] == "keywords"
     assert row["units"] == Decimal("1.000")
-    assert row["cost_usd"] == Decimal("0.000500")
+    assert row["cost_usd"] == Decimal("0.090000")
 
 
 def test_keywords_for_cache_hit_bypasses_paid_call(

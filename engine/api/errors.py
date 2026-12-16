@@ -69,6 +69,14 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             user_message="You do not have permission to perform this action.",
             recovery_hint="Ask a workspace admin to verify your workspace access and role.",
         )
+    if isinstance(exc, services.SafeHTTPError):
+        # Fixed text: the host, its IPs and DNS errors stay on the server.
+        return PlainAPIError(
+            status_code=400,
+            code="UNSAFE_URL",
+            user_message="Macy cannot fetch that address.",
+            recovery_hint="Use a public HTTPS address of your own site.",
+        )
     if isinstance(exc, LookupError):
         return PlainAPIError(
             status_code=404,

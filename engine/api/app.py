@@ -68,6 +68,7 @@ def create_api_app(
         PermissionError,
         LookupError,
         ValueError,
+        services.SafeHTTPError,
     ):
         app.add_exception_handler(cast(type[Exception], exc_type), plain_error_handler)
 
