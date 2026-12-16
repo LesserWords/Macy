@@ -683,6 +683,34 @@ def test_j_studio_m18_04_feedback_and_clarity(studio: tuple[str, dict[str, Any]]
         browser.close()
 
 
+def test_j_studio_m18_06_import_draft(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S14 (#143): an editor imports Markdown; it opens in Draft Studio, not approved."""
+    base, users = studio
+    body = "# Caixa sem retrabalho no varejo\n\n" + "Conferir o caixa todo dia evita erros. " * 40
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US")
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name="Import draft").click()
+        page.get_by_label("Draft in Markdown").fill(body)
+        page.get_by_role("button", name="Import", exact=True).click()
+        expect(
+            page.get_by_role("heading", name="Caixa sem retrabalho no varejo").first
+        ).to_be_visible()
+        expect(page.get_by_role("button", name="Back to drafts")).to_be_visible()
+        browser.close()
+    with psycopg.connect(users["db_url"]) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT status FROM drafts WHERE workspace_id = %s AND prompt_version = %s",
+            (users["workspace_id"], "external-import:v1"),
+        )
+        statuses = [row[0] for row in cur.fetchall()]
+    assert len(statuses) == 1
+    assert statuses[0] in ("pass", "revision", "reject")  # a Gate 2 verdict, never approved
+
+
 def test_j_studio_m18_06_published_posts(studio: tuple[str, dict[str, Any]]) -> None:
     """M18-06 S13 (#142): Home step opens Published posts; a private sitemap is refused plainly."""
     base, users = studio

@@ -140,6 +140,21 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 - **THEN** a capped run resumes only while its spend is strictly below the run cap (at the cap the call fails with `BUDGET_CAP_EXCEEDED` and the run stays blocked), and a run blocked on a missing integration runs again
 - **Tests:** `tests/test_m18_06_runs.py::test_rerun_capped_run_resumes_only_below_cap`, `tests/test_m18_06_runs.py::test_rerun_run_blocked_on_missing_integration`
 
+#### Scenario: Editor imports a draft for Gate 2
+- **WHEN** an `editor` pastes Markdown in Drafts › **Import draft** with the default options
+- **THEN** the draft enters Gate 2 with a gate verdict (`pass`, `revision` or `reject`), never `approved`; no LLM call is made, and the server reads no file named in the request
+- **Tests:** `tests/test_m18_06_import.py::test_m18_06_import_draft_enters_gate2_as_a_draft`, `web/src/__tests__/ImportDraft.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_import_draft`
+
+#### Scenario: Draft import refuses bad requests before any write
+- **WHEN** a `viewer` imports, a member names another workspace or another workspace's brief, the body is over 200,000 characters, the format is not `blog-short`, `blog` or `blog-long`, or `adapt` comes with a `brief_id`
+- **THEN** the call fails (`403`, `400` or `422`) and creates no draft
+- **Tests:** `tests/test_m18_06_import.py::test_m18_06_import_viewer_is_denied`, `tests/test_m18_06_import.py::test_m18_06_import_is_tenant_scoped_and_size_limited`, `tests/test_m18_06_import.py::test_m18_06_import_refuses_bad_options_before_any_write`
+
+#### Scenario: Paid draft import checks the caps first
+- **WHEN** `adapt` is on, or `deterministic_only` is `false`, and the monthly cap (or, with a `brief_id`, that brief's run cap) is reached
+- **THEN** the call fails with `402 BUDGET_CAP_EXCEEDED` before any draft or spend is written; a run over its cap is marked `blocked` with a `budget.cap_reached` event (F17 AC2). The CLI and MCP import and adapt share these services, so they refuse at the cap too
+- **Tests:** `tests/test_m18_06_import.py::test_m18_06_import_paid_paths_check_the_monthly_cap_first`, `tests/test_m18_06_import.py::test_m18_06_import_llm_judge_checks_the_brief_run_cap_first`, `tests/test_m18_06_import.py::test_m18_06_import_adapt_maps_to_adapt_service`
+
 ### Requirement: Draft Studio routes after Send to AI
 `engine/api` SHALL serve `GET`/`PATCH /api/v1/drafts/{id}` and `POST /api/v1/drafts/{id}/check`, `/publish`, each calling one `engine.services` function. `POST /drafts/{id}/fix` is removed; AI corrections use `/ai-actions` (`ADR-036`, `M17-01`, `ADR-047`).
 
