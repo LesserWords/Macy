@@ -419,6 +419,8 @@ def execute_run(  # noqa: PLR0913
         score.score_run(conn, run_row, llm_adapter=l_adapter, keyword_provider=kw_adapter)
 
         _finish_run(conn, ws_id, run_id, run_row["campaign_id"], status="completed")
+    except budget.BudgetCapReached:
+        pass  # check_run_budget already moved the run to blocked(cap_reached)
     except Exception as exc:
         observability.capture_exception(
             exc,

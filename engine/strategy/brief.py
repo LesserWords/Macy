@@ -442,7 +442,7 @@ def _search_source_for_evidence(  # noqa: PLR0913
                 attach_cfg=attach_cfg,
                 cap_state=cap_state,
             )
-        except budget.BudgetCapReached:
+        except llm.STOP_RUN_ERRORS:
             raise
         except Exception as exc:
             logger.debug("Evidence extraction failed for '%s': %s", item.url, exc)
@@ -491,6 +491,8 @@ def _run_open_web_evidence_sweep(  # noqa: PLR0913
                     attach_cfg=attach_cfg,
                     cap_state=cap_state,
                 )
+            except llm.STOP_RUN_ERRORS:
+                raise
             except Exception as exc:
                 logger.debug("Open-web evidence extract failed (%s): %s", item.url, exc)
 

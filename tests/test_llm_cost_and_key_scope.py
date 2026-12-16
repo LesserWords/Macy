@@ -991,9 +991,17 @@ def test_brief_evidence_sweep_does_not_swallow_missing_cost(
 ) -> None:
     import importlib
 
-    from engine.contracts import resolve_research_profile
+    from engine.contracts import ResearchRecord, resolve_research_profile
     from engine.integrations.fakes import FakeExtractor, FakeNewsSearch
     from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+
+    class _NoFactsExtractor(FakeExtractor):
+        def extract(self, url: str, html: str | None = None) -> ResearchRecord:
+            return super().extract(url, html).model_copy(update={"facts": []})
+
+    class _NoFactsSearch(FakeNewsSearch):
+        def search(self, *args: Any, **kwargs: Any) -> list[ResearchRecord]:
+            return [r.model_copy(update={"facts": []}) for r in super().search(*args, **kwargs)]
 
     brief_mod = importlib.import_module("engine.strategy.brief")
     ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
@@ -1007,8 +1015,8 @@ def test_brief_evidence_sweep_does_not_swallow_missing_cost(
             offline=False,
             adapters=brief_mod.BriefAdapters(
                 llm_adapter=_no_cost_openrouter(),
-                news_search_adapter=FakeNewsSearch(),
-                extractor_adapter=FakeExtractor(),
+                news_search_adapter=_NoFactsSearch(),
+                extractor_adapter=_NoFactsExtractor(),
             ),
             profile=resolve_research_profile("deep"),
         )
