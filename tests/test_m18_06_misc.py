@@ -10,27 +10,27 @@ from unittest.mock import patch
 import psycopg
 import pytest
 
-from engine import db, services
+from engine import db, passwords, services
 from tests import test_m15_03_draft_studio_api as studio_api
 from tests.test_m16_01_admin_api import _client, _login, team  # noqa: F401 - pytest fixture
 
 
-def test_publish_route_passes_mode_and_destination(
+def test_publish_route_passes_mode_only(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The publish dialog's mode and destination reach the publish service; bad values are 422."""
+    """The dialog's mode reaches the publish service; bad modes and a destination are 422."""
     bed = studio_api._bed(db_conn, "pubmode")
     url = f"/api/v1/drafts/{bed['draft']['id']}/publish"
     ws = {"workspace_id": str(bed["workspace_id"])}
     with _client(monkeypatch) as client:
         hdrs = studio_api._login(client, bed["editor"]["email"])
         with patch("engine.services.publish_draft", return_value={"status": "published"}) as pub:
-            live = client.post(url, headers=hdrs, json=ws | {"mode": "live", "destination": "blog"})
+            live = client.post(url, headers=hdrs, json=ws | {"mode": "live"})
             default = client.post(url, headers=hdrs, json=ws)
         assert (live.status_code, default.status_code) == (200, 200)
         assert [c.kwargs.get("mode") for c in pub.call_args_list] == ["live", None]
-        assert [c.kwargs.get("destination") for c in pub.call_args_list] == ["blog", None]
-        for bad in ({"mode": "scheduled"}, {"mode": "now"}, {"destination": "../etc"}):
+        assert [c.kwargs.get("destination") for c in pub.call_args_list] == [None, None]
+        for bad in ({"mode": "scheduled"}, {"mode": "now"}, {"destination": "blog"}):
             with patch("engine.services.publish_draft") as pub:
                 resp = client.post(url, headers=hdrs, json=ws | bad)
             assert resp.status_code == 422, bad
@@ -176,3 +176,188 @@ def test_check_all_treats_a_misconfigured_search_app_as_not_connected(
     rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
     mine = next(r for r in rows if r["source_id"] == source_id)
     assert (mine["status"], mine["error"]) == ("error", "No news search app is connected")
+
+
+def _publish_bed(
+    db_conn: psycopg.Connection[Any], tmp_path: Any, tag: str, *, approve: bool = True
+) -> dict[str, Any]:
+    """Approved-draft bed with a real markdown_export publisher and a signed-in-able creator."""
+    from tests.test_publishing import _seed_pass_draft_bed
+
+    bed = _seed_pass_draft_bed(db_conn, tag)
+    services.save_integration(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        user_id=bed["creator_id"],
+        port="publisher",
+        plugin="markdown_export",
+        settings={"export_dir": str(tmp_path), "base_url": "https://blog.example.com"},
+    )
+    if approve:
+        services.decide_draft(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=bed["draft"]["id"],
+            decision="approved",
+            user_id=bed["creator_id"],
+        )
+    row = db_conn.execute("SELECT email FROM users WHERE id = %s", (bed["creator_id"],)).fetchone()
+    bed["email"] = row[0]  # type: ignore[index]
+    db.set_user_password_hash(
+        db_conn,
+        user_id=bed["creator_id"],
+        password_hash=passwords.hash_password(studio_api.PASSWORD),
+    )
+    db_conn.commit()
+    return bed
+
+
+def _publish(client: Any, hdrs: dict[str, str], bed: dict[str, Any], mode: str | None) -> Any:
+    body: dict[str, Any] = {"workspace_id": str(bed["workspace_id"])}
+    if mode:
+        body["mode"] = mode
+    return client.post(f"/api/v1/drafts/{bed['draft']['id']}/publish", json=body, headers=hdrs)
+
+
+def test_publish_draft_then_live_records_who_took_it_public(
+    db_conn: psycopg.Connection[Any], tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Switching a published draft to live leaves an event with the actor; mode stays real."""
+    bed = _publish_bed(db_conn, tmp_path, "modeevt")
+    with _client(monkeypatch) as client:
+        hdrs = studio_api._login(client, bed["email"])
+        first = _publish(client, hdrs, bed, "draft")
+        live = _publish(client, hdrs, bed, "live")
+    assert (first.status_code, live.status_code) == (200, 200)
+    assert live.json()["mode"] == "live"
+    ws = bed["workspace_id"]
+    changed = db.list_events(db_conn, workspace_id=ws, event_type="publication.mode_changed")
+    assert [(e["payload"]["from_mode"], e["payload"]["to_mode"]) for e in changed] == [
+        ("draft", "live")
+    ]
+    assert changed[0]["actor_user_id"] == bed["creator_id"]
+    # Same mode again is not a change.
+    with _client(monkeypatch) as client:
+        _publish(client, studio_api._login(client, bed["email"]), bed, "live")
+    assert len(db.list_events(db_conn, workspace_id=ws, event_type="publication.mode_changed")) == 1
+
+
+def test_publish_route_refuses_unapproved_and_staging_forces_draft(
+    db_conn: psycopg.Connection[Any], tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mode=live cannot skip approval, and staging still wins over the editor's choice."""
+    pending = _publish_bed(db_conn, tmp_path, "unappr", approve=False)
+    with _client(monkeypatch) as client:
+        refused = _publish(client, studio_api._login(client, pending["email"]), pending, "live")
+    assert refused.status_code >= 400
+    assert (
+        db.list_publications_for_draft(
+            db_conn, workspace_id=pending["workspace_id"], draft_id=pending["draft"]["id"]
+        )
+        == []
+    )
+
+    staged = _publish_bed(db_conn, tmp_path, "staging")
+    with _client(monkeypatch) as client:
+        monkeypatch.setenv("APP_ENV", "staging")
+        resp = _publish(client, studio_api._login(client, staged["email"]), staged, "live")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["mode"] == "draft"
+
+
+def test_publish_route_refuses_a_viewer(
+    db_conn: psycopg.Connection[Any], tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A viewer cannot publish live."""
+    bed = studio_api._bed(db_conn, "pubviewer", draft_status="approved")
+    with _client(monkeypatch) as client:
+        resp = _publish(client, studio_api._login(client, bed["viewer"]["email"]), bed, "live")
+    assert resp.status_code == 403
+
+
+class _PaidSearch:
+    """Search stand-in that costs US$ 0.005 a call, recorded like the real adapter does."""
+
+    def __init__(self, conn: Any, workspace_id: uuid.UUID) -> None:
+        self.settings = type("S", (), {"unit_cost_usd": Decimal("0.005")})()
+        self.calls = 0
+        self._conn, self._ws = conn, workspace_id
+
+    def search(self, *_a: Any, **_k: Any) -> list[Any]:
+        self.calls += 1
+        db.record_usage(
+            self._conn,
+            workspace_id=self._ws,
+            stage="research",
+            kind="api",
+            vendor="brave",
+            cost_usd=Decimal("0.005"),
+        )
+        return []
+
+
+def _paid_search(monkeypatch: pytest.MonkeyPatch, conn: Any, ws: uuid.UUID) -> _PaidSearch:
+    from engine import pipeline
+
+    search = _PaidSearch(conn, ws)
+    real = pipeline._resolve_port_adapter
+
+    def resolve(c: Any, **kw: Any) -> Any:
+        return search if kw["port"] == "news_search" else real(c, **kw)
+
+    monkeypatch.setattr(pipeline, "_resolve_port_adapter", resolve)
+    return search
+
+
+def _three_search_sources(client: Any, hdrs: dict[str, str], ws: str) -> list[str]:
+    return [_add_source(client, hdrs, ws, "site_search") for _ in range(3)]
+
+
+def test_check_all_checks_the_cap_before_each_paid_search(
+    db_conn: psycopg.Connection[Any],
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With room for two calls, the third source reports the cap and spend stays under it."""
+    ws = team["workspace_id"]
+    services.save_campaign(
+        db_conn,
+        workspace_id=ws,
+        user_id=team["admin"],
+        name="Capped",
+        locale="en-US",
+        market="US",
+        articles_per_week=1,
+        schedule_cron="0 9 * * 1",
+        monthly_cap_usd=Decimal("0.01"),
+        run_cap_usd=Decimal("0.01"),
+    )
+    db_conn.commit()
+    with _client(monkeypatch) as client:
+        _three_search_sources(client, _login(client, team["admin_email"]), str(ws))
+    search = _paid_search(monkeypatch, db_conn, ws)
+    rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
+    assert search.calls == 2
+    errors = sorted(r["error"] or "" for r in rows if r["status"] == "error")
+    assert errors == ["Monthly budget cap reached"]
+    ledger = db_conn.execute(
+        "SELECT count(*) FROM usage_ledger WHERE workspace_id = %s AND vendor = 'brave'", (ws,)
+    ).fetchone()
+    assert ledger == (2,)
+
+
+def test_check_all_refuses_paid_search_without_a_monthly_cap(
+    db_conn: psycopg.Connection[Any],
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No campaign means no cap to check against, so paid search is not run at all."""
+    ws = team["workspace_id"]
+    with _client(monkeypatch) as client:
+        _three_search_sources(client, _login(client, team["admin_email"]), str(ws))
+    search = _paid_search(monkeypatch, db_conn, ws)
+    rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
+    assert search.calls == 0
+    assert {r["error"] for r in rows if r["status"] == "error"} == {
+        "Set a monthly budget cap before checking search sources"
+    }
