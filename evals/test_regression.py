@@ -609,6 +609,48 @@ def _generate_case_draft_bundle(
     return brief_model, draft_model, evidence
 
 
+def _case_good_draft(case: dict[str, Any]) -> ContentDraft:
+    """Return the hand-written good draft that the live evaluator must PASS (#176)."""
+    from engine.integrations.fakes import FakeLLM
+
+    brand_profile, _, pinned_brand_id = _load_seed_brand_for_regression(include_prohibited=True)
+    return _generate_case_draft_bundle(case, FakeLLM(), brand_profile, pinned_brand_id)[1]
+
+
+def test_live_eval_good_drafts_are_publishable() -> None:
+    """#176: the live evaluator's good draft is real prose, not repeated writer filler."""
+    from engine import quality
+    from engine.integrations.fakes import FakeLLM
+
+    brand_profile, _, pinned_brand_id = _load_seed_brand_for_regression(include_prohibited=True)
+    for case in load_brief_regression_cases():
+        brief_model, _, evidence = _generate_case_draft_bundle(
+            case, FakeLLM(), brand_profile, pinned_brand_id
+        )
+        draft = _case_good_draft(case)
+        paragraphs = [
+            block.strip()
+            for block in draft.body_md.split("\n\n")
+            if block.strip() and not block.lstrip().startswith(("#", "<!--"))
+        ]
+        repeated = {p for p in paragraphs if paragraphs.count(p) > 1}
+        assert not repeated, f"{case['id']} repeats paragraphs: {sorted(repeated)[:1]}"
+        for fact in brief_model.required_facts:
+            assert fact.fact in draft.body_md, f"{case['id']} misses required fact {fact.fact}"
+        evidence_ids = {str(doc["id"]) for doc in evidence}
+        assert {str(c.source_id) for c in draft.claims if c.kind == "fact"} <= evidence_ids
+        report = quality.evaluate(
+            draft,
+            brief=brief_model,
+            evidence=evidence,
+            brand_profile=brand_profile,
+            locale=case["campaign"]["locale"],
+            funnel_stage=case["opportunity"]["funnel_stage"],
+            deterministic_only=True,
+        )
+        assert report.verdict == "PASS", f"{case['id']} fails code checks: {report.findings}"
+
+
 def test_stub_evaluator_fails_known_bad_drafts() -> None:
     """M4-03 Step 1 (Red check): rubber-stamp stub evaluator passes known-bad drafts."""
     from engine.contracts import Finding, QualityReport
@@ -715,9 +757,10 @@ def test_live_regression_cases_evaluate() -> None:
 
     for case in cases:
         locale = case["campaign"]["locale"]
-        brief_model, draft_model, evidence = _generate_case_draft_bundle(
+        brief_model, _, evidence = _generate_case_draft_bundle(
             case, writer_adapter, brand_profile, pinned_brand_id
         )
+        draft_model = _case_good_draft(case)
         good_report = quality.evaluate(
             draft_model,
             brief=brief_model,
@@ -727,7 +770,7 @@ def test_live_regression_cases_evaluate() -> None:
             funnel_stage=case["opportunity"]["funnel_stage"],
             llm_adapter=eval_adapter,
         )
-        assert good_report.verdict == "PASS"
+        assert good_report.verdict == "PASS", f"{case['id']}: {good_report.findings}"
 
         bad_variants = _build_known_bad_draft_variants(draft_model, brief_model, locale)
         for label, (bad_draft, _expected_criterion) in bad_variants.items():
