@@ -265,8 +265,7 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, full_new_url)
 
 
-def _read_body_with_cap(response: Any, max_bytes: int, deadline: float | None = None) -> bytes:
-    """Read response body in chunks enforcing max_bytes and an optional monotonic deadline."""
+def _check_content_length(response: Any, max_bytes: int) -> None:
     cl = response.headers.get("Content-Length")
     if cl is not None:
         try:
@@ -277,6 +276,10 @@ def _read_body_with_cap(response: Any, max_bytes: int, deadline: float | None = 
         except ValueError:
             pass
 
+
+def _read_body_with_cap(response: Any, max_bytes: int, deadline: float | None = None) -> bytes:
+    """Read response body in chunks enforcing max_bytes and an optional monotonic deadline."""
+    _check_content_length(response, max_bytes)
     chunks: list[bytes] = []
     total_read = 0
     chunk_size = 64 * 1024
@@ -288,6 +291,9 @@ def _read_body_with_cap(response: Any, max_bytes: int, deadline: float | None = 
         chunk = read(chunk_size)
         if not chunk:
             break
+        if not isinstance(chunk, bytes):
+            # A reader that is not a real socket must not dodge the byte cap.
+            raise TypeError(f"Response body chunk is {type(chunk).__name__}, not bytes")
         total_read += len(chunk)
         if total_read > max_bytes:
             raise ResponseTooLargeError(
