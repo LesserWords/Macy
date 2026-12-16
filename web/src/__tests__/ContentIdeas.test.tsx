@@ -136,6 +136,21 @@ describe("ContentIdeas", () => {
     expect(screen.queryByText("B2B Content Ops Checklist")).toBeNull();
   });
 
+  it("drops selected ids that the reload no longer lists", async () => {
+    const onBulkDecide = vi.fn().mockResolvedValue(false);
+    const { rerender } = render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={vi.fn()} onBulkDecide={onBulkDecide} />);
+
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    fireEvent.click(screen.getByRole("button", { name: /Skip selected/i }));
+    await act(async () => {});
+    rerender(<ContentIdeas items={[SAMPLE_IDEAS[1]]} onDecide={vi.fn()} onBulkDecide={onBulkDecide} />);
+
+    expect(screen.getByRole("button", { name: "Skip selected (1)" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Skip selected (1)" }));
+    expect(onBulkDecide).toHaveBeenLastCalledWith(["idea-2"], "rejected");
+  });
+
   it("keeps the selection of cards whose bulk decision failed", async () => {
     const onBulkDecide = vi.fn().mockResolvedValue(false);
     render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={vi.fn()} onBulkDecide={onBulkDecide} />);
