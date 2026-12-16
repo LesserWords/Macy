@@ -5,6 +5,7 @@ Routes add no role checks: each calls one service from `services.ACTION_ROLES` (
 
 from __future__ import annotations
 
+import urllib.error
 import uuid
 from typing import Any
 
@@ -13,6 +14,7 @@ from pydantic import BaseModel
 
 from engine import services
 from engine.api.deps import get_current_user, require_csrf
+from engine.api.errors import PlainAPIError
 from engine.contracts import normalize_workspace_role
 
 router = APIRouter(prefix="/api/v1", tags=["admin"])
@@ -531,10 +533,18 @@ def import_sitemap(
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
     """Import a sitemap's posts. Production mode: HTTPS only, no private hosts, no local files."""
-    return services.import_sitemap(
-        workspace_id=payload.workspace_id,
-        user_id=user["user_id"],
-        sitemap_url=payload.url,
-        fetch_titles=payload.fetch_titles,
-        is_production=True,
-    )
+    try:
+        return services.import_sitemap(
+            workspace_id=payload.workspace_id,
+            user_id=user["user_id"],
+            sitemap_url=payload.url,
+            fetch_titles=payload.fetch_titles,
+            is_production=True,
+        )
+    except (RuntimeError, urllib.error.URLError, TimeoutError) as exc:
+        raise PlainAPIError(
+            status_code=502,
+            code="SITEMAP_FETCH_FAILED",
+            user_message="Macy could not read that sitemap.",
+            recovery_hint="Check that the address opens in a browser, then try again.",
+        ) from exc

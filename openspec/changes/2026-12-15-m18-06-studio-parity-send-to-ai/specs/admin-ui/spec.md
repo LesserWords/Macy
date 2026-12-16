@@ -108,7 +108,7 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 #### Scenario: Admin imports the published sitemap
 - **WHEN** an admin imports `https://blog.example.com/sitemap.xml`
 - **THEN** Published posts shows the inserted, updated and total counts, and those URLs no longer come back as Gate 1 ideas
-- **Tests:** `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`
+- **Tests:** `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`, `tests/test_m18_06_sitemap.py::test_list_publications_is_workspace_scoped`, `tests/test_inventory.py::test_already_covered_check_ac4`, `web/src/__tests__/PublishedPosts.test.tsx`
 
 #### Scenario: Private sitemap address refused
 - **WHEN** an admin imports `http://169.254.169.254/sitemap.xml` or `http://10.0.0.5/sitemap.xml`

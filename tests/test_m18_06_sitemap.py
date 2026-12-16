@@ -95,11 +95,30 @@ def test_list_publications_is_workspace_scoped(
         _login(client, team["viewer_email"])
         listed = client.get(f"/api/v1/publications?workspace_id={ws}")
         foreign = client.get(f"/api/v1/publications?workspace_id={other['workspace_id']}")
+    assert [
+        p["url"]
+        for p in services.list_publications(db_conn, workspace_id=ws, user_id=team["viewer"])
+    ] == ["https://blog.example.com/post-1"]
     assert listed.status_code == 200, listed.text
     items = listed.json()["items"]
     assert [i["url"] for i in items] == ["https://blog.example.com/post-1"]
     assert all("response" not in i and "error" not in i for i in items)
     assert foreign.status_code == 403
+
+
+def test_import_sitemap_fetch_failure_is_plain(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _down(url: str, **_: Any) -> list[dict[str, Any]]:
+        raise RuntimeError(f"Failed to fetch sitemap {url}: HTTP 404")
+
+    monkeypatch.setattr(sitemap, "fetch_sitemap_articles", _down)
+    body = {"workspace_id": str(team["workspace_id"]), "url": "https://blog.example.com/x.xml"}
+    with _client(monkeypatch) as client:
+        resp = client.post(IMPORT, json=body, headers=_login(client, team["admin_email"]))
+    assert resp.status_code == 502
+    assert resp.json()["code"] == "SITEMAP_FETCH_FAILED"
 
 
 def test_import_sitemap_refuses_private_address(
@@ -128,7 +147,8 @@ def test_import_sitemap_refuses_private_address(
         for url in targets:
             resp = client.post(IMPORT, json={"workspace_id": ws, "url": url}, headers=hdrs)
             assert resp.status_code == 400, (url, resp.text)
-            assert resp.json()["code"] == "INVALID_REQUEST", url
+            assert resp.json()["code"] == "UNSAFE_URL", url
+            assert "10.0.0" not in resp.text and "169.254" not in resp.text, url
         listed = client.get(f"/api/v1/publications?workspace_id={ws}").json()["items"]
     assert fetched == []
     assert listed == []

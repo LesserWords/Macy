@@ -4,8 +4,8 @@ import "../i18n";
 import { PublishedPosts } from "../pages/settings/PublishedPosts";
 
 const items = [
-  { id: "p-1", url: "https://kerootica.com.br/a", title: "Post A", published_at: "2026-11-02T00:00:00Z" },
-  { id: "p-2", url: "https://kerootica.com.br/b", title: "Post B", published_at: null },
+  { id: "p-1", url: "https://blog.example.com/a", title: "Post A", published_at: "2026-11-02T00:00:00Z" },
+  { id: "p-2", url: "https://blog.example.com/b", title: "Post B", published_at: null },
 ];
 
 describe("Published posts (M18-06 S13)", () => {
@@ -13,7 +13,7 @@ describe("Published posts (M18-06 S13)", () => {
     render(<PublishedPosts items={items} lastImport={null} onImport={vi.fn()} />);
     const list = within(screen.getByRole("list", { name: "Published posts" }));
     expect(list.getAllByRole("listitem")).toHaveLength(2);
-    expect(list.getByRole("link", { name: "Post A" })).toHaveAttribute("href", "https://kerootica.com.br/a");
+    expect(list.getByRole("link", { name: "Post A" })).toHaveAttribute("href", "https://blog.example.com/a");
   });
 
   it("imports a sitemap with or without page titles", () => {
@@ -21,11 +21,11 @@ describe("Published posts (M18-06 S13)", () => {
     render(<PublishedPosts items={[]} lastImport={null} onImport={onImport} />);
     expect(screen.getByText("No published posts yet.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Sitemap address"), {
-      target: { value: "https://kerootica.com.br/sitemap.xml" },
+      target: { value: "https://blog.example.com/sitemap.xml" },
     });
     fireEvent.click(screen.getByRole("checkbox", { name: "Read each page title (slower)" }));
     fireEvent.click(screen.getByRole("button", { name: "Import sitemap" }));
-    expect(onImport).toHaveBeenCalledWith("https://kerootica.com.br/sitemap.xml", true);
+    expect(onImport).toHaveBeenCalledWith("https://blog.example.com/sitemap.xml", true);
   });
 
   it("shows the import result", () => {

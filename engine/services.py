@@ -6459,6 +6459,8 @@ MCP_BUDGET_EXCEPTIONS: tuple[type[BaseException], ...] = (
     budget.BudgetCapReached,
     budget.MonthlyCapReached,
 )
+# Refused outbound URL (SSRF guard); the API maps it to a fixed message.
+SafeHTTPError = safe_http.SafeHTTPError
 MCP_STATE_EXCEPTIONS: tuple[type[BaseException], ...] = (IntegrationMissing,)
 
 
