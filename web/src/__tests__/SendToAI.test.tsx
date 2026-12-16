@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../i18n";
+import { ApiError } from "../lib/api";
 import { SendToAI, type AiPreview, type SendToAIProps } from "../components/SendToAI";
 import { lineDiff } from "../lib/diff";
 
@@ -68,7 +69,7 @@ describe("Send to AI (M18-06 S3b)", () => {
   it("previews the prompt for the chosen action with its cost and budget", async () => {
     const { props, dialog } = renderDialog();
     fireEvent.change(within(dialog).getByLabelText("What should the AI do?"), { target: { value: "change_request" } });
-    fireEvent.change(within(dialog).getByLabelText("Your instructions (optional)"), { target: { value: "shorter intro" } });
+    fireEvent.change(within(dialog).getByLabelText("What should change?"), { target: { value: "shorter intro" } });
     await openPreview(dialog);
     expect(props.onPreview).toHaveBeenCalledWith({ kind: "change_request", instructions: "shorter intro", findings: [] });
     expect(within(dialog).getByLabelText("Prompt")).toHaveValue(PREVIEW.prompt_text);
@@ -116,7 +117,7 @@ describe("Send to AI (M18-06 S3b)", () => {
     const button = within(dialog).getByRole("button", { name: "Preview prompt" });
     fireEvent.change(within(dialog).getByLabelText("What should the AI do?"), { target: { value: "change_request" } });
     expect(button).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText("Your instructions (optional)"), { target: { value: "x" } });
+    fireEvent.change(within(dialog).getByLabelText("What should change?"), { target: { value: "x" } });
     expect(button).toBeEnabled();
     fireEvent.change(within(dialog).getByLabelText("What should the AI do?"), { target: { value: "apply_findings" } });
     expect(button).toBeDisabled();
@@ -239,6 +240,52 @@ describe("Send to AI (M18-06 S3b)", () => {
     expect(within(dialog).getByText(/unsaved edits/i)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Preview prompt" })).toBeDisabled();
     expect(props.onPreview).not.toHaveBeenCalled();
+  });
+
+  it("shows why a save failed inside the dialog and keeps it open", async () => {
+    const onAccept = vi.fn().mockRejectedValue(new ApiError(409, "CONFLICT", "Someone else edited this draft", ""));
+    const { dialog } = renderDialog({ onAccept });
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# New" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Someone else edited this draft");
+  });
+
+  it("uses the plain-language text for known error codes", async () => {
+    const { dialog } = renderDialog({ onPreview: vi.fn().mockRejectedValue(new ApiError(403, "PERMISSION_DENIED", "raw", "")) });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your role cannot do this.");
+  });
+
+  it("keeps the body check after the preview is cleared, and sends one save per click", async () => {
+    let finish: (ok: boolean) => void = () => undefined;
+    const onAccept = vi.fn().mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
+    const { dialog } = renderDialog({ onAccept }, { ...PREVIEW, base_body_sha256: "0".repeat(64) });
+    await openPreview(dialog);
+    fireEvent.change(within(dialog).getByLabelText("Your instructions (optional)"), { target: { value: "more" } });
+    expect(within(dialog).queryByLabelText("Prompt")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# New" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The draft changed after the preview");
+    expect(onAccept).not.toHaveBeenCalled();
+    cleanup();
+    const ok = renderDialog({ onAccept });
+    fireEvent.change(within(ok.dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# New" } });
+    fireEvent.click(within(ok.dialog).getByRole("button", { name: "Show changes" }));
+    const accept = within(ok.dialog).getByRole("button", { name: "Accept changes" });
+    fireEvent.click(accept);
+    expect(accept).toBeDisabled();
+    fireEvent.click(accept);
+    finish(true);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Send to AI" })).toBeNull());
+    expect(onAccept).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards the dialog with a Discard button", () => {
+    renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("dialog", { name: "Send to AI" })).toBeNull();
   });
 
   it("shows a failed preview inside the dialog and stays open", async () => {

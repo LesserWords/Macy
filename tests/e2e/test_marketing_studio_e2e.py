@@ -458,6 +458,47 @@ def test_j_studio_m18_06_send_to_ai_preview(studio: tuple[str, dict[str, Any]]) 
     assert accept_status == 403
 
 
+def test_j_studio_m18_06_send_to_ai_dialog(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S3b (#132): an editor previews, pastes and accepts; the draft is `draft` again."""
+    base, users = studio
+    new_body = "# Varejo Optico\n\nAI rewritten line for the store."
+
+    def saved() -> tuple[Any, ...]:
+        with psycopg.connect(users["db_url"]) as conn:
+            row = conn.execute(
+                "SELECT status, revision, payload->>'body_md' FROM drafts WHERE id = %s",
+                (users["draft_id"],),
+            ).fetchone()
+        assert row is not None
+        return row
+
+    before = saved()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        page.get_by_role("button", name="Send to AI").click()
+        dialog = page.get_by_role("dialog", name="Send to AI")
+        dialog.get_by_role("button", name="Preview prompt").click()
+        expect(dialog.get_by_label("Prompt")).to_have_value(re.compile("Draft Rewriter"))
+        axe = _serious_axe_violations(page, "Send to AI dialog")
+        dialog.get_by_label("Paste the AI's answer").fill(new_body)
+        dialog.get_by_role("button", name="Show changes").click()
+        dialog.get_by_role("button", name="Accept changes").click()
+        # A hash mismatch with the server preview would keep the dialog open with an alert.
+        expect(dialog).to_be_hidden()
+        browser.close()
+    after = saved()
+
+    assert axe == []
+    assert after[2] == new_body
+    assert after[0] == "draft"
+    assert after[1] == before[1]
+
+
 def _gate1_state(db_url: str, workspace_id: str) -> dict[str, Any]:
     with psycopg.connect(db_url) as conn:
         opps = conn.execute(

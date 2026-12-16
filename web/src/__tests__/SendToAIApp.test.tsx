@@ -15,10 +15,13 @@ const PREVIEW_REST = {
 };
 
 function setup(role: string) {
-  const state = { body: "# Guide\n\nFirst text.", patches: [] as unknown[], previews: [] as unknown[] };
+  const state = { fail: false, body: "# Guide\n\nFirst text. Other text.", patches: [] as unknown[], previews: [] as unknown[] };
   const draft = () => ({
     draft: { id: "d-1", revision: 0, status: "draft", slug: "g", title: "Guide", meta_description: "Short.", body_md: state.body },
-    claims: [],
+    claims: [
+      { idx: 0, text: "First text.", document_title: "S", document_url: "https://e.test" },
+      { idx: 1, text: "Other text.", document_title: null, document_url: null },
+    ],
     checklist: {
       verdict: null,
       score: null,
@@ -48,6 +51,8 @@ function setup(role: string) {
         state.previews.push(body);
         return new Response(JSON.stringify({ ...PREVIEW_REST, base_body_sha256: await sha(state.body) }), { status: 200 });
       }
+      if (init?.method === "PATCH" && state.fail)
+        return new Response(JSON.stringify({ code: "CONFLICT", user_message: "Someone else edited this draft" }), { status: 409 });
       if (init?.method === "PATCH") {
         state.patches.push(body);
         state.body = body.body_md ?? state.body;
@@ -134,5 +139,24 @@ describe("Send to AI in the Studio (App wiring, M18-06 S3b)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
     expect(within(dialog).getByRole("button", { name: "Accept changes" })).toBeDisabled();
     expect(state.patches).toEqual([]);
+  });
+
+  it("lists only sourced claims the answer removes", async () => {
+    setup("editor");
+    const dialog = await openDialog();
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# Guide" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    const removed = within(dialog).getByRole("list", { name: "Sourced claims the answer removes" });
+    expect(within(removed).getByText("First text.")).toBeInTheDocument();
+    expect(within(removed).queryByText("Other text.")).toBeNull();
+  });
+
+  it("shows a failed save inside the dialog", async () => {
+    const state = setup("editor");
+    const dialog = await openDialog();
+    state.fail = true;
+    await acceptAnswer(dialog, "# Guide\n\nNew.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Someone else edited this draft");
+    expect(screen.getByRole("dialog", { name: "Send to AI" })).toBeInTheDocument();
   });
 });
