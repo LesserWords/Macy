@@ -42,7 +42,7 @@ The system SHALL record a non-OpenRouter LLM call at `unit_cost_usd` × HTTP req
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_unit_cost_keeps_ledger_precision`
 
 #### Scenario: Local endpoint stays at US$ 0
-- **WHEN** the host resolves only to loopback, RFC 1918 or IPv6 ULA addresses, including `host.docker.internal`
+- **WHEN** the host resolves only to loopback addresses, or only to loopback, RFC 1918 or IPv6 ULA addresses (including `host.docker.internal`) with `free_local` set (#151)
 - **THEN** the call runs and `usage_ledger` records US$ 0
 - **Tests:** `tests/test_llm_cost_and_key_scope.py::test_local_hosts_are_classified_on_resolved_address`, `tests/test_llm_cost_and_key_scope.py::test_local_endpoint_records_zero_cost`
 
