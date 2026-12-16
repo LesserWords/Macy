@@ -9,7 +9,7 @@
 - [x] **2. Red**
   - `tests/test_spend_followups.py` fails on each of the seven gaps.
 
-- [ ] **3. Green**
+- [x] **3. Green**
   - `engine/llm.py`, `engine/budget.py`, `engine/services.py`, `engine/quality/claims.py`, `engine/strategy/brief.py`, `engine/pipeline.py`.
   - **Verify:** `uv run pytest tests/test_spend_followups.py tests/test_llm_cost_and_key_scope.py tests/test_m12_02_hydration_and_brief_depth.py tests/test_m12_01_theme_pool_discovery.py`.
 

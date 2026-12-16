@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from typing import Literal
@@ -334,8 +334,12 @@ def verify_claims_against_sources(
     *,
     llm: LLMPort | None = None,
     jev_api_key: str | None = None,
+    on_jev_cost: Callable[[Decimal], None] | None = None,
 ) -> list[ClaimVerificationResult]:
-    """Verify factual claims using numeric/quote guards, optional Jev HTTP API, and LLMPort."""
+    """Verify factual claims using numeric/quote guards, optional Jev HTTP API, and LLMPort.
+
+    `on_jev_cost` gets the Jev cost as soon as Jev answers, before any LLM escalation.
+    """
     clean_claims = [c.strip() for c in claims if c and c.strip()]
     if not clean_claims:
         return []
@@ -344,6 +348,8 @@ def verify_claims_against_sources(
     total_cost = Decimal("0.000000")
     if jev_api_key and combined_source:
         jev_answers, total_cost = _post_jev_decisions(combined_source, clean_claims, jev_api_key)
+        if on_jev_cost is not None:
+            on_jev_cost(total_cost)
 
     active_llm = None if is_unconfigured_fake_llm(llm) else llm
     per_costs = _distribute_costs(total_cost, len(clean_claims))
