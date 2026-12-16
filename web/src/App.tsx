@@ -499,20 +499,23 @@ export function App() {
     (home !== null && (((tab === "ideas" || tab === "runs") && !editorial) || (tab === "seo" && !caps.includes("seo-audit"))));
   const shown: StudioTab = hidden ? "home" : tab;
 
-  // A failed decision shows its error and reloads, so the hidden cards come back.
-  async function sendIdeaDecisions(workspaceId: string, send: () => Promise<unknown>) {
+  // Resolves false when the call failed: the card is shown again and the error is shown.
+  async function sendIdeaDecisions(workspaceId: string, send: () => Promise<unknown>): Promise<boolean> {
     setIdeasError(null);
+    let ok = true;
     try {
       await send();
     } catch (err) {
+      ok = false;
       setIdeasError(err instanceof Error ? err.message : String(err));
     }
     await loadWorkspace(workspaceId);
+    return ok;
   }
   async function decideIdeas(ids: string[], decision: "approved" | "rejected", extra?: DecisionExtra) {
-    if (!ws) return;
+    if (!ws) return true;
     const body = { workspace_id: ws.workspace_id, decision, note: extra?.note, brief_options: extra?.briefOptions };
-    await sendIdeaDecisions(ws.workspace_id, async () => {
+    return sendIdeaDecisions(ws.workspace_id, async () => {
       for (const id of ids) {
         await apiFetch(`/api/v1/ideas/${id}/decide`, { method: "POST", body: JSON.stringify(body) });
       }
@@ -521,12 +524,17 @@ export function App() {
   const decideIdea = (id: string, decision: "approved" | "rejected", extra?: DecisionExtra) =>
     decideIdeas([id], decision, extra);
   async function rejectRestIdeas(runId: string, ids: string[]) {
-    if (!ws) return;
+    if (!ws) return true;
     const body = { workspace_id: ws.workspace_id, run_id: runId, opportunity_ids: ids };
-    await sendIdeaDecisions(ws.workspace_id, () =>
+    return sendIdeaDecisions(ws.workspace_id, () =>
       apiFetch("/api/v1/ideas/reject-rest", { method: "POST", body: JSON.stringify(body) }),
     );
   }
+  const ideasAlert = ideasError && (
+    <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+      {ideasError}
+    </p>
+  );
   // Gate 1 human gate (ADR-013, ADR-037): admins and editors with team-collab, else only the campaign creator.
   const canDecideIdeas = caps.includes("team-collab")
     ? role !== "viewer"
@@ -752,22 +760,19 @@ export function App() {
         )
       ) : shown === "ideas" ? (
         <>
-          {ideasError && (
-            <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
-              {ideasError}
-            </p>
-          )}
+          {ideasAlert}
           <ContentIdeas
-            key={ideasError ?? "ideas"}
             items={ideas}
-            onDecide={(id, decision, extra) => void decideIdea(id, decision, extra)}
-            onBulkDecide={(ids, decision) => void decideIdeas(ids, decision)}
-            onRejectRest={(runId, ids) => void rejectRestIdeas(runId, ids)}
+            onDecide={decideIdea}
+            onBulkDecide={(ids, decision) => decideIdeas(ids, decision)}
+            onRejectRest={rejectRestIdeas}
             readOnlyReason={canDecideIdeas ? undefined : t("ideas.readOnly")}
             onNavigate={(next) => withTransition(() => setTab(next))}
           />
         </>
       ) : (
+        <>
+        {ideasAlert}
         <Home
           pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}
           pendingDraftsCount={home?.status.gate2_awaiting_count ?? 0}
@@ -777,7 +782,7 @@ export function App() {
           ideas={ideas}
           drafts={drafts}
           showIdeas={home ? editorial : true}
-          onDecideIdea={(id, decision) => void decideIdea(id, decision)}
+          onDecideIdea={(id, decision) => decideIdea(id, decision)}
           onOpenDraft={(id) => ws && void openDraft(ws.workspace_id, id)}
           canStartRun={editorial && role !== "viewer"}
           onStartRun={() => ws && void startRun(ws.workspace_id)}
@@ -800,6 +805,7 @@ export function App() {
               : undefined
           }
         />
+        </>
       )}
     </AppShell>
   );

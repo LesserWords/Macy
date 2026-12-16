@@ -36,10 +36,11 @@ export interface DecisionExtra {
 
 interface ContentIdeasProps {
   items: ContentIdeaItem[];
-  onDecide: (id: string, decision: Decision, extra?: DecisionExtra) => void;
-  onBulkDecide: (ids: string[], decision: Decision) => void;
+  /** A promise that resolves false means the decision failed: the card comes back. */
+  onDecide: (id: string, decision: Decision, extra?: DecisionExtra) => void | boolean | Promise<void | boolean>;
+  onBulkDecide: (ids: string[], decision: Decision) => void | boolean | Promise<void | boolean>;
   /** Skips the listed ideas of one run that still await a decision. */
-  onRejectRest?: (runId: string, ids: string[]) => void;
+  onRejectRest?: (runId: string, ids: string[]) => void | boolean | Promise<void | boolean>;
   /** Set when this member cannot decide ideas: controls stay disabled and show the reason. */
   readOnlyReason?: string;
   onNavigate?: (tab: StudioTab) => void;
@@ -167,19 +168,21 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
       setDecided((prev) => [...prev, ...ids]);
       setSelected((prev) => prev.filter((id) => !ids.includes(id)));
     });
-  const decide = (id: string, decision: Decision, extra?: DecisionExtra) => {
-    hide([id]);
-    if (extra) onDecide(id, decision, extra);
-    else onDecide(id, decision);
+  // Hides the cards at once; shows them again if the call resolves false.
+  const hideUntilFailed = (ids: string[], call: () => void | boolean | Promise<void | boolean>) => {
+    hide(ids);
+    void Promise.resolve(call()).then((ok) => {
+      if (ok === false) setDecided((prev) => prev.filter((id) => !ids.includes(id)));
+    });
   };
+  const decide = (id: string, decision: Decision, extra?: DecisionExtra) =>
+    hideUntilFailed([id], () => (extra ? onDecide(id, decision, extra) : onDecide(id, decision)));
   const rejectRest = () => {
     if (!restRunId || !onRejectRest || !window.confirm(t("ideas.rejectRestConfirm", { count: rest.length }))) return;
-    onRejectRest(restRunId, rest);
-    hide(rest);
+    hideUntilFailed(rest, () => onRejectRest(restRunId, rest));
   };
   const bulk = (ids: string[], decision: Decision) => {
-    onBulkDecide(ids, decision);
-    hide(ids);
+    hideUntilFailed(ids, () => onBulkDecide(ids, decision));
   };
   const toggleSelection = (id: string) => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
