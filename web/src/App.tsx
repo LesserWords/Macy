@@ -807,7 +807,7 @@ export function App() {
                 : undefined
             }
           />
-      </>
+        </>
       )}
     </AppShell>
   );

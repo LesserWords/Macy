@@ -56,7 +56,7 @@ describe("Gate 1 decide failure (App wiring)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Ideas/ }));
     await screen.findByText("Gate one idea");
     fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("network down");
     await waitFor(() => expect(screen.getByText("Gate one idea")).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "Home" }));

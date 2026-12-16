@@ -160,6 +160,8 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
   const [decided, setDecided] = useState<string[]>([]);
   const open = items.filter((i) => !decided.includes(i.id));
   const recommended = open.filter((i) => i.recommended).map((i) => i.id);
+  // Ids a failed bulk call left selected may be gone after the reload: only listed cards count.
+  const chosen = selected.filter((id) => open.some((i) => i.id === id));
   const restRunId = open[0]?.runId;
   const rest = open.filter((i) => i.runId === restRunId).map((i) => i.id);
 
@@ -222,13 +224,13 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
               {t("ideas.rejectRest", { count: rest.length })}
             </button>
           )}
-          {selected.length > 0 ? (
+          {chosen.length > 0 ? (
             <>
-              <button type="button" onClick={() => bulk(selected, "rejected")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn border-strike text-strike">
-                {t("ideas.skipSelected", { count: selected.length })}
+              <button type="button" onClick={() => bulk(chosen, "rejected")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn border-strike text-strike">
+                {t("ideas.skipSelected", { count: chosen.length })}
               </button>
-              <button type="button" onClick={() => bulk(selected, "approved")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn btn-primary">
-                {t("ideas.approveSelected", { count: selected.length })}
+              <button type="button" onClick={() => bulk(chosen, "approved")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn btn-primary">
+                {t("ideas.approveSelected", { count: chosen.length })}
               </button>
             </>
           ) : (
