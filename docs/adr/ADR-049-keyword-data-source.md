@@ -1,0 +1,106 @@
+# ADR-049: Keyword Data Source — Autocomplete Now, Search Console Next, DataForSEO Only on Demand
+
+**Status:** Proposed · **Date:** 2026-12-15 · **Deciders:** Product owner (decision needed; tracked in [#129](https://github.com/LesserWords/Macy/issues/129))
+**Related:** features `F09`, `F11`, `F12`, `F17`, `ADR-005`, `ADR-015`, `ADR-016`, `ADR-031`, `ADR-046`
+
+> **Reference:** [F11 — Keyword research](../features/F11-keyword-research.md) · [ADR-031](ADR-031-zero-key-adapters-and-guided-onboarding.md) · [ADR-016](ADR-016-spend-control.md) · [ADR-046](ADR-046-integration-inheritance.md) · [Environment and credentials](../guides/environment-and-credentials.md) · [Issue #129](https://github.com/LesserWords/Macy/issues/129)
+
+> [!NOTE]
+> This ADR recommends. It does not change code or config. The owner accepts, edits, or rejects it. Prices come from the vendor pages on 2026-12-15 and can change.
+
+## Context
+The `keyword_provider` port is `dataforseo` in the owner's workspaces, with no credentials. Studio shows **Needs key** (#128). The port is optional, so runs still finish. The owner runs 6 brand workspaces (Kero Ótica, Kero Moda, Pupilens, Kero ERP, Kero Shop, Yungu) in pt-BR for Brazil. Each brand plans about 4 posts a week, which is about **104 briefs a month**. The LLM budget is US$11 a month in total.
+
+### What Macy uses keyword data for
+| Stage | Code | What happens | Dependency on real volume |
+|---|---|---|---|
+| Brief | `engine/strategy/brief.py` (`_resolve_brief_keywords`) | Up to 5 seed terms (headline, entities, angle) go to `lookup`. The `KeywordData` rows go **unchanged into the LLM prompt**. | **Soft.** `prompts/brief.md` tells the LLM to anchor `primary_keyword` and 2–5 `secondary_keywords` in the snapshot, and to avoid invented traffic when all rows are `is_estimate`. |
+| Score (`deep` depth only) | `engine/strategy/score.py` (`_lookup_prescore_keyword_data`) | One `lookup([seed])` per shortlisted record. | **Flag only.** `search_volume == 0` sets `trend.is_estimate = true`. No number changes a score. |
+| Cache | `engine/seo.py` (`keywords_for`), table `keyword_cache` | 30-day cache per provider, locale, market, normalised term. | — |
+
+No code gates a brief on a volume. The pipeline needs two things: **real search phrasing** for the LLM to choose from, and a **coarse demand signal**. Exact monthly volume is a bonus.
+
+### Defects found while reading the code
+These apply whichever source the owner picks.
+
+1. **DataForSEO cost is under-recorded.** The plugin records `unit_cost_usd` (default US$0.0005) per keyword. The vendor bills per task. A brief sends one task of ≤5 terms. Macy records US$0.0025. The vendor bills US$0.09 (live). The ledger is about **36 times too low**, so the ADR-016 caps do not protect the budget.
+2. **One task per record in `deep` pre-score.** `_lookup_prescore_keyword_data` makes one call per record. It passes no `conn`, so it has no cache and no ledger row. With DataForSEO, each call is a separate US$0.09 task.
+3. **Cache key is wrong.** `brief.py` passes `provider_name="dataforseo"` for every provider except the fake. Autocomplete results are cached under `dataforseo`. After a later switch, a real provider reads those estimates for up to 30 days.
+4. **Autocomplete discards its best data.** `AutocompleteKeywordProvider.lookup` fetches the suggestion phrases, then returns only `search_volume = min(10000, count * 150)` and `difficulty = count * 6.5`. The suggestions never reach the brief. Google returns about 10 suggestions at most, so the volume is 0–1,500 and has no link to real demand.
+
+```mermaid
+flowchart LR
+    Seeds["Up to 5 seed terms per brief"] --> Cache{"keyword_cache hit?"}
+    Cache -- "yes" --> Brief
+    Cache -- "no" --> Port["KeywordProviderPort.lookup"]
+    Port --> AC["autocomplete (free)"]
+    Port --> GSC["gsc keyword adapter (free, new)"]
+    Port --> DFS["dataforseo (US$0.09 per task)"]
+    AC --> Brief["KeywordData rows in the brief prompt"]
+    GSC --> Brief
+    DFS --> Brief
+    Brief --> LLM["LLM picks primary and secondary keywords"]
+```
+
+## Options considered
+Volume math: 104 briefs a month × 1 task each. "Live" is the only mode the plugin supports.
+
+| Option | Data for pt-BR long-tail retail | Cost per month at this volume | Setup | ToS / stability risk |
+|---|---|---|---|---|
+| **A. `autocomplete`** (built, ADR-031) | Real phrases people type, in pt-BR. Good for long-tail phrasing in all 3 verticals. No real volume, CPC, or difficulty. | **US$0.** About 520 requests a month. | None. Select the plugin. | Medium. Unofficial endpoint `suggestqueries.google.com`. [Google Terms](https://policies.google.com/terms) bar "automated means to access content". Google has removed an unofficial autocomplete API before. The failure mode is a 429 or a block, and the brief already falls back to estimates. |
+| **B. Search Console API** (new adapter; the `analytics_source` plugin `gsc` already holds auth) | Real impressions and clicks for queries the owner's site **already ranks for**. Strong for striking-distance and decay topics. Empty for new topics and new sites. | **US$0.** Quota is 1,200 queries per minute per site ([limits](https://developers.google.com/webmaster-tools/limits)). | Medium. Verify each site. Add a `keyword_provider` adapter that reads cached query rows. | Low. Official API, own data. |
+| **C. DataForSEO** (built) | Real Google Ads volume, CPC, competition. Google Ads groups close variants and often returns nothing for rare long-tail terms ([DataForSEO docs](https://docs.dataforseo.com/v3/keywords_data/google_ads/search_volume/live.md)). Weak for narrow ERP and niche optical phrases. | US$0.09 per live task ([pricing](https://dataforseo.com/keyword-planner-api)). **~US$9.36** at 1 task per brief. **~US$2.34** if one task serves a brand-week (26 tasks). `deep` pre-score adds US$0.09 per record. | Low. Owner adds login and password. **US$50 minimum top-up**, credits never expire. | Low. Licensed data. |
+| **D. Google Ads Keyword Planner API** | Google's own volume and bid ranges. | Free with an Ads account. | High. A developer token with keyword-research approval is needed. Issue #129 reports weeks of delay and ranges for low-spend accounts; I could not confirm the range claim in Google's docs. | Low. |
+| **E. Bing `GetKeywordStats`** | Weekly Bing impressions per term. Bing share in Brazil is small. | Free. | Medium. Undocumented API. | Medium. Can change without notice. |
+| **F. Google Trends API** | Relative interest, consistently scaled over 5 years. No volume. | Free. | Alpha. Needs an application ([page](https://developers.google.com/search/apis/trends)). | Medium. Access is limited and prioritised. |
+
+Rejected: scraping Google (ToS), open-source tools (no volume data), SE Ranking and Apify actors (not cheaper than C), SERP APIs (they return result pages, not metrics).
+
+### How the options meet the criteria
+| Criterion | A | B | C |
+|---|---|---|---|
+| Fits the "phrasing + coarse demand" need | Phrasing yes, demand no | Demand yes for owned queries | Both, thin on rare terms |
+| Fits the US$11 budget | Yes | Yes | Only with batching. Leaves ~US$1.64 at 1 task per brief. |
+| Time to value | Today | Days of work per site | One top-up |
+| Cold-start (new brand or new topic) | Works | Fails | Works |
+
+## Decision (proposed)
+1. **Now: use `autocomplete` for all six workspaces.** It costs nothing, needs no setup, and covers phrasing for new topics. Set it once on the parent workspace and let children inherit `keyword_provider` (ADR-046).
+2. **Fix the four defects first** (see Action items). They are small and they hold for every provider.
+3. **Next: add a `gsc` `keyword_provider` adapter** for the sites the owner owns. It returns real impressions as the demand signal. A chain tries `gsc` first and falls back to `autocomplete` for terms the site does not rank for.
+4. **Do not fund DataForSEO now.** Keep the plugin. Fund it once (US$50) only when the owner needs market volumes for a specific decision (see Revisit when). Before any top-up, fix the cost ledger and batch the calls.
+
+## Consequences
+- Easier: Studio shows a working keyword provider at no cost. The brief LLM sees real pt-BR phrases. The LLM budget stays free of keyword spend.
+- Harder: No market-wide volume, CPC, or difficulty. The brief keeps `is_estimate: true` on every row until step 3 lands, and the LLM must not claim traffic numbers.
+- Risk: Google can block or remove the autocomplete endpoint. The brief falls back to estimates, so a run does not fail. The owner accepts a Terms-of-Service grey area at about 520 requests a month.
+- Risk: GSC data is biased toward topics the site already covers. It finds gaps in what exists, not new markets.
+
+## Revisit when
+- Autocomplete returns 429 or empty results on more than 20% of lookups for two weeks.
+- The owner wants a volume for an approval decision at Gate 1 that GSC and autocomplete cannot give (for example, a new category for Kero Moda).
+- Google Trends API leaves alpha, or Keyword Planner access is approved for the owner's Ads account.
+
+## What changes to adopt it
+| Change | Where | Size |
+|---|---|---|
+| Select `autocomplete` as `keyword_provider` on the parent workspace; link the other five | Studio → Connected Apps, or `macy integrations set --port keyword_provider --plugin autocomplete`, then `macy integrations inherit` | Config only |
+| Cache key uses the real plugin name | `engine/strategy/brief.py` lines 841 and 868 (`prov_name`), and `_estimate_keywords_with_cache` | ~10 lines + test |
+| Return suggestion phrases as extra `KeywordData` rows (`search_volume=0`, `is_estimate=True`); stop deriving volume from the suggestion count | `engine/integrations/autocomplete_keywords.py` | ~25 lines + test |
+| Price DataForSEO per task, not per keyword | `engine/integrations/dataforseo.py` (`unit_cost_usd`, `total_cost`) | ~10 lines + test |
+| Batch or cache the `deep` pre-score lookups | `engine/strategy/score.py` | ~20 lines + test |
+| `gsc` `keyword_provider` adapter (reuses `engine/integrations/gsc.py` auth) | New `engine/integrations/gsc_keywords.py`, entry point `macy.keyword_provider` | New plugin, own PR |
+
+## Action items
+- [ ] Owner — accept, change, or reject this ADR; then set the status and close #129.
+- [ ] `M-TBD` — cache key, autocomplete suggestions, and DataForSEO cost fixes (one PR, red tests first).
+- [ ] `M-TBD` — `gsc` keyword adapter and fallback chain.
+- [ ] Update [F11](../features/F11-keyword-research.md) and the [credentials guide](../guides/environment-and-credentials.md) after acceptance.
+
+## Sources
+- DataForSEO prices and minimum top-up: [keyword-planner-api](https://dataforseo.com/keyword-planner-api), [pricing](https://dataforseo.com/pricing) (read 2026-12-15). Issue #129 quotes US$0.06 per task; that is the standard queue. The plugin calls the live endpoint at US$0.09.
+- Google Ads historical metrics: [docs](https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics).
+- Google Trends API alpha: [docs](https://developers.google.com/search/apis/trends).
+- Search Console quotas: [limits](https://developers.google.com/webmaster-tools/limits).
+- Google Terms, "Don't abuse our services": [terms](https://policies.google.com/terms).
+- Autocomplete is undocumented and has been withdrawn before: [Growth Rocks](https://growthrocks.com/glossary/googles-query-suggest-api/), [Wordtracker](https://app.wordtracker.com/blog/keyword-research/changes-to-googles-autocomplete-api-and-the-effect-on-keyword-research).
