@@ -611,10 +611,7 @@ def _generate_case_draft_bundle(
 
 def _case_good_draft(case: dict[str, Any]) -> ContentDraft:
     """Return the hand-written good draft that the live evaluator must PASS (#176)."""
-    from engine.integrations.fakes import FakeLLM
-
-    brand_profile, _, pinned_brand_id = _load_seed_brand_for_regression(include_prohibited=True)
-    return _generate_case_draft_bundle(case, FakeLLM(), brand_profile, pinned_brand_id)[1]
+    return ContentDraft.model_validate(case["good_draft"])
 
 
 def test_live_eval_good_drafts_are_publishable() -> None:
