@@ -139,7 +139,6 @@ class UniversalOpenAILLM:
     settings: Settings
     client: OpenAI
     instructor_client: Any
-    calls_made: int
 
     def __init__(
         self,
@@ -148,7 +147,6 @@ class UniversalOpenAILLM:
         instructor_client: Any | None = None,
     ) -> None:
         self.settings = settings or self.Settings()
-        self.calls_made = 0  # HTTP requests sent; the ledger charges unit_cost_usd for each
         api_key = (
             _resolve_secret(self.settings.api_key, self._API_KEY_ENV, "test-openai-key") or "ollama"
         )
@@ -231,7 +229,6 @@ class UniversalOpenAILLM:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
 
-        self.calls_made += 1
         if schema is not None:
             resp = self.instructor_client.chat.completions.create(
                 model=target_model,

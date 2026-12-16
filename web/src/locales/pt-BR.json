@@ -373,6 +373,18 @@
       "completed": "Concluída",
       "failed": "Falhou",
       "cancelled": "Cancelada"
+    },
+    "options": "Opções da execução",
+    "themes": "Ideias a encontrar",
+    "depth": "Profundidade da pesquisa",
+    "windowDays": "Dias para olhar para trás",
+    "campaignDefault": "Padrão da campanha",
+    "runWithOptions": "Executar com opções",
+    "actions": "Ações",
+    "rerun": "Refazer {{stage}}",
+    "stages": {
+      "research": "pesquisa",
+      "score": "pontuação"
     }
   },
   "apps": {

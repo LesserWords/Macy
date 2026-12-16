@@ -11,6 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from engine import budget, db, events, services
+from engine.integrations.fakes import FakeLLM
 from engine.mcp.errors import MCPError, MCPErrorCode, format_exception_error
 from engine.mcp.mock_store import DEMO_WS_ID, MockStore
 from engine.quality import claims as claims_mod
@@ -18,7 +19,7 @@ from engine.quality import claims as claims_mod
 _ALNUM_SECRET = st.from_regex(r"[A-Za-z0-9]{10,24}", fullmatch=True)
 
 
-class _AlwaysPassLLM:
+class _AlwaysPassLLM(FakeLLM):
     def healthcheck(self) -> None:
         return None
 

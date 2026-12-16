@@ -34,6 +34,16 @@ def pytest_configure(config: pytest.Config) -> None:
         raise pytest.UsageError(_DB_ENV_ERROR)
 
 
+@pytest.fixture(autouse=True)
+def _fresh_llm_plugin_cache() -> Generator[None, None, None]:
+    """A test that patches the registry must not leave its plugins in the llm cache."""
+    from engine.llm import _llm_plugin_classes
+
+    _llm_plugin_classes.cache_clear()
+    yield
+    _llm_plugin_classes.cache_clear()
+
+
 @pytest.fixture
 def db_conn() -> Generator[psycopg.Connection[Any], None, None]:
     if TEST_DATABASE_URL == UNSET_URL:
