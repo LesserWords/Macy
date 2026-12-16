@@ -85,6 +85,7 @@ export function App() {
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [ideasError, setIdeasError] = useState<string | null>(null);
   const [apps, setApps] = useState<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>({
     items: [],
     ports: {},
@@ -444,28 +445,38 @@ export function App() {
     (home !== null && (((tab === "ideas" || tab === "runs") && !editorial) || (tab === "seo" && !caps.includes("seo-audit"))));
   const shown: StudioTab = hidden ? "home" : tab;
 
+  // A failed decision shows its error and reloads, so the hidden cards come back.
+  async function sendIdeaDecisions(workspaceId: string, send: () => Promise<unknown>) {
+    setIdeasError(null);
+    try {
+      await send();
+    } catch (err) {
+      setIdeasError(err instanceof Error ? err.message : String(err));
+    }
+    await loadWorkspace(workspaceId);
+  }
   async function decideIdeas(ids: string[], decision: "approved" | "rejected", extra?: DecisionExtra) {
     if (!ws) return;
-    for (const id of ids) {
-      await apiFetch(`/api/v1/ideas/${id}/decide`, {
-        method: "POST",
-        body: JSON.stringify({ workspace_id: ws.workspace_id, decision, note: extra?.note, brief_options: extra?.briefOptions }),
-      });
-    }
-    await loadWorkspace(ws.workspace_id);
+    const body = { workspace_id: ws.workspace_id, decision, note: extra?.note, brief_options: extra?.briefOptions };
+    await sendIdeaDecisions(ws.workspace_id, async () => {
+      for (const id of ids) {
+        await apiFetch(`/api/v1/ideas/${id}/decide`, { method: "POST", body: JSON.stringify(body) });
+      }
+    });
   }
   const decideIdea = (id: string, decision: "approved" | "rejected", extra?: DecisionExtra) =>
     decideIdeas([id], decision, extra);
   async function rejectRestIdeas(runId: string, ids: string[]) {
     if (!ws) return;
-    await apiFetch("/api/v1/ideas/reject-rest", {
-      method: "POST",
-      body: JSON.stringify({ workspace_id: ws.workspace_id, run_id: runId, opportunity_ids: ids }),
-    });
-    await loadWorkspace(ws.workspace_id);
+    const body = { workspace_id: ws.workspace_id, run_id: runId, opportunity_ids: ids };
+    await sendIdeaDecisions(ws.workspace_id, () =>
+      apiFetch("/api/v1/ideas/reject-rest", { method: "POST", body: JSON.stringify(body) }),
+    );
   }
-  // Gate 1 human gate (ADR-013, ADR-037): the campaign creator, or admins and editors with team-collab.
-  const canDecideIdeas = role === "admin" || (role === "editor" && caps.includes("team-collab"));
+  // Gate 1 human gate (ADR-013, ADR-037): admins and editors with team-collab, else only the campaign creator.
+  const canDecideIdeas = caps.includes("team-collab")
+    ? role !== "viewer"
+    : role === "admin" && (!campaign?.created_by || campaign.created_by === me?.user.user_id);
 
   function settingsPanels(a: NonNullable<typeof actions>): SettingsPanel[] {
     const panels: Array<SettingsPanel | false> = [
@@ -670,14 +681,22 @@ export function App() {
           />
         )
       ) : shown === "ideas" ? (
-        <ContentIdeas
-          items={ideas}
-          onDecide={(id, decision, extra) => void decideIdea(id, decision, extra)}
-          onBulkDecide={(ids, decision) => void decideIdeas(ids, decision)}
-          onRejectRest={(runId, ids) => void rejectRestIdeas(runId, ids)}
-          readOnlyReason={canDecideIdeas ? undefined : t("ideas.readOnly")}
-          onNavigate={(next) => withTransition(() => setTab(next))}
-        />
+        <>
+          {ideasError && (
+            <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+              {ideasError}
+            </p>
+          )}
+          <ContentIdeas
+            key={ideasError ?? "ideas"}
+            items={ideas}
+            onDecide={(id, decision, extra) => void decideIdea(id, decision, extra)}
+            onBulkDecide={(ids, decision) => void decideIdeas(ids, decision)}
+            onRejectRest={(runId, ids) => void rejectRestIdeas(runId, ids)}
+            readOnlyReason={canDecideIdeas ? undefined : t("ideas.readOnly")}
+            onNavigate={(next) => withTransition(() => setTab(next))}
+          />
+        </>
       ) : (
         <Home
           pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}

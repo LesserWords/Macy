@@ -97,7 +97,7 @@ function IdeaDetails({ item }: { item: ContentIdeaItem }) {
   );
 }
 
-const field = "rounded-lg border border-slate-200 px-2 py-1 text-sm";
+const field = "rounded-sm border border-rule bg-surface px-2 py-1 text-sm text-on-surface";
 
 interface DecisionOptionsProps {
   id: string;
@@ -189,7 +189,8 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const card = e.target as HTMLElement;
     const action = KEYS[e.key.toLowerCase()];
-    if (!card.dataset.idea || action === undefined || readOnlyReason || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!card.dataset.idea || action === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (typeof action === "string" && readOnlyReason) return;
     e.preventDefault();
     if (typeof action === "string") return decide(card.dataset.idea, action);
     const cards = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-idea]")];
@@ -233,6 +234,7 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
           )}
         </div>
       </div>
+      {readOnlyReason && <p className="text-meta text-on-surface-muted">{readOnlyReason}</p>}
       {open.length > 0 && <p className="text-meta text-on-surface-muted">{t("ideas.keysHint")}</p>}
 
       {open.length === 0 ? (
