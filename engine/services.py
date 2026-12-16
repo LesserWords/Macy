@@ -130,6 +130,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "cost_summary",
             "create_user_mcp_token",
             "current_brand",
+            "estimate_campaign_cost",
             "export_brand_fixture_yaml",
             "get_active_campaign",
             "get_draft",
@@ -1944,6 +1945,40 @@ def estimate_monthly_cost(
     )
     total = Decimal(articles_per_week) * effective_per_article + research_component
     return max(Decimal("0.01"), total.quantize(Decimal("0.01")))
+
+
+@_authorized
+def estimate_campaign_cost(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    articles_per_week: int,
+    candidate_themes_count: int = 10,
+    research_depth: str = "standard",
+) -> dict[str, Any]:
+    """Rough monthly estimate at fixed rates for the Campaign form; no LLM call (M18-06 S11).
+
+    `cost_tracked` is false unless the `llm` app runs would use reports the real cost of
+    each call (OpenRouter), so the monthly cap may not count the spend (design §8). With no
+    app, runs fall back to OpenRouter like `llm._resolve_llm_adapter`.
+    """
+    estimate = estimate_monthly_cost(
+        articles_per_week,
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+    )
+    if conn is None:
+        with db.get_connection() as managed_conn:
+            llm = effective_integration(managed_conn, workspace_id=workspace_id, port="llm")
+    else:
+        llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
+    del user_id
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    plugin_cls = get_plugin("llm", llm["plugin"]) if llm else OpenRouterLLM
+    tracked = bool(getattr(plugin_cls, "reports_real_cost", False))
+    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:

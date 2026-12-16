@@ -15,6 +15,8 @@ _.validate_total = contracts.ScoringWeights.validate_total
 _.goal = contracts.CampaignConfig.goal
 _.cta_intensity_limits = contracts.CampaignConfig.cta_intensity_limits
 _.pillars = contracts.CampaignConfig.pillars
+_.image_briefs = contracts.CampaignConfig.image_briefs
+_.validate_cta_intensity_limits = contracts.CampaignConfig.validate_cta_intensity_limits
 
 _.voice = contracts.BrandProfile.voice
 _.positioning = contracts.BrandProfile.positioning
@@ -245,6 +247,7 @@ _.revoke_invite = routes_admin.revoke_invite
 _.set_member_role = routes_admin.set_member_role
 _.remove_member = routes_admin.remove_member
 _.get_campaign = routes_admin.get_campaign
+_.estimate_campaign = routes_admin.estimate_campaign
 _.save_campaign = routes_admin.save_campaign
 _.get_brand = routes_admin.get_brand
 _.export_brand_yaml = routes_admin.export_brand_yaml

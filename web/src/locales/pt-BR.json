@@ -70,6 +70,7 @@
     "skipWithNote": "Pular com nota",
     "rejectRest": "Pular o resto ({{count}})",
     "rejectRestConfirm": "Pular as {{count}} ideias desta execução que ainda aguardam decisão? Não dá para desfazer.",
+    "rejectRestConfirm_one": "Pular {{count}} ideia desta execução que ainda aguarda decisão? Não dá para desfazer.",
     "readOnly": "Só o dono da campanha decide as ideias. Com Colaboração em equipe ativa, admins e editores também decidem."
   },
   "auth": {
@@ -267,7 +268,22 @@
         "product_led": "Guiada pelo Produto"
       },
       "needDay": "Escolha ao menos um dia.",
-      "nothingToSave": "Nada para salvar."
+      "nothingToSave": "Nada para salvar.",
+      "locale": "Idioma do conteúdo",
+      "market": "Mercado",
+      "research": "Pesquisa",
+      "themes": "Temas candidatos por execução",
+      "depth": "Profundidade da pesquisa",
+      "depths": { "shallow": "Rasa", "standard": "Padrão", "deep": "Profunda" },
+      "autoWiden": "Ampliar a janela de busca quando houver poucos temas",
+      "imageBriefs": "Sugerir imagens nos briefings",
+      "estimate": "Custo mensal estimado: {{amount}} (estimativa aproximada a preços fixos)",
+      "costNotTracked": "Custo não rastreado: seu app de IA não informa o custo real de cada chamada, então o limite mensal pode não contá-lo.",
+      "overCap": "Acima do seu limite mensal de {{cap}}. As execuções param quando o limite é atingido.",
+      "advanced": "Avançado",
+      "maxPerSource": "Máximo de itens por fonte",
+      "cta": "Intensidade do CTA {{stage}}",
+      "intensity": { "low": "Baixa", "medium": "Média", "high": "Alta" }
     },
     "brand": {
       "title": "Voz da Marca",

@@ -90,13 +90,13 @@ describe("ContentIdeas", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Skip the rest (2)" }));
-    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("2"));
+    expect(confirm).toHaveBeenLastCalledWith("Skip the 2 ideas of this run that still wait for a decision? You cannot undo this.");
     expect(onRejectRest).not.toHaveBeenCalled();
     expect(screen.getByText("Quick SEO Glossary")).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Skip the rest (1)" }));
-    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("1"));
+    expect(confirm).toHaveBeenLastCalledWith("Skip 1 idea of this run that still waits for a decision? You cannot undo this.");
     expect(onRejectRest).toHaveBeenCalledWith("run-1", ["idea-2"]);
     expect(screen.getByText("No new ideas waiting right now.")).toBeInTheDocument();
   });
