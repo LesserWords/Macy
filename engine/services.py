@@ -179,6 +179,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "ingest_external_research",
             "produce_and_evaluate_draft",
             "publish_draft",
+            "rerun_stage",
             "retry_publication",
             "revise_brief",
             "revise_draft",
@@ -3706,47 +3707,59 @@ def _record_test_status(
 
 
 @_authorized
-def run_now(
+def run_now(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
     workspace_id: uuid.UUID,
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
+    candidate_themes_count: int | None = None,
+    research_depth: str | None = None,
+    window_days: int = 7,
 ) -> uuid.UUID:
-    """Trigger manual 'Run now' creating a queued run row (F18 AC2)."""
+    """Trigger manual 'Run now' creating a queued run row with optional overrides (F18 AC2)."""
     from engine import scheduler
 
-    if conn is not None:
-        _execute_require_role(
-            conn,
-            workspace_id=workspace_id,
-            user_id=user_id,
-            allowed_roles=("admin", "editor"),
-            action="triggering campaign runs",
-        )
-        return scheduler.trigger_campaign_run(
-            conn,
-            workspace_id=workspace_id,
-            campaign_id=campaign_id,
-            trigger="manual",
-            created_by=user_id,
-        )
+    override_snapshot = _validate_run_overrides(
+        candidate_themes_count=candidate_themes_count, research_depth=research_depth
+    )
+    if type(window_days) is not int or not 1 <= window_days <= 30:
+        msg = "window_days must be an integer between 1 and 30"
+        raise ValueError(msg)
 
-    with db.get_connection() as new_conn:
+    def _exec(c: psycopg.Connection[Any]) -> uuid.UUID:
         _execute_require_role(
-            new_conn,
+            c,
             workspace_id=workspace_id,
             user_id=user_id,
             allowed_roles=("admin", "editor"),
             action="triggering campaign runs",
         )
-        return scheduler.trigger_campaign_run(
-            new_conn,
+        run_id = scheduler.trigger_campaign_run(
+            c,
             workspace_id=workspace_id,
             campaign_id=campaign_id,
             trigger="manual",
+            window_days=window_days,
             created_by=user_id,
         )
+        # The worker reads this snapshot when it runs research, scoring and briefs.
+        if override_snapshot:
+            events.emit(
+                c,
+                workspace_id=workspace_id,
+                event_type="run.config_snapshot",
+                entity_type="run",
+                entity_id=run_id,
+                payload=override_snapshot,
+                actor_user_id=user_id,
+            )
+        return run_id
+
+    if conn is not None:
+        return _exec(conn)
+    with db.get_connection() as new_conn:
+        return _exec(new_conn)
 
 
 def list_runs(
@@ -4024,7 +4037,7 @@ def _run_stage_pipeline_run(  # noqa: PLR0913
     target_id: uuid.UUID,
     run_row: dict[str, Any],
     stage: str | None,
-    offline: bool,
+    offline: bool | None,
 ) -> dict[str, Any]:
     from engine import pipeline
 
@@ -4113,6 +4126,120 @@ def run_stage(
             stage=stage,
             offline=offline,
         )
+
+    if conn is not None:
+        return _exec(conn)
+    with db.get_connection() as managed_conn:
+        return _exec(managed_conn)
+
+
+def _refuse_unsafe_rerun(
+    c: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    run_row: dict[str, Any],
+) -> None:
+    """Refuse a re-run that could undo Gate 1 decisions or spend past the run cap."""
+    status = run_row.get("status")
+    if status not in ("failed", "blocked"):
+        msg = "Only a failed or blocked run can be re-run"
+        raise ValueError(msg)
+    runs = db.list_runs(
+        c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
+    )
+    # A newer queued or running run is left to the claim, which answers 409.
+    latest = next((r for r in runs if r["status"] not in ("queued", "running")), None)
+    if latest is not None and str(latest["id"]) != str(run_id):
+        msg = "Only the campaign's latest run can be re-run; start a new run instead"
+        raise ValueError(msg)
+    if any(
+        o["status"] != "scored"
+        for o in db.list_opportunities(c, workspace_id=workspace_id, run_id=run_id)
+    ):
+        msg = "This run has ideas already decided at Gate 1; start a new run instead"
+        raise ValueError(msg)
+    if status == "blocked" and run_row.get("blocked_reason") == "cap_reached":
+        # Same rule as budget.resume_run_budget: resume only strictly below the cap.
+        run_cap = Decimal(str(run_row["run_cap_usd"]))
+        spent = db.get_run_total_cost(c, workspace_id=workspace_id, run_id=run_id)
+        if spent >= run_cap:
+            raise budget.BudgetCapReached(run_id, run_cap, spent)
+
+
+RERUN_STAGES = ("research", "score")
+
+
+@_authorized
+def rerun_stage(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    user_id: uuid.UUID,
+    stage: str,
+) -> dict[str, Any]:
+    """Re-run one stage of a failed or blocked run, within the campaign caps (F18 AC3, M18-06)."""
+    if stage not in RERUN_STAGES:
+        msg = f"stage must be one of: {', '.join(RERUN_STAGES)}"
+        raise ValueError(msg)
+
+    def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        run_row = db.get_run(c, workspace_id=workspace_id, run_id=run_id)
+        if run_row is None:
+            msg = f"Run {run_id} not found"
+            raise ValueError(msg)
+        _refuse_unsafe_rerun(c, workspace_id=workspace_id, run_id=run_id, run_row=run_row)
+        campaign = db.get_campaign(
+            c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
+        )
+        if campaign is not None:
+            budget.check_monthly_budget(
+                c,
+                workspace_id=workspace_id,
+                monthly_cap_usd=Decimal(str(campaign["monthly_cap_usd"])),
+            )
+        budget.check_run_budget(
+            c,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
+        )
+        from engine import pipeline
+
+        # Claim before any paid work: a second click that read the same row loses here,
+        # and runs_one_active refuses while another run of the campaign is active.
+        try:
+            claimed = db.update_run_status(
+                c,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                expected_status=str(run_row["status"]),
+                new_status="running",
+                stage=stage,
+                error={},
+            )
+        except psycopg.errors.UniqueViolation as exc:
+            raise pipeline.ActiveRunExistsError(
+                "Another run of this campaign is queued or running"
+            ) from exc
+        if not claimed:
+            raise pipeline.ActiveRunExistsError("This run is already being re-run")
+        events.emit(
+            c,
+            workspace_id=workspace_id,
+            event_type="run.stage_rerun",
+            entity_type="run",
+            entity_id=run_id,
+            payload={"stage": stage},
+            actor_user_id=user_id,
+        )
+        # ponytail: runs inside the request, like `macy run-stage`; hand it to the worker
+        # queue if a stage gets slow enough to time out the browser.
+        return {
+            "run": pipeline.execute_run(c, run_id, workspace_id=workspace_id, from_stage=stage),
+            "type": "run",
+        }
 
     if conn is not None:
         return _exec(conn)
@@ -7359,30 +7486,24 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     workspace_id: uuid.UUID,
     run_id: uuid.UUID | None,
     draft_id: uuid.UUID | None,
-    results: Sequence[Any],
-    jev_costs: Sequence[Decimal],
-    jev_model: str,
+    model: str,
+    units: int,
+    cost: Decimal,
 ) -> None:
-    """One row for the Jev call and the claims Jev or the deterministic check judged.
+    """The row for the Jev call, or for the claims the deterministic check judged.
 
     LLM escalations have their own rows (structured_call), so they are not counted here.
-    When an escalation raises, `results` is empty: the Jev row keeps its cost with 0 units.
     """
-    total_cost = sum(jev_costs, Decimal("0.000000")).quantize(Decimal("0.000001"))
-    units = sum(1 for r in results if r.judge != "llm")
-    jev_used = bool(jev_costs)
-    if not units and not jev_used:
-        return
     db.record_usage(
         conn,
         workspace_id=workspace_id,
         run_id=run_id,
         stage="verify_claims",
         kind="llm",
-        vendor="openrouter" if jev_used else "deterministic",
-        model=jev_model if jev_used else "deterministic:v1",
+        vendor="deterministic" if model == "deterministic:v1" else "openrouter",
+        model=model,
         units=Decimal(units),
-        cost_usd=total_cost,
+        cost_usd=cost.quantize(Decimal("0.000001")),
         entity_type="draft" if draft_id is not None else None,
         entity_id=draft_id,
     )
@@ -7465,26 +7586,29 @@ def _execute_verify_claims(
     # ponytail: month-spend delta; a concurrent row in the same window inflates only this
     # reported total, never the ledger. Return the cost from structured_call if that matters.
     spend_before = db.get_monthly_spend(conn, workspace_id=workspace_id)
-    results: list[Any] = []
-    jev_costs: list[Decimal] = []
-    try:
-        results = claims_mod.verify_claims_against_sources(
-            claim_texts,
-            passages,
-            llm=escalation_llm,
-            jev_api_key=jev_api_key,
-            on_jev_cost=jev_costs.append,
-        )
-    finally:  # the Jev call is paid even when an escalation raises (ADR-016)
-        _record_verify_claims_usage(
-            conn,
-            workspace_id=workspace_id,
-            run_id=target_run_id,
-            draft_id=draft_id,
-            results=results,
-            jev_costs=jev_costs,
-            jev_model=claims_mod.JEV_MODEL,
-        )
+    record = functools.partial(
+        _record_verify_claims_usage,
+        conn,
+        workspace_id=workspace_id,
+        run_id=target_run_id,
+        draft_id=draft_id,
+    )
+    jev_used: list[bool] = []
+
+    def record_jev(cost: Decimal, units: int) -> None:  # before any escalation (ADR-016)
+        jev_used.append(True)
+        record(model=claims_mod.JEV_MODEL, units=units, cost=cost)
+
+    results = claims_mod.verify_claims_against_sources(
+        claim_texts,
+        passages,
+        llm=escalation_llm,
+        jev_api_key=jev_api_key,
+        on_jev_cost=record_jev,
+    )
+    deterministic = sum(1 for r in results if r.judge != "llm")
+    if deterministic and not jev_used:
+        record(model="deterministic:v1", units=deterministic, cost=Decimal(0))
     total_cost = db.get_monthly_spend(conn, workspace_id=workspace_id) - spend_before
 
     serialized = [
@@ -8085,6 +8209,22 @@ def _ensure_external_brief(  # noqa: PLR0913
         decided_by=user_id,
         decided_at=datetime.now(UTC),
     )
+    # Importing a draft without a brief is the member's Gate 1 decision (ADR-034).
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="topic.decided",
+        entity_type="opportunity",
+        entity_id=uuid.UUID(str(opp["id"])),
+        payload={
+            "opportunity_id": str(opp["id"]),
+            "run_id": str(run_id),
+            "decision": "approved",
+            "source": "external-import",
+            "brief_queued": False,
+        },
+        actor_user_id=user_id,
+    )
     brand = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     if brand is None:
         msg = f"Workspace {workspace_id} has no active brand profile."
@@ -8127,8 +8267,21 @@ def _execute_import_external_draft(
     draft_model: ContentDraft = params["draft_model"]
     brief_id: uuid.UUID | None = params.get("brief_id")
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    resolved_brief_id: uuid.UUID | None = None
+    resolved_run_id: uuid.UUID | None = None
+    if brief_id is not None:
+        brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
+        if brief_ctx is None:
+            msg = f"Brief {brief_id} not found in workspace {workspace_id}"
+            raise ValueError(msg)
+        resolved_brief_id, resolved_run_id = brief_id, uuid.UUID(str(brief_ctx["run_id"]))
+    if not params.get("deterministic_only", True) and not params.get("offline"):
+        # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=resolved_run_id, estimated_cost=Decimal("0")
+        )
 
-    if brief_id is None:
+    if resolved_brief_id is None:
         resolved_brief_id, resolved_run_id = _ensure_external_brief(
             conn,
             workspace_id=workspace_id,
@@ -8139,13 +8292,6 @@ def _execute_import_external_draft(
             primary_keyword=params.get("primary_keyword"),
             sources=params.get("sources"),
         )
-    else:
-        brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
-        if brief_ctx is None:
-            msg = f"Brief {brief_id} not found in workspace {workspace_id}"
-            raise ValueError(msg)
-        resolved_brief_id = brief_id
-        resolved_run_id = uuid.UUID(str(brief_ctx["run_id"]))
 
     latest = db.get_latest_draft_for_brief(
         conn, workspace_id=workspace_id, brief_id=resolved_brief_id
@@ -8182,6 +8328,7 @@ def _execute_import_external_draft(
     report_obj = eval_res["report"]
     return {
         "draft_id": draft_id,
+        "title": draft_model.title,
         "brief_id": resolved_brief_id,
         "run_id": resolved_run_id,
         "revision": next_revision,
@@ -8223,6 +8370,7 @@ def check_draft_stateless(  # noqa: PLR0913
     from engine.production import schema as schema_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_slug(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -8269,6 +8417,7 @@ def import_external_draft(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Import an external .md/.pdf or Markdown draft and evaluate compliance (M5-07)."""
+    config.require_format_slug(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -8899,6 +9048,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
     from engine.production import rewrite as rewrite_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_slug(format_slug)
     source_draft = _load_draft_model(file_path=file_path, markdown_text=markdown_text)
     source_urls = _extract_source_url_map(file_path=file_path, markdown_text=markdown_text)
     fixture_path = (
@@ -8955,11 +9105,10 @@ def _reingest_adaptation_sources(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
-    user_id: uuid.UUID,
+    run_id: uuid.UUID,
     source_urls: Mapping[str, str],
     sources: Sequence[dict[str, Any]] | None,
-) -> tuple[uuid.UUID, list[dict[str, Any]], dict[str, str]]:
-    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
     doc_specs = list(sources or [])
     for idx, (_doc_id, url) in enumerate(source_urls.items(), start=1):
         if not any(str(d.get("url") or "").rstrip("/") == url.rstrip("/") for d in doc_specs):
@@ -8978,7 +9127,7 @@ def _reingest_adaptation_sources(
         mapped = url_to_target_id.get(raw_url.rstrip("/"))
         if mapped:
             rebind_map[old_id] = mapped
-    return run_id, doc_specs, rebind_map
+    return doc_specs, rebind_map
 
 
 def _execute_adapt_draft_for_workspace(
@@ -8990,13 +9139,17 @@ def _execute_adapt_draft_for_workspace(
     workspace_id: uuid.UUID = params["workspace_id"]
     user_id: uuid.UUID = params["user_id"]
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
-
     ws_row = db.get_workspace(conn, workspace_id=workspace_id) or {}
     ws_cfg = ws_row.get("config") or {}
     brand_row = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     if brand_row is None:
         msg = f"Workspace {workspace_id} has no active brand profile."
         raise ValueError(msg)
+    if not params.get("offline"):
+        # The rewrite is paid: refuse at the monthly cap before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal("0")
+        )
     target_brand = BrandProfile.model_validate(brand_row["payload"])
     campaign_row = (
         _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) or {}
@@ -9015,13 +9168,8 @@ def _execute_adapt_draft_for_workspace(
         file_path=params.get("file_path"),
         markdown_text=params.get("markdown_text"),
     )
-    run_id, doc_specs, rebind_map = _reingest_adaptation_sources(
-        conn,
-        workspace_id=workspace_id,
-        user_id=user_id,
-        source_urls=source_urls,
-        sources=params.get("sources"),
-    )
+    # The rewrite records its spend against this run; source documents wait until it succeeds.
+    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
     offline = bool(params.get("offline", False))
     llm_adapter: Any = None
     if offline:
@@ -9039,6 +9187,13 @@ def _execute_adapt_draft_for_workspace(
         workspace_id=workspace_id,
         run_id=run_id,
         conn=conn,
+    )
+    doc_specs, rebind_map = _reingest_adaptation_sources(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        source_urls=source_urls,
+        sources=params.get("sources"),
     )
     rebound_claims = _rebind_claims_for_target(adapted_raw.claims, rebind_map)
     rebound_draft = adapted_raw.model_copy(update={"claims": rebound_claims})
@@ -9092,6 +9247,7 @@ def adapt_draft_for_workspace(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Adapt a pass-by-value draft to a target workspace and stage it at Gate 2 (ADR-034)."""
+    config.require_format_slug(format_slug)
     params: dict[str, Any] = {
         "workspace_id": workspace_id,
         "user_id": user_id,

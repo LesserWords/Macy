@@ -65,7 +65,7 @@ def test_rewrite_modes_preserve_provenance_and_reject_unknown_mode() -> None:
         assert any(c.kind == "fact" and str(c.source_id) == str(source_id) for c in out.claims)
 
     # Also accepts raw dict draft and explicit LLMPort
-    spy = MagicMock()
+    spy = MagicMock(spec=FakeLLM)
     fake = FakeLLM()
     spy.complete = MagicMock(side_effect=fake.complete)
     out_dict = rewrite.rewrite_draft(

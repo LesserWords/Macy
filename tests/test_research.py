@@ -20,6 +20,7 @@ from engine.integrations.brave import (
     build_site_search_query,
     map_brave_locale,
 )
+from engine.integrations.fakes import FakeLLM
 from engine.integrations.registry import UnsupportedLocale
 from engine.integrations.rss import RSSFeedSource, _extract_entry_datetime
 from engine.integrations.trafilatura_extractor import TrafilaturaExtractor
@@ -596,7 +597,7 @@ def test_llm_extraction_and_collection_pipeline_isolation(
                 },
             )
 
-    class SelectiveFailingLLM:
+    class SelectiveFailingLLM(FakeLLM):
         def healthcheck(self) -> None:
             return None
 
@@ -1037,7 +1038,7 @@ def test_collect_feed_and_site_search_f07_ac1(
                 },
             )
 
-    class SimpleLLM:
+    class SimpleLLM(FakeLLM):
         def healthcheck(self) -> None:
             return None
 

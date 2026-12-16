@@ -86,6 +86,16 @@
       "invite_failed": "This invite link did not work with that Google account. Use the invited email, or ask for a new link."
     }
   },
+  "importDraft": {
+    "open": "Import draft",
+    "viewer": "Viewers cannot import drafts.",
+    "body": "Draft in Markdown",
+    "format": "Format",
+    "adapt": "Adapt to this workspace's brand",
+    "adaptCost": "Adapting rewrites the draft: it uses your AI app and counts toward the monthly limit.",
+    "gate": "The draft gets a quality check and waits for your approval like any other draft.",
+    "submit": "Import"
+  },
   "studio": {
     "queueTitle": "Drafts to review",
     "queueEmpty": "No drafts are waiting. New drafts show here after the quality check.",
@@ -373,6 +383,18 @@
       "completed": "Completed",
       "failed": "Failed",
       "cancelled": "Cancelled"
+    },
+    "options": "Run options",
+    "themes": "Ideas to find",
+    "depth": "Research depth",
+    "windowDays": "Days to look back",
+    "campaignDefault": "Campaign default",
+    "runWithOptions": "Run with options",
+    "actions": "Actions",
+    "rerun": "Re-run {{stage}}",
+    "stages": {
+      "research": "research",
+      "score": "scoring"
     }
   },
   "apps": {

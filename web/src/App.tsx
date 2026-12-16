@@ -9,12 +9,13 @@ import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
 import { pathToRoute, routeToPath } from "./lib/routes";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
+import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
 import { Join, type InviteInfo } from "./pages/Join";
 import { OnboardingWizard, type OnboardingWizardProps, type SetupAnswers } from "./pages/OnboardingWizard";
-import { Runs, type RunItem } from "./pages/Runs";
+import { Runs, type RunItem, type RunOptions } from "./pages/Runs";
 import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
@@ -63,6 +64,7 @@ export function App() {
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [google, setGoogle] = useState(false);
   const [mcpUrl, setMcpUrl] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditReport | null>(null);
@@ -344,6 +346,20 @@ export function App() {
     }
   }
 
+  async function importDraft(workspaceId: string, draft: DraftImport) {
+    setImportError(null);
+    try {
+      const res = await apiFetch<{ draft_id: string }>("/api/v1/drafts/import", {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: workspaceId, ...draft }),
+      });
+      await loadWorkspace(workspaceId);
+      await openDraft(workspaceId, res.draft_id);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   function studioActions(workspaceId: string, draftId: string) {
     const run = (path: string, method: string, extra: Record<string, unknown> = {}) => async () => {
       setStudioError(null);
@@ -594,11 +610,11 @@ export function App() {
     }
   }
 
-  async function startRun(workspaceId: string) {
+  async function runAction(workspaceId: string, path: string, body: Record<string, unknown>) {
     setRunsBusy(true);
     setRunsError(null);
     try {
-      await apiFetch("/api/v1/runs", { method: "POST", body: JSON.stringify({ workspace_id: workspaceId }) });
+      await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
       await loadRuns(workspaceId);
     } catch (err) {
       setRunsError(err instanceof Error ? err.message : String(err));
@@ -606,6 +622,7 @@ export function App() {
       setRunsBusy(false);
     }
   }
+  const startRun = (workspaceId: string, options?: RunOptions) => runAction(workspaceId, "/api/v1/runs", { ...options });
 
   return (
     <AppShell
@@ -672,7 +689,8 @@ export function App() {
           canStart={role !== "viewer"}
           busy={runsBusy}
           error={runsError}
-          onStart={() => void startRun(ws.workspace_id)}
+          onStart={(options) => void startRun(ws.workspace_id, options)}
+          onRerun={(runId, stage) => void runAction(ws.workspace_id, `/api/v1/runs/${runId}/rerun`, { stage })}
           onRefresh={() => void loadRuns(ws.workspace_id).catch(() => undefined)}
         />
       ) : shown === "seo" && ws ? (
@@ -703,6 +721,11 @@ export function App() {
             items={drafts}
             onOpen={(id) => void openDraft(ws.workspace_id, id)}
             onNavigate={editorial ? (next) => withTransition(() => setTab(next)) : undefined}
+            importer={{
+              canImport: role !== "viewer",
+              onImport: (draft) => importDraft(ws.workspace_id, draft),
+              error: importError,
+            }}
           />
         )
       ) : shown === "ideas" ? (

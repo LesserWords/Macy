@@ -711,6 +711,34 @@ def test_j_studio_m18_04_feedback_and_clarity(studio: tuple[str, dict[str, Any]]
         browser.close()
 
 
+def test_j_studio_m18_06_import_draft(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S14 (#143): an editor imports Markdown; it opens in Draft Studio, not approved."""
+    base, users = studio
+    body = "# Caixa sem retrabalho no varejo\n\n" + "Conferir o caixa todo dia evita erros. " * 40
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US")
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name="Import draft").click()
+        page.get_by_label("Draft in Markdown").fill(body)
+        page.get_by_role("button", name="Import", exact=True).click()
+        expect(
+            page.get_by_role("heading", name="Caixa sem retrabalho no varejo").first
+        ).to_be_visible()
+        expect(page.get_by_role("button", name="Back to drafts")).to_be_visible()
+        browser.close()
+    with psycopg.connect(users["db_url"]) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT status FROM drafts WHERE workspace_id = %s AND prompt_version = %s",
+            (users["workspace_id"], "external-import:v1"),
+        )
+        statuses = [row[0] for row in cur.fetchall()]
+    assert len(statuses) == 1
+    assert statuses[0] in ("pass", "revision", "reject")  # a Gate 2 verdict, never approved
+
+
 def test_j_studio_m18_06_published_posts(studio: tuple[str, dict[str, Any]]) -> None:
     """M18-06 S13 (#142): Home step opens Published posts; a private sitemap is refused plainly."""
     base, users = studio
@@ -727,4 +755,50 @@ def test_j_studio_m18_06_published_posts(studio: tuple[str, dict[str, Any]]) -> 
         page.get_by_role("button", name="Import sitemap").click()
         expect(page.get_by_role("alert")).to_contain_text("Macy cannot fetch that address.")
         expect(page.get_by_text("No published posts yet.")).to_be_visible()
+        browser.close()
+
+
+def test_j_studio_m18_06_run_options_and_rerun(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S12 (#141): Run with options, then Re-run a failed run's stage from Runs."""
+    base, users = studio
+    db_url, ws_id = users["db_url"], users["workspace_id"]
+    with psycopg.connect(db_url) as conn:  # the seed's queued run would block a new one (409)
+        conn.execute(
+            "UPDATE runs SET status = 'completed' WHERE status = 'queued' AND workspace_id = %s",
+            (ws_id,),
+        )
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Runs")
+        page.get_by_text("Run options").click()
+        page.get_by_label("Ideas to find").fill("12")
+        page.get_by_label("Research depth").select_option("deep")
+        page.get_by_label("Days to look back").fill("14")
+        with page.expect_response(re.compile("/api/v1/runs$")) as started:
+            page.get_by_role("button", name="Run with options").click()
+        assert started.value.status == 201
+        table = page.get_by_role("table")
+        expect(table).to_contain_text("Queued")
+        with psycopg.connect(db_url) as conn:
+            snap = conn.execute(
+                "SELECT e.payload FROM events e JOIN runs r ON r.id = e.entity_id "
+                "WHERE e.workspace_id = %s AND e.type = 'run.config_snapshot' "
+                "AND r.status = 'queued'",
+                (ws_id,),
+            ).fetchone()
+            conn.execute(
+                "UPDATE runs SET status = 'failed', stage = 'score' "
+                "WHERE status = 'queued' AND workspace_id = %s",
+                (ws_id,),
+            )
+        assert snap == ({"candidate_themes_count": 12, "research_depth": "deep"},)
+        rerun = page.get_by_role("button", name="Re-run scoring")
+        expect(rerun).to_be_visible(timeout=10_000)
+        with page.expect_response(re.compile("/rerun$"), timeout=60_000) as rerun_done:
+            rerun.click()
+        assert rerun_done.value.ok
+        expect(rerun).to_be_hidden()
         browser.close()

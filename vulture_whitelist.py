@@ -12,6 +12,7 @@ _: Any = None
 
 # Pydantic contract attributes and validators
 _.validate_total = contracts.ScoringWeights.validate_total
+_._adapt_starts_its_own_brief = routes_editorial.DraftImportRequest._adapt_starts_its_own_brief
 _.goal = contracts.CampaignConfig.goal
 _.cta_intensity_limits = contracts.CampaignConfig.cta_intensity_limits
 _.pillars = contracts.CampaignConfig.pillars
@@ -158,6 +159,7 @@ _.do_POST = test_webhooks.MockWebhookHandler.do_POST
 _.log_message = test_webhooks.MockWebhookHandler.log_message
 _.pytestmark = test_live_e2e_j0_j4.pytestmark
 _.pytest_configure = conftest.pytest_configure  # pytest hook (H2-01)
+_._fresh_llm_plugin_cache = conftest._fresh_llm_plugin_cache  # autouse fixture (#162)
 
 # M6-02 HTMLParser hooks and Pydantic contract fields
 from engine.audit import page_checks
@@ -196,6 +198,7 @@ _.get_capabilities = routes_editorial.get_capabilities
 _.get_home = routes_editorial.get_home
 _.list_ideas = routes_editorial.list_ideas
 _.decide_idea = routes_editorial.decide_idea
+_.rerun_run_stage = routes_editorial.rerun_run_stage
 _.reject_rest_ideas = routes_editorial.reject_rest_ideas
 _.list_drafts = routes_editorial.list_drafts
 _.decide_draft = routes_editorial.decide_draft
