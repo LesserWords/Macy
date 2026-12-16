@@ -45,5 +45,5 @@ flowchart TD
 - **Serial connects.** Accepted addresses are tried one at a time, so a dead first address costs one connect timeout.
 - **Hung resolver threads.** A timed-out lookup keeps its thread until the system resolver returns: at most one thread per hung host name. Other hosts are not delayed.
 - **Error shape.** A connect-time refusal (rebinding, another host, a forbidden address) comes back as `openai.APIConnectionError`; the `ValueError` with the reason is its `__cause__`. Only a price-0 refusal before the request is a plain `ValueError` (**Unknown cost**).
-- **`reports_real_cost` subclasses** (`#152`) still use this client, so they are pinned too; their price comes from the provider, not from this rule.
+- **`reports_real_cost` subclasses** (`#152`) skip `call_cost_usd()`: `structured_call` prices them from the provider, so the unit-price rule is not checked before the request. They still get the pinned client, and its connect-time check uses `unit_cost_usd`. So such a subclass on a public host must set a price or override `_checked_addresses()`, or every connection is refused. None exists today (`OpenRouterLLM` is not a subclass).
 - **Cached answer up to 30 s.** A host that moves keeps its old address for up to 30 s.
