@@ -13,7 +13,9 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import db, passwords, services
+from engine import db, llm, passwords, services
+from engine.contracts import ContentDraft
+from engine.integrations.fakes import FakeLLM
 from engine.production import rewrite
 from tests.test_evaluator import _seed_draft_bundle
 
@@ -85,6 +87,18 @@ def _bed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     conn.commit()
     ctx["draft_id"] = draft_id
     return ctx
+
+
+class _RecordingLLM(FakeLLM):
+    """A non-OpenRouter adapter that keeps the exact prompt text it was sent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.prompts: list[str] = []
+
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        self.prompts.append(prompt)
+        return super().complete(prompt, schema)
 
 
 def _preview(conn: psycopg.Connection[Any], bed: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
@@ -191,6 +205,16 @@ def test_chat_prompt_matches_server_assembly(db_conn: psycopg.Connection[Any]) -
 
     expected = f"{template}\n\nInput:\n{json.dumps(out['input'], ensure_ascii=False)}"
     assert out["prompt_text"] == expected
+    recorder = _RecordingLLM()
+    llm.structured_call(
+        stage="write",
+        model_cls=ContentDraft,
+        prompt=template,
+        input=out["input"],
+        plugin=recorder,
+        prompt_version=out["prompt_version"],
+    )
+    assert recorder.prompts == [out["prompt_text"]]
     assert out["input"]["passage"] == passage
     assert out["input"]["instructions"] == "shorter intro"
     assert out["input"]["draft"]["body_md"] == edited
@@ -212,25 +236,35 @@ def test_apply_findings_takes_review_and_quality_refs(db_conn: psycopg.Connectio
 
 
 @pytest.mark.parametrize(
-    "kwargs",
+    ("kwargs", "message"),
     [
-        {"kind": "revise_brief"},
-        {"kind": "regenerate_brief"},
-        {"kind": "apply_findings"},
-        {"kind": "apply_findings", "findings": [{"source": "quality", "index": 5}]},
-        {"kind": "apply_findings", "findings": [{"source": "claims", "index": 0}]},
-        {"kind": "change_request"},
-        {"kind": "change_request", "instructions": "   "},
-        {"kind": "improve", "passage": {"text": " ", "occurrence": 0}},
-        {"kind": "improve", "passage": {"text": "x", "occurrence": -1}},
+        ({"kind": "revise_brief"}, "Unknown draft AI action"),
+        ({"kind": "regenerate_brief"}, "Unknown draft AI action"),
+        ({"kind": "apply_findings"}, "Choose one or more findings"),
+        (
+            {"kind": "apply_findings", "findings": [{"source": "quality", "index": 5}]},
+            "No quality finding 5",
+        ),
+        (
+            {"kind": "apply_findings", "findings": [{"source": "claims", "index": 0}]},
+            "No claims finding 0",
+        ),
+        (
+            {"kind": "improve", "findings": [{"source": "quality", "index": 0}]},
+            "only with apply_findings",
+        ),
+        ({"kind": "change_request"}, "Say what to change"),
+        ({"kind": "change_request", "instructions": "   "}, "Say what to change"),
+        ({"kind": "improve", "passage": {"text": " ", "occurrence": 0}}, "needs its text"),
+        ({"kind": "improve", "passage": {"text": "x", "occurrence": -1}}, "0 or more"),
     ],
 )
 def test_build_ai_action_rejects_invalid(
-    db_conn: psycopg.Connection[Any], kwargs: dict[str, Any]
+    db_conn: psycopg.Connection[Any], kwargs: dict[str, Any], message: str
 ) -> None:
-    """Brief kinds, missing findings or instructions, and bad passages are validation errors."""
+    """Brief kinds, misplaced or missing findings, missing instructions, bad passages."""
     bed = _bed(db_conn)
-    with pytest.raises(ValueError):  # noqa: PT011 - each case has its own message
+    with pytest.raises(ValueError, match=message):
         _preview(db_conn, bed, **kwargs)
 
 
@@ -277,9 +311,12 @@ def test_preview_estimate_from_ledger(db_conn: psycopg.Connection[Any]) -> None:
     assert (est["tokens_in"], est["tokens_out"]) == (tokens_in, tokens_out)
     expected = (Decimal(tokens_in + tokens_out) * Decimal("0.00001")).quantize(Decimal("0.000001"))
     assert est["cost_usd"] == str(expected)
-    spend = db.get_monthly_spend(db_conn, workspace_id=ws_id)
-    assert out["budget"]["monthly_cap_usd"] == "100.00"
-    assert Decimal(out["budget"]["monthly_remaining_usd"]) == Decimal("100.00") - spend
+    spend = db.get_monthly_spend(db_conn, workspace_id=ws_id).quantize(Decimal("0.01"))
+    assert out["budget"] == {
+        "monthly_cap_usd": "100.00",
+        "monthly_spend_usd": str(spend),
+        "monthly_remaining_usd": str(Decimal("100.00") - spend),
+    }
 
 
 def test_estimate_falls_back_to_any_model_of_the_vendor(db_conn: psycopg.Connection[Any]) -> None:
@@ -436,3 +473,13 @@ def test_rewrite_prompt_documents_new_modes() -> None:
         assert f"`{mode}`" in template
     for key in ("findings", "instructions", "passage", "brand_rules", "brief_summary"):
         assert f"`{key}`" in template
+
+
+def test_rewrite_input_extra_cannot_replace_core_keys() -> None:
+    """`extra` adds inputs; it never replaces the draft, mode, locale or brief."""
+    draft = {"title": "T", "body_md": "B", "claims": []}
+    for key in ("draft", "rewrite_mode", "locale", "brief"):
+        with pytest.raises(ValueError, match=key):
+            rewrite.build_rewrite_input(
+                draft, mode="improve", primary_keyword=None, locale="pt-BR", extra={key: "x"}
+            )
