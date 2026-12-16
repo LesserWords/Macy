@@ -221,6 +221,7 @@ _.revoke_token = routes_mcp.revoke_token
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit
+_._hard_timeout  # autouse faulthandler timeout fixture (M18-06 S13)
 
 # M10 typed draft schema
 _.question = contracts.FAQItem.question

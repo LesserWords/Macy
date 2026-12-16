@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import email.message
+import faulthandler
 import http.client
 import io
 import socket
@@ -20,6 +21,15 @@ from starlette.testclient import TestClient
 from engine import db, safe_http, services, sitemap
 from tests.test_m16_01_admin_api import _client, _login, team  # noqa: F401 - pytest fixture
 from tests.test_schema_constraints import _create_user, _seed_draft_chain
+
+
+@pytest.fixture(autouse=True)
+def _hard_timeout() -> Any:
+    """Kill the run if one test hangs or grows without bound (no pytest-timeout dependency)."""
+    faulthandler.dump_traceback_later(120, exit=True)
+    yield
+    faulthandler.cancel_dump_traceback_later()
+
 
 IMPORT = "/api/v1/admin/publications/import-sitemap"
 SITEMAP_XML = (
@@ -482,3 +492,43 @@ def test_m18_06_sitemap_title_scan_is_bounded() -> None:
     late = "x" * 70_000 + "<title>Late</title>"
     assert sitemap.extract_title_from_html(late) is None
     assert sitemap.extract_title_from_html("<title>Early</title>" + late) == "Early"
+
+
+def test_m18_06_sitemap_child_past_the_deadline_stops_the_import(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    pages, _ = web
+    slow_child = "https://blog.example.com/slow.xml"
+    pages[ROOT] = _index(slow_child, "https://blog.example.com/fast.xml")
+    pages[slow_child] = _urlset("https://blog.example.com/a")
+    pages["https://blog.example.com/fast.xml"] = _urlset("https://blog.example.com/b")
+    fake = safe_http._execute_request
+
+    def _slow(req: Any, **kwargs: Any) -> Any:
+        if req.full_url == slow_child:
+            time.sleep(0.5)
+        return fake(req, **kwargs)
+
+    monkeypatch.setattr(safe_http, "_execute_request", _slow)
+    monkeypatch.setattr(sitemap, "DEADLINE_SECONDS", 0.3)
+    resp = _import(team, monkeypatch, ROOT)
+    assert resp.status_code == 502, resp.text  # not a partial import of fast.xml
+    assert resp.json()["code"] == "SITEMAP_FETCH_FAILED"
+
+
+def test_m18_06_sitemap_url_cap_counts_across_children(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    pages, requested = web
+    children = [f"https://blog.example.com/s{n}.xml" for n in range(3)]
+    pages[ROOT] = _index(*children)
+    for n, child in enumerate(children):
+        pages[child] = _urlset(*(f"https://blog.example.com/p{n}-{k}" for k in range(2_600)))
+    resp = _import(team, monkeypatch, ROOT)
+    assert resp.status_code == 400, resp.text
+    assert "5000" in resp.json()["user_message"]
+    assert children[2] not in requested  # stopped reading once past the cap

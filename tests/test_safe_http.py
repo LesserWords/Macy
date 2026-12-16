@@ -1,10 +1,12 @@
 """Tests for safe_http: SSRF prevention, IP validation, timeouts, caps, redirects."""
 
+import faulthandler
 import http.client
 import ipaddress
 import socket
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -26,6 +28,24 @@ from engine.safe_http import (
     safe_request,
     validate_safe_url,
 )
+
+
+@pytest.fixture(autouse=True)
+def _hard_timeout() -> Iterator[None]:
+    """Kill the run if one test hangs or grows without bound (no pytest-timeout dependency)."""
+    faulthandler.dump_traceback_later(120, exit=True)
+    yield
+    faulthandler.cancel_dump_traceback_later()
+
+
+def test_read_body_refuses_non_bytes_chunks() -> None:
+    """A reader that returns non-bytes cannot dodge the byte cap and grow memory."""
+    resp = MagicMock()
+    resp.headers = {}
+    resp.read.return_value = [None]  # truthy, len 1, not bytes
+    with pytest.raises(Exception) as err:  # noqa: PT011
+        _read_body_with_cap(resp, max_bytes=10)
+    assert isinstance(err.value, TypeError)
 
 
 def test_is_production_environment(monkeypatch: pytest.MonkeyPatch) -> None:
