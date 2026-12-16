@@ -13,14 +13,14 @@
 
    | Price | Addresses | Result |
    |---|---|---|
-   | `> 0` | none link-local, metadata, unspecified or multicast | allowed |
+   | `> 0` | none link-local, metadata (AWS, GCP, Azure, Alibaba, Oracle), unspecified or multicast, after unwrapping IPv4-mapped, NAT64 and 6to4 | allowed |
    | `0` | all loopback | allowed |
    | `0` | all loopback, RFC 1918 or ULA, and `free_local = true` | allowed |
    | any | other | refused (**Unknown cost** at price `0`) |
 
 3. **Cache, then check again.** `lookup_host` caches answers for 30 s. Inside that time the check and the connection use the same answer. After it, a new answer goes through the same rule, so a rebound public address is refused.
 4. **Same host only.** The backend compares the connection host with the `base_url` host, and the client has `follow_redirects=False` and `trust_env=False`. A redirect becomes an error; no proxy from the environment can carry the request.
-5. **Timeout.** `getaddrinfo` has no timeout argument, so `lookup_host` runs it in a small thread pool and waits 2 s.
+5. **Timeout.** `getaddrinfo` has no timeout argument, so `lookup_host` runs it in a daemon thread and waits 2 s. Concurrent callers for one host share that thread, and a failed answer is cached 5 s, so a dead name in one workspace cannot use up lookups for the others.
 6. **Pin below the URL.** `httpx2.HTTPTransport` takes no network backend, so the adapter sets the pool's `_network_backend`. The URL keeps the name, so `vcrpy` cassettes, logs and TLS checks are unchanged. The pinning tests fail if `httpcore2` drops that attribute.
 7. **Address order.** `localhost` often resolves to `::1` first while Ollama listens on `127.0.0.1`, so a connect error moves on to the next accepted address.
 
@@ -43,5 +43,7 @@ flowchart TD
 - **Private hosts at US$ 0 stop running** (`host.docker.internal`, Docker service names, LAN servers) until an admin sets `free_local` or a price. Mitigation: the error names both fields; this is the owner's fail-closed choice.
 - **Private attribute.** `_network_backend` is not public `httpcore2` API. Mitigation: `httpcore2` is pinned in `uv.lock`, and the pinning tests fail on a change.
 - **Serial connects.** Accepted addresses are tried one at a time, so a dead first address costs one connect timeout.
-- **Hung resolver threads.** A timed-out lookup keeps a pool thread until the system resolver returns. The pool has 4 threads; when all hang, every lookup times out and the call is refused (fail closed).
+- **Hung resolver threads.** A timed-out lookup keeps its thread until the system resolver returns: at most one thread per hung host name. Other hosts are not delayed.
+- **Error shape.** A connect-time refusal (rebinding, another host, a forbidden address) comes back as `openai.APIConnectionError`; the `ValueError` with the reason is its `__cause__`. Only a price-0 refusal before the request is a plain `ValueError` (**Unknown cost**).
+- **`reports_real_cost` subclasses** (`#152`) still use this client, so they are pinned too; their price comes from the provider, not from this rule.
 - **Cached answer up to 30 s.** A host that moves keeps its old address for up to 30 s.

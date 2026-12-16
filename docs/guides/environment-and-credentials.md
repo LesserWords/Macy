@@ -95,6 +95,8 @@ Configure these in Studio (**Workspace Settings → Connected Apps**) once signe
 
 ---
 
+> **Upgrade note (#151):** after this release, an `ollama` or `openai_compat` endpoint on a private, non-loopback address (`host.docker.internal`, a Docker service name, a LAN server) at `unit_cost_usd = 0` is refused as **Unknown cost**. Fix it in Studio **Connected Apps**: an admin ticks **Free on a private (LAN) address** (`free_local`), or sets `unit_cost_usd`. `localhost` and `127.0.0.1` need no change.
+
 ## 6. Monitoring, Heartbeats & Backup Storage
 
 Configured in `.env` on staging/prod VPS deployments (`ADR-023`, `F20 AC4–AC6`).

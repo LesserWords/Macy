@@ -119,3 +119,41 @@ def test_j_pocket_setup_wizard_and_path_b_stateless_smoke(tmp_path: Path) -> Non
         check=True,
     )
     assert "mode=stateless" in mcp_res.stderr or "mode=stateless" in mcp_res.stdout
+
+
+def test_j_pocket_private_llm_host_needs_free_local(tmp_path: Path) -> None:
+    """#151: an unpriced LAN LLM host fails **Test** until an admin ticks free_local."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    with (
+        create_isolated_modes_db() as db_url,
+        studio_server(
+            {"POCKET_MODE": "true", "DATABASE_URL": db_url, "MACY_DATA_DIR": str(data_dir)}
+        ) as base_url,
+        sync_playwright() as p,
+    ):
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US")
+        page.goto(f"{base_url}/", wait_until="networkidle")
+        _step_through_wizard(page)
+        expect(page.get_by_role("navigation")).to_be_visible()
+
+        page.goto(f"{base_url}/configuracoes/apps", wait_until="networkidle")
+        page.get_by_label("Service type").select_option("llm")
+        page.get_by_label("App", exact=True).select_option("ollama")
+        page.get_by_label("Service address (URL)").fill("http://10.255.0.1:11434/v1")
+        page.get_by_role("button", name="Save app").click()
+
+        row = (
+            page.get_by_role("list", name="Connected apps")
+            .get_by_role("listitem")
+            .filter(has_text="ollama")
+        )
+        row.get_by_role("button", name="Test AI writing model").click()
+        expect(row).to_contain_text("Could not connect")
+
+        page.get_by_role("checkbox", name=re.compile("Free on a private")).check()
+        page.get_by_role("button", name="Save app").click()
+        row.get_by_role("button", name="Test AI writing model").click()
+        expect(row).to_contain_text("Connected")
+        browser.close()
