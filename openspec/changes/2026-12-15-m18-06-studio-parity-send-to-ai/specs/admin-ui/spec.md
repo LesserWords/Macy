@@ -78,11 +78,11 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 - **Tests:** `tests/test_m18_06_image_api.py::test_viewer_cannot_change_image_slot`
 
 ### Requirement: Gate screens expose every decision option
-`web/` SHALL offer brief options, a note and **Reject the rest** at Gate 1, and **Decline** with a note, **Quick check (free)**, **Re-verify claims**, draft cost and publication state at Gate 2. Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`).
+`web/` SHALL offer brief options, a note and **Skip the rest** (reject the rest) at Gate 1, and **Decline** with a note, **Quick check (free)**, **Re-verify claims**, draft cost and publication state at Gate 2. Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`).
 
 #### Scenario: Owner approves one idea with a deep brief and rejects the rest
-- **WHEN** the owner chooses **Approve ▾** with depth `deep` on one idea, then **Reject the rest** and confirms the count
-- **THEN** the approval sends `brief_options.research_depth = "deep"`, and every other idea awaiting a decision **in the current run** is skipped through `bulk_reject_topics(run_id=…)`, with one event per idea that names the actor; ideas of other runs are unchanged
+- **WHEN** the owner opens **Brief options and note** on one idea, chooses depth `deep` and **Approve with options**, then **Skip the rest** and confirms the count
+- **THEN** the approval sends `brief_options.research_depth = "deep"`, and every other listed idea awaiting a decision **in the current run** is skipped through `bulk_reject_topics(run_id=…)`, with one event per idea that names the actor; ideas of other runs are unchanged
 - **Tests:** `web/src/__tests__/ContentIdeas.test.tsx`, `tests/test_m18_06_gate1.py::test_approve_with_brief_options`, `tests/test_m18_06_gate1.py::test_reject_rest_scoped_to_run`
 
 #### Scenario: Editor declines a draft with a note

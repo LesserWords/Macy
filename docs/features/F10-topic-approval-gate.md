@@ -24,12 +24,14 @@ As the campaign creator, I approve or reject recommended topics, so only topics 
 - **AC5** WHEN a topic is rejected, THEN the same story (same document or a duplicate cluster) is not recommended in later runs.
 - **AC6** WHEN the next run starts, THEN still-`scored` opportunities from the previous run become `expired`.
 - **AC7 (`M13-01`, `ADR-037`)** WHEN a workspace enables `team-collab`, THEN any workspace `admin` or `editor` can approve or reject Gate 1 topics (stamping `decided_by`), while `viewer` callers and disabled-`team-collab` non-creator callers remain refused.
+- **AC8 (`M18-06` S10, `ADR-035`, #139)** WHEN an approver approves an idea in Content Ideas with **Brief options and note**, THEN the decision stores the note and the brief uses the chosen `research_depth`, `format_slug` and `funnel_stage`. WHEN the approver clicks **Skip the rest** and confirms the count, THEN `bulk_reject_topics(run_id=…)` rejects the listed ideas of that run that are still `scored`, with one `topic.decided` event per idea that names the actor; ideas of other runs do not change. The AC2 and AC7 approver rules apply to both.
 
 ## Data
 `opportunities.status`, `decided_by`, `decided_at`, `decision_note`
 
 ## Interfaces
 - `services.decide_topic(opportunity_id, approve|reject, note)`
+- `POST /api/v1/ideas/{id}/decide` (`note`, `brief_options`) and `POST /api/v1/ideas/reject-rest` (`run_id`, `opportunity_ids`, `note`) → `services.bulk_reject_topics`
 
 ## Tests
 | Seam | Test | E2E |
@@ -37,6 +39,7 @@ As the campaign creator, I approve or reject recommended topics, so only topics 
 | services | Approver rule, limit, race (two connections), expiry | — |
 | UI | Approve the top topic → brief queued | **J4** |
 | UI | Reject → not re-recommended | **J7** |
+| API + UI | Brief options, note, **Skip the rest** scoped to one run, approver rules (`tests/test_m18_06_gate1.py`, `ContentIdeas.test.tsx`) | — |
 
 ## Dependencies
 F09, F01
