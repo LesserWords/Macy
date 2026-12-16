@@ -64,6 +64,7 @@ from engine.integrations.ports import (
 from engine.integrations.registry import (
     DEFAULT_SUPPORTED_LOCALES,
     PORTS,
+    IntegrationMisconfigured,
     IntegrationMissing,
     UnsupportedLocale,
     discover_plugins,
@@ -3620,13 +3621,17 @@ def _execute_test_integration(
         allowed_roles=("admin",),
         action="testing integrations",
     )
-    plugin_cls, settings_instance = plugin_config(
-        conn,
-        workspace_id=workspace_id,
-        port=port,
-        encryption_key=encryption_key,
-    )
     now = datetime.now(UTC)
+    try:
+        plugin_cls, settings_instance = plugin_config(
+            conn,
+            workspace_id=workspace_id,
+            port=port,
+            encryption_key=encryption_key,
+        )
+    except IntegrationMisconfigured:
+        _record_test_status(conn, workspace_id=workspace_id, port=port, ok=False, at=now)
+        raise
     row = cast("dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port))
     masked = _resolve_integration_masked_secrets(row, encryption_key)
     try:
@@ -7088,6 +7093,43 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     return total_cost
 
 
+class _LedgeredClaimLLM:
+    """Send claim escalations through `llm.structured_call`, so each is priced (ADR-016).
+
+    OpenRouter rows carry `usage.cost`; `openai_compat`/`ollama` rows carry
+    `unit_cost_usd` per request, and an unpriced public endpoint is refused first.
+    """
+
+    def __init__(
+        self,
+        conn: psycopg.Connection[Any],
+        workspace_id: uuid.UUID,
+        run_id: uuid.UUID | None,
+        llm: LLMPort,
+    ) -> None:
+        self._conn, self._workspace_id, self._run_id, self._llm = conn, workspace_id, run_id, llm
+
+    def healthcheck(self) -> None:  # pragma: no cover - verify_claims never health-checks
+        self._llm.healthcheck()
+
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        from engine import llm as llm_mod
+
+        result = llm_mod.structured_call(
+            stage="verify_claims",
+            model_cls=cast(type[BaseModel], schema),  # claims always pass a schema
+            prompt="Answer the request in the user message with JSON only.",
+            input=prompt,  # claim and source go in the user turn, not the cached system turn
+            workspace_id=self._workspace_id,
+            run_id=self._run_id,
+            conn=self._conn,
+            plugin=self._llm,
+            max_retries=0,
+        )
+        dumped: dict[str, Any] = result.model_dump()
+        return dumped
+
+
 def _execute_verify_claims(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -7117,10 +7159,19 @@ def _execute_verify_claims(
             llm_adapter=None,
         )
 
-    results = claims_mod.verify_claims_against_sources(
-        claim_texts, passages, llm=resolved_llm, jev_api_key=jev_api_key
+    escalation_llm = (
+        _LedgeredClaimLLM(conn, workspace_id, target_run_id, resolved_llm)
+        if resolved_llm is not None and not claims_mod.is_unconfigured_fake_llm(resolved_llm)
+        else resolved_llm
     )
-    total_cost = _record_verify_claims_usage(
+    # ponytail: month-spend delta; a concurrent row in the same window inflates only this
+    # reported total, never the ledger. Return the cost from structured_call if that matters.
+    spend_before = db.get_monthly_spend(conn, workspace_id=workspace_id)
+    results = claims_mod.verify_claims_against_sources(
+        claim_texts, passages, llm=escalation_llm, jev_api_key=jev_api_key
+    )
+    escalation_cost = db.get_monthly_spend(conn, workspace_id=workspace_id) - spend_before
+    total_cost = escalation_cost + _record_verify_claims_usage(
         conn,
         workspace_id=workspace_id,
         run_id=target_run_id,

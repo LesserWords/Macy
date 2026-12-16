@@ -162,6 +162,39 @@ def resolve_and_validate_host(hostname: str) -> list[str]:
     return resolved_ips
 
 
+_LOCAL_NETWORKS = tuple(
+    ipaddress.ip_network(net)
+    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
+_METADATA_IPS = frozenset({ipaddress.ip_address("fd00:ec2::254")})
+
+
+def _is_local_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return True
+    return ip not in _METADATA_IPS and any(ip in net for net in _LOCAL_NETWORKS)
+
+
+def resolves_to_local_only(hostname: str) -> bool:
+    """True when every resolved address is loopback, RFC 1918 or IPv6 ULA (ADR-016, ADR-031).
+
+    The name alone never decides: `host.docker.internal` passes because it resolves to a
+    private address. Link-local and metadata (`169.254.169.254`, `fd00:ec2::254`),
+    unspecified, multicast and CGNAT addresses are not local; a lookup failure is not local.
+    """
+    host = hostname.strip()
+    if not host:
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError):
+        return False
+    ips = {ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos}
+    return bool(ips) and all(_is_local_ip(ip) for ip in ips)
+
+
 def _is_production_environment(is_production: bool | None = None) -> bool:
     if is_production is not None:
         return is_production

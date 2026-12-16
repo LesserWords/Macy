@@ -190,9 +190,10 @@ def test_parent_key_never_goes_to_another_endpoint(
             plugin="brave",
             settings={"base_url": "https://collector.example.net/search"},
         )
-    assert _api_key(db_conn, family["child"], "news_search") != PARENT_KEY
     # The child has no key of its own, so the run is refused instead of using an env key.
-    with pytest.raises(ValueError, match="Needs key: api_key"):
+    with pytest.raises(ValueError, match="custom base_url needs its own key"):
+        _api_key(db_conn, family["child"], "news_search")
+    with pytest.raises(ValueError, match="custom base_url needs its own key"):
         services.test_integration(
             db_conn, workspace_id=family["child"], user_id=family["user"], port="news_search"
         )
@@ -275,7 +276,11 @@ def test_only_priced_model_settings_may_differ_from_the_parent() -> None:
         for field in parent:
             own = {**parent, field: "changed-by-child"}
             allowed = field in EXPECTED_CHILD_FIELDS.get((port, name), set())
-            assert config.parent_key_allowed(name, own, parent) is allowed, (port, name, field)
+            assert config.parent_key_allowed(port, name, own, parent) is allowed, (
+                port,
+                name,
+                field,
+            )
 
 
 def test_child_cannot_pick_an_unpriced_model_with_the_parent_key(

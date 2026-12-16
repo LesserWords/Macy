@@ -10,7 +10,7 @@ import psycopg
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from pydantic import BaseModel
 
-from engine.integrations.registry import IntegrationMissing, get_plugin
+from engine.integrations.registry import IntegrationMisconfigured, IntegrationMissing, get_plugin
 
 
 def _get_fernet_instance(keys: Sequence[str | bytes] | str | bytes) -> MultiFernet:
@@ -76,21 +76,22 @@ def _side(row: dict[str, Any], prefix: str) -> dict[str, Any]:
     return {field: row[f"{prefix}_{field}"] for field in _ROW_FIELDS}
 
 
-# ADR-046: the only settings a child may change while it uses the parent's key. Only
-# plugins whose usage_ledger rows carry each model's real cost may switch models;
-# openai_compat and ollama log cost 0, so every field must match.
-CHILD_SETTINGS: dict[str, frozenset[str]] = {
-    "fake": frozenset({"model_name", "models_by_stage"}),
-    "openrouter": frozenset({"default_model", "models_by_stage"}),
+# ADR-046: the only settings a child may change while it uses the parent's key, keyed by
+# (port, plugin). Only plugins that declare `reports_real_cost` (their usage_ledger rows
+# carry each model's provider cost) may switch models; openai_compat and ollama charge a
+# flat unit_cost_usd, so every field must match. `fake` is allowlisted for tests only.
+CHILD_SETTINGS: dict[tuple[str, str], frozenset[str]] = {
+    ("llm", "fake"): frozenset({"model_name", "models_by_stage"}),
+    ("llm", "openrouter"): frozenset({"default_model", "models_by_stage"}),
 }
 
 
-def parent_key_allowed(plugin: str, own: dict[str, Any], parent: dict[str, Any]) -> bool:
+def parent_key_allowed(port: str, plugin: str, own: dict[str, Any], parent: dict[str, Any]) -> bool:
     """Parent secrets go only with the parent's settings (ADR-046): endpoints, cost, policy.
 
     Deny by default: a new plugin field must equal the parent's unless it is in CHILD_SETTINGS.
     """
-    keys = (own.keys() | parent.keys()) - CHILD_SETTINGS.get(plugin, frozenset())
+    keys = (own.keys() | parent.keys()) - CHILD_SETTINGS.get((port, plugin), frozenset())
     return all(own.get(key) == parent.get(key) for key in keys)
 
 
@@ -125,7 +126,7 @@ def effective_integration(
             and parent is not None
             and row["parent_plugin"] == own["plugin"]
             and row["parent_secrets"] is not None
-            and parent_key_allowed(own["plugin"], own["settings"], row["parent_settings"])
+            and parent_key_allowed(port, own["plugin"], own["settings"], row["parent_settings"])
         )
         own["secrets"] = row["parent_secrets"] if borrow else own["secrets"]
         own["inherited_from"] = parent if borrow else None
@@ -139,6 +140,26 @@ def effective_integration(
         "last_tested_at": row["link_last_tested_at"],
         "inherited_from": parent,
     }
+
+
+def _refuse_env_key_on_custom_endpoint(plugin_cls: type[Any], combined: dict[str, Any]) -> None:
+    """Operator env keys go only to the plugin's default `base_url` (ADR-031)."""
+    missing = [
+        name
+        for name in getattr(plugin_cls, "required_secrets", ())
+        if not str(combined.get(name) or "").strip()
+    ]
+    if not missing or "base_url" not in combined:
+        return
+    field = plugin_cls.Settings.model_fields.get("base_url")
+    default = field.get_default(call_default_factory=True) if field is not None else None
+    if str(combined["base_url"]).strip().rstrip("/") == str(default).strip().rstrip("/"):
+        return
+    msg = (
+        f"A custom base_url needs its own key: store {', '.join(missing)} for this "
+        "integration. The operator's environment key is used only at the default endpoint."
+    )
+    raise IntegrationMisconfigured(msg)
 
 
 def plugin_config(
@@ -161,6 +182,7 @@ def plugin_config(
         decrypted_secrets = decrypt_secrets(row["secrets"], keys)
 
     combined = {**row["settings"], **decrypted_secrets}
+    _refuse_env_key_on_custom_endpoint(plugin_cls, combined)
     settings_instance = plugin_cls.Settings.model_validate(combined)
     return plugin_cls, settings_instance
 

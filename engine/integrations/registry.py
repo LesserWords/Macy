@@ -19,6 +19,10 @@ PORTS: tuple[str, ...] = (
 DEFAULT_SUPPORTED_LOCALES: tuple[str, ...] = ("pt-BR", "en-US")
 
 
+class IntegrationMisconfigured(ValueError):
+    """Raised when a saved integration must not run as configured (ADR-031 key scope)."""
+
+
 class IntegrationMissing(Exception):
     """Raised when an action requires an unconfigured port integration."""
 
