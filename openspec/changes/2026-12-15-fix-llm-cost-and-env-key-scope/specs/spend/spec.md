@@ -29,7 +29,8 @@ The system SHALL record a non-OpenRouter LLM call at `unit_cost_usd` × HTTP req
 #### Scenario: A priced request checks the caps first
 - **WHEN** a priced `openai_compat` request in a run, counted with the earlier attempts of the same call, would pass the run or monthly cap
 - **THEN** the cap error is raised before the request is sent, and a research item re-raises it instead of recording a failed item
-- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_priced_call_checks_the_run_cap_before_the_request`, `tests/test_llm_cost_and_key_scope.py::test_retry_checks_the_cap_with_earlier_attempts`, `tests/test_llm_cost_and_key_scope.py::test_run_stopping_errors_are_not_swallowed`
+- **THEN** a run cap reached mid-research leaves the run `blocked(cap_reached)`, with no `run.failed` event
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_priced_call_checks_the_run_cap_before_the_request`, `tests/test_llm_cost_and_key_scope.py::test_retry_checks_the_cap_with_earlier_attempts`, `tests/test_llm_cost_and_key_scope.py::test_run_stopping_errors_are_not_swallowed`, `tests/test_llm_cost_and_key_scope.py::test_cap_reached_mid_research_leaves_the_run_blocked`
 
 #### Scenario: Claim verification escalations are priced or refused
 - **WHEN** `verify_claims` escalates a claim to the workspace LLM
@@ -67,7 +68,7 @@ The system SHALL request OpenRouter usage accounting (`usage.include`) on every 
 #### Scenario: Missing cost keeps the row and fails the run
 - **WHEN** an OpenRouter response has no `usage.cost`
 - **THEN** `usage_ledger` keeps a row with the tokens and generation id, `structured_call` raises an error naming `usage.cost`, and no research item, research re-run, hydration or brief evidence step swallows it, so the error reaches the run
-- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_missing_cost_keeps_the_row_and_fails`, `tests/test_llm_cost_and_key_scope.py::test_research_item_with_missing_cost_fails_the_run`, `tests/test_llm_cost_and_key_scope.py::test_run_stopping_errors_are_not_swallowed`
+- **Tests:** `tests/test_llm_cost_and_key_scope.py::test_openrouter_missing_cost_keeps_the_row_and_fails`, `tests/test_llm_cost_and_key_scope.py::test_research_item_with_missing_cost_fails_the_run`, `tests/test_llm_cost_and_key_scope.py::test_run_stopping_errors_are_not_swallowed`, `tests/test_llm_cost_and_key_scope.py::test_brief_evidence_sweep_does_not_swallow_missing_cost`
 
 #### Scenario: Every OpenRouter request is charged
 - **WHEN** an OpenRouter answer fails validation on every attempt, or the provider answers 401, 402, 403, 429 or 5xx

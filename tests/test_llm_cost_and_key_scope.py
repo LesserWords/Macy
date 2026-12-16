@@ -1021,6 +1021,23 @@ def test_brief_evidence_sweep_does_not_swallow_missing_cost(
             profile=resolve_research_profile("deep"),
         )
 
+    # The open-web sweep (no matching evidence sources) must re-raise it too.
+    with pytest.raises(ValueError, match="usage.cost"):
+        brief_mod._run_open_web_evidence_sweep(
+            db_conn,
+            workspace_id=ws_id,
+            opp_title="Lentes de contato",
+            locale="pt-BR",
+            market="BR",
+            search_port=_NoFactsSearch(),
+            extractor_port=_NoFactsExtractor(),
+            profile=resolve_research_profile("deep"),
+            attach_cfg=brief_mod._EvidenceAttachmentConfig(
+                run_id=run_id, llm_adapter=_no_cost_openrouter(), extract_facts=True
+            ),
+            cap_state={"capped": False},
+        )
+
 
 def test_cap_reached_mid_research_leaves_the_run_blocked(
     db_conn: psycopg.Connection[Any],
