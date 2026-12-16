@@ -152,3 +152,27 @@ def test_check_all_stops_at_the_time_limit(
     search.assert_not_called()
     mine = next(r for r in rows if r["source_id"] == source_id)
     assert (mine["status"], mine["error"]) == ("error", "Timed out; check again")
+
+
+def test_check_all_treats_a_misconfigured_search_app_as_not_connected(
+    db_conn: psycopg.Connection[Any],
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A broken news search app gives per-row errors, not a failed request."""
+    from engine import pipeline
+    from engine.integrations.registry import IntegrationMisconfigured
+
+    ws = team["workspace_id"]
+    with _client(monkeypatch) as client:
+        source_id = _add_source(client, _login(client, team["admin_email"]), str(ws), "site_search")
+
+    def resolve(_conn: Any, **kw: Any) -> Any:
+        if kw["port"] == "news_search":
+            raise IntegrationMisconfigured("api_key missing")
+        return kw["fallback_factory"]()
+
+    monkeypatch.setattr(pipeline, "_resolve_port_adapter", resolve)
+    rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
+    mine = next(r for r in rows if r["source_id"] == source_id)
+    assert (mine["status"], mine["error"]) == ("error", "No news search app is connected")
