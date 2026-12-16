@@ -519,6 +519,7 @@ class KeywordData(BaseModel):
     cpc_usd: float = 0.0
     intent: str = "informational"
     is_estimate: bool = False
+    related_queries: list[str] = Field(default_factory=list)
 
 
 AuditCategory = Literal[

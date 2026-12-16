@@ -335,18 +335,24 @@ def test_brief_depth_profile_from_snapshot_and_hydration_without_extractor() -> 
 
 
 def test_prescore_keyword_lookup_skips_without_provider_or_seed() -> None:
+    ids: dict[str, Any] = {
+        "workspace_id": uuid.uuid4(),
+        "run_id": uuid.uuid4(),
+        "locale": "en-US",
+        "market": "US",
+    }
     assert (
         score._lookup_prescore_keyword_data(
-            {"payload": {"headline": "x"}}, keyword_provider=None, locale="en-US", market="US"
+            MagicMock(), {"payload": {"headline": "x"}}, keyword_provider=None, **ids
         )
         is None
     )
     assert (
         score._lookup_prescore_keyword_data(
+            MagicMock(),
             {"payload": {}},
             keyword_provider=_KeywordStub(),  # type: ignore[arg-type]
-            locale="en-US",
-            market="US",
+            **ids,
         )
         is None
     )

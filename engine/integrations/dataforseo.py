@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     import psycopg
 
+MAX_KEYWORDS_PER_TASK = 1000
+
 DATAFORSEO_LOCALE_MAP: dict[tuple[str, str], tuple[int, str]] = {
     ("pt-BR", "br"): (2076, "pt"),
     ("en-US", "us"): (2840, "en"),
@@ -56,8 +58,9 @@ class DataForSEOKeywordProvider:
             description="DataForSEO live search volume endpoint URL",
         )
         unit_cost_usd: Decimal = Field(
-            default=Decimal("0.000500"),
-            description="Cost per keyword query in USD",
+            default=Decimal("0.09"),
+            gt=Decimal("0"),
+            description="Price in USD of one live task of up to 1000 keywords (ADR-016, ADR-049)",
         )
         timeout_seconds: float = Field(default=15.0, description="HTTP timeout in seconds")
 
@@ -97,60 +100,45 @@ class DataForSEOKeywordProvider:
             return []
 
         location_code, language_code = map_dataforseo_locale(locale, market)
-        active_conn = conn
-        active_ws = workspace_id
-        active_run = run_id
-        active_stage = stage or "keywords"
-
-        total_cost = self.settings.unit_cost_usd * Decimal(len(terms))
-
-        if active_conn is not None and active_ws is not None:
-            _enforce_budget_guards(active_conn, active_ws, active_run, total_cost)
-
         login, password = self._raw_credentials()
         auth_bytes = f"{login}:{password}".encode()
         auth_header = f"Basic {base64.b64encode(auth_bytes).decode('ascii')}"
 
-        request_body = [
-            {
-                "keywords": terms,
-                "location_code": location_code,
-                "language_code": language_code,
-            }
-        ]
-
-        start_time = time.perf_counter()
-        resp = safe_request(
-            "POST",
-            self.settings.base_url,
-            headers={
-                "Authorization": auth_header,
-                "Content-Type": "application/json",
-            },
-            json_data=request_body,
-            timeout=self.settings.timeout_seconds,
-        )
-        latency_ms = int((time.perf_counter() - start_time) * 1000)
-
-        if resp.status_code >= 400:
-            msg = f"DataForSEO API request failed with HTTP {resp.status_code}"
-            raise ValueError(msg)
-
-        if active_conn is not None and active_ws is not None:
-            db.record_usage(
-                active_conn,
-                workspace_id=active_ws,
-                run_id=active_run,
-                stage=active_stage,
-                kind="api",
-                vendor="dataforseo",
-                model="google_ads_search_volume",
-                units=Decimal(len(terms)),
-                cost_usd=total_cost,
-                latency_ms=latency_ms,
+        results: list[KeywordData] = []
+        for start in range(0, len(terms), MAX_KEYWORDS_PER_TASK):
+            chunk = terms[start : start + MAX_KEYWORDS_PER_TASK]
+            if conn is not None and workspace_id is not None:
+                _enforce_budget_guards(conn, workspace_id, run_id, self.settings.unit_cost_usd)
+            request_body = [
+                {"keywords": chunk, "location_code": location_code, "language_code": language_code}
+            ]
+            start_time = time.perf_counter()
+            resp = safe_request(
+                "POST",
+                self.settings.base_url,
+                headers={"Authorization": auth_header, "Content-Type": "application/json"},
+                json_data=request_body,
+                timeout=self.settings.timeout_seconds,
             )
-
-        return _parse_dataforseo_response(resp.text, terms)
+            latency_ms = int((time.perf_counter() - start_time) * 1000)
+            if resp.status_code >= 400:
+                msg = f"DataForSEO API request failed with HTTP {resp.status_code}"
+                raise ValueError(msg)
+            if conn is not None and workspace_id is not None:
+                db.record_usage(
+                    conn,
+                    workspace_id=workspace_id,
+                    run_id=run_id,
+                    stage=stage or "keywords",
+                    kind="api",
+                    vendor="dataforseo",
+                    model="google_ads_search_volume",
+                    units=Decimal(len(chunk)),
+                    cost_usd=self.settings.unit_cost_usd,
+                    latency_ms=latency_ms,
+                )
+            results.extend(_parse_dataforseo_response(resp.text, chunk))
+        return results
 
 
 def _enforce_budget_guards(

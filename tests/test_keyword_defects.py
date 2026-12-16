@@ -127,6 +127,11 @@ def test_each_task_of_a_large_batch_checks_the_cap_first(
 # --- Defect 2: deep pre-score is cached, ledgered and capped ----------------------------------
 
 
+def _titles() -> list[str]:
+    tag = uuid.uuid4().hex[:8]
+    return [f"lentes de contato diarias {tag}", f"armacoes de acetato {tag}"]
+
+
 def _add_records(
     conn: psycopg.Connection[Any], ws_id: uuid.UUID, run_id: uuid.UUID, titles: list[str]
 ) -> None:
@@ -177,7 +182,7 @@ def test_deep_prescore_is_ledgered_and_cached(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     http = _Http(monkeypatch)
-    titles = ["lentes de contato diarias", "armacoes de acetato"]
+    titles = _titles()
     ws_id, run_id, run_row, ids = _deep_run(db_conn, titles)
 
     score.score_run(
@@ -207,7 +212,7 @@ def test_deep_prescore_stops_at_the_run_cap(
     http = _Http(monkeypatch)
     ws_id, run_id, run_row, _ids = _deep_run(
         db_conn,
-        ["lentes de contato diarias", "armacoes de acetato"],
+        _titles(),
         run_cap_usd=Decimal("0.10"),
     )
 
@@ -233,7 +238,7 @@ class _EstimateProvider:
 
 
 def test_estimated_volume_keeps_the_trend_score_flagged(db_conn: psycopg.Connection[Any]) -> None:
-    ws_id, _run_id, run_row, _ids = _deep_run(db_conn, ["lentes de contato diarias"])
+    ws_id, _run_id, run_row, _ids = _deep_run(db_conn, _titles()[:1])
 
     opps = score.score_run(
         db_conn, run_row, llm_adapter=FakeLLM(), keyword_provider=_EstimateProvider()

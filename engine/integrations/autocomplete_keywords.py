@@ -122,6 +122,7 @@ class AutocompleteKeywordProvider:
                     cpc_usd=0.0,
                     intent=_infer_intent(term, suggestions),
                     is_estimate=True,
+                    related_queries=suggestions,
                 )
             )
         if failures and len(failures) == len(terms):

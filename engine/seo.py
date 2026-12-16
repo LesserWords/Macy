@@ -16,6 +16,7 @@ from engine.contracts import KeywordData, Opportunity
 from engine.integrations.dataforseo import DataForSEOKeywordProvider
 from engine.integrations.fakes import FakeKeywordProvider
 from engine.integrations.ports import KeywordProviderPort
+from engine.integrations.registry import discover_plugins
 
 if TYPE_CHECKING:
     import uuid
@@ -26,7 +27,18 @@ __all__ = [
     "extract_seed_terms",
     "keywords_for",
     "normalize_keyword",
+    "provider_name_for",
 ]
+
+
+def provider_name_for(provider: KeywordProviderPort) -> str:
+    """Name a provider for the cache key: its plugin name, else its lowercased class name."""
+    if isinstance(provider, FakeKeywordProvider):
+        return "fake"
+    for name, plugin_cls in discover_plugins("keyword_provider")["keyword_provider"].items():
+        if type(provider) is plugin_cls:
+            return name
+    return type(provider).__name__.lower()
 
 
 def normalize_keyword(term: str) -> str:
