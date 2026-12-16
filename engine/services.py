@@ -162,7 +162,6 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
         (
             "adapt_draft_for_workspace",
             "bulk_reject_topics",
-            "rerun_stage",
             "decide_draft",
             "edit_draft",
             "decide_topic",
@@ -177,6 +176,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "ingest_external_research",
             "produce_and_evaluate_draft",
             "publish_draft",
+            "rerun_stage",
             "retry_publication",
             "revise_brief",
             "revise_draft",
@@ -4170,6 +4170,26 @@ def rerun_stage(
             run_id=run_id,
             run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
         )
+        from engine import pipeline
+
+        # Claim before any paid work: a second click that read the same row loses here,
+        # and runs_one_active refuses while another run of the campaign is active.
+        try:
+            claimed = db.update_run_status(
+                c,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                expected_status=str(run_row["status"]),
+                new_status="running",
+                stage=stage,
+                error={},
+            )
+        except psycopg.errors.UniqueViolation as exc:
+            raise pipeline.ActiveRunExistsError(
+                "Another run of this campaign is queued or running"
+            ) from exc
+        if not claimed:
+            raise pipeline.ActiveRunExistsError("This run is already being re-run")
         events.emit(
             c,
             workspace_id=workspace_id,
@@ -4181,9 +4201,10 @@ def rerun_stage(
         )
         # ponytail: runs inside the request, like `macy run-stage`; hand it to the worker
         # queue if a stage gets slow enough to time out the browser.
-        return _run_stage_pipeline_run(
-            c, run_ws=workspace_id, target_id=run_id, run_row=run_row, stage=stage, offline=None
-        )
+        return {
+            "run": pipeline.execute_run(c, run_id, workspace_id=workspace_id, from_stage=stage),
+            "type": "run",
+        }
 
     if conn is not None:
         return _exec(conn)
