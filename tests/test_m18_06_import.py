@@ -23,6 +23,19 @@ PLAIN_MD = "# Fechamento de caixa sem retrabalho\n\n" + (
 )
 
 
+def _import_as_editor(
+    bed: dict[str, Any], monkeypatch: pytest.MonkeyPatch, body: dict[str, Any]
+) -> Any:
+    with _client(monkeypatch) as client:
+        return client.post(IMPORT, json=body, headers=_login(client, bed["editor_email"]))
+
+
+def _first_import(client: Any, hdrs: dict[str, str], ws: uuid.UUID) -> Any:
+    first = client.post(IMPORT, json={"workspace_id": str(ws), "body_md": PLAIN_MD}, headers=hdrs)
+    assert first.status_code == 201, first.text
+    return first.json()
+
+
 def _count(conn: psycopg.Connection[Any], table: str, ws_id: uuid.UUID) -> int:
     with conn.cursor() as cur:
         cur.execute(f"SELECT count(*) FROM {table} WHERE workspace_id = %s", (ws_id,))  # noqa: S608
@@ -76,8 +89,7 @@ def test_m18_06_import_draft_enters_gate2_as_a_draft(
         "format": "blog",
         "file_path": "/etc/hosts",  # never forwarded: the server reads no files
     }
-    with _client(monkeypatch) as client:
-        resp = client.post(IMPORT, json=body, headers=_login(client, adapt_ready["editor_email"]))
+    resp = _import_as_editor(adapt_ready, monkeypatch, body)
     assert resp.status_code == 201, resp.text
     out = resp.json()
     assert out["title"] == "Fechamento de caixa sem retrabalho"
@@ -150,8 +162,7 @@ def test_m18_06_import_adapt_maps_to_adapt_service(
 ) -> None:
     ws = adapt_ready["workspace_id"]
     body = {"workspace_id": str(ws), "body_md": _sample_markdown_with_source(), "adapt": True}
-    with _client(monkeypatch) as client:
-        resp = client.post(IMPORT, json=body, headers=_login(client, adapt_ready["editor_email"]))
+    resp = _import_as_editor(adapt_ready, monkeypatch, body)
     assert resp.status_code == 201, resp.text
     out = resp.json()
     assert {"uniqueness", "adapted_markdown"} <= set(out)
@@ -208,13 +219,10 @@ def test_m18_06_import_refuses_bad_options_before_any_write(
     ws = adapt_ready["workspace_id"]
     with _client(monkeypatch) as client:
         hdrs = _login(client, adapt_ready["editor_email"])
-        first = client.post(
-            IMPORT, json={"workspace_id": str(ws), "body_md": PLAIN_MD}, headers=hdrs
-        )
-        assert first.status_code == 201, first.text
+        first = _first_import(client, hdrs, ws)
         body = {"workspace_id": str(ws), "body_md": PLAIN_MD, **extra}
         if body.get("brief_id") == "B":
-            body["brief_id"] = first.json()["brief_id"]
+            body["brief_id"] = first["brief_id"]
         resp = client.post(IMPORT, json=body, headers=hdrs)
     assert resp.status_code == 422, resp.text
     assert _count(db_conn, "drafts", ws) == 1
@@ -228,11 +236,8 @@ def test_m18_06_import_llm_judge_checks_the_brief_run_cap_first(
     ws = adapt_ready["workspace_id"]
     with _client(monkeypatch) as client:
         hdrs = _login(client, adapt_ready["editor_email"])
-        first = client.post(
-            IMPORT, json={"workspace_id": str(ws), "body_md": PLAIN_MD}, headers=hdrs
-        )
-        assert first.status_code == 201, first.text
-        run_id = uuid.UUID(first.json()["run_id"])
+        first = _first_import(client, hdrs, ws)
+        run_id = uuid.UUID(first["run_id"])
         db.record_usage(
             db_conn,
             workspace_id=ws,
@@ -248,7 +253,7 @@ def test_m18_06_import_llm_judge_checks_the_brief_run_cap_first(
         body = {
             "workspace_id": str(ws),
             "body_md": PLAIN_MD,
-            "brief_id": first.json()["brief_id"],
+            "brief_id": first["brief_id"],
             "deterministic_only": False,
         }
         resp = client.post(IMPORT, json=body, headers=hdrs)
