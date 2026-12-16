@@ -532,3 +532,25 @@ def test_m18_06_sitemap_url_cap_counts_across_children(
     assert resp.status_code == 400, resp.text
     assert "5000" in resp.json()["user_message"]
     assert children[2] not in requested  # stopped reading once past the cap
+
+
+def test_m18_06_sitemap_a_child_socket_timeout_skips_only_that_child(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    pages, _ = web
+    stuck = "https://blog.example.com/stuck.xml"
+    pages[ROOT] = _index(stuck, "https://blog.example.com/ok.xml")
+    pages["https://blog.example.com/ok.xml"] = _urlset("https://blog.example.com/b")
+    fake = safe_http._execute_request
+
+    def _stuck(req: Any, **kwargs: Any) -> Any:
+        if req.full_url == stuck:
+            raise TimeoutError("timed out")  # a socket timeout, not the import deadline
+        return fake(req, **kwargs)
+
+    monkeypatch.setattr(safe_http, "_execute_request", _stuck)
+    resp = _import(team, monkeypatch, ROOT)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["total"] == 1

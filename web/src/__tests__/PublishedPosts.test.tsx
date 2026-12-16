@@ -29,7 +29,9 @@ describe("Published posts (M18-06 S13)", () => {
   });
 
   it("shows the import result", () => {
-    render(<PublishedPosts items={items} lastImport={{ total: 2, inserted: 1, updated: 1 }} onImport={vi.fn()} />);
-    expect(screen.getByRole("status")).toHaveTextContent("2 posts read: 1 new, 1 updated.");
+    render(<PublishedPosts items={items} lastImport={{ total: 3, inserted: 1, updated: 1, skipped: 1 }} onImport={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "3 posts read: 1 new, 1 updated, 1 kept as already published by Macy.",
+    );
   });
 });

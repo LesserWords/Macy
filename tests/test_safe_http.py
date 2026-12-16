@@ -2,11 +2,14 @@
 
 import faulthandler
 import http.client
+import io
 import ipaddress
 import socket
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -400,3 +403,103 @@ def test_safe_http_test_allow_hosts_only_in_test_env(monkeypatch: pytest.MonkeyP
             pytest.raises(BlockedIPError),
         ):
             validate_safe_url("http://webhook-receiver:9000/publish")
+
+
+class _DripRaw(io.RawIOBase):
+    """Socket stand-in: headers at once, then the body one byte every 20 ms."""
+
+    def __init__(self, head: bytes, body: bytes) -> None:
+        self._head, self._body = head, body
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buf: Any) -> int:
+        if self._head:
+            n = min(len(buf), len(self._head))
+            buf[:n], self._head = self._head[:n], self._head[n:]
+            return n
+        if not self._body:
+            return 0
+        time.sleep(0.02)
+        buf[0], self._body = self._body[0], self._body[1:]
+        return 1
+
+
+def _dripping_response(status: str, body: bytes) -> http.client.HTTPResponse:
+    head = f"HTTP/1.1 {status}\r\nConnection: close\r\n\r\n".encode()
+    sock = MagicMock()
+    sock.makefile.return_value = io.BufferedReader(_DripRaw(head, body))
+    resp = http.client.HTTPResponse(sock)
+    resp.begin()
+    return resp
+
+
+def test_read_body_deadline_holds_on_an_error_status() -> None:
+    """A dripping 404 meets the deadline like a 200 (HTTPError wraps the real response)."""
+    resp = _dripping_response("404 Not Found", b"x" * 200)
+    err = urllib.error.HTTPError("https://blog.example.com/x", 404, "Not Found", resp.msg, resp)
+    started = time.monotonic()
+    with pytest.raises(TimeoutError):
+        _read_body_with_cap(err, max_bytes=1_000_000, deadline=time.monotonic() + 0.3)
+    assert time.monotonic() - started < 1.5
+
+
+def test_redirect_body_is_never_read_without_a_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """urllib reads a redirect body with a bare read(); the handler closes it first."""
+
+    class _Body:
+        def __init__(self) -> None:
+            self.closed = False
+            self.unbounded_reads = 0
+
+        def read(self, n: int = -1) -> bytes:
+            if self.closed:
+                return b""
+            self.unbounded_reads += int(n < 0)
+            return b"x" * 1024
+
+        def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_a, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))],
+    )
+    handler = SafeRedirectHandler(initial_host="blog.example.com", is_production=True)
+    handler.parent = MagicMock()
+    body = _Body()
+    req = urllib.request.Request("https://blog.example.com/a")  # noqa: S310
+    req.timeout = 5.0  # set by OpenerDirector.open
+    headers = http.client.HTTPMessage()
+    headers["Location"] = "https://blog.example.com/b"
+    handler.http_error_302(req, body, 302, "Found", headers)  # type: ignore[arg-type]
+    assert body.unbounded_reads == 0
+
+
+def test_safe_request_timeout_never_outlives_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, float] = {}
+
+    def _fake(req: Any, *, timeout: float, is_production: bool) -> Any:
+        seen["timeout"] = timeout
+        resp = MagicMock()
+        resp.headers = {}
+        resp.read.return_value = b""
+        resp.status = 200
+        return resp
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_a, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))],
+    )
+    monkeypatch.setattr("engine.safe_http._execute_request", _fake)
+    safe_request(
+        "GET",
+        "https://blog.example.com/x",
+        is_production=True,
+        timeout=10.0,
+        deadline=time.monotonic() + 2.0,
+    )
+    assert seen["timeout"] <= 2.0
