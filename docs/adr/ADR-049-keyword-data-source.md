@@ -98,7 +98,7 @@ Rejected: scraping Google (ToS), open-source tools (no volume data; per #129, un
 - [ ] Update [F11](../features/F11-keyword-research.md) and the [credentials guide](../guides/environment-and-credentials.md) after acceptance.
 
 ## Source check (2026-12-16)
-Each claim in issue #129 that states a fact or a price was read again against its cited source on 2026-12-16. Claims that only name the effort ("new plugin") or repeat a "Free" cell are not listed. **8 confirmed, 5 changed, 10 unsourced** (23 claims). "Unsourced" means the cited sources do not state it. It does not mean the claim is false.
+Each claim in issue #129 that states a fact or a price was read again against its cited source on 2026-12-16. Claims that only name the effort ("new plugin") or repeat a "Free" cell are not listed. **9 confirmed, 5 changed, 10 unsourced** (24 claims). "Unsourced" means the cited sources do not state it. It does not mean the claim is false.
 
 | # | Claim in #129 | Source read | Result |
 |---|---|---|---|
@@ -107,26 +107,27 @@ Each claim in issue #129 that states a fact or a price was read again against it
 | 3 | Search Console: free, real impressions and clicks, only for queries the site ranks for | None cited in #129 | Unsourced (the quota page confirms the 1,200 queries per minute per site only) |
 | 4 | Search Console needs a new plugin (OAuth) | `engine/integrations/gsc.py` | Changed. The `analytics_source` plugin `gsc` already holds service-account and OAuth auth. Only a `keyword_provider` adapter is new. |
 | 5 | Bing `GetKeywordStats`: weekly broad and strict impressions per keyword, country and language | Analytics Edge page | Confirmed |
-| 6 | Bing: undocumented, could change | Analytics Edge page | Unsourced. The page is an unsupported third-party side project. It calls the tool hidden in the Webmaster Tools UI. It does not say the API can change. |
-| 7 | Bing share in Brazil is small | None | Unsourced |
-| 8 | Keyword Planner returns average monthly searches, competition, bid ranges | Google Ads historical-metrics page | Confirmed. It also returns up to 4 years of monthly volumes and up to 10,000 keywords per request. |
-| 9 | Keyword Planner is free with an Ads account, no spend needed | Google Ads historical-metrics page | Unsourced |
-| 10 | Developer-token approval takes weeks | None | Unsourced |
-| 11 | Basic-access tokens got 404 until "Researching keywords" was enabled | Google Ads API forum thread (June 2025) | Changed. The thread shows a Basic-access token with 404 on `KeywordPlanIdeaService`. The poster asked whether that use was enabled. The only reply suggested a newer API version. The thread shows no fix. |
-| 12 | Without spend, Google may return ranges | Google Ads historical-metrics page | Unsourced |
-| 13 | Trends API is a limited alpha that needs an application | Google Trends API page | Confirmed |
-| 14 | Trends: rolling 5 years, consistently scaled | Google Trends API page | Confirmed |
-| 15 | Trends: relative interest, not volumes | Google Trends API page | Unsourced. The page says the data is not scaled 0–100. It does not say what the unit is. |
-| 16 | DataForSEO: US$50 minimum top-up | DataForSEO keyword-planner and pricing pages | Confirmed. Credits do not expire. |
-| 17 | DataForSEO: about US$0.06 per task of up to 1,000 keywords (standard queue) | DataForSEO keyword-planner page | Confirmed. Live mode is US$0.09 per task. |
-| 18 | DataForSEO gives real Google Ads volume, CPC, difficulty | DataForSEO keyword-planner page | Changed. The page lists volume, CPC, competition, top-of-page bids and 12 months of history. It does not mention difficulty. |
-| 19 | SE Ranking API from US$50 | SE Ranking article | Changed. The table says US$50/mo and the text a US$50 minimum deposit. The API add-on starts at US$149/month, standalone at US$179/month. The article is by a competitor of DataForSEO. |
-| 20 | Apify keyword actors are not cheaper than DataForSEO | SE Ranking article | Unsourced. Apify is not on the page. |
-| 21 | Open-source tools have no volume data without scraping | None | Unsourced |
-| 22 | SERP APIs return result pages, not keyword metrics | None | Unsourced |
-| 23 | Recommendation: a US$50 top-up at about US$0.06 per 1,000 keywords lasts long | `engine/integrations/dataforseo.py` | Changed. The plugin calls the live endpoint at US$0.09 per task (`DEFAULT_TASK_PRICE`). |
+| 6 | Bing data is market-wide, not site-specific | Analytics Edge page | Confirmed. The parameters are query, country and language; there is no site parameter. |
+| 7 | Bing: undocumented, could change | Analytics Edge page | Unsourced. The page is an unsupported third-party side project. It calls the tool hidden in the Webmaster Tools UI. It does not say the API can change. |
+| 8 | Bing share in Brazil is small | None | Unsourced |
+| 9 | Keyword Planner returns average monthly searches, competition, bid ranges | Google Ads historical-metrics page | Confirmed. It also returns up to 4 years of monthly volumes and up to 10,000 keywords per request. |
+| 10 | Keyword Planner is free with an Ads account, no spend needed | Google Ads historical-metrics page | Unsourced |
+| 11 | Developer-token approval takes weeks | None | Unsourced |
+| 12 | Basic-access tokens got 404 until "Researching keywords" was enabled | Google Ads API forum thread (June 2025) | Changed. The thread shows a Basic-access token with 404 on `KeywordPlanIdeaService`. The poster asked whether that use was enabled. The only reply suggested a newer API version. The thread shows no fix. |
+| 13 | Without spend, Google may return ranges | Google Ads historical-metrics page | Unsourced |
+| 14 | Trends API is a limited alpha that needs an application | Google Trends API page | Confirmed |
+| 15 | Trends: rolling 5 years, consistently scaled | Google Trends API page | Confirmed |
+| 16 | Trends: relative interest, not volumes | Google Trends API page | Unsourced. The page says the data is not scaled 0–100. It does not say what the unit is. |
+| 17 | DataForSEO: US$50 minimum top-up | DataForSEO keyword-planner and pricing pages | Confirmed. Credits do not expire. |
+| 18 | DataForSEO: about US$0.06 per task of up to 1,000 keywords (standard queue) | DataForSEO keyword-planner page | Confirmed. Live mode is US$0.09 per task. |
+| 19 | DataForSEO gives real Google Ads volume, CPC, difficulty | DataForSEO keyword-planner page | Changed. The page lists volume, CPC, competition, top-of-page bids and 12 months of history. It does not mention difficulty. |
+| 20 | SE Ranking API from US$50 | SE Ranking article | Changed. The table says US$50/mo and the text a US$50 minimum deposit. The API add-on starts at US$149/month, standalone at US$179/month. The article is by a competitor of DataForSEO. |
+| 21 | Apify keyword actors are not cheaper than DataForSEO | SE Ranking article | Unsourced. Apify is not on the page. |
+| 22 | Open-source tools have no volume data without scraping | None | Unsourced |
+| 23 | SERP APIs return result pages, not keyword metrics | None | Unsourced |
+| 24 | Recommendation: a US$50 top-up at about US$0.06 per 1,000 keywords lasts long | `engine/integrations/dataforseo.py` | Changed. The plugin calls the live endpoint at US$0.09 per task (`DEFAULT_TASK_PRICE`). |
 
-None of the changes alter the proposed decision. Claims 4 and 23 were already in this ADR. Claims 9–12 make option D less certain, not more attractive.
+None of the changes alter the proposed decision. Claims 4 and 24 were already in this ADR. Claims 10–13 make option D less certain, not more attractive.
 
 ## Sources
 All links read again on 2026-12-16.
