@@ -178,31 +178,43 @@ def test_claim_escalation_rows_carry_the_draft(
     assert {(r["entity_type"], r["entity_id"]) for r in rows} == {("draft", draft["id"])}
 
 
-def test_brief_hydration_at_the_run_cap_keeps_the_snippet(
-    db_conn: psycopg.Connection[Any],
+def test_brief_hydration_at_the_run_cap_sends_no_priced_request(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from engine import research, strategy
-    from engine.integrations.fakes import FakeLLM
+    from engine import strategy
+    from engine.contracts import ResearchRecord
+    from engine.integrations.fakes import FakeExtractor
     from tests.test_m12_02_hydration_and_brief_depth import _seed_brief_env
 
+    class _OkExtractor(FakeExtractor):
+        def extract(self, url: str, html: str | None = None) -> ResearchRecord:
+            record = super().extract(url, html)
+            return record.model_copy(update={"raw": {"fetch_status": "ok"}})
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns(_DNS))
     env = _seed_brief_env(db_conn, research_depth="shallow", extraction_status="snippet_only")
-    cap = budget.BudgetCapReached(env["run_id"], Decimal("0.01"), Decimal("0.02"))
+    with db_conn.cursor() as cur:
+        cur.execute("UPDATE runs SET run_cap_usd = 0.01 WHERE id = %s", (env["run_id"],))
+    priced, instructor_client = _compat("https://api.openai.com/v1", unit_cost_usd=Decimal("0.02"))
 
-    with patch.object(research, "hydrate_primary_document", side_effect=cap):
-        try:
-            brief_row = strategy.brief(
-                env["opportunity_id"],
-                conn=db_conn,
-                workspace_id=env["workspace_id"],
-                actor_user_id=env["user_id"],
-                offline=True,
-                llm_adapter=FakeLLM(),
-            )
-        except budget.BudgetCapReached as exc:
-            pytest.fail(f"the brief must degrade at the run cap, not stop: {exc}")
+    # Hydration keeps the fetched text without LLM enrichment; the brief's own priced call
+    # is checked against the same cap and stops the brief there (ADR-016).
+    with pytest.raises(budget.BudgetCapReached):
+        strategy.brief(
+            env["opportunity_id"],
+            conn=db_conn,
+            workspace_id=env["workspace_id"],
+            actor_user_id=env["user_id"],
+            offline=True,
+            llm_adapter=priced,
+            extractor_adapter=_OkExtractor(),
+        )
 
-    assert brief_row["hydration_fallback"] is True
-    assert brief_row["evidence_cap_reached"] is True
+    assert instructor_client.chat.completions.create.call_count == 0
+    doc = db.get_document(db_conn, workspace_id=env["workspace_id"], document_id=env["document_id"])
+    assert doc is not None
+    meta = doc["meta"] or {}
+    assert (meta.get("extraction_status"), meta.get("hydration_fallback")) == ("hydrated", False)
 
 
 def test_reports_real_cost_routes_to_the_provider_cost_path(

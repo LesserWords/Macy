@@ -28,13 +28,13 @@ The system SHALL record the Jev call of `verify_claims`, also when a later claim
 - **THEN** each escalation row has `entity_type = draft` and the draft id
 - **Tests:** `tests/test_spend_followups.py::test_claim_escalation_rows_carry_the_draft`
 
-### Requirement: A brief degrades at the run cap
-The system SHALL stop priced brief enrichment at the run cap and go on with what it has: hydration keeps the snippet (`hydration_fallback`) and evidence extraction stops (`evidence_cap_reached`). A missing provider cost and the monthly cap SHALL still stop the brief.
+### Requirement: Brief enrichment stops at the run cap
+The system SHALL stop priced brief enrichment at the run cap without failing the brief: hydration keeps the fetched text without LLM enrichment and evidence extraction stops (`evidence_cap_reached`). The brief's own LLM call SHALL be checked against the cap like any priced call. A missing provider cost and the monthly cap SHALL stop the brief at once.
 
 #### Scenario: Hydration at the run cap
-- **WHEN** primary-document hydration reaches the run cap
-- **THEN** the brief is created with `hydration_fallback` and `evidence_cap_reached` set
-- **Tests:** `tests/test_spend_followups.py::test_brief_hydration_at_the_run_cap_keeps_the_snippet`
+- **WHEN** primary-document hydration with a priced endpoint reaches the run cap
+- **THEN** no priced request is sent, the document keeps its fetched text as `hydrated` without `hydration_fallback`, and the brief stops at its own call with `BudgetCapReached`
+- **Tests:** `tests/test_spend_followups.py::test_brief_hydration_at_the_run_cap_sends_no_priced_request`, `tests/test_m12_02_hydration_and_brief_depth.py::test_deep_evidence_extraction_budget_guard_and_prompt_truncation`
 
 ### Requirement: reports_real_cost selects the provider-cost path
 The system SHALL send a call through the provider-cost path (cost from `usage.cost`) when the adapter declares `reports_real_cost`, whatever its class.

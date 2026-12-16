@@ -596,7 +596,8 @@ def _hydrate_primary_if_needed(  # noqa: PLR0913
         )
     except budget.BudgetCapReached:  # ADR-016: the run cap stops enrichment, not the brief
         cap_state["capped"] = True
-        hy_res = {"hydrated": False, "hydration_fallback": True}  # keep the snippet
+        # The fetched text is already stored; only the LLM enrichment was skipped.
+        hy_res = {"hydrated": True, "hydration_fallback": False}
     refreshed = (
         db.get_opportunity_context(conn, workspace_id=ws_id, opportunity_id=opportunity_id)
         if hy_res.get("hydrated")

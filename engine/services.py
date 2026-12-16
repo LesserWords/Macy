@@ -7074,6 +7074,7 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     """One row for the Jev call and the claims Jev or the deterministic check judged.
 
     LLM escalations have their own rows (structured_call), so they are not counted here.
+    When an escalation raises, `results` is empty: the Jev row keeps its cost with 0 units.
     """
     total_cost = sum(jev_costs, Decimal("0.000000")).quantize(Decimal("0.000001"))
     units = sum(1 for r in results if r.judge != "llm")

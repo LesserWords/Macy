@@ -438,8 +438,10 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
     """Execute a structured completion returning validated model instance and logging usage.
 
     `entity` (type, id) is written on the ledger rows, such as the draft of a claim check.
-    An adapter that declares `reports_real_cost` goes through the provider-cost path
-    (OpenRouter-compatible client, cost from `usage.cost`); others are priced per request.
+    An adapter that declares `reports_real_cost = True` goes through the provider-cost path
+    (cost from `usage.cost`) and must offer what `OpenRouterLLM` offers: `client`,
+    `instructor_client` and `settings` with `default_model`, `models_by_stage` and
+    `data_policy`. Other adapters are priced per request (`unit_cost_usd`).
     """
     start_time = time.perf_counter()
     adapter = _resolve_llm_adapter(conn, workspace_id, plugin)
@@ -449,7 +451,7 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
         else (dict(input) if isinstance(input, dict) else input)
     )
 
-    if not getattr(adapter, "reports_real_cost", False):
+    if getattr(adapter, "reports_real_cost", False) is not True:
         return _structured_call_non_openrouter(
             adapter,
             model_cls,
