@@ -276,7 +276,7 @@ def test_m18_06_import_records_the_gate1_decision(
     with db_conn.cursor() as cur:
         cur.execute(
             "SELECT actor_user_id, payload->>'decision', payload->>'source' FROM events"
-            " WHERE workspace_id = %s AND event_type = 'topic.decided'",
+            " WHERE workspace_id = %s AND type = 'topic.decided'",
             (ws,),
         )
         assert cur.fetchall() == [(adapt_ready["editor"], "approved", "external-import")]
