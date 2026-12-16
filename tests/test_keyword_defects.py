@@ -6,18 +6,20 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
 from pydantic import ValidationError
 
-from engine import budget, db, services
+from engine import budget, db, services, strategy
 from engine.contracts import KeywordData
 from engine.integrations.autocomplete_keywords import AutocompleteKeywordProvider
 from engine.integrations.config import set_workspace_integration
 from engine.integrations.dataforseo import DataForSEOKeywordProvider
-from engine.integrations.fakes import FakeLLM
+from engine.integrations.fakes import FakeExtractor, FakeLLM, FakeNewsSearch
+from engine.migrations import parse_migration_up
 from engine.safe_http import SafeResponse
 from engine.seo import keywords_for
 from engine.strategy import score
@@ -238,13 +240,12 @@ class _EstimateProvider:
 
 
 def test_estimated_volume_keeps_the_trend_score_flagged(db_conn: psycopg.Connection[Any]) -> None:
-    ws_id, _run_id, run_row, _ids = _deep_run(db_conn, _titles()[:1])
+    _ws_id, _run_id, run_row, _ids = _deep_run(db_conn, _titles()[:1])
 
     opps = score.score_run(
         db_conn, run_row, llm_adapter=FakeLLM(), keyword_provider=_EstimateProvider()
     )
 
-    assert ws_id == run_row["workspace_id"]
     assert opps[0]["scores"]["trend"]["is_estimate"] is True
 
 
@@ -266,11 +267,13 @@ def _cache_providers(conn: psycopg.Connection[Any], term: str) -> set[str]:
     return {str(r[0]) for r in rows}
 
 
-def _brief_with_provider(conn: psycopg.Connection[Any], term: str, plugin: str) -> dict[str, Any]:
+def _brief_with_seeds(
+    conn: psycopg.Connection[Any], terms: list[str], plugin: str
+) -> dict[str, Any]:
     env = _setup_approved_opportunity_env(
         conn,
         "kw-key",
-        record_payload={"headline": term, "summary": "Teste", "seed_terms": [term]},
+        record_payload={"headline": terms[0], "summary": "Teste", "seed_terms": terms},
     )
     for port, name in (("llm", "fake"), ("keyword_provider", plugin)):
         set_workspace_integration(
@@ -287,6 +290,10 @@ def _brief_with_provider(conn: psycopg.Connection[Any], term: str, plugin: str) 
         user_id=env["user_id"],
         offline=False,
     )
+
+
+def _brief_with_provider(conn: psycopg.Connection[Any], term: str, plugin: str) -> dict[str, Any]:
+    return _brief_with_seeds(conn, [term], plugin)
 
 
 def test_brief_caches_autocomplete_under_autocomplete(
@@ -354,3 +361,160 @@ def test_phrases_survive_the_cache_and_reach_the_brief(
     assert cached[0].model_dump().get("related_queries") == phrases
     assert brief_row["keywords"][0].get("related_queries") == phrases
     assert "related_queries" in get_brief_prompt_and_version()[0]
+
+
+def test_brief_prompt_input_carries_the_phrases(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    term = f"lentes de contato {uuid.uuid4().hex[:6]}"
+    phrase = f"{term} mensais baratas"
+    _mock_autocomplete(monkeypatch, [phrase])
+    env = _setup_approved_opportunity_env(
+        db_conn,
+        "kw-prompt",
+        record_payload={"headline": term, "summary": "Teste", "seed_terms": [term]},
+    )
+    prompts: list[str] = []
+
+    class RecordingLLM(FakeLLM):
+        def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+            prompts.append(prompt)
+            return super().complete(prompt, schema)
+
+    strategy.brief(
+        env["opportunity"]["id"],
+        conn=db_conn,
+        workspace_id=env["workspace_id"],
+        llm_adapter=RecordingLLM(),
+        keyword_provider=AutocompleteKeywordProvider(),
+        news_search_adapter=FakeNewsSearch(),
+        extractor_adapter=FakeExtractor(),
+    )
+
+    assert any("related_queries" in p and phrase in p for p in prompts)
+
+
+def test_failing_provider_serves_its_own_cache_not_dataforseo(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warm = f"oculos de grau {uuid.uuid4().hex[:6]}"
+    cold = f"lentes coloridas {uuid.uuid4().hex[:6]}"
+    cached = KeywordData(keyword=warm, search_volume=450, is_estimate=True, related_queries=["x y"])
+    for provider, volume in (("autocomplete", 450), ("dataforseo", 9999)):
+        db.upsert_keyword_cache(
+            db_conn,
+            provider=provider,
+            locale="pt-BR",
+            market="BR",
+            keywords_data=[
+                {
+                    "keyword_norm": warm,
+                    "data": cached.model_copy(update={"search_volume": volume}).model_dump(),
+                }
+            ],
+        )
+    monkeypatch.setattr(
+        "engine.integrations.autocomplete_keywords.safe_request",
+        lambda *_a, **_k: SafeResponse(status_code=500, headers={}, content=b"error"),
+    )
+
+    brief_row = _brief_with_seeds(db_conn, [warm, cold], "autocomplete")
+
+    by_kw = {k["keyword"]: k for k in brief_row["keywords"]}
+    assert by_kw[warm]["search_volume"] == 450
+    assert by_kw[cold]["search_volume"] == 0
+    assert by_kw[cold]["is_estimate"] is True
+
+
+def test_database_errors_in_prescore_are_not_swallowed(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ws_id, _run_id, run_row, _ids = _deep_run(db_conn, _titles()[:1])
+
+    def broken(*_args: Any, **_kwargs: Any) -> list[KeywordData]:
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr("engine.seo.keywords_for", broken)
+
+    with pytest.raises(psycopg.OperationalError):
+        score.score_run(
+            db_conn, run_row, llm_adapter=FakeLLM(), keyword_provider=_EstimateProvider()
+        )
+
+
+# --- Existing workspaces: stored price and polluted cache rows --------------------------------
+
+
+def _price_migration_sql() -> str:
+    files = sorted(Path("db/migrations").glob("*_dataforseo_task_price.sql"))
+    assert len(files) == 1
+    return parse_migration_up(files[0].read_text(encoding="utf-8"))
+
+
+def _seed_stored_price(
+    conn: psycopg.Connection[Any], user_id: uuid.UUID, plugin: str, price: str
+) -> uuid.UUID:
+    ws_id = db.create_workspace(
+        conn, slug=f"ws-price-{uuid.uuid4().hex[:8]}", name="Price WS", industry_pack="general"
+    )
+    conn.execute(
+        "INSERT INTO workspace_integrations (workspace_id, port, plugin, settings, updated_by)"
+        " VALUES (%s, 'keyword_provider', %s, %s::jsonb, %s)",
+        (ws_id, plugin, json.dumps({"unit_cost_usd": price}), user_id),
+    )
+    return ws_id
+
+
+def _stored_price(conn: psycopg.Connection[Any], ws_id: uuid.UUID) -> Decimal:
+    row = conn.execute(
+        "SELECT settings->>'unit_cost_usd' FROM workspace_integrations"
+        " WHERE workspace_id = %s AND port = 'keyword_provider'",
+        (ws_id,),
+    ).fetchone()
+    assert row is not None
+    return Decimal(str(row[0]))
+
+
+def test_migration_reprices_stored_per_keyword_prices(db_conn: psycopg.Connection[Any]) -> None:
+    _ws, _camp, user_id = _seed_test_workspace_and_campaign(db_conn)
+    legacy = _seed_stored_price(db_conn, user_id, "dataforseo", "0.0005")
+    legacy_padded = _seed_stored_price(db_conn, user_id, "dataforseo", "0.000500")
+    custom = _seed_stored_price(db_conn, user_id, "dataforseo", "0.15")
+    other = _seed_stored_price(db_conn, user_id, "fake", "0.0005")
+
+    db_conn.execute(_price_migration_sql().encode("utf-8"))
+
+    assert _stored_price(db_conn, legacy) == TASK_PRICE
+    assert _stored_price(db_conn, legacy_padded) == TASK_PRICE
+    assert _stored_price(db_conn, custom) == Decimal("0.15")
+    assert _stored_price(db_conn, other) == Decimal("0.0005")
+
+
+def test_migration_drops_estimates_cached_under_dataforseo(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    tag = uuid.uuid4().hex[:8]
+    estimate, real, other = f"est {tag}", f"real {tag}", f"auto {tag}"
+    for provider, term, is_estimate in (
+        ("dataforseo", estimate, True),
+        ("dataforseo", real, False),
+        ("autocomplete", other, True),
+    ):
+        db.upsert_keyword_cache(
+            db_conn,
+            provider=provider,
+            locale="pt-BR",
+            market="BR",
+            keywords_data=[
+                {
+                    "keyword_norm": term,
+                    "data": KeywordData(keyword=term, is_estimate=is_estimate).model_dump(),
+                }
+            ],
+        )
+
+    db_conn.execute(_price_migration_sql().encode("utf-8"))
+
+    assert _cache_providers(db_conn, estimate) == set()
+    assert _cache_providers(db_conn, real) == {"dataforseo"}
+    assert _cache_providers(db_conn, other) == {"autocomplete"}
