@@ -7106,30 +7106,24 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     workspace_id: uuid.UUID,
     run_id: uuid.UUID | None,
     draft_id: uuid.UUID | None,
-    results: Sequence[Any],
-    jev_costs: Sequence[Decimal],
-    jev_model: str,
+    model: str,
+    units: int,
+    cost: Decimal,
 ) -> None:
-    """One row for the Jev call and the claims Jev or the deterministic check judged.
+    """The row for the Jev call, or for the claims the deterministic check judged.
 
     LLM escalations have their own rows (structured_call), so they are not counted here.
-    When an escalation raises, `results` is empty: the Jev row keeps its cost with 0 units.
     """
-    total_cost = sum(jev_costs, Decimal("0.000000")).quantize(Decimal("0.000001"))
-    units = sum(1 for r in results if r.judge != "llm")
-    jev_used = bool(jev_costs)
-    if not units and not jev_used:
-        return
     db.record_usage(
         conn,
         workspace_id=workspace_id,
         run_id=run_id,
         stage="verify_claims",
         kind="llm",
-        vendor="openrouter" if jev_used else "deterministic",
-        model=jev_model if jev_used else "deterministic:v1",
+        vendor="deterministic" if model == "deterministic:v1" else "openrouter",
+        model=model,
         units=Decimal(units),
-        cost_usd=total_cost,
+        cost_usd=cost.quantize(Decimal("0.000001")),
         entity_type="draft" if draft_id is not None else None,
         entity_id=draft_id,
     )
@@ -7212,26 +7206,29 @@ def _execute_verify_claims(
     # ponytail: month-spend delta; a concurrent row in the same window inflates only this
     # reported total, never the ledger. Return the cost from structured_call if that matters.
     spend_before = db.get_monthly_spend(conn, workspace_id=workspace_id)
-    results: list[Any] = []
-    jev_costs: list[Decimal] = []
-    try:
-        results = claims_mod.verify_claims_against_sources(
-            claim_texts,
-            passages,
-            llm=escalation_llm,
-            jev_api_key=jev_api_key,
-            on_jev_cost=jev_costs.append,
-        )
-    finally:  # the Jev call is paid even when an escalation raises (ADR-016)
-        _record_verify_claims_usage(
-            conn,
-            workspace_id=workspace_id,
-            run_id=target_run_id,
-            draft_id=draft_id,
-            results=results,
-            jev_costs=jev_costs,
-            jev_model=claims_mod.JEV_MODEL,
-        )
+    record = functools.partial(
+        _record_verify_claims_usage,
+        conn,
+        workspace_id=workspace_id,
+        run_id=target_run_id,
+        draft_id=draft_id,
+    )
+    jev_used: list[bool] = []
+
+    def record_jev(cost: Decimal, units: int) -> None:  # before any escalation (ADR-016)
+        jev_used.append(True)
+        record(model=claims_mod.JEV_MODEL, units=units, cost=cost)
+
+    results = claims_mod.verify_claims_against_sources(
+        claim_texts,
+        passages,
+        llm=escalation_llm,
+        jev_api_key=jev_api_key,
+        on_jev_cost=record_jev,
+    )
+    deterministic = sum(1 for r in results if r.judge != "llm")
+    if deterministic and not jev_used:
+        record(model="deterministic:v1", units=deterministic, cost=Decimal(0))
     total_cost = db.get_monthly_spend(conn, workspace_id=workspace_id) - spend_before
 
     serialized = [
