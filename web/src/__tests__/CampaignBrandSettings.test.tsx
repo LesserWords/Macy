@@ -181,4 +181,17 @@ describe("Campaign research settings and monthly estimate (M18-06 S11)", () => {
       }),
     );
   });
+  it("keeps stored pillars and goal when saving", () => {
+    sessionStorage.clear();
+    const onSave = vi.fn();
+    const stored = { ...saved, config: { ...saved.config, pillars: ["pricing"], goal: "conversion" } };
+    render(<CampaignSettings campaign={stored} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText("Candidate themes per run"), { target: { value: "15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ pillars: ["pricing"], goal: "conversion", candidate_themes_count: 15 }),
+      }),
+    );
+  });
 });
