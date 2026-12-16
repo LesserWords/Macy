@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LOCALES } from "../../components/AppShell";
 import { cronToSchedule, scheduleToCron, STRATEGY_PRESETS, type StrategyPreset } from "../../lib/schedule";
 
 export interface Campaign {
@@ -32,7 +33,6 @@ const DEPTHS = ["shallow", "standard", "deep"] as const;
 type Depth = (typeof DEPTHS)[number];
 const STAGES = ["TOFU", "MOFU", "BOFU"] as const;
 const INTENSITIES = ["low", "medium", "high"];
-const LOCALES: Record<string, string> = { "pt-BR": "Português (Brasil)", "en-US": "English (US)" };
 
 interface CampaignForm {
   days: number[];
@@ -106,7 +106,11 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
   }, [formJson, dirty]);
   const [estimate, setEstimate] = useState<number | null>(null);
   useEffect(() => {
-    if (!onEstimate) return;
+    // Out-of-range values would only return 400 while the member is still typing.
+    if (!onEstimate || perWeek < 1 || perWeek > 20 || themes < 5 || themes > 30) {
+      setEstimate(null);
+      return;
+    }
     let current = true;
     onEstimate({ articles_per_week: perWeek, candidate_themes_count: themes, research_depth: depth })
       .then((usd) => current && setEstimate(Number(usd)))
@@ -184,7 +188,7 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
       <label className="flex items-center gap-2">
         {t("settings.campaign.locale")}
         <select value={form.locale} onChange={(e) => set("locale", e.target.value)} className={field}>
-          {Object.entries({ [form.locale]: form.locale, ...LOCALES }).map(([code, name]) => (
+          {Object.entries({ [form.locale]: form.locale, ...Object.fromEntries(LOCALES) }).map(([code, name]) => (
             <option key={code} value={code}>
               {name}
             </option>

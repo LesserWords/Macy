@@ -513,6 +513,29 @@ def test_j_studio_m18_03_ux_review_fixes(studio: tuple[str, dict[str, Any]]) -> 
         browser.close()
 
 
+def test_j_studio_m18_06_campaign_research(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S11 (#140): Campaign research settings and the live monthly estimate."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["fresh"])
+        page.goto(f"{base}/configuracoes/campanha")
+        language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        language.select_option("en-US")
+        expect(page.locator("html")).to_have_attribute("lang", "en-US")
+        expect(page.get_by_label("Content language")).to_be_visible()
+        expect(page.get_by_label("Market")).to_be_visible()
+        page.get_by_label("Articles per week").fill("3")
+        page.get_by_label("Candidate themes per run").fill("20")
+        page.get_by_role("radio", name="Deep").check()
+        # 3 x (6.00 + 1.50) + 10.00 x (20 / 10) x 1.80, from GET /campaign/estimate
+        expect(page.get_by_role("status").filter(has_text="Estimated monthly cost")).to_have_text(
+            "Estimated monthly cost: $58.50"
+        )
+        browser.close()
+
+
 def _check_connect_ai_modal(page: Page, base: str) -> None:
     _nav(page, "^SEO$")
     page.get_by_label("Page address").fill("https://example.com/keep-me")
