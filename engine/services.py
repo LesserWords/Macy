@@ -130,6 +130,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "cost_summary",
             "create_user_mcp_token",
             "current_brand",
+            "estimate_campaign_cost",
             "export_brand_fixture_yaml",
             "get_active_campaign",
             "get_draft",
@@ -1944,6 +1945,26 @@ def estimate_monthly_cost(
     )
     total = Decimal(articles_per_week) * effective_per_article + research_component
     return max(Decimal("0.01"), total.quantize(Decimal("0.01")))
+
+
+@_authorized
+def estimate_campaign_cost(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    articles_per_week: int,
+    candidate_themes_count: int = 10,
+    research_depth: str = "standard",
+) -> dict[str, str]:
+    """Monthly estimate for the Campaign form; no LLM or network call (M18-06 S11)."""
+    del conn, workspace_id, user_id
+    estimate = estimate_monthly_cost(
+        articles_per_week,
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+    )
+    return {"estimate_usd": str(estimate)}
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:

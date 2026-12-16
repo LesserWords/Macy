@@ -243,7 +243,22 @@
         "product_led": "Product-Led"
       },
       "needDay": "Pick at least one day.",
-      "nothingToSave": "Nothing to save."
+      "nothingToSave": "Nothing to save.",
+      "locale": "Content language",
+      "market": "Market",
+      "research": "Research",
+      "themes": "Candidate themes per run",
+      "depth": "Research depth",
+      "depths": { "shallow": "Shallow", "standard": "Standard", "deep": "Deep" },
+      "autoWiden": "Widen the lookback window when few themes are found",
+      "imageBriefs": "Suggest images in briefs",
+      "estimate": "Estimated monthly cost: {{amount}}",
+      "advanced": "Advanced",
+      "maxPerSource": "Max items per source",
+      "pillars": "Pillars (comma-separated)",
+      "goal": "Goal",
+      "cta": "CTA intensity {{stage}}",
+      "intensity": { "low": "Low", "medium": "Medium", "high": "High" }
     },
     "brand": {
       "title": "Brand Voice",

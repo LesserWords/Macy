@@ -243,7 +243,22 @@
         "product_led": "Guiada pelo Produto"
       },
       "needDay": "Escolha ao menos um dia.",
-      "nothingToSave": "Nada para salvar."
+      "nothingToSave": "Nada para salvar.",
+      "locale": "Idioma do conteúdo",
+      "market": "Mercado",
+      "research": "Pesquisa",
+      "themes": "Temas candidatos por execução",
+      "depth": "Profundidade da pesquisa",
+      "depths": { "shallow": "Rasa", "standard": "Padrão", "deep": "Profunda" },
+      "autoWiden": "Ampliar a janela de busca quando houver poucos temas",
+      "imageBriefs": "Sugerir imagens nos briefings",
+      "estimate": "Custo mensal estimado: {{amount}}",
+      "advanced": "Avançado",
+      "maxPerSource": "Máximo de itens por fonte",
+      "pillars": "Pilares (separados por vírgula)",
+      "goal": "Objetivo",
+      "cta": "Intensidade do CTA {{stage}}",
+      "intensity": { "low": "Baixa", "medium": "Média", "high": "Alta" }
     },
     "brand": {
       "title": "Voz da Marca",

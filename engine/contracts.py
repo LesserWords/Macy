@@ -145,6 +145,7 @@ class CampaignConfig(BaseModel):
     candidate_themes_count: int = Field(default=10, ge=5, le=30)
     research_depth: ResearchDepth = "standard"
     auto_widen_window: bool = True
+    image_briefs: bool = True
     max_per_source: int | None = Field(default=None, ge=1, le=30)
 
 

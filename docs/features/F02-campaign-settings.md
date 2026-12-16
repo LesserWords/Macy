@@ -16,12 +16,14 @@ As an owner, I choose the language and market, how many articles per week, when 
 - **AC4** WHEN scoring weights are edited, THEN they must sum to 100; the defaults come from `CampaignConfig`.
 - **AC5** WHEN settings change, THEN the next run uses the new values and a run already in progress is unaffected (it uses a snapshot).
 - **AC6** WHEN the owner changes the volume, THEN the estimated monthly cost updates before saving.
+- **AC7 (`M18-06` S11, #140)** WHEN an admin saves the campaign with `candidate_themes_count` (5–30), `research_depth`, `auto_widen_window`, `image_briefs`, `max_per_source`, `pillars`, `goal` or `cta_intensity_limits`, THEN `config` keeps each value; a viewer or editor is refused. `GET /api/v1/campaign/estimate` (`services.estimate_campaign_cost`, any member, `editorial-pipeline`) returns `estimate_monthly_cost` for the volume, theme count and depth, with no LLM or network call.
 
 ## Data
 `campaigns` (locale, market, `articles_per_week`, `schedule_cron`, caps, config, `created_by`)
 
 ## Interfaces
 - `services.save_campaign()`
+- `services.estimate_campaign_cost()` → `GET /api/v1/campaign/estimate`
 - `CampaignConfig` contract
 - `UnsupportedLocale` raised by plugins
 
@@ -31,6 +33,7 @@ As an owner, I choose the language and market, how many articles per week, when 
 | contracts | `CampaignConfig` validation (Hypothesis: weights, caps) | — |
 | services | Save, validate, audit event, snapshot semantics | — |
 | UI | Set pt-BR, then en-US, volume 1 and caps | **J1** |
+| API | `tests/test_m18_06_campaign.py` (estimate route, research keys, viewer refused) | — |
 
 ## Dependencies
 F01, M0-06 (plugin registry, for the locale check)

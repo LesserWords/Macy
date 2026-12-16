@@ -172,6 +172,24 @@ def get_campaign(
     }
 
 
+@router.get("/campaign/estimate")
+def estimate_campaign(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    articles_per_week: int = Query(...),
+    candidate_themes_count: int = Query(10),
+    research_depth: str = Query("standard"),
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, str]:
+    """Estimated monthly cost in USD for the Campaign form (M18-06 S11)."""
+    return services.estimate_campaign_cost(
+        workspace_id=workspace_id,
+        user_id=user["user_id"],
+        articles_per_week=articles_per_week,
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+    )
+
+
 @router.put("/admin/campaign", dependencies=_CSRF)
 def save_campaign(
     payload: CampaignRequest,

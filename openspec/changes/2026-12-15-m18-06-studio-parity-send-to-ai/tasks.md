@@ -110,7 +110,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
   - **Red:** `decide` accepts `brief_options` (`research_depth`, `format_slug`, `funnel_stage`) and `note`; **Reject the rest** calls `bulk_reject_topics(run_id=<current run>)` after a confirm that names the count, writes one event per idea with the actor, and leaves ideas of other runs unchanged.
   - **Green:** `routes_editorial.py`, `ContentIdeas.tsx`.
   - **Verify:** `uv run pytest -k m18_06_gate1`; `npm --prefix web test`.
-- [ ] **S11. Campaign research settings and estimate (#140).**
+- [x] **S11. Campaign research settings and estimate (#140).**
   - **Red:** `GET /campaign/estimate` equals `estimate_monthly_cost`; the form saves `candidate_themes_count`, `research_depth`, `auto_widen_window`, `locale`, `market`, `image_briefs` and the advanced keys.
   - **Green:** route, `CampaignSettings.tsx`.
   - **Verify:** `uv run pytest -k m18_06_campaign`; `npm --prefix web test`.
