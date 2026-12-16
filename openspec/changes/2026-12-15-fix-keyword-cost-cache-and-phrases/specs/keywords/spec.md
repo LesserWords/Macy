@@ -15,6 +15,21 @@ The system SHALL store and read the 30-day `keyword_cache` under the plugin name
 - **THEN** its `keyword_cache` rows have `provider = dataforseo`
 - **Tests:** `tests/test_keyword_defects.py::test_brief_caches_dataforseo_under_dataforseo`
 
+#### Scenario: No provider configured serves cached DataForSEO volumes
+- **WHEN** no `keyword_provider` is configured and a seed term has a fresh `dataforseo` cache row
+- **THEN** the brief serves that row, and a cold term is an estimate with volume `0`
+- **Tests:** `tests/test_brief.py::test_brief_keyword_cold_cache_and_warm_cache_without_provider`
+
+#### Scenario: A failing provider serves its own cache
+- **WHEN** the configured provider fails for a cold term and a warm term has a fresh row under that provider
+- **THEN** the brief serves the warm row from that provider's cache, never the `dataforseo` row for the same term, and the cold term is an estimate
+- **Tests:** `tests/test_keyword_defects.py::test_failing_provider_serves_its_own_cache_not_dataforseo`
+
+#### Scenario: Estimates cached under dataforseo before the fix are dropped
+- **WHEN** the migration `dataforseo_task_price` runs
+- **THEN** every `keyword_cache` row with `provider = dataforseo` and `is_estimate = true` is deleted, and real rows and rows of other providers stay
+- **Tests:** `tests/test_keyword_defects.py::test_migration_drops_estimates_cached_under_dataforseo`
+
 ### Requirement: KeywordData carries provider phrases
 `KeywordData` SHALL have `related_queries` (list of strings, default empty). The brief prompt input SHALL include it, and `prompts/brief.md` SHALL tell the LLM to prefer its wording.
 
@@ -22,6 +37,11 @@ The system SHALL store and read the 30-day `keyword_cache` under the plugin name
 - **WHEN** `autocomplete` looks up a term and the cache serves a later lookup
 - **THEN** the returned rows and the brief's stored keywords keep the suggested phrases
 - **Tests:** `tests/test_keyword_defects.py::test_phrases_survive_the_cache_and_reach_the_brief`
+
+#### Scenario: Phrases are in the brief prompt input
+- **WHEN** a brief runs with `autocomplete` and a term has suggested phrases
+- **THEN** the input sent to the LLM holds `related_queries` with those phrases
+- **Tests:** `tests/test_keyword_defects.py::test_brief_prompt_input_carries_the_phrases`
 
 ## MODIFIED Requirements
 

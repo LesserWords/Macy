@@ -24,3 +24,8 @@ The system SHALL treat `DataForSEOKeywordProvider.Settings.unit_cost_usd` as the
 - **WHEN** 1,001 terms need two tasks and the run cap fits one
 - **THEN** the first task runs and is recorded, and `BudgetCapReached` stops the second before its request
 - **Tests:** `tests/test_keyword_defects.py::test_each_task_of_a_large_batch_checks_the_cap_first`
+
+#### Scenario: Stored per-keyword prices are moved to the task price
+- **WHEN** the migration `dataforseo_task_price` runs on `keyword_provider` rows of `dataforseo` that hold the old default `0.0005` (any decimal spelling)
+- **THEN** their `unit_cost_usd` becomes `0.09`; a price the owner set to another value, and other plugins, stay as they are
+- **Tests:** `tests/test_keyword_defects.py::test_migration_reprices_stored_per_keyword_prices`

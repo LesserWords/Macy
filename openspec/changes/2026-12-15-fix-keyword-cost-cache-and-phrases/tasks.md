@@ -21,5 +21,10 @@
   - **Green:** `seo.provider_name_for`; `KeywordData.related_queries`; `prompts/brief.md`.
   - **Verify:** `uv run pytest tests/test_keyword_defects.py tests/test_brief.py tests/test_autocomplete_keywords.py`.
 
-- [x] **5. Quality gate and review**
+- [x] **5. Slice 4 — Review findings (stored price, polluted cache, DB errors)**
+  - **Red:** migration tests, `psycopg` error in pre-score.
+  - **Green:** `20261215000003_dataforseo_task_price.sql`; `except (*llm.STOP_RUN_ERRORS, psycopg.Error)`; cached plugin-name map.
+  - **Verify:** `uv run pytest tests/test_keyword_defects.py`.
+
+- [x] **6. Quality gate and review**
   - **Verify:** `sh scripts/check.sh`; `macy-code-reviewer` verdict in the PR body.

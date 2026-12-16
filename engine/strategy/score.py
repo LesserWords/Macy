@@ -309,7 +309,7 @@ def _lookup_prescore_keyword_data(  # noqa: PLR0913
             provider=keyword_provider,
             provider_name=seo.provider_name_for(keyword_provider),
         )
-    except llm.STOP_RUN_ERRORS:
+    except (*llm.STOP_RUN_ERRORS, psycopg.Error):
         raise
     except Exception:
         return None

@@ -9,7 +9,7 @@
 > This ADR recommends. It does not change code or config. The owner accepts, edits, or rejects it. Prices come from the vendor pages on 2026-12-15 and can change.
 
 ## Context
-The `keyword_provider` port is `dataforseo` in the owner's workspaces, with no credentials. Studio shows **Needs key** (#128). The port is optional, so runs still finish. The owner runs 6 brand workspaces (Kero Ótica, Kero Moda, Pupilens, Kero ERP, Kero Shop, Yungu) in pt-BR for Brazil. Each brand plans about 4 posts a week, which is about **104 briefs a month**. The LLM budget is US$11 a month in total.
+The `keyword_provider` port is `dataforseo` in the owner's workspaces, with no credentials. Studio shows **Needs key** (#128). The port is optional, so runs still finish. The owner runs 6 brand workspaces (optical retail, fashion, ERP and shop brands) in pt-BR for Brazil. Each brand plans about 4 posts a week, which is about **104 briefs a month**. The LLM budget is US$11 a month in total.
 
 ### What Macy uses keyword data for
 | Stage | Code | What happens | Dependency on real volume |
@@ -78,7 +78,7 @@ Rejected: scraping Google (ToS), open-source tools (no volume data), SE Ranking 
 
 ## Revisit when
 - Autocomplete returns 429 or empty results on more than 20% of lookups for two weeks.
-- The owner wants a volume for an approval decision at Gate 1 that GSC and autocomplete cannot give (for example, a new category for Kero Moda).
+- The owner wants a volume for an approval decision at Gate 1 that GSC and autocomplete cannot give (for example, a new product category for the fashion brand).
 - Google Trends API leaves alpha, or Keyword Planner access is approved for the owner's Ads account.
 
 ## What changes to adopt it

@@ -19,7 +19,13 @@ Four defects in the keyword path hold for every provider the owner may choose:
 - `deep` pre-score reads `seo.keywords_for`, so the 30-day cache, the ledger and the caps apply. A reached cap leaves the run `blocked` and keeps the partial shortlist.
 - `seo.provider_name_for(provider)` names the cache key (plugin name, `fake`, or the lowercased class name). `brief.py` and `score.py` use it. With no provider configured, the brief still reads cached `dataforseo` volumes.
 - `KeywordData.related_queries` (default `[]`) holds provider phrases. `autocomplete` fills it. `prompts/brief.md` tells the LLM to prefer them.
+- Migration `20261215000003_dataforseo_task_price.sql` moves `keyword_provider` rows of `dataforseo` that still hold the saved old default (`unit_cost_usd` `0.0005`) to `0.09`, and deletes `keyword_cache` rows that autocomplete wrote under `dataforseo` (`is_estimate = true`). Without it, existing workspaces would record US$ 0.0005 per task, about 180 times too low.
+- A database error in pre-score is no longer swallowed (the brief already lets `psycopg` errors through).
 - A trend score is flagged `is_estimate` when the keyword row is an estimate, not only when the volume is `0`.
+
+## Prompt change (invariant 10)
+
+`prompts/brief.md` gains two clauses about `related_queries`; its SHA-256 `prompt_version` changes. No `-m eval` run: evals call a live LLM (a paid call) and this slice runs offline. The clauses only add an optional input field the LLM may prefer; the owner can run `-m eval` before relying on the new wording.
 
 ## Out of Scope
 

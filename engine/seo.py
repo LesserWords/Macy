@@ -9,6 +9,7 @@ Provides:
 from __future__ import annotations
 
 import unicodedata
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from engine import db
@@ -31,14 +32,17 @@ __all__ = [
 ]
 
 
+@cache
+def _plugin_names() -> dict[type[Any], str]:
+    plugins = discover_plugins("keyword_provider")["keyword_provider"]
+    return {plugin_cls: name for name, plugin_cls in plugins.items()}
+
+
 def provider_name_for(provider: KeywordProviderPort) -> str:
     """Name a provider for the cache key: its plugin name, else its lowercased class name."""
     if isinstance(provider, FakeKeywordProvider):
         return "fake"
-    for name, plugin_cls in discover_plugins("keyword_provider")["keyword_provider"].items():
-        if type(provider) is plugin_cls:
-            return name
-    return type(provider).__name__.lower()
+    return _plugin_names().get(type(provider), type(provider).__name__.lower())
 
 
 def normalize_keyword(term: str) -> str:

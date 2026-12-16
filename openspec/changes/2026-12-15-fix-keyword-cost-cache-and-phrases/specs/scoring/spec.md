@@ -19,3 +19,8 @@ Under `research_depth="deep"`, pre-score keyword lookups SHALL go through `seo.k
 - **WHEN** the keyword row has a volume above `0` and `is_estimate=True`
 - **THEN** `scores.trend.is_estimate` is `true`
 - **Tests:** `tests/test_keyword_defects.py::test_estimated_volume_keeps_the_trend_score_flagged`
+
+#### Scenario: A database error in pre-score is not swallowed
+- **WHEN** the pre-score keyword lookup raises a `psycopg` error
+- **THEN** `score_run` raises it instead of scoring on a broken transaction
+- **Tests:** `tests/test_keyword_defects.py::test_database_errors_in_prescore_are_not_swallowed`
