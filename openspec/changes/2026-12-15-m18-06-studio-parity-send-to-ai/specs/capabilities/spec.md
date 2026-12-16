@@ -13,7 +13,7 @@ Every service added by `M18-06` SHALL have an `ACTION_ROLES` entry. `build_brief
 #### Scenario: Capability off
 - **WHEN** `editorial-pipeline` is off and a member previews or runs a brief AI action or re-runs a stage through the API, or regenerates a brief through the CLI (`brief --force`) or MCP (`macy_get_editorial_brief`)
 - **THEN** each surface fails with `CapabilityDisabled` before any LLM call or write
-- **Tests:** `tests/test_m18_06_placement.py::test_brief_actions_need_editorial_pipeline`
+- **Tests:** `tests/test_m18_06_placement.py::test_brief_actions_need_editorial_pipeline`, `tests/test_m18_06_runs.py::test_rerun_stage_needs_editorial_pipeline`
 
 #### Scenario: Brief kind sent to the draft service
 - **WHEN** a caller passes `regenerate_brief` to `build_ai_action` or `run_ai_action`

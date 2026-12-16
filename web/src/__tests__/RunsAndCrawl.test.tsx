@@ -37,10 +37,33 @@ describe("Runs screen", () => {
     expect(onStart).toHaveBeenCalled();
   });
 
+  it("starts a run with options", () => {
+    const onStart = vi.fn();
+    render(<Runs runs={[]} canStart busy={false} error={null} onStart={onStart} onRerun={vi.fn()} />);
+    fireEvent.click(screen.getByText("Run options"));
+    fireEvent.change(screen.getByLabelText("Ideas to find"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Research depth"), { target: { value: "deep" } });
+    fireEvent.change(screen.getByLabelText("Days to look back"), { target: { value: "14" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run with options" }));
+    expect(onStart).toHaveBeenCalledWith({ candidate_themes_count: 12, research_depth: "deep", window_days: 14 });
+  });
+
+  it("re-runs the stage of a failed run", () => {
+    const onRerun = vi.fn();
+    const failed = { ...RUN, id: "run-failed", status: "failed", stage: "score" };
+    render(<Runs runs={[failed, RUN]} canStart busy={false} error={null} onStart={vi.fn()} onRerun={onRerun} />);
+    const buttons = screen.getAllByRole("button", { name: /^Re-run/ });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onRerun).toHaveBeenCalledWith("run-failed", "score");
+  });
+
   it("hides Run now from viewers", () => {
-    render(<Runs runs={[]} canStart={false} busy={false} error={null} onStart={vi.fn()} />);
+    const failed = { ...RUN, status: "failed" };
+    render(<Runs runs={[failed]} canStart={false} busy={false} error={null} onStart={vi.fn()} onRerun={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /^Re-run/ })).toBeNull();
+    expect(screen.queryByText("Run options")).toBeNull();
     expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
-    expect(screen.getByText("No runs yet.")).toBeInTheDocument();
   });
 
   it("shows Runs in the navigation while the editorial pipeline is on", () => {

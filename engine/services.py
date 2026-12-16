@@ -149,6 +149,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_draft_reviews",
             "list_drafts",
             "list_integrations",
+            "list_publications",
             "list_runs",
             "list_sources",
             "list_subscriptions",
@@ -177,6 +178,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "ingest_external_research",
             "produce_and_evaluate_draft",
             "publish_draft",
+            "rerun_stage",
             "retry_publication",
             "revise_brief",
             "revise_draft",
@@ -3793,47 +3795,59 @@ def _record_test_status(
 
 
 @_authorized
-def run_now(
+def run_now(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
     workspace_id: uuid.UUID,
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
+    candidate_themes_count: int | None = None,
+    research_depth: str | None = None,
+    window_days: int = 7,
 ) -> uuid.UUID:
-    """Trigger manual 'Run now' creating a queued run row (F18 AC2)."""
+    """Trigger manual 'Run now' creating a queued run row with optional overrides (F18 AC2)."""
     from engine import scheduler
 
-    if conn is not None:
-        _execute_require_role(
-            conn,
-            workspace_id=workspace_id,
-            user_id=user_id,
-            allowed_roles=("admin", "editor"),
-            action="triggering campaign runs",
-        )
-        return scheduler.trigger_campaign_run(
-            conn,
-            workspace_id=workspace_id,
-            campaign_id=campaign_id,
-            trigger="manual",
-            created_by=user_id,
-        )
+    override_snapshot = _validate_run_overrides(
+        candidate_themes_count=candidate_themes_count, research_depth=research_depth
+    )
+    if type(window_days) is not int or not 1 <= window_days <= 30:
+        msg = "window_days must be an integer between 1 and 30"
+        raise ValueError(msg)
 
-    with db.get_connection() as new_conn:
+    def _exec(c: psycopg.Connection[Any]) -> uuid.UUID:
         _execute_require_role(
-            new_conn,
+            c,
             workspace_id=workspace_id,
             user_id=user_id,
             allowed_roles=("admin", "editor"),
             action="triggering campaign runs",
         )
-        return scheduler.trigger_campaign_run(
-            new_conn,
+        run_id = scheduler.trigger_campaign_run(
+            c,
             workspace_id=workspace_id,
             campaign_id=campaign_id,
             trigger="manual",
+            window_days=window_days,
             created_by=user_id,
         )
+        # The worker reads this snapshot when it runs research, scoring and briefs.
+        if override_snapshot:
+            events.emit(
+                c,
+                workspace_id=workspace_id,
+                event_type="run.config_snapshot",
+                entity_type="run",
+                entity_id=run_id,
+                payload=override_snapshot,
+                actor_user_id=user_id,
+            )
+        return run_id
+
+    if conn is not None:
+        return _exec(conn)
+    with db.get_connection() as new_conn:
+        return _exec(new_conn)
 
 
 def list_runs(
@@ -4111,7 +4125,7 @@ def _run_stage_pipeline_run(  # noqa: PLR0913
     target_id: uuid.UUID,
     run_row: dict[str, Any],
     stage: str | None,
-    offline: bool,
+    offline: bool | None,
 ) -> dict[str, Any]:
     from engine import pipeline
 
@@ -4200,6 +4214,120 @@ def run_stage(
             stage=stage,
             offline=offline,
         )
+
+    if conn is not None:
+        return _exec(conn)
+    with db.get_connection() as managed_conn:
+        return _exec(managed_conn)
+
+
+def _refuse_unsafe_rerun(
+    c: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    run_row: dict[str, Any],
+) -> None:
+    """Refuse a re-run that could undo Gate 1 decisions or spend past the run cap."""
+    status = run_row.get("status")
+    if status not in ("failed", "blocked"):
+        msg = "Only a failed or blocked run can be re-run"
+        raise ValueError(msg)
+    runs = db.list_runs(
+        c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
+    )
+    # A newer queued or running run is left to the claim, which answers 409.
+    latest = next((r for r in runs if r["status"] not in ("queued", "running")), None)
+    if latest is not None and str(latest["id"]) != str(run_id):
+        msg = "Only the campaign's latest run can be re-run; start a new run instead"
+        raise ValueError(msg)
+    if any(
+        o["status"] != "scored"
+        for o in db.list_opportunities(c, workspace_id=workspace_id, run_id=run_id)
+    ):
+        msg = "This run has ideas already decided at Gate 1; start a new run instead"
+        raise ValueError(msg)
+    if status == "blocked" and run_row.get("blocked_reason") == "cap_reached":
+        # Same rule as budget.resume_run_budget: resume only strictly below the cap.
+        run_cap = Decimal(str(run_row["run_cap_usd"]))
+        spent = db.get_run_total_cost(c, workspace_id=workspace_id, run_id=run_id)
+        if spent >= run_cap:
+            raise budget.BudgetCapReached(run_id, run_cap, spent)
+
+
+RERUN_STAGES = ("research", "score")
+
+
+@_authorized
+def rerun_stage(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    user_id: uuid.UUID,
+    stage: str,
+) -> dict[str, Any]:
+    """Re-run one stage of a failed or blocked run, within the campaign caps (F18 AC3, M18-06)."""
+    if stage not in RERUN_STAGES:
+        msg = f"stage must be one of: {', '.join(RERUN_STAGES)}"
+        raise ValueError(msg)
+
+    def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        run_row = db.get_run(c, workspace_id=workspace_id, run_id=run_id)
+        if run_row is None:
+            msg = f"Run {run_id} not found"
+            raise ValueError(msg)
+        _refuse_unsafe_rerun(c, workspace_id=workspace_id, run_id=run_id, run_row=run_row)
+        campaign = db.get_campaign(
+            c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
+        )
+        if campaign is not None:
+            budget.check_monthly_budget(
+                c,
+                workspace_id=workspace_id,
+                monthly_cap_usd=Decimal(str(campaign["monthly_cap_usd"])),
+            )
+        budget.check_run_budget(
+            c,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
+        )
+        from engine import pipeline
+
+        # Claim before any paid work: a second click that read the same row loses here,
+        # and runs_one_active refuses while another run of the campaign is active.
+        try:
+            claimed = db.update_run_status(
+                c,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                expected_status=str(run_row["status"]),
+                new_status="running",
+                stage=stage,
+                error={},
+            )
+        except psycopg.errors.UniqueViolation as exc:
+            raise pipeline.ActiveRunExistsError(
+                "Another run of this campaign is queued or running"
+            ) from exc
+        if not claimed:
+            raise pipeline.ActiveRunExistsError("This run is already being re-run")
+        events.emit(
+            c,
+            workspace_id=workspace_id,
+            event_type="run.stage_rerun",
+            entity_type="run",
+            entity_id=run_id,
+            payload={"stage": stage},
+            actor_user_id=user_id,
+        )
+        # ponytail: runs inside the request, like `macy run-stage`; hand it to the worker
+        # queue if a stage gets slow enough to time out the browser.
+        return {
+            "run": pipeline.execute_run(c, run_id, workspace_id=workspace_id, from_stage=stage),
+            "type": "run",
+        }
 
     if conn is not None:
         return _exec(conn)
@@ -6292,8 +6420,37 @@ def import_sitemap(  # noqa: PLR0913
     }
     if conn is not None:
         return _execute_import_sitemap(conn, params)
+    # @_authorized checked the role; fetch (up to DEADLINE_SECONDS) before holding a connection.
+    params["articles"] = _fetch_sitemap(params)
     with db.get_connection() as managed_conn:
         return _execute_import_sitemap(managed_conn, params)
+
+
+def _fetch_sitemap(params: dict[str, Any]) -> list[dict[str, Any]]:
+    sitemap_url = str(params["sitemap_url"]).strip()
+    if not sitemap_url:
+        msg = "Sitemap URL cannot be empty"
+        raise ValueError(msg)
+    return sitemap.fetch_sitemap_articles(
+        sitemap_url,
+        timeout=float(params["timeout"]),
+        is_production=params["is_production"],
+        fetch_titles=bool(params["fetch_titles"]),
+    )
+
+
+@_authorized
+def list_publications(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List the workspace's published posts, newest first (F08 AC3, M18-06 S13)."""
+    if conn is not None:
+        return db.list_publications(conn, workspace_id=workspace_id)
+    with db.get_connection() as managed_conn:
+        return db.list_publications(managed_conn, workspace_id=workspace_id)
 
 
 def _execute_import_sitemap(
@@ -6301,30 +6458,18 @@ def _execute_import_sitemap(
     params: dict[str, Any],
 ) -> dict[str, Any]:
     workspace_id: uuid.UUID = params["workspace_id"]
-    sitemap_url: str = str(params["sitemap_url"]).strip()
     user_id: uuid.UUID = params["user_id"]
-    fetch_titles: bool = bool(params["fetch_titles"])
-    timeout: float = float(params["timeout"])
-    is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to import sitemaps"
         raise PermissionError(msg)
 
-    if not sitemap_url:
-        msg = "Sitemap URL cannot be empty"
-        raise ValueError(msg)
-
-    articles = sitemap.fetch_sitemap_articles(
-        sitemap_url,
-        timeout=timeout,
-        is_production=is_production,
-        fetch_titles=fetch_titles,
-    )
+    articles = params["articles"] if "articles" in params else _fetch_sitemap(params)
 
     inserted_count = 0
     updated_count = 0
+    skipped_count = 0
     with conn.transaction():
         for art in articles:
             res = db.create_publication(
@@ -6338,7 +6483,9 @@ def _execute_import_sitemap(
                 destination="sitemap",
                 response=art.get("raw"),
             )
-            if res.get("is_new"):
+            if res.get("skipped"):
+                skipped_count += 1
+            elif res.get("is_new"):
                 inserted_count += 1
             else:
                 updated_count += 1
@@ -6347,6 +6494,7 @@ def _execute_import_sitemap(
         "total": len(articles),
         "inserted": inserted_count,
         "updated": updated_count,
+        "skipped": skipped_count,
     }
 
 
@@ -6567,6 +6715,8 @@ MCP_BUDGET_EXCEPTIONS: tuple[type[BaseException], ...] = (
     budget.BudgetCapReached,
     budget.MonthlyCapReached,
 )
+# Refused outbound URL (SSRF guard); the API maps it to a fixed message.
+SafeHTTPError = safe_http.SafeHTTPError
 MCP_STATE_EXCEPTIONS: tuple[type[BaseException], ...] = (IntegrationMissing,)
 
 
@@ -8060,6 +8210,7 @@ def check_draft_stateless(  # noqa: PLR0913
     from engine.production import schema as schema_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_slug(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -8106,6 +8257,7 @@ def import_external_draft(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Import an external .md/.pdf or Markdown draft and evaluate compliance (M5-07)."""
+    config.require_format_slug(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -8576,7 +8728,7 @@ def _execute_autoseed_from_url(
             },
         )
         sitemap_imported = int(sitemap_res.get("total", 0))
-    except (ValueError, RuntimeError, safe_http.SafeHTTPError):
+    except (ValueError, RuntimeError, OSError, safe_http.SafeHTTPError):
         sitemap_imported = 0
 
     return {
@@ -8736,6 +8888,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
     from engine.production import rewrite as rewrite_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_slug(format_slug)
     source_draft = _load_draft_model(file_path=file_path, markdown_text=markdown_text)
     source_urls = _extract_source_url_map(file_path=file_path, markdown_text=markdown_text)
     fixture_path = (
@@ -8929,6 +9082,7 @@ def adapt_draft_for_workspace(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Adapt a pass-by-value draft to a target workspace and stage it at Gate 2 (ADR-034)."""
+    config.require_format_slug(format_slug)
     params: dict[str, Any] = {
         "workspace_id": workspace_id,
         "user_id": user_id,

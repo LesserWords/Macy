@@ -2725,6 +2725,7 @@ def upsert_opportunity(  # noqa: PLR0913
                 decided_at = EXCLUDED.decided_at,
                 decision_note = EXCLUDED.decision_note
             WHERE opportunities.workspace_id = %(workspace_id)s
+              AND opportunities.status = 'scored'
             RETURNING workspace_id, id, run_id, record_id, scores, total,
                       rank, funnel_stage, confidence, angle, status,
                       decided_by, decided_at, decision_note, created_at
@@ -2746,6 +2747,18 @@ def upsert_opportunity(  # noqa: PLR0913
             },
         )
         row = cur.fetchone()
+        if row is None:  # a decided idea keeps its Gate 1 decision (ADR-013)
+            cur.execute(
+                """
+                SELECT workspace_id, id, run_id, record_id, scores, total,
+                       rank, funnel_stage, confidence, angle, status,
+                       decided_by, decided_at, decision_note, created_at
+                FROM opportunities
+                WHERE workspace_id = %s AND run_id = %s AND record_id = %s
+                """,
+                (workspace_id, run_id, record_id),
+            )
+            row = cur.fetchone()
         if row is None:
             msg = f"Failed to upsert opportunity for record {record_id}"
             raise RuntimeError(msg)
@@ -3399,6 +3412,7 @@ def create_publication(  # noqa: PLR0913
             SET title = EXCLUDED.title,
                 published_at = COALESCE(EXCLUDED.published_at, publications.published_at),
                 response = COALESCE(EXCLUDED.response, publications.response)
+            WHERE publications.destination = EXCLUDED.destination
             RETURNING id, workspace_id, draft_id, destination, mode, status,
                       external_id, url, title, published_at, error, response, created_at,
                       (xmax = 0) AS is_new
@@ -3417,10 +3431,8 @@ def create_publication(  # noqa: PLR0913
             },
         )
         row = cur.fetchone()
-        if row is None:  # pragma: no cover
-            msg = "Failed to insert publication"
-            raise RuntimeError(msg)
-        return dict(row)
+        # None: a row from another destination (a real publisher) owns this URL; keep it.
+        return {"is_new": False, "skipped": True} if row is None else dict(row)
 
 
 def upsert_draft_publication(  # noqa: PLR0913
@@ -3438,8 +3450,20 @@ def upsert_draft_publication(  # noqa: PLR0913
     error: str | None = None,
     response: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Upsert a draft publication idempotently by (workspace_id, draft_id, destination) (F16)."""
+    """Upsert a draft publication idempotently by (workspace_id, draft_id, destination) (F16).
+
+    A row imported from a sitemap for the same URL gives way to the real publication.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
+        if url is not None:
+            cur.execute(
+                """
+                DELETE FROM publications
+                WHERE workspace_id = %(workspace_id)s AND url = %(url)s
+                  AND destination = 'sitemap' AND draft_id IS NULL
+                """,
+                {"workspace_id": workspace_id, "url": url},
+            )
         cur.execute(
             """
             INSERT INTO publications (
@@ -3592,7 +3616,8 @@ def list_publications(
         cur.execute(
             """
             SELECT id, workspace_id, draft_id, destination, mode, status,
-                   external_id, url, title, published_at, error, response, created_at
+                   external_id, url, title, published_at, error, response, created_at,
+                   count(*) OVER () AS total
             FROM publications
             WHERE workspace_id = %(workspace_id)s
             ORDER BY published_at DESC NULLS LAST, created_at DESC

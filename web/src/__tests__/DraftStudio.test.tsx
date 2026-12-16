@@ -36,9 +36,9 @@ function renderStudio(overrides: Partial<StudioDraft> = {}, error: ApiError | nu
 }
 
 describe("DraftStudio", () => {
-  it("lists the reviewer's human-input notes in the Quality Checklist", () => {
+  it("lists the reviewer's human-input notes under Findings", () => {
     renderStudio({ review: { verdict: "pass", human_input_notes: ["Ask one store owner for a real case."] } });
-    fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
     const notes = screen.getByRole("region", { name: "What only you can add" });
     expect(within(notes).getByText("Ask one store owner for a real case.")).toBeInTheDocument();
   });
@@ -71,7 +71,7 @@ describe("DraftStudio", () => {
     expect(onCheck).toHaveBeenCalled();
   });
 
-  it("renders Fact Check source badges, Quality Checklist with Ask AI to Fix, and Publish confirm", () => {
+  it("renders Fact Check source badges, Quality Checklist, Findings with Ask AI to Fix, and Publish confirm", () => {
     const { onFix, onPublish } = renderStudio({ draft: { ...DRAFT.draft, status: "approved" } });
 
     fireEvent.click(screen.getByRole("tab", { name: "Fact Check" }));
@@ -81,6 +81,7 @@ describe("DraftStudio", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
     expect(screen.getByText("Language matches the campaign")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
     expect(screen.getByText("Clear structure")).toBeInTheDocument();
     expect(screen.getByText("Tighten the intro.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ask AI to Fix" }));
@@ -106,7 +107,7 @@ describe("DraftStudio", () => {
 
   it("disables Ask AI to Fix after the last AI revision and Publish before approval", () => {
     const { onApprove } = renderStudio({ can_ask_ai_fix: false });
-    fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
     expect(screen.getByRole("button", { name: "Ask AI to Fix" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));

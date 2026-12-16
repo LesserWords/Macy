@@ -109,6 +109,7 @@ class EditorialPipelineCapability:
                 "produce_and_evaluate_draft",
                 "verify_claims",
                 "run_now",
+                "rerun_stage",
                 "execute_run_pipeline",
                 "save_campaign",
                 "estimate_campaign_cost",

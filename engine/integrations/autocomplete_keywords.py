@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from typing import Any
 from urllib.parse import urlencode
 
@@ -42,14 +44,32 @@ def _infer_intent(term: str, suggestions: list[str]) -> str:
     return "informational"
 
 
+MAX_PHRASES = 10
+_LINK_OR_ADDRESS = re.compile(r"://|@|www\.|https?:|\.[a-z]{2,}/", re.IGNORECASE)
+MAX_PHRASE_CHARS = 100
+
+
+def _clean_phrase(item: object) -> str | None:
+    """Return a single-line phrase, or None for non-text, empty or overlong items."""
+    if not isinstance(item, str):
+        return None
+    flat = "".join(" " if unicodedata.category(ch).startswith("C") else ch for ch in item)
+    phrase = " ".join(flat.split())
+    if not phrase or len(phrase) > MAX_PHRASE_CHARS or _LINK_OR_ADDRESS.search(phrase):
+        return None
+    return phrase
+
+
 def _parse_autocomplete_payload(response_text: str) -> list[str]:
+    """Parse suggestions. The endpoint can be set per workspace, so bound and sanitise them."""
     try:
         payload = json.loads(response_text)
     except json.JSONDecodeError:
         return []
     if not isinstance(payload, list) or len(payload) < 2 or not isinstance(payload[1], list):
         return []
-    return [str(item).strip() for item in payload[1] if str(item).strip()]
+    phrases = (_clean_phrase(item) for item in payload[1])
+    return [p for p in phrases if p is not None][:MAX_PHRASES]
 
 
 class AutocompleteKeywordProvider:
@@ -110,6 +130,7 @@ class AutocompleteKeywordProvider:
                         cpc_usd=0.0,
                         intent="informational",
                         is_estimate=True,
+                        cacheable=False,
                     )
                 )
                 continue
@@ -122,6 +143,7 @@ class AutocompleteKeywordProvider:
                     cpc_usd=0.0,
                     intent=_infer_intent(term, suggestions),
                     is_estimate=True,
+                    related_queries=suggestions,
                 )
             )
         if failures and len(failures) == len(terms):

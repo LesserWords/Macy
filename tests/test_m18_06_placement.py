@@ -7,6 +7,8 @@ from engine import services
 # service -> (ACTION_ROLES entry, owning capability or None for core)
 PLACEMENT: dict[str, tuple[tuple[str, ...], str | None]] = {
     "estimate_campaign_cost": (("admin", "editor", "viewer"), "editorial-pipeline"),
+    "list_publications": (("admin", "editor", "viewer"), None),
+    "rerun_stage": (("admin", "editor"), "editorial-pipeline"),
     "verify_workspace_sources": (("admin",), "editorial-pipeline"),
 }
 

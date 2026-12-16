@@ -318,6 +318,42 @@ def _resolve_optional_keyword_provider(
     )
 
 
+def _research_and_score(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    ws_id: uuid.UUID,
+    run_id: uuid.UUID,
+    run_row: dict[str, Any],
+    *,
+    adapters: tuple[FeedSourcePort, NewsSearchPort, ExtractorPort, LLMPort],
+    offline: bool | None,
+    from_stage: str,
+) -> None:
+    from engine.strategy import score
+
+    f_adapter, ns_adapter, ext_adapter, l_adapter = adapters
+    if from_stage != "score":
+        research.collect(
+            conn,
+            run_row,
+            feed_adapter=f_adapter,
+            news_search_adapter=ns_adapter,
+            extractor_adapter=ext_adapter,
+            llm_adapter=l_adapter,
+        )
+    db.update_run_status(
+        conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        expected_status="running",
+        new_status="running",
+        stage="score",
+    )
+    kw_adapter = _resolve_optional_keyword_provider(
+        conn, ws_id=ws_id, run_id=run_id, offline=offline
+    )
+    score.score_run(conn, run_row, llm_adapter=l_adapter, keyword_provider=kw_adapter)
+
+
 def execute_run(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     run_id: uuid.UUID,
@@ -328,8 +364,12 @@ def execute_run(  # noqa: PLR0913
     news_search_adapter: NewsSearchPort | None = None,
     extractor_adapter: ExtractorPort | None = None,
     llm_adapter: LLMPort | None = None,
+    from_stage: str = "research",
 ) -> dict[str, Any]:
-    """Execute stages for a run with Postgres state machine and budget guards."""
+    """Execute stages for a run with Postgres state machine and budget guards.
+
+    `from_stage="score"` re-scores the run's research without collecting it again.
+    """
     with conn.cursor() as cur:
         query = "SELECT workspace_id, id FROM runs WHERE id = %s"
         params: list[Any] = [run_id]
@@ -395,30 +435,15 @@ def execute_run(  # noqa: PLR0913
 
     # 3. Execute Research and Scoring Stages
     try:
-        research.collect(
+        _research_and_score(
             conn,
+            ws_id,
+            run_id,
             run_row,
-            feed_adapter=f_adapter,
-            news_search_adapter=ns_adapter,
-            extractor_adapter=ext_adapter,
-            llm_adapter=l_adapter,
+            adapters=(f_adapter, ns_adapter, ext_adapter, l_adapter),
+            offline=offline,
+            from_stage=from_stage,
         )
-
-        from engine.strategy import score
-
-        db.update_run_status(
-            conn,
-            workspace_id=ws_id,
-            run_id=run_id,
-            expected_status="running",
-            new_status="running",
-            stage="score",
-        )
-        kw_adapter = _resolve_optional_keyword_provider(
-            conn, ws_id=ws_id, run_id=run_id, offline=offline
-        )
-        score.score_run(conn, run_row, llm_adapter=l_adapter, keyword_provider=kw_adapter)
-
         _finish_run(conn, ws_id, run_id, run_row["campaign_id"], status="completed")
     except budget.BudgetCapReached:
         pass  # check_run_budget already moved the run to blocked(cap_reached)
