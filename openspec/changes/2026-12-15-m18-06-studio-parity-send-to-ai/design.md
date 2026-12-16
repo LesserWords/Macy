@@ -49,7 +49,7 @@
 
 8. **Cost estimate** (`POST .../ai-actions/preview`, no LLM call; `POST` because the instructions and passage can be long).
    - **Tokens in:** `ceil(len(prompt_text) / 4)`.
-   - **Tokens out:** `1.1 ×` the body tokens for drafts, or the median output tokens of earlier `brief` rows for briefs.
+   - **Tokens out:** `1.1 ×` the tokens of the draft JSON for drafts (the result is a whole `ContentDraft`; reasoning tokens are not counted, so the 1.5× margin of the projected check covers them), or the median output tokens of earlier `brief` rows for briefs.
    - **Rate:** `sum(cost_usd) / sum(input_tokens + output_tokens)` over the last 90 days of `usage_ledger` rows for this workspace, stage and model, counting only rows of the integrated adapter's vendor with `cost_usd > 0` (`custom` and `fake` rows at US$ 0 would pull the estimate down). If there are none, use any model of that vendor for the stage. If there are still none, the estimate is `unknown`. When the workspace `llm` is not OpenRouter, its calls are recorded at US$ 0, so the preview says **Cost not tracked** and the run needs the same confirmation as `unknown`.
    - **Projected check:** before an integrated call, `budget.check_monthly_budget` gets a new `estimated_cost` argument (`estimate × 1.5`) and refuses when month spend plus it reaches the campaign monthly cap (`ADR-016`). Nothing is held. The run cap does not apply: an AI action has no run. An `unknown` estimate needs the confirm box **Send without an estimate**. Search API costs of brief regeneration are labelled **not included**.
 9. **Image slots** (`ADR-048`).

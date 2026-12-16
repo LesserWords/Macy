@@ -11,6 +11,7 @@ import contextlib
 import functools
 import hashlib
 import inspect
+import json
 import math
 import os
 import re
@@ -5407,6 +5408,9 @@ def _assemble_draft_ai_action(
     from engine.production import rewrite as rewrite_mod
 
     kind = params["kind"]
+    if kind in ("regenerate_brief", "revise_brief"):
+        msg = f"'{kind}' is a brief action: use build_brief_ai_action"
+        raise ValueError(msg)
     if kind not in DRAFT_AI_ACTION_KINDS:
         msg = f"Unknown draft AI action '{kind}'. Use one of: {', '.join(DRAFT_AI_ACTION_KINDS)}"
         raise ValueError(msg)
@@ -5450,7 +5454,7 @@ def _ai_action_estimate(
     *,
     workspace_id: uuid.UUID,
     prompt_text: str,
-    body_md: str,
+    draft_json: str,
 ) -> dict[str, Any]:
     """US$ estimate from the 90-day paid rate of the integrated `llm`; no LLM call (design §8)."""
     from engine.integrations.openrouter import OpenRouterLLM
@@ -5461,7 +5465,7 @@ def _ai_action_estimate(
         "status": "not_tracked",
         "cost_usd": None,
         "tokens_in": math.ceil(len(prompt_text) / 4),
-        "tokens_out": math.ceil(Decimal(math.ceil(len(body_md) / 4)) * Decimal("1.1")),
+        "tokens_out": math.ceil(Decimal(math.ceil(len(draft_json) / 4)) * Decimal("1.1")),
         "calls": 0,
         "vendor": row["plugin"] if row else "openrouter",
         "model": None,
@@ -5507,7 +5511,7 @@ def _execute_build_ai_action(
         conn,
         workspace_id=params["workspace_id"],
         prompt_text=action["prompt_text"],
-        body_md=action["input"]["draft"]["body_md"],
+        draft_json=json.dumps(action["input"]["draft"], ensure_ascii=False),
     )
     action["budget"] = _monthly_budget_view(conn, params["workspace_id"])
     return action
