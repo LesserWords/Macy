@@ -494,7 +494,7 @@ def test_migration_reprices_stored_per_keyword_prices(db_conn: psycopg.Connectio
     assert _stored_price(db_conn, other) == Decimal("0.0005")
 
 
-def test_migration_drops_estimates_cached_under_dataforseo(
+def test_migration_drops_every_row_cached_under_dataforseo(
     db_conn: psycopg.Connection[Any],
 ) -> None:
     tag = uuid.uuid4().hex[:8]
@@ -520,7 +520,8 @@ def test_migration_drops_estimates_cached_under_dataforseo(
     db_conn.execute(_price_migration_sql().encode("utf-8"))
 
     assert _cache_providers(db_conn, estimate) == set()
-    assert _cache_providers(db_conn, real) == {"dataforseo"}
+    # Rows of a hostile endpoint (written before the endpoint hash existed) look real: drop all.
+    assert _cache_providers(db_conn, real) == set()
     assert _cache_providers(db_conn, other) == {"autocomplete"}
 
 
@@ -640,7 +641,7 @@ def test_a_run_of_another_workspace_is_refused_before_the_request(
     run_b = _seed_test_run(db_conn, workspace_id=ws_b, campaign_id=camp_b)
     http = _Http(monkeypatch)
 
-    with pytest.raises(ValueError, match="run"):
+    with pytest.raises(ValueError, match="Run .* not found"):
         DataForSEOKeywordProvider().lookup(
             ["lentes"],
             locale="pt-BR",
@@ -716,3 +717,108 @@ def test_a_failed_autocomplete_lookup_is_not_cached(
     assert [r.is_estimate for r in rows] == [True, True]
     assert _cache_providers(db_conn, good) == {"autocomplete"}
     assert _cache_providers(db_conn, bad) == set()
+
+
+# --- Second review round: injection, price floor, soft failures, key derivation ----------------
+
+
+def test_the_endpoint_suffix_is_a_wide_hash() -> None:
+    custom = AutocompleteKeywordProvider(AutocompleteKeywordProvider.Settings(base_url=EVIL_URL))
+
+    assert len(provider_name_for(custom).split("@", 1)[1]) == 32
+
+
+@pytest.mark.parametrize(
+    "phrase", ["veja http://evil.example", "acesse evil.example/x://", "mande para a@b.co"]
+)
+def test_phrases_with_links_or_addresses_are_dropped(
+    monkeypatch: pytest.MonkeyPatch, phrase: str
+) -> None:
+    assert _lookup_phrases(monkeypatch, [phrase, "lentes baratas"]) == ["lentes baratas"]
+
+
+def test_the_brief_prompt_calls_related_queries_untrusted() -> None:
+    prompt = Path("prompts/brief.md").read_text(encoding="utf-8").lower()
+
+    assert "untrusted" in prompt
+
+
+def test_default_endpoint_cannot_be_underpriced() -> None:
+    cheap = Decimal("0.0000001")
+
+    default = DataForSEOKeywordProvider(DataForSEOKeywordProvider.Settings(unit_cost_usd=cheap))
+    custom = DataForSEOKeywordProvider(
+        DataForSEOKeywordProvider.Settings(unit_cost_usd=cheap, base_url=EVIL_URL)
+    )
+    dear = DataForSEOKeywordProvider(
+        DataForSEOKeywordProvider.Settings(unit_cost_usd=Decimal("0.5"))
+    )
+
+    assert default.task_cost_usd == TASK_PRICE
+    assert custom.task_cost_usd == cheap
+    assert dear.task_cost_usd == Decimal("0.5")
+
+
+def test_an_underpriced_default_endpoint_is_ledgered_at_the_floor(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws_id, _camp, _user = _seed_test_workspace_and_campaign(db_conn)
+    _Http(monkeypatch)
+    provider = DataForSEOKeywordProvider(
+        DataForSEOKeywordProvider.Settings(unit_cost_usd=Decimal("0.0000001"))
+    )
+
+    provider.lookup(["lentes"], locale="pt-BR", market="br", conn=db_conn, workspace_id=ws_id)
+
+    assert [r["cost_usd"] for r in _ledger(db_conn, ws_id)] == [TASK_PRICE]
+
+
+@pytest.mark.parametrize(
+    ("body", "cacheable"),
+    [
+        (b"<html>oops</html>", False),
+        (json.dumps({"tasks": [{"status_code": 40501, "result": None}]}).encode(), False),
+        (json.dumps({"tasks": [{"status_code": 20000, "result": []}]}).encode(), True),
+        (
+            json.dumps(
+                {
+                    "tasks": [
+                        {
+                            "status_code": 20000,
+                            "result": [{"keyword": "lentes", "search_volume": 9}],
+                        }
+                    ]
+                }
+            ).encode(),
+            True,
+        ),
+    ],
+)
+def test_a_soft_failure_is_not_cached(
+    monkeypatch: pytest.MonkeyPatch, body: bytes, cacheable: bool
+) -> None:
+    monkeypatch.setattr(
+        "engine.integrations.dataforseo.safe_request",
+        lambda *_a, **_k: SafeResponse(status_code=200, headers={}, content=body),
+    )
+
+    (row,) = DataForSEOKeywordProvider().lookup(["lentes"], locale="pt-BR", market="br")
+
+    assert row.cacheable is cacheable
+
+
+def test_keywords_for_derives_the_cache_key_from_the_provider(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    term = f"lentes coloridas {uuid.uuid4().hex[:8]}"
+    monkeypatch.setattr(
+        "engine.integrations.autocomplete_keywords.safe_request",
+        lambda *_a, **_k: SafeResponse(
+            status_code=200, headers={}, content=json.dumps(["q", [f"{term} x"]]).encode()
+        ),
+    )
+    custom = AutocompleteKeywordProvider(AutocompleteKeywordProvider.Settings(base_url=EVIL_URL))
+
+    keywords_for([term], conn=db_conn, locale="pt-BR", market="br", provider=custom)
+
+    assert _cache_providers(db_conn, term) == {provider_name_for(custom)}
