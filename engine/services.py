@@ -5204,12 +5204,7 @@ def _ai_action_estimate(
 def _monthly_budget_view(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> dict[str, Any]:
     campaign = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
     spend = db.get_monthly_spend(conn, workspace_id=workspace_id).quantize(Decimal("0.01"))
-    if campaign is None:
-        return {
-            "monthly_cap_usd": None,
-            "monthly_spend_usd": str(spend),
-            "monthly_remaining_usd": None,
-        }
+    assert campaign is not None  # noqa: S101 - a draft implies a run, so a campaign
     cap = Decimal(str(campaign["monthly_cap_usd"])).quantize(Decimal("0.01"))
     return {
         "monthly_cap_usd": str(cap),
