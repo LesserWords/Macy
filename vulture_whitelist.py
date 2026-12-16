@@ -194,6 +194,7 @@ _.get_capabilities = routes_editorial.get_capabilities
 _.get_home = routes_editorial.get_home
 _.list_ideas = routes_editorial.list_ideas
 _.decide_idea = routes_editorial.decide_idea
+_.reject_rest_ideas = routes_editorial.reject_rest_ideas
 _.list_drafts = routes_editorial.list_drafts
 _.decide_draft = routes_editorial.decide_draft
 _.get_draft_studio = routes_editorial.get_draft_studio

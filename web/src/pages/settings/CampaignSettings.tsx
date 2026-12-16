@@ -5,6 +5,7 @@ import { cronToSchedule, scheduleToCron, STRATEGY_PRESETS, type StrategyPreset }
 
 export interface Campaign {
   id: string;
+  created_by?: string;
   name: string;
   locale: string;
   market: string;

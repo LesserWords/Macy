@@ -46,7 +46,31 @@
     },
     "keyword": "Keyword: {{keyword}}",
     "stage": "Stage: {{stage}}",
-    "goToRuns": "Go to Runs"
+    "goToRuns": "Go to Runs",
+    "options": "Brief options and note",
+    "brief": {
+      "research_depth": "Research depth",
+      "format_slug": "Format",
+      "funnel_stage": "Funnel stage",
+      "default": "Automatic",
+      "values": {
+        "shallow": "Shallow",
+        "standard": "Standard",
+        "deep": "Deep",
+        "blog-short": "Short post",
+        "blog": "Post",
+        "blog-long": "Long post",
+        "tofu": "Top of funnel",
+        "mofu": "Middle of funnel",
+        "bofu": "Bottom of funnel"
+      }
+    },
+    "note": "Note",
+    "approveWithOptions": "Approve with options",
+    "skipWithNote": "Skip with note",
+    "rejectRest": "Skip the rest ({{count}})",
+    "rejectRestConfirm": "Skip the {{count}} ideas of this run that still wait for a decision? You cannot undo this.",
+    "readOnly": "Only the campaign owner decides ideas. With Team collaboration on, admins and editors decide too."
   },
   "auth": {
     "signInTitle": "Sign in to Macy Studio",

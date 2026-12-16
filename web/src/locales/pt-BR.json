@@ -46,7 +46,31 @@
     },
     "keyword": "Palavra-chave: {{keyword}}",
     "stage": "Etapa: {{stage}}",
-    "goToRuns": "Ir para Execuções"
+    "goToRuns": "Ir para Execuções",
+    "options": "Opções do briefing e nota",
+    "brief": {
+      "research_depth": "Profundidade da pesquisa",
+      "format_slug": "Formato",
+      "funnel_stage": "Etapa do funil",
+      "default": "Automático",
+      "values": {
+        "shallow": "Rasa",
+        "standard": "Padrão",
+        "deep": "Profunda",
+        "blog-short": "Post curto",
+        "blog": "Post",
+        "blog-long": "Post longo",
+        "tofu": "Topo do funil",
+        "mofu": "Meio do funil",
+        "bofu": "Fundo do funil"
+      }
+    },
+    "note": "Nota",
+    "approveWithOptions": "Aprovar com opções",
+    "skipWithNote": "Pular com nota",
+    "rejectRest": "Pular o resto ({{count}})",
+    "rejectRestConfirm": "Pular as {{count}} ideias desta execução que ainda aguardam decisão? Não dá para desfazer.",
+    "readOnly": "Só o dono da campanha decide as ideias. Com Colaboração em equipe ativa, admins e editores também decidem."
   },
   "auth": {
     "signInTitle": "Entrar no Macy Studio",
