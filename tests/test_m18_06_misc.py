@@ -179,10 +179,18 @@ def test_check_all_treats_a_misconfigured_search_app_as_not_connected(
 
 
 def _publish_bed(
-    db_conn: psycopg.Connection[Any], tmp_path: Any, tag: str, *, approve: bool = True
+    db_conn: psycopg.Connection[Any],
+    tmp_path: Any,
+    tag: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    approve: bool = True,
 ) -> dict[str, Any]:
     """Approved-draft bed with a real markdown_export publisher and a signed-in-able creator."""
+    from engine import safe_http
     from tests.test_publishing import _seed_pass_draft_bed
+
+    monkeypatch.setattr(safe_http, "resolve_and_validate_host", lambda _host: ["93.184.216.34"])
 
     bed = _seed_pass_draft_bed(db_conn, tag)
     services.save_integration(
@@ -223,7 +231,7 @@ def test_publish_draft_then_live_records_who_took_it_public(
     db_conn: psycopg.Connection[Any], tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Switching a published draft to live leaves an event with the actor; mode stays real."""
-    bed = _publish_bed(db_conn, tmp_path, "modeevt")
+    bed = _publish_bed(db_conn, tmp_path, "modeevt", monkeypatch)
     with _client(monkeypatch) as client:
         hdrs = studio_api._login(client, bed["email"])
         first = _publish(client, hdrs, bed, "draft")
@@ -246,7 +254,7 @@ def test_publish_route_refuses_unapproved_and_staging_forces_draft(
     db_conn: psycopg.Connection[Any], tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """mode=live cannot skip approval, and staging still wins over the editor's choice."""
-    pending = _publish_bed(db_conn, tmp_path, "unappr", approve=False)
+    pending = _publish_bed(db_conn, tmp_path, "unappr", monkeypatch, approve=False)
     with _client(monkeypatch) as client:
         refused = _publish(client, studio_api._login(client, pending["email"]), pending, "live")
     assert refused.status_code >= 400
@@ -257,7 +265,7 @@ def test_publish_route_refuses_unapproved_and_staging_forces_draft(
         == []
     )
 
-    staged = _publish_bed(db_conn, tmp_path, "staging")
+    staged = _publish_bed(db_conn, tmp_path, "staging", monkeypatch)
     with _client(monkeypatch) as client:
         monkeypatch.setenv("APP_ENV", "staging")
         resp = _publish(client, studio_api._login(client, staged["email"]), staged, "live")
