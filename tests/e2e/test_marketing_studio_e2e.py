@@ -163,6 +163,8 @@ def _seed(db_url: str) -> dict[str, Any]:
         conn.commit()
     return {
         "editor": bed["editor"]["email"],
+        "viewer": bed["viewer"]["email"],
+        "draft_id": str(bed["draft"]["id"]),
         "solo": solo_email,
         "fresh": fresh_email,
         "db_url": db_url,
@@ -428,6 +430,32 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         expect(drawer).to_be_hidden()
         expect(notes).to_be_focused()
         browser.close()
+
+
+def test_j_studio_m18_06_send_to_ai_preview(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S3a (#132): a signed-in viewer previews Send to AI but cannot save the result."""
+    base, users = studio
+    ws_id, draft_url = users["workspace_id"], f"{base}/api/v1/drafts/{users['draft_id']}"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["viewer"])
+        csrf = next(c["value"] for c in page.context.cookies() if c["name"] == "macy_csrf")
+        hdrs = {"X-CSRF-Token": csrf}
+        action = {"workspace_id": ws_id, "kind": "change_request", "instructions": "Shorter intro"}
+        preview = page.request.post(f"{draft_url}/ai-actions/preview", headers=hdrs, data=action)
+        accept = page.request.patch(
+            draft_url, headers=hdrs, data={"workspace_id": ws_id, "body_md": "AI text"}
+        )
+        out, accept_status = preview.json(), accept.status
+        browser.close()
+
+    assert preview.status == 200
+    assert out["prompt_text"].startswith("# Modular Editorial Draft Rewriter")
+    assert out["input"]["instructions"] == "Shorter intro"
+    assert len(out["base_body_sha256"]) == 64
+    assert out["estimate"]["status"] in {"estimated", "unknown"}
+    assert accept_status == 403
 
 
 def _gate1_state(db_url: str, workspace_id: str) -> dict[str, Any]:

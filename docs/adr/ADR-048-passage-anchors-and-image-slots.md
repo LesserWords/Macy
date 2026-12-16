@@ -58,7 +58,7 @@ flowchart LR
   - image work starts at Gate 2, with prompts ready to copy.
 - **Harder:**
   - quotes drift after edits;
-  - duplicate sentences need `occurrence`, and `Finding` has no `occurrence` yet, so a finding on a repeated sentence marks its first copy (add `Finding.occurrence` in S3 if Send to AI needs the exact copy);
+  - duplicate sentences need `occurrence`, and `Finding` has no `occurrence` yet, so a finding on a repeated sentence marks its first copy (S3a: a Send to AI passage carries `occurrence`, and an applied finding sends its `quote` and the whole body, so `Finding` keeps no `occurrence`);
   - markers must survive rewrites (checked by `image_anchor`);
   - webhook consumers get a new optional field.
 

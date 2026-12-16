@@ -11,6 +11,8 @@ import contextlib
 import functools
 import hashlib
 import inspect
+import json
+import math
 import os
 import re
 import secrets
@@ -128,6 +130,7 @@ _ADMIN: tuple[WorkspaceRole, ...] = ("admin",)
 ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
     **dict.fromkeys(
         (
+            "build_ai_action",
             "cost_summary",
             "create_user_mcp_token",
             "current_brand",
@@ -5313,6 +5316,237 @@ def edit_draft(
         return _execute_edit_draft(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_edit_draft(managed_conn, params)
+
+
+DRAFT_AI_ACTION_KINDS = (
+    "apply_findings",
+    "change_request",
+    "improve",
+    "simplify",
+    "seo_optimize",
+    "adapt_brand",
+)
+_BRAND_RULE_KEYS = ("voice", "prohibited_claims", "prohibited_phrases", "cta_rules")
+_BRIEF_SUMMARY_KEYS = ("topic", "angle", "target_audience", "cta_goal")
+_FINDING_KEYS = ("criterion", "severity", "detail", "quote")
+
+
+def _ai_action_passage(passage: Mapping[str, Any]) -> dict[str, Any]:
+    text, occurrence = passage.get("text"), passage.get("occurrence", 0)
+    if not isinstance(text, str) or not text.strip():
+        msg = "The passage needs its text"
+        raise ValueError(msg)
+    if isinstance(occurrence, bool) or not isinstance(occurrence, int) or occurrence < 0:
+        msg = "The passage occurrence must be 0 or more"
+        raise ValueError(msg)
+    return {"text": text, "occurrence": occurrence}
+
+
+def _ai_action_findings(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    refs: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Findings picked by (source, index) from the stored reports, never sent by the client."""
+    reports = {
+        "quality": db.get_quality_report(conn, workspace_id=workspace_id, draft_id=draft_id),
+        "review": db.get_review_report(conn, workspace_id=workspace_id, draft_id=draft_id),
+    }
+    picked: list[dict[str, Any]] = []
+    for ref in refs:
+        items = (reports.get(str(ref.get("source"))) or {}).get("findings") or []
+        index = ref.get("index")
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(items):
+            msg = f"No {ref.get('source')} finding {index} on this draft"
+            raise ValueError(msg)
+        picked.append({k: items[index][k] for k in _FINDING_KEYS if items[index].get(k)})
+    if not picked:
+        msg = "Choose one or more findings to apply"
+        raise ValueError(msg)
+    return picked
+
+
+def _ai_action_extra(
+    conn: psycopg.Connection[Any],
+    ctx: Mapping[str, Any],
+    params: Mapping[str, Any],
+) -> dict[str, Any]:
+    brief = ctx["brief_payload"] or {}
+    extra: dict[str, Any] = {
+        "brand_rules": {k: params["brand"].get(k) for k in _BRAND_RULE_KEYS},
+        "brief_summary": {k: brief.get(k) for k in _BRIEF_SUMMARY_KEYS},
+    }
+    instructions = (params.get("instructions") or "").strip()
+    if params["kind"] == "change_request" and not instructions:
+        msg = "Say what to change"
+        raise ValueError(msg)
+    if instructions:
+        extra["instructions"] = instructions
+    if params.get("passage") is not None:
+        extra["passage"] = _ai_action_passage(params["passage"])
+    if params["kind"] != "apply_findings":
+        if params.get("findings"):
+            msg = "Findings go only with apply_findings"
+            raise ValueError(msg)
+    else:
+        extra["findings"] = _ai_action_findings(
+            conn,
+            workspace_id=params["workspace_id"],
+            draft_id=params["draft_id"],
+            refs=params.get("findings") or [],
+        )
+    return extra
+
+
+def _assemble_draft_ai_action(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    """One assembly for every target: rewrite template + JSON input from the saved draft."""
+    from engine import llm as llm_mod
+    from engine.production import rewrite as rewrite_mod
+
+    kind = params["kind"]
+    if kind in ("regenerate_brief", "revise_brief"):
+        msg = f"'{kind}' is a brief action: use build_brief_ai_action"
+        raise ValueError(msg)
+    if kind not in DRAFT_AI_ACTION_KINDS:
+        msg = f"Unknown draft AI action '{kind}'. Use one of: {', '.join(DRAFT_AI_ACTION_KINDS)}"
+        raise ValueError(msg)
+    ws_id = params["workspace_id"]
+    ctx = db.get_draft_evaluation_context(conn, workspace_id=ws_id, draft_id=params["draft_id"])
+    if ctx is None:
+        msg = f"Draft {params['draft_id']} not found"
+        raise LookupError(msg)
+    brand_row = db.get_current_brand_profile(conn, workspace_id=ws_id)
+    params["brand"] = brand_row["payload"] if brand_row else ctx["brand_payload"]
+    extra = _ai_action_extra(conn, ctx, params)
+    adapt = kind == "adapt_brand"
+    input_payload = rewrite_mod.build_rewrite_input(
+        {k: v for k, v in ctx["draft_payload"].items() if k in ContentDraft.model_fields},
+        mode=kind,
+        primary_keyword=(ctx["brief_payload"] or {}).get("primary_keyword"),
+        locale=str(ctx["campaign_locale"]),
+        target_brand=params["brand"] if adapt else None,
+        target_industry=(
+            config.resolve_industry_pack_dict(ctx["industry_pack"], ctx["workspace_config"])
+            if adapt
+            else None
+        ),
+        extra=extra,
+    )
+    template, version = rewrite_mod.get_rewrite_prompt_and_version()
+    body = str(ctx["draft_payload"]["body_md"])
+    return {
+        "kind": kind,
+        "template_id": "rewrite_draft",
+        "prompt_version": version,
+        "input": input_payload,
+        "prompt_text": llm_mod.format_prompt_input(template, input_payload),
+        "output_schema": ContentDraft.model_json_schema(),
+        "base_body_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+    }
+
+
+def _ai_action_estimate(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    prompt_text: str,
+    draft_json: str,
+) -> dict[str, Any]:
+    """US$ estimate from the 90-day paid rate of the integrated `llm`; no LLM call (design §8)."""
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    row = effective_integration(conn, workspace_id=workspace_id, port="llm")
+    plugin_cls = get_plugin("llm", row["plugin"]) if row else OpenRouterLLM
+    est: dict[str, Any] = {
+        "status": "not_tracked",
+        "cost_usd": None,
+        "tokens_in": math.ceil(len(prompt_text) / 4),
+        "tokens_out": math.ceil(Decimal(math.ceil(len(draft_json) / 4)) * Decimal("1.1")),
+        "calls": 0,
+        "vendor": row["plugin"] if row else "openrouter",
+        "model": None,
+    }
+    if not getattr(plugin_cls, "reports_real_cost", False):
+        return est
+    stored = (row or {}).get("settings") or {}
+    settings = OpenRouterLLM.Settings(
+        **{k: stored[k] for k in ("default_model", "models_by_stage") if k in stored}
+    )
+    est["model"] = settings.models_by_stage.get("write", settings.default_model)
+    for model in (est["model"], None):
+        cost, tokens, calls = db.get_paid_llm_rate(
+            conn, workspace_id=workspace_id, stage="write", vendor=est["vendor"], model=model
+        )
+        if calls:
+            amount = Decimal(est["tokens_in"] + est["tokens_out"]) * cost / tokens
+            est.update(
+                status="estimated", calls=calls, cost_usd=str(amount.quantize(Decimal("0.000001")))
+            )
+            return est
+    est["status"] = "unknown"
+    return est
+
+
+def _monthly_budget_view(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> dict[str, Any]:
+    campaign = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
+    spend = db.get_monthly_spend(conn, workspace_id=workspace_id).quantize(Decimal("0.01"))
+    assert campaign is not None  # noqa: S101 - a draft implies a run, so a campaign
+    cap = Decimal(str(campaign["monthly_cap_usd"])).quantize(Decimal("0.01"))
+    return {
+        "monthly_cap_usd": str(cap),
+        "monthly_spend_usd": str(spend),
+        "monthly_remaining_usd": str(max(Decimal(0), cap - spend)),
+    }
+
+
+def _execute_build_ai_action(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    action = _assemble_draft_ai_action(conn, params)
+    action["estimate"] = _ai_action_estimate(
+        conn,
+        workspace_id=params["workspace_id"],
+        prompt_text=action["prompt_text"],
+        draft_json=json.dumps(action["input"]["draft"], ensure_ascii=False),
+    )
+    action["budget"] = _monthly_budget_view(conn, params["workspace_id"])
+    return action
+
+
+@_authorized
+def build_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    instructions: str | None = None,
+    passage: Mapping[str, Any] | None = None,
+    findings: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Send to AI preview of a draft action: prompt, estimate and budget; no LLM call (ADR-047).
+
+    Any member may preview and copy the prompt; the result is accepted only through
+    `edit_draft` (editor and above), so nothing here changes the draft or spends.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "kind": kind,
+        "instructions": instructions,
+        "passage": passage,
+        "findings": findings,
+    }
+    del user_id
+    if conn is not None:
+        return _execute_build_ai_action(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_build_ai_action(managed_conn, params)
 
 
 def get_draft(

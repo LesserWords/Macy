@@ -207,6 +207,7 @@ _.decide_draft = routes_editorial.decide_draft
 _.get_draft_studio = routes_editorial.get_draft_studio
 _.check_draft = routes_editorial.check_draft
 _.verify_draft_claims = routes_editorial.verify_draft_claims
+_.preview_ai_action = routes_editorial.preview_ai_action
 _.fix_draft = routes_editorial.fix_draft
 _.run_url_audit = routes_audit.run_url_audit
 _.run_site_crawl = routes_audit.run_site_crawl

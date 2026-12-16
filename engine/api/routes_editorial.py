@@ -279,6 +279,31 @@ class VerifyClaimsRequest(WorkspaceRequest):
     preview: bool = False
 
 
+class AiActionPassage(BaseModel):
+    """Passage as the reader sees it; `occurrence` picks the copy when it repeats (ADR-048)."""
+
+    text: str = Field(min_length=1, max_length=2_000)
+    occurrence: int = Field(default=0, ge=0, le=10_000)
+
+
+class AiActionFindingRef(BaseModel):
+    """A stored quality or review finding, by its position in GET /drafts/{id}."""
+
+    source: Literal["quality", "review"]
+    index: int = Field(ge=0, le=1_000)
+
+
+class AiActionRequest(WorkspaceRequest):
+    """Send to AI action on the saved draft (ADR-047); brief kinds have their own route."""
+
+    kind: Literal[
+        "apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"
+    ]
+    instructions: str | None = Field(default=None, max_length=4_000)
+    passage: AiActionPassage | None = None
+    findings: list[AiActionFindingRef] = Field(default_factory=list, max_length=50)
+
+
 class DraftFixRequest(WorkspaceRequest):
     """Checklist criteria to hand to the AI rewrite."""
 
@@ -373,6 +398,24 @@ def verify_draft_claims(
     """Re-verify the draft's claims against their sources, or preview the count and cost."""
     action = services.preview_verify_claims if payload.preview else services.verify_claims
     return action(workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"])
+
+
+@router.post("/drafts/{draft_id}/ai-actions/preview", dependencies=[Depends(require_csrf)])
+def preview_ai_action(
+    draft_id: uuid.UUID,
+    payload: AiActionRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Prompt, estimate and budget for a Send to AI action; no LLM call, any member."""
+    return services.build_ai_action(
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        kind=payload.kind,
+        instructions=payload.instructions,
+        passage=payload.passage.model_dump() if payload.passage else None,
+        findings=[ref.model_dump() for ref in payload.findings],
+    )
 
 
 @router.post("/drafts/{draft_id}/fix", dependencies=[Depends(require_csrf)])

@@ -784,6 +784,36 @@ def get_run_total_cost(
         return Decimal(str(row[0])) if row and row[0] is not None else Decimal("0.000000")
 
 
+def get_paid_llm_rate(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    stage: str,
+    vendor: str,
+    model: str | None,
+) -> tuple[Decimal, int, int]:
+    """(cost, tokens, calls) of paid LLM rows in 90 days; model None = any (M18-06, ADR-047)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COALESCE(SUM(cost_usd), 0),
+                   COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), 0),
+                   COUNT(*)
+            FROM usage_ledger
+            WHERE workspace_id = %(workspace_id)s
+              AND kind = 'llm' AND stage = %(stage)s AND vendor = %(vendor)s
+              AND (%(model)s::text IS NULL OR model = %(model)s)
+              AND cost_usd > 0
+              AND COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) > 0
+              AND created_at >= now() - interval '90 days'
+            """,
+            {"workspace_id": workspace_id, "stage": stage, "vendor": vendor, "model": model},
+        )
+        row = cur.fetchone()
+    assert row is not None  # noqa: S101 - aggregate always returns a row
+    return Decimal(str(row[0])), int(row[1]), int(row[2])
+
+
 def get_monthly_spend(
     conn: psycopg.Connection[Any],
     *,
