@@ -1963,6 +1963,26 @@ ALTER TABLE public.user_sessions OWNER TO owner;
 CREATE INDEX user_sessions_user_idx ON public.user_sessions USING btree (user_id);
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.user_sessions TO app;
 
+--
+-- Name: workspace_integration_links; Type: TABLE; Schema: public; Owner: owner (M18-05, ADR-046)
+--
+
+CREATE TABLE public.workspace_integration_links (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+    port text NOT NULL CHECK ((port = ANY (ARRAY['llm'::text, 'news_search'::text, 'extractor'::text, 'keyword_provider'::text, 'feed_source'::text]))),
+    parent_workspace_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+    created_by uuid NOT NULL REFERENCES public.users(id),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_test_ok boolean,
+    last_tested_at timestamp with time zone,
+    PRIMARY KEY (workspace_id, port),
+    CHECK ((workspace_id <> parent_workspace_id))
+);
+
+ALTER TABLE public.workspace_integration_links OWNER TO owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workspace_integration_links TO app;
+GRANT SELECT ON TABLE public.workspace_integration_links TO readonly;
+
 
 --
 -- Name: TABLE workspaces; Type: ACL; Schema: public; Owner: owner

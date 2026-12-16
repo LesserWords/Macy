@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cronToSchedule, scheduleToCron, STRATEGY_PRESETS, type StrategyPreset } from "../../lib/schedule";
 
@@ -21,16 +21,60 @@ interface CampaignSettingsProps {
 
 const field = "rounded-lg border border-slate-200 px-2 py-1 text-sm";
 
+interface CampaignForm {
+  days: number[];
+  time: string;
+  perWeek: number;
+  monthlyCap: number;
+  runCap: number;
+  strategy: StrategyPreset | "";
+}
+
+/** The form unmounts on a tab change, so unsaved values wait in sessionStorage (M18-03 R1). */
+function readDraft(key: string, base: string): CampaignForm | null {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(key) ?? "null") as { base: string; form: CampaignForm } | null;
+    return stored?.base === base ? stored.form : null;
+  } catch {
+    return null;
+  }
+}
+
 export function CampaignSettings({ campaign, onSave }: CampaignSettingsProps) {
   const { t, i18n } = useTranslation();
   const parsed = campaign ? cronToSchedule(campaign.schedule_cron) : { days: [], time: "09:00" };
-  const [days, setDays] = useState<number[]>(parsed?.days ?? []);
-  const [time, setTime] = useState(parsed?.time ?? "09:00");
-  const [perWeek, setPerWeek] = useState(campaign?.articles_per_week ?? 2);
-  const [monthlyCap, setMonthlyCap] = useState(campaign?.monthly_cap_usd ?? 25);
-  const [runCap, setRunCap] = useState(campaign?.run_cap_usd ?? 5);
-  const [strategy, setStrategy] = useState<StrategyPreset | "">("");
+  const saved: CampaignForm = {
+    days: parsed?.days ?? [],
+    time: parsed?.time ?? "09:00",
+    perWeek: campaign?.articles_per_week ?? 2,
+    monthlyCap: campaign?.monthly_cap_usd ?? 25,
+    runCap: campaign?.run_cap_usd ?? 5,
+    strategy: "",
+  };
+  const draftKey = `macy:campaign-draft:${campaign?.id ?? "new"}`;
+  const base = JSON.stringify(campaign);
+  const [draft] = useState(() => readDraft(draftKey, base) ?? saved);
+  const [days, setDays] = useState<number[]>(draft.days);
+  const [time, setTime] = useState(draft.time);
+  const [perWeek, setPerWeek] = useState(draft.perWeek);
+  const [monthlyCap, setMonthlyCap] = useState(draft.monthlyCap);
+  const [runCap, setRunCap] = useState(draft.runCap);
+  const [strategy, setStrategy] = useState<StrategyPreset | "">(draft.strategy);
+  const form: CampaignForm = { days, time, perWeek, monthlyCap, runCap, strategy };
+  const dirty = JSON.stringify({ ...form, days: [...days].sort() }) !== JSON.stringify({ ...saved, days: [...saved.days].sort() });
+  const formJson = JSON.stringify(form);
+  useEffect(() => {
+    if (dirty) sessionStorage.setItem(draftKey, JSON.stringify({ base, form }));
+    else sessionStorage.removeItem(draftKey);
+  }, [formJson, dirty]);
   const custom = parsed === null && days.length === 0;
+  // A disabled Save always says why (M18-04 Y5).
+  const saveBlocked =
+    days.length === 0 && !custom
+      ? t("settings.campaign.needDay")
+      : campaign && !dirty
+        ? t("settings.campaign.nothingToSave")
+        : null;
   // 2025-01-05 is a Sunday, so day d is 5 + d.
   const dayName = (d: number) =>
     new Intl.DateTimeFormat(i18n.language, { weekday: "long" }).format(new Date(2025, 0, 5 + d));
@@ -91,8 +135,10 @@ export function CampaignSettings({ campaign, onSave }: CampaignSettingsProps) {
       </label>
       <button
         type="button"
-        disabled={days.length === 0 && !custom}
-        onClick={() =>
+        disabled={Boolean(saveBlocked)}
+        aria-describedby={saveBlocked ? "campaign-save-reason" : undefined}
+        onClick={() => {
+          sessionStorage.removeItem(draftKey);
           onSave({
             campaign_id: campaign?.id,
             name: campaign?.name ?? "Default Campaign",
@@ -103,12 +149,22 @@ export function CampaignSettings({ campaign, onSave }: CampaignSettingsProps) {
             monthly_cap_usd: monthlyCap,
             run_cap_usd: runCap,
             config: { ...(campaign?.config ?? {}), ...(strategy ? { scoring_weights: STRATEGY_PRESETS[strategy] } : {}) },
-          })
-        }
-        className="rounded-lg bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50"
+          });
+        }}
+        className="btn btn-primary"
       >
         {t("settings.campaign.save")}
       </button>
+      {saveBlocked && (
+        <span id="campaign-save-reason" className="ml-3 text-meta text-on-surface-muted">
+          {saveBlocked}
+        </span>
+      )}
+      {dirty && (
+        <span role="status" className="ml-3 text-meta font-semibold text-query">
+          {t("settings.campaign.unsaved")}
+        </span>
+      )}
     </section>
   );
 }

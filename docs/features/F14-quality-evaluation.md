@@ -21,6 +21,7 @@ As an owner, every draft is checked by code and by an independent evaluator befo
   - Verdicts PASS / REVISION / REJECT.
   - Routing to brief, write or research.
   - Regression cases 6–7.
+  - Editorial review stage (`M18-02`): after a PASS, an isolated reviewer (`prompts/review.md`) looks for invented experience, unsupported claims, generic sections, gaps against the top search results and voice drift. A deterministic sameness check compares the draft with the latest drafts of other topics in the same workspace.
 - Out: human-in-the-loop edits inside the evaluator.
 
 ## Acceptance criteria
@@ -30,9 +31,11 @@ As an owner, every draft is checked by code and by an independent evaluator befo
 - **AC4** WHEN a draft at revision 2 still fails, THEN it is surfaced to the owner as-is, with its findings.
 - **AC5** WHEN the draft language detected by lingua-py ≠ the campaign language, THEN the check fails.
 - **AC6** WHEN the evaluator runs, THEN it never receives the writer's prompt or reasoning.
+- **AC7 (`M18-02`)** WHEN a draft passes the rubric, THEN the review stage runs and stores a `review_reports` row. Its critical and major findings route like evaluator findings and share the 2-revision cap. Without a search plugin, the SERP digest is skipped and so are `serp_gap` and `generic_section`.
+- **AC8 (`M18-02`)** WHEN a draft has the same shape as at least 3 of the last 5 drafts, or its opening, headings or closing are too similar to a recent draft, THEN a `structure_repeat` finding routes to `brief`.
 
 ## Data
-`quality_reports` (1:1 per draft revision), `drafts.status`
+`quality_reports` (1:1 per draft revision), `review_reports` (1:1 per reviewed revision: findings, human-input notes, sameness signals, cached SERP digest), `drafts.status`
 
 ## Interfaces
 - `quality.checks.run(draft)`
@@ -46,6 +49,7 @@ As an owner, every draft is checked by code and by an independent evaluator befo
 | LLM step | Routing matrix with a fake evaluator | — |
 | eval | Regression cases 6–7, including known-bad drafts | — |
 | UI / pipeline | `QualityReport` verdict present; revision loop ≤ 2 | **J5** |
+| review | `tests/test_m18_02_review.py`, `tests/test_m18_02_sameness.py` | — |
 
 ## Dependencies
 F13

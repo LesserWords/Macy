@@ -1,0 +1,34 @@
+interactions:
+- request:
+    body: null
+    headers:
+      Accept:
+      - application/json
+    method: GET
+    uri: https://api.search.tinyfish.ai?query=optometry&location=BR&language=pt&domain_type=news&after_date=2026-10-01
+  response:
+    body:
+      string: |
+        {
+          "query": "optometry",
+          "results": [
+            {
+              "position": 1,
+              "site_name": "Opticanet",
+              "publisher": "Opticanet",
+              "title": "Avancos em optometria e saude ocular no Brasil em 2026",
+              "snippet": "Novas diretrizes clinicas e equipamentos digitais impulsionam o atendimento optometrico.",
+              "url": "https://opticanet.com.br/2026/11/01/avancos-optometria-saude-ocular?utm_source=tinyfish",
+              "date": "2026-11-01T14:20:00Z"
+            }
+          ],
+          "total_results": 1,
+          "page": 0
+        }
+    headers:
+      Content-Type:
+      - application/json; charset=utf-8
+    status:
+      code: 200
+      message: OK
+version: 1

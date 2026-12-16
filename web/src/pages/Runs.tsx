@@ -40,13 +40,13 @@ export function Runs({ runs, canStart, busy, error, onStart, onRefresh }: RunsPr
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-slate-900">{t("runs.title")}</h2>
+        <h2 className="text-display text-on-surface">{t("runs.title")}</h2>
         {canStart && (
           <button
             type="button"
             onClick={onStart}
             disabled={busy}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+            className="btn btn-primary"
           >
             {busy ? t("runs.starting") : t("runs.runNow")}
           </button>

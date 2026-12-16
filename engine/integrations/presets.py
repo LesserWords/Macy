@@ -40,12 +40,12 @@ INTEGRATION_PRESETS: dict[str, dict[str, Any]] = {
         "name": "pro_cloud",
         "label": "Pro Cloud",
         "description": (
-            "Full cloud API stack: OpenRouter, Brave Search, DataForSEO, RSS, Trafilatura, "
+            "Full cloud API stack: OpenRouter, TinyFish Search, DataForSEO, RSS, Trafilatura, "
             "and HTTP Webhook."
         ),
         "ports": {
             "llm": "openrouter",
-            "news_search": "brave",
+            "news_search": "tinyfish",
             "keyword_provider": "dataforseo",
             "feed_source": "rss",
             "extractor": "trafilatura",

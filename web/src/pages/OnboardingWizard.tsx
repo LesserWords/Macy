@@ -177,7 +177,7 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
         <button
           type="submit"
           disabled={busy}
-          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+          className="btn btn-primary"
         >
           {step < 3 ? t("wizard.next") : t("wizard.finish")}
         </button>

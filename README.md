@@ -39,7 +39,7 @@ Macy runs cleanly across three complementary workflow models — see the full **
 Git Packs (industry, format, prompts) + Postgres Workspace Config (brand, campaign, sources, encrypted integrations)
   │
   ▼
-1. Research & Dedup     ──► Poll RSS feeds + Brave site search ─► Trafilatura extract ─► date verification
+1. Research & Dedup     ──► Poll RSS feeds + TinyFish site search ─► Trafilatura extract ─► date verification
   │                         └─► Canonical URL + pg_trgm title dedup (+ imported blog sitemap inventory)
   ▼
 2. Scoring & Report     ──► LLM rubric sub-scores + code-computed weighted total ─► Top 10 Weekly Report
@@ -53,6 +53,8 @@ Git Packs (industry, format, prompts) + Postgres Workspace Config (brand, campai
   ▼
 4. Write & Evaluate     ──► Draft with FK-enforced `draft_claims` ─► Free deterministic checks (lingua-py, SEO, brand)
   │                         └─► Isolated LLM evaluator ─► PASS, or REVISION (≤ 2 loops to brief/write), or REJECT
+  │                         └─► Editorial reviewer (on PASS): sameness vs recent drafts + top search results
+  │                             ─► invented or generic content goes back to write/brief (same ≤ 2 cap)
   ▼
 [GATE 2: Human Owner]   ──► Inspect Markdown, Claims & Sources table, findings, and run cost ─► Approve / Decline
   │
@@ -201,8 +203,8 @@ Macy exposes **18 MCP tools**, **3 JSON resources**, and **1 review prompt** ove
 |---|---|---|
 | `llm` (`LLMPort`) | `openrouter`, `openai_compat`, `ollama`, `fake` | Structured LLM calls via OpenRouter, any OpenAI-compatible API, or zero-key local Ollama + Instructor |
 | `feed_source` (`FeedSourcePort`) | `rss`, `fake` | RSS/Atom polling via `feedparser` + `safe_http` |
-| `news_search` (`NewsSearchPort`) | `brave`, `gnews_rss`, `fake` | Domain-scoped `site_search` and news queries via Brave Search API or zero-key Google News RSS |
-| `extractor` (`ExtractorPort`) | `trafilatura`, `fake` | Main-text, publication date, author, and outbound link extraction honoring `robots.txt` |
+| `news_search` (`NewsSearchPort`) | `tinyfish`, `brave`, `gnews_rss`, `fake` | Domain-scoped `site_search` and news queries via TinyFish Search (free Hobby allowance), Brave Search API, or zero-key Google News RSS |
+| `extractor` (`ExtractorPort`) | `trafilatura`, `tinyfish_fetch`, `fake` | Main-text, publication date, author, and outbound link extraction honoring `robots.txt` (`tinyfish_fetch` reads pages that block direct fetches) |
 | `keyword_provider` (`KeywordProviderPort`) | `dataforseo`, `autocomplete`, `fake` | Search volume & keyword metrics (`dataforseo` 30-day cache or zero-key `autocomplete` estimates) |
 | `publisher` (`PublisherPort`) | `markdown_export`, `http_webhook`, `fake` | Export YAML front-matter Markdown files (with optional JSON-LD) or POST signed `PublishRequest` to n8n / any CMS |
 | `analytics_source` (`AnalyticsSourcePort`) | `gsc`, `fake` | Google Search Console (`service_account` / `oauth2`) analytics + 12h-cached URL inspection |
@@ -219,7 +221,7 @@ macy/
 ├── web/                    # Macy Studio React SPA (Vite + Tailwind; built into the image)
 ├── engine/                 # Modular monolith (audit, crawl, monitors, mcp, research, strategy, seo, production, quality, integrations)
 ├── packs/                  # Built-in OSS packs (industries/{general,b2b-saas}, formats/{blog,blog-short,blog-long} + rubric)
-├── prompts/                # Versioned domain-agnostic LLM prompts (extract_research, score, brief, write_blog, rewrite_draft, evaluate)
+├── prompts/                # Versioned domain-agnostic LLM prompts (extract_research, score, brief, write_blog, rewrite_draft, evaluate, review)
 ├── fixtures/               # Neutral starter brand fixture (seed_example.yaml)
 ├── context/                # Git-ignored private overlay drop-in (packs/industries/*, fixtures/seed_*.yaml)
 ├── db/                     # dbmate SQL migrations + committed db/schema.sql

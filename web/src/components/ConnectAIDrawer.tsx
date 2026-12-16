@@ -1,5 +1,5 @@
 import { Copy, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 export interface PersonalToken {
@@ -23,6 +23,21 @@ interface ConnectAIDrawerProps {
 const STDIO_COMMAND = "macy mcp --transport stdio";
 const TOKEN_NAME = "Cursor / Antigravity";
 const code = "block min-w-0 flex-1 whitespace-pre-wrap break-all rounded-sm bg-surface-sunk p-2 font-mono text-xs text-on-surface";
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Why a remote AI client may fail to reach this MCP address (M18-04 Y3). */
+function addressWarnings(mcpUrl: string): { otherOrigin: string | null; loopback: boolean } {
+  try {
+    const url = new URL(mcpUrl);
+    return {
+      otherOrigin: url.origin === window.location.origin ? null : url.origin,
+      loopback: LOOPBACK.has(url.hostname) || url.hostname.endsWith(".localhost"),
+    };
+  } catch {
+    return { otherOrigin: null, loopback: false };
+  }
+}
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
@@ -49,6 +64,18 @@ export function ConnectAIDrawer({
   const [token, setToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const remote = enabledCapabilities.includes("remote-mcp") && mcpUrl !== null;
+  const warn = remote ? addressWarnings(mcpUrl) : null;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  // Native modal: focus trap, dimmed backdrop, and `cancel` on Escape. jsdom lacks showModal(), so fall back to `open`.
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el || el.open) return;
+    if (typeof el.showModal === "function") el.showModal();
+    else el.setAttribute("open", "");
+    closeButton.current?.focus();
+  }, []);
   const prompts = ["audit", "topics", "draft"].map((key) => ({
     title: t(`connect.prompts.${key}.title`),
     text: t(`connect.prompts.${key}.text`, { workspace: workspaceSlug }),
@@ -87,15 +114,21 @@ export function ConnectAIDrawer({
   );
 
   return (
-    <div
-      role="dialog"
+    <dialog
+      ref={dialog}
       aria-label={t("connect.title")}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="fixed inset-y-0 right-0 z-30 w-full max-w-md overflow-y-auto border-l border-rule bg-surface p-5 shadow-[0_12px_32px_rgb(24_33_43/0.14)]"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      // The inner panel fills the dialog, so a click on the dialog itself is a click on the backdrop.
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-y-0 right-0 left-auto z-30 m-0 h-full max-h-none w-full max-w-md border-l border-rule bg-surface p-0 text-on-surface shadow-[0_12px_32px_rgb(24_33_43/0.14)] backdrop:bg-on-surface/40"
     >
+      <div className="h-full overflow-y-auto p-5">
       <div className="mb-5 flex items-center justify-between">
         <h2 className="text-headline font-semibold">{t("connect.title")}</h2>
-        <button type="button" onClick={onClose} className="btn">
+        <button ref={closeButton} type="button" onClick={onClose} className="btn">
           <X aria-hidden size={14} />
           {t("connect.close")}
         </button>
@@ -115,6 +148,14 @@ export function ConnectAIDrawer({
             <Step n={1} title={t("connect.steps.url")}>
               <p className="text-on-surface-muted">{t("connect.urlHelp")}</p>
               {copyable(mcpUrl)}
+              {warn && (warn.otherOrigin || warn.loopback) && (
+                <div role="note" className="space-y-1 rounded-md bg-query-soft p-2 text-meta text-query">
+                  {warn.otherOrigin && (
+                    <p>{t("connect.otherOrigin", { studio: window.location.origin, mcp: warn.otherOrigin })}</p>
+                  )}
+                  {warn.loopback && <p>{t("connect.loopback")}</p>}
+                </div>
+              )}
             </Step>
             <Step n={2} title={t("connect.steps.token")}>
               <p className="text-on-surface-muted">{t("connect.tokenTitle")}</p>
@@ -171,6 +212,7 @@ export function ConnectAIDrawer({
           </>
         )}
       </ol>
-    </div>
+      </div>
+    </dialog>
   );
 }

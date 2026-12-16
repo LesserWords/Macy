@@ -568,7 +568,7 @@ class MeteredLLM:
                 extra_body=body,
             )
             with self._lock:
-                self.cost_usd += float(_extract_cost_and_tokens(response)[0])
+                self.cost_usd += float(_extract_cost_and_tokens(response)[0] or 0)
                 self.models.add(str(getattr(response, "model", "") or self._model))
             text = re.sub(
                 r"^```(?:json)?\s*|\s*```$", "", response.choices[0].message.content or ""

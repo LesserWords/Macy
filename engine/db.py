@@ -416,6 +416,166 @@ def update_workspace_integration_test_status(
         return cur.fetchone()
 
 
+def get_integration_with_parent(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+) -> dict[str, Any]:
+    """Own row, active parent link, and parent row for one port, side by side (ADR-046).
+
+    A link is active only while its creator is still owner or admin of the parent.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT q.workspace_id, q.port,
+                   own.plugin AS own_plugin, own.settings AS own_settings,
+                   own.secrets AS own_secrets, own.key_version AS own_key_version,
+                   own.last_test_ok AS own_last_test_ok,
+                   own.last_tested_at AS own_last_tested_at,
+                   own.updated_by AS own_updated_by, own.updated_at AS own_updated_at,
+                   l.parent_workspace_id, pw.slug AS parent_slug, pw.name AS parent_name,
+                   l.last_test_ok AS link_last_test_ok, l.last_tested_at AS link_last_tested_at,
+                   par.plugin AS parent_plugin, par.settings AS parent_settings,
+                   par.secrets AS parent_secrets, par.key_version AS parent_key_version,
+                   par.updated_by AS parent_updated_by, par.updated_at AS parent_updated_at
+            FROM (SELECT %(workspace_id)s::uuid AS workspace_id, %(port)s::text AS port) q
+            LEFT JOIN workspace_integrations own
+              ON own.workspace_id = q.workspace_id AND own.port = q.port
+            LEFT JOIN workspace_integration_links l
+              ON l.workspace_id = q.workspace_id AND l.port = q.port
+             AND EXISTS (
+                 SELECT 1 FROM memberships m
+                 WHERE m.workspace_id = l.parent_workspace_id AND m.user_id = l.created_by
+                   AND m.role IN ('owner', 'admin')
+             )
+            LEFT JOIN workspaces pw ON pw.id = l.parent_workspace_id
+            LEFT JOIN workspace_integrations par
+              ON par.workspace_id = l.parent_workspace_id AND par.port = q.port
+            """,
+            {"workspace_id": workspace_id, "port": port},
+        )
+        row = cur.fetchone()
+    return dict(row or {})
+
+
+def list_effective_integration_ports(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> list[str]:
+    """Ports with an own app or an active parent link to a parent app (ADR-046)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT port FROM workspace_integrations WHERE workspace_id = %(workspace_id)s
+            UNION
+            SELECT l.port FROM workspace_integration_links l
+            JOIN workspace_integrations par
+              ON par.workspace_id = l.parent_workspace_id AND par.port = l.port
+            WHERE l.workspace_id = %(workspace_id)s
+              AND EXISTS (
+                  SELECT 1 FROM memberships m
+                  WHERE m.workspace_id = l.parent_workspace_id AND m.user_id = l.created_by
+                    AND m.role IN ('owner', 'admin')
+              )
+            ORDER BY port
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return [str(r[0]) for r in cur.fetchall()]
+
+
+def upsert_integration_link(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+    parent_workspace_id: uuid.UUID,
+    created_by: uuid.UUID,
+) -> None:
+    """Point one port of a workspace at a parent workspace (ADR-046)."""
+    conn.execute(
+        """
+        INSERT INTO workspace_integration_links (
+            workspace_id, port, parent_workspace_id, created_by
+        )
+        VALUES (%(workspace_id)s, %(port)s, %(parent_workspace_id)s, %(created_by)s)
+        ON CONFLICT (workspace_id, port) DO UPDATE
+        SET parent_workspace_id = EXCLUDED.parent_workspace_id,
+            created_by = EXCLUDED.created_by,
+            created_at = now(),
+            last_test_ok = NULL,
+            last_tested_at = NULL
+        """,
+        {
+            "workspace_id": workspace_id,
+            "port": port,
+            "parent_workspace_id": parent_workspace_id,
+            "created_by": created_by,
+        },
+    )
+
+
+def delete_integration_links(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str | None,
+) -> list[tuple[str, uuid.UUID]]:
+    """Remove the parent link of one port, or of every port; return (port, parent) pairs."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM workspace_integration_links
+            WHERE workspace_id = %(workspace_id)s
+              AND (%(port)s::text IS NULL OR port = %(port)s::text)
+            RETURNING port, parent_workspace_id
+            """,
+            {"workspace_id": workspace_id, "port": port},
+        )
+        return sorted((str(r[0]), r[1]) for r in cur.fetchall())
+
+
+def delete_workspace_integrations(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    ports: list[str],
+) -> None:
+    """Remove own integration rows so linked ports fall back to the parent (ADR-046)."""
+    conn.execute(
+        "DELETE FROM workspace_integrations "
+        "WHERE workspace_id = %(workspace_id)s AND port = ANY(%(ports)s)",
+        {"workspace_id": workspace_id, "ports": ports},
+    )
+
+
+def update_integration_link_test_status(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+    last_test_ok: bool,
+    last_tested_at: datetime,
+) -> None:
+    """Record a Test connection result for an inherited app on its link row."""
+    conn.execute(
+        """
+        UPDATE workspace_integration_links
+        SET last_test_ok = %(last_test_ok)s, last_tested_at = %(last_tested_at)s
+        WHERE workspace_id = %(workspace_id)s AND port = %(port)s
+        """,
+        {
+            "workspace_id": workspace_id,
+            "port": port,
+            "last_test_ok": last_test_ok,
+            "last_tested_at": last_tested_at,
+        },
+    )
+
+
 def create_run(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
@@ -4245,6 +4405,136 @@ def get_quality_report(
             FROM quality_reports
             WHERE workspace_id = %(workspace_id)s
               AND draft_id = %(draft_id)s
+            """,
+            {"workspace_id": workspace_id, "draft_id": draft_id},
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
+def list_recent_drafts(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    exclude_opportunity_id: uuid.UUID | None = None,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Latest draft of each other opportunity in a workspace, newest first (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, opportunity_id, payload, created_at FROM (
+                SELECT DISTINCT ON (b.opportunity_id)
+                       d.id, b.opportunity_id, d.payload, d.created_at
+                FROM drafts d
+                JOIN briefs b ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
+                WHERE d.workspace_id = %(workspace_id)s
+                  AND (%(exclude)s::uuid IS NULL OR b.opportunity_id <> %(exclude)s)
+                ORDER BY b.opportunity_id, d.created_at DESC
+            ) latest
+            ORDER BY created_at DESC
+            LIMIT %(limit)s
+            """,
+            {"workspace_id": workspace_id, "exclude": exclude_opportunity_id, "limit": limit},
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def find_recent_serp_digest(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    keyword: str,
+    since: datetime,
+) -> dict[str, Any] | None:
+    """Newest cached SERP digest for a keyword in a workspace, if created after `since`."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT serp_digest FROM review_reports
+            WHERE workspace_id = %(workspace_id)s
+              AND serp_digest->>'keyword' = %(keyword)s
+              AND created_at > %(since)s
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            {"workspace_id": workspace_id, "keyword": keyword, "since": since},
+        )
+        row = cur.fetchone()
+        return dict(row["serp_digest"]) if row is not None else None
+
+
+def upsert_review_report(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    verdict: str,
+    findings: list[dict[str, Any]],
+    human_input_notes: list[str],
+    sameness: dict[str, Any],
+    serp_digest: dict[str, Any] | None,
+    reviewer_model: str,
+    prompt_version: str,
+) -> dict[str, Any]:
+    """Persist the 1:1 editorial review report for a draft revision (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO review_reports (
+                workspace_id, draft_id, verdict, findings, human_input_notes,
+                sameness, serp_digest, reviewer_model, prompt_version
+            )
+            VALUES (
+                %(workspace_id)s, %(draft_id)s, %(verdict)s, %(findings)s, %(notes)s,
+                %(sameness)s, %(serp)s, %(model)s, %(prompt_version)s
+            )
+            ON CONFLICT (draft_id) DO UPDATE
+            SET verdict = EXCLUDED.verdict,
+                findings = EXCLUDED.findings,
+                human_input_notes = EXCLUDED.human_input_notes,
+                sameness = EXCLUDED.sameness,
+                serp_digest = EXCLUDED.serp_digest,
+                reviewer_model = EXCLUDED.reviewer_model,
+                prompt_version = EXCLUDED.prompt_version
+            WHERE review_reports.workspace_id = %(workspace_id)s
+            RETURNING workspace_id, draft_id, verdict, findings, human_input_notes,
+                      sameness, serp_digest, reviewer_model, prompt_version, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "verdict": verdict,
+                "findings": Jsonb(findings),
+                "notes": Jsonb(human_input_notes),
+                "sameness": Jsonb(sameness),
+                "serp": Jsonb(serp_digest) if serp_digest is not None else None,
+                "model": reviewer_model,
+                "prompt_version": prompt_version,
+            },
+        )
+        row = cur.fetchone()
+    conn.commit()
+    if row is None:  # pragma: no cover
+        msg = f"Failed to upsert review_report for draft {draft_id}"
+        raise RuntimeError(msg)
+    return dict(row)
+
+
+def get_review_report(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Retrieve the editorial review report for a draft within a workspace (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, draft_id, verdict, findings, human_input_notes,
+                   sameness, serp_digest, reviewer_model, prompt_version, created_at
+            FROM review_reports
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
             """,
             {"workspace_id": workspace_id, "draft_id": draft_id},
         )

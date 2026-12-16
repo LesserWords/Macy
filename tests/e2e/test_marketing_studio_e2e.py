@@ -18,6 +18,7 @@ from typing import Any
 import psycopg
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
+from psycopg.types.json import Jsonb
 
 from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
@@ -144,10 +145,24 @@ def _seed(db_url: str) -> dict[str, Any]:
         db.set_user_password_hash(
             conn, user_id=solo["user"]["user_id"], password_hash=passwords.hash_password(PASSWORD)
         )
+        fresh_slug = f"fresh-{uuid.uuid4().hex[:6]}"
+        fresh_email = f"fresh-{uuid.uuid4().hex[:6]}@example.com"
+        services.create_workspace(conn, slug=fresh_slug, name="Fresh Desk")
+        fresh = services.add_workspace_owner(conn, workspace_slug=fresh_slug, email=fresh_email)
+        services.set_enabled_capabilities(
+            conn,
+            workspace_id=fresh["workspace"]["workspace_id"],
+            user_id=fresh["user"]["user_id"],
+            enabled_capabilities=["core-compliance", "editorial-pipeline"],
+        )
+        db.set_user_password_hash(
+            conn, user_id=fresh["user"]["user_id"], password_hash=passwords.hash_password(PASSWORD)
+        )
         conn.commit()
     return {
         "editor": bed["editor"]["email"],
         "solo": solo_email,
+        "fresh": fresh_email,
         "db_url": db_url,
         "workspace_id": str(bed["workspace_id"]),
     }
@@ -217,7 +232,7 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
 
         # Team editor: edit a draft and send it back to the quality check.
         _sign_in(page, base, users["editor"])
-        _nav(page, "Draft Studio|Estúdio")
+        _nav(page, "^(Drafts|Rascunhos)$")
         page.get_by_role("button", name=re.compile("Varejo Optico")).click()
         # M17-01: drafts open for reading; fields appear only after "Edit text".
         expect(page.get_by_role("article").get_by_role("heading", level=1)).to_be_visible()
@@ -250,10 +265,11 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
         expect(tokens).not_to_contain_text("Cursor / Antigravity")
         drawer.get_by_role("button", name=re.compile("Close|Fechar")).click()
 
-        # Language toggle switches the whole Studio.
+        # The language menu switches the whole Studio (M18-04 Y9).
         nav = page.get_by_role("navigation")
         before = nav.inner_text()
-        page.get_by_role("button", name=re.compile(r"English \(US\)|Português \(BR\)")).click()
+        language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        language.select_option("pt-BR" if language.input_value() == "en-US" else "en-US")
         expect(nav).not_to_have_text(before)
 
         # Solo Pocket: uncluttered navigation and the local stdio command.
@@ -262,7 +278,7 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
         solo.on("pageerror", lambda err: page_errors.append(str(err)))
         _sign_in(solo, base, users["solo"])
         solo_nav = solo.get_by_role("navigation")
-        expect(solo_nav).not_to_contain_text(re.compile("Content Ideas|SEO"))
+        expect(solo_nav).not_to_contain_text(re.compile("Ideas|SEO"))
         _nav(solo, "Connect AI|Conectar IA")
         expect(solo.get_by_text("macy mcp --transport stdio")).to_be_visible()
         browser.close()
@@ -292,9 +308,9 @@ def test_j_studio_views_have_no_serious_axe_violations(studio: tuple[str, dict[s
         page = browser.new_page(locale="en-US", reduced_motion="reduce")
         _sign_in(page, base, users["editor"])
         found += _serious_axe_violations(page, "Desk")
-        _nav(page, "Content Ideas|Ideias")
+        _nav(page, "^(Ideas|Ideias)")
         found += _serious_axe_violations(page, "Content Ideas")
-        _nav(page, "Draft Studio|Estúdio")
+        _nav(page, "^(Drafts|Rascunhos)$")
         page.get_by_role("button", name=re.compile("Varejo Optico")).click()
         expect(page.get_by_role("article")).to_be_visible()
         found += _serious_axe_violations(page, "Draft Studio")
@@ -305,6 +321,74 @@ def test_j_studio_views_have_no_serious_axe_violations(studio: tuple[str, dict[s
         found += _serious_axe_violations(page, "Connect AI")
         browser.close()
     assert found == []
+
+
+def _seed_many_findings(db_url: str, ws_id: uuid.UUID) -> None:
+    """Enough checklist findings that the notes panel is taller than a 900 px screen."""
+    findings = [
+        {
+            "criterion": f"clarity_and_structure_{n}",
+            "severity": "minor",
+            "detail": f"Finding {n}: tighten this section.",
+            "responsible_module": "write",
+        }
+        for n in range(30)
+    ]
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "UPDATE quality_reports SET findings = %s WHERE workspace_id = %s",
+            (Jsonb(findings), ws_id),
+        )
+
+
+def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S1 (#130): Draft Studio notes panel stays in view; drawer on narrow screens."""
+    base, users = studio
+    _seed_many_findings(users["db_url"], uuid.UUID(users["workspace_id"]))
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        wide = browser.new_context(
+            locale="en-US", viewport={"width": 1440, "height": 900}
+        ).new_page()
+        _sign_in(wide, base, users["editor"])
+        wide.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(wide, "^Drafts$")
+        wide.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        panel = wide.get_by_role("complementary", name="Notes")
+        panel.get_by_role("tab", name="Quality Checklist").click()
+        assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
+        # Before the page scrolls the panel starts below the sticky bar; once it scrolls, it pins.
+        wide.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        wide.wait_for_function("() => window.scrollY > 0")
+        box = panel.bounding_box()
+        assert box is not None and box["y"] >= 0 and box["y"] + box["height"] <= 900
+        title = wide.get_by_role("heading", level=1).first.bounding_box()
+        # Scrolling over the panel scrolls the panel, not the text beside it.
+        wide.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        wide.mouse.wheel(0, 2000)
+        wide.wait_for_function("el => el.scrollTop > 0", arg=panel.element_handle())
+        assert wide.get_by_role("heading", level=1).first.bounding_box() == title
+
+        narrow = browser.new_context(
+            locale="en-US", viewport={"width": 390, "height": 844}
+        ).new_page()
+        _sign_in(narrow, base, users["editor"])
+        narrow.goto(wide.url)
+        expect(narrow.get_by_role("article")).to_be_visible()
+        expect(narrow.get_by_role("complementary")).to_have_count(0)
+        notes = narrow.get_by_role("button", name=re.compile(r"^Notes \(\d+\)$"))
+        notes.click()
+        drawer = narrow.get_by_role("dialog", name="Notes")
+        expect(drawer).to_be_visible()
+        edge = drawer.bounding_box()
+        assert edge is not None
+        # Inside the drawer, in its left padding (below the rounded top corner).
+        narrow.mouse.click(edge["x"] + 3, edge["y"] + 40)
+        expect(drawer).to_be_visible()
+        narrow.keyboard.press("Escape")
+        expect(drawer).to_be_hidden()
+        expect(notes).to_be_focused()
+        browser.close()
 
 
 def test_ci_builds_studio_spa_before_python_tests() -> None:
@@ -325,7 +409,7 @@ def _check_desk_and_motion(page: Page) -> None:
         "() => { window.__vt = 0; const vt = document.startViewTransition?.bind(document);"
         " if (vt) document.startViewTransition = (f) => { window.__vt += 1; return vt(f); }; }"
     )
-    _nav(page, "Content Ideas|Ideias")
+    _nav(page, "^(Ideas|Ideias)")
     assert page.evaluate("() => window.__vt") == 0
 
 
@@ -349,7 +433,7 @@ def _check_gate1(page: Page) -> None:
 
 
 def _check_gate2_and_connect(page: Page) -> None:
-    _nav(page, "Draft Studio|Estúdio")
+    _nav(page, "^(Drafts|Rascunhos)$")
     page.get_by_role("button", name=re.compile("Varejo Optico")).click()
     expect(page.get_by_role("article").get_by_role("heading", level=1)).to_be_visible()
     expect(page.get_by_role("button", name=re.compile("^(Publish|Publicar)$"))).to_be_visible()
@@ -390,4 +474,90 @@ def test_j_studio_reader_desk_journey(studio: tuple[str, dict[str, Any]]) -> Non
         _check_gate1(page)
         _check_gate2_and_connect(page)
         _check_runs_refresh(page, users["db_url"], users["workspace_id"])
+        browser.close()
+
+
+def test_j_studio_m18_03_ux_review_fixes(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-03 (#117): readiness, one path per screen, unsaved Campaign changes, app count."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["fresh"])
+        if page.evaluate("document.documentElement.lang") == "pt-BR":
+            page.get_by_role("combobox", name="Idioma").select_option("en-US")
+        expect(page.locator("html")).to_have_attribute("lang", "en-US")
+
+        steps = page.get_by_role("list", name="Before your first run").locator("> li")
+        expect(steps).to_have_count(4)
+        expect(steps.nth(0)).to_contain_text("Not done")
+        steps.nth(0).get_by_role("button", name="Add trusted sources").click()
+        expect(page).to_have_url(f"{base}/configuracoes/fontes")
+
+        page.reload()
+        expect(page.get_by_role("button", name=re.compile("^Trusted Sources"))).to_have_attribute(
+            "aria-expanded", "true"
+        )
+        expect(page.get_by_role("button", name=re.compile("^Connected Apps"))).to_contain_text(
+            re.compile(r"\d+ of \d+ verified")
+        )
+
+        page.get_by_role("button", name=re.compile("^Campaign")).click()
+        expect(page).to_have_url(f"{base}/configuracoes/campanha")
+        page.get_by_role("checkbox", name="Monday").check()
+        _nav(page, "Home|Início")
+        expect(page).to_have_url(f"{base}/")
+        page.go_back()
+        expect(page.get_by_role("checkbox", name="Monday")).to_be_checked()
+        expect(page.get_by_role("status").filter(has_text="Unsaved changes")).to_be_visible()
+        browser.close()
+
+
+def _check_connect_ai_modal(page: Page, base: str) -> None:
+    _nav(page, "^SEO$")
+    page.get_by_label("Page address").fill("https://example.com/keep-me")
+    _nav(page, "Connect AI")
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    assert page.evaluate("Boolean(document.activeElement?.closest('dialog'))")
+    expect(dialog.get_by_role("note")).to_contain_text("cannot reach localhost")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page).to_have_url(f"{base}/seo")
+    expect(page.get_by_label("Page address")).to_have_value("https://example.com/keep-me")
+    _nav(page, "Connect AI")
+    page.mouse.click(10, 400)  # the dimmed backdrop, left of the panel
+    expect(page.get_by_role("dialog")).to_be_hidden()
+
+
+def test_j_studio_m18_04_feedback_and_clarity(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-04 (#124): Connect AI modal, short menu, language menu, form feedback, switches."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["editor"])
+        language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        language.select_option("en-US")
+        nav = page.get_by_role("navigation")
+        for label in ("Home", "Ideas", "Drafts", "SEO"):
+            expect(nav.get_by_role("button", name=re.compile(f"^{label}"))).to_be_visible()
+        _check_connect_ai_modal(page, base)
+
+        owner = browser.new_context(locale="en-US").new_page()
+        _sign_in(owner, base, users["fresh"])
+        owner.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(owner, "^Ideas")
+        owner.get_by_role("button", name="Go to Runs").click()
+        expect(owner).to_have_url(f"{base}/execucoes")
+
+        owner.goto(f"{base}/configuracoes/campanha")
+        expect(owner.get_by_text("Pick at least one day.")).to_be_visible()
+        owner.goto(f"{base}/configuracoes/fontes")
+        owner.get_by_role("button", name="Save source").click()
+        expect(owner.get_by_label("Source name")).to_have_attribute("aria-invalid", "true")
+        expect(owner.get_by_text("Enter a name.")).to_be_visible()
+        owner.goto(f"{base}/configuracoes/recursos")
+        owner.get_by_role("switch", name=re.compile("SEO")).click()
+        expect(owner.get_by_role("status").filter(has_text="Turned on")).to_be_visible()
         browser.close()

@@ -13,6 +13,10 @@ class OpenRouterLLM:
     """LLM port adapter communicating with OpenRouter."""
 
     SUPPORTED_LOCALES: tuple[str, ...] = ("pt-BR", "en-US")
+    required_secrets: tuple[str, ...] = ("api_key",)
+    # ADR-016/046: ledger rows carry OpenRouter's usage.cost per call; read by llm.py and
+    # tied to integrations.config.CHILD_SETTINGS by a test.
+    reports_real_cost: bool = True
 
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -54,6 +58,7 @@ class OpenRouterLLM:
         base_client = client or OpenAI(
             base_url=self.settings.base_url,
             api_key=api_key,
+            max_retries=0,  # a 5xx is not re-sent unseen by the ledger (ADR-016)
         )
         self.client = base_client
         if instructor_client is not None:

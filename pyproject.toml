@@ -97,10 +97,12 @@ rss = "engine.integrations.rss:RSSFeedSource"
 fake = "engine.integrations.fakes:FakeNewsSearch"
 brave = "engine.integrations.brave:BraveNewsSearch"
 gnews_rss = "engine.integrations.gnews_rss:GoogleNewsRSSSearch"
+tinyfish = "engine.integrations.tinyfish:TinyFishNewsSearch"
 
 [project.entry-points."macy.extractor"]
 fake = "engine.integrations.fakes:FakeExtractor"
 trafilatura = "engine.integrations.trafilatura_extractor:TrafilaturaExtractor"
+tinyfish_fetch = "engine.integrations.tinyfish:TinyFishFetchExtractor"
 
 [project.entry-points."macy.keyword_provider"]
 fake = "engine.integrations.fakes:FakeKeywordProvider"

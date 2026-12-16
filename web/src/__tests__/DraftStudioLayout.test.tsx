@@ -1,0 +1,123 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import "../i18n";
+import { DraftStudio, type StudioDraft } from "../pages/DraftStudio";
+
+const DRAFT: StudioDraft = {
+  draft: {
+    id: "d-1",
+    revision: 0,
+    status: "pass",
+    title: "Retail growth guide",
+    meta_description: "How stores grow margin.",
+    slug: "retail-growth-guide",
+    body_md: "# Retail growth guide\n\nThe market grew 8% in Q3.",
+  },
+  claims: [
+    { idx: 0, text: "The market grew 8% in Q3.", document_title: "Retail report", document_url: "https://example.com/r" },
+    { idx: 1, text: "Digital lenses raise ticket size.", document_title: null, document_url: null },
+  ],
+  checklist: {
+    verdict: "pass",
+    score: 91.5,
+    checks: { language_match: { passed: true } },
+    findings: [{ criterion: "clarity_and_structure", severity: "minor", detail: "Tighten the intro." }],
+  },
+  can_ask_ai_fix: true,
+  publication: null,
+  has_publisher: true,
+};
+
+function screenWidth(wide: boolean) {
+  const state = { wide, listeners: [] as ((e: { matches: boolean }) => void)[] };
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() {
+      return state.wide && query.includes("min-width");
+    },
+    media: query,
+    addEventListener: (_: string, fn: (e: { matches: boolean }) => void) => state.listeners.push(fn),
+    removeEventListener: () => {},
+  }));
+  return (next: boolean) =>
+    act(() => {
+      state.wide = next;
+      state.listeners.forEach((fn) => fn({ matches: next }));
+    });
+}
+
+function renderStudio() {
+  render(
+    <DraftStudio data={DRAFT} error={null} onSave={vi.fn()} onCheck={vi.fn()} onFix={vi.fn()} onApprove={vi.fn()} onPublish={vi.fn()} />,
+  );
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Draft Studio reading layout (M18-06 S1)", () => {
+  it("keeps the notes panel in its own scroll region on wide screens", () => {
+    screenWidth(true);
+    renderStudio();
+    const panel = screen.getByRole("complementary", { name: "Notes" });
+    expect(panel.className).toMatch(/lg:overflow-y-auto/);
+    expect(panel.className).toMatch(/lg:max-h-/);
+    expect(screen.queryByRole("button", { name: /^Notes \(/ })).toBeNull();
+  });
+
+  it("opens the notes as a drawer from Notes (n) on narrow screens and closes it on Escape", () => {
+    screenWidth(false);
+    renderStudio();
+    expect(screen.queryByRole("complementary")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Notes (3)" }));
+    const drawer = screen.getByRole("dialog", { name: "Notes" });
+    expect(within(drawer).getByRole("tab", { name: "Fact Check" })).toBeInTheDocument();
+    fireEvent(drawer, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes the drawer from Close notes and returns focus to Notes (n)", () => {
+    screenWidth(false);
+    renderStudio();
+    const notes = screen.getByRole("button", { name: "Notes (3)" });
+    fireEvent.click(notes);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Notes" })).getByRole("button", { name: "Close notes" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(notes).toHaveFocus();
+  });
+
+  it("closes on a backdrop click but not on a click inside the drawer", () => {
+    screenWidth(false);
+    renderStudio();
+    fireEvent.click(screen.getByRole("button", { name: "Notes (3)" }));
+    const drawer = screen.getByRole("dialog", { name: "Notes" });
+    fireEvent.click(within(drawer).getByRole("region", { name: "Notes" }));
+    expect(screen.getByRole("dialog", { name: "Notes" })).toBeInTheDocument();
+    fireEvent.click(drawer);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("returns focus to the citation that opened the drawer", () => {
+    screenWidth(false);
+    renderStudio();
+    const cite = screen.getByRole("link", { name: "Source 1" });
+    fireEvent.click(cite);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Notes" })).getByRole("button", { name: "Close notes" }));
+    expect(cite).toHaveFocus();
+  });
+
+  it("does not queue the drawer for a citation chosen on a wide screen", () => {
+    const setWide = screenWidth(true);
+    renderStudio();
+    fireEvent.click(screen.getByRole("link", { name: "Source 1" }));
+    setWide(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens the drawer on the source when a citation is chosen on a narrow screen", () => {
+    screenWidth(false);
+    renderStudio();
+    fireEvent.click(screen.getByRole("link", { name: "Source 1" }));
+    const drawer = screen.getByRole("dialog", { name: "Notes" });
+    expect(within(drawer).getByRole("tab", { name: "Fact Check" })).toHaveAttribute("aria-selected", "true");
+    expect(within(drawer).getByRole("link", { name: "Retail report" })).toBeInTheDocument();
+  });
+});

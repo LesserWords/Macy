@@ -239,7 +239,7 @@ def _post_jev_decisions(
     return parsed, total_cost
 
 
-def _is_unconfigured_fake_llm(llm: LLMPort | None) -> bool:
+def is_unconfigured_fake_llm(llm: LLMPort | None) -> bool:
     if llm is None or not llm.__class__.__name__.startswith("Fake"):
         return False
     default_resp = getattr(getattr(llm, "settings", None), "default_response", None)
@@ -345,7 +345,7 @@ def verify_claims_against_sources(
     if jev_api_key and combined_source:
         jev_answers, total_cost = _post_jev_decisions(combined_source, clean_claims, jev_api_key)
 
-    active_llm = None if _is_unconfigured_fake_llm(llm) else llm
+    active_llm = None if is_unconfigured_fake_llm(llm) else llm
     per_costs = _distribute_costs(total_cost, len(clean_claims))
     return [
         _resolve_single_claim(

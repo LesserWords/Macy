@@ -27,7 +27,7 @@ from engine.contracts import (
 from engine.integrations.config import plugin_config
 from engine.integrations.fakes import FakeExtractor, FakeKeywordProvider, FakeLLM, FakeNewsSearch
 from engine.integrations.ports import ExtractorPort, KeywordProviderPort, LLMPort, NewsSearchPort
-from engine.integrations.registry import IntegrationMissing
+from engine.integrations.registry import IntegrationMisconfigured, IntegrationMissing
 from engine.safe_http import SafeHTTPError
 
 logger = logging.getLogger(__name__)
@@ -342,6 +342,8 @@ def _maybe_extract_attached_facts(  # noqa: PLR0913
     except budget.BudgetCapReached:
         if cap_state is not None:
             cap_state["capped"] = True
+    except llm.STOP_RUN_ERRORS:
+        raise
     except Exception as exc:
         logger.debug("Evidence fact extraction failed for '%s': %s", canonical, exc)
 
@@ -440,7 +442,7 @@ def _search_source_for_evidence(  # noqa: PLR0913
                 attach_cfg=attach_cfg,
                 cap_state=cap_state,
             )
-        except budget.BudgetCapReached:
+        except llm.STOP_RUN_ERRORS:
             raise
         except Exception as exc:
             logger.debug("Evidence extraction failed for '%s': %s", item.url, exc)
@@ -489,6 +491,8 @@ def _run_open_web_evidence_sweep(  # noqa: PLR0913
                     attach_cfg=attach_cfg,
                     cap_state=cap_state,
                 )
+            except llm.STOP_RUN_ERRORS:
+                raise
             except Exception as exc:
                 logger.debug("Open-web evidence extract failed (%s): %s", item.url, exc)
 
@@ -876,6 +880,8 @@ def _resolve_brief_keywords(
         return _estimate_keywords_with_cache(
             conn, seed_terms=seed_terms, locale=locale, market=market
         )
+    except IntegrationMisconfigured:
+        raise  # a refused endpoint fails the run (ADR-031)
     except (ValueError, SafeHTTPError, OSError) as exc:
         _keyword_log.warning(
             "keyword provider failed (%s); falling back to estimated keywords", exc

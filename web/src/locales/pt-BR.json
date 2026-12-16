@@ -1,13 +1,14 @@
 {
   "nav": {
     "home": "Início",
-    "ideas": "Ideias de Conteúdo",
-    "drafts": "Estúdio de Rascunhos",
-    "seoHealth": "Saúde do Site & SEO",
+    "ideas": "Ideias",
+    "drafts": "Rascunhos",
+    "seoHealth": "SEO",
     "connectAi": "Conectar IA",
-    "settings": "Configurações do Workspace",
+    "settings": "Configurações",
     "workspace": "Espaço de trabalho",
-    "runs": "Execuções"
+    "runs": "Execuções",
+    "language": "Idioma"
   },
   "home": {
     "welcome": "Sua mesa",
@@ -44,7 +45,8 @@
       "urgency": "Urgência"
     },
     "keyword": "Palavra-chave: {{keyword}}",
-    "stage": "Etapa: {{stage}}"
+    "stage": "Etapa: {{stage}}",
+    "goToRuns": "Ir para Execuções"
   },
   "auth": {
     "signInTitle": "Entrar no Macy Studio",
@@ -97,6 +99,9 @@
     "publishConfirm": "Publicar \"{{title}}\" agora?",
     "publishYes": "Sim, publicar",
     "cancel": "Cancelar",
+    "notes": "Notas",
+    "notesCount": "Notas ({{count}})",
+    "closeNotes": "Fechar notas",
     "errors": {
       "BUDGET_CAP_EXCEEDED": "Você atingiu seu limite de gastos.",
       "PERMISSION_DENIED": "Seu papel não permite esta ação.",
@@ -119,9 +124,11 @@
     "facts": "Fatos com fonte",
     "factsOf": "{{sourced}} de {{total}}",
     "approveNext": "Aprovar e próximo ({{count}})",
+    "humanInput": "O que só você pode trazer",
     "askAiFixAll": "Pedir à IA para corrigir tudo",
     "sourceN": "Fonte {{n}}",
-    "readTime": "{{count}} min de leitura"
+    "readTime": "{{count}} min de leitura",
+    "goToIdeas": "Ir para Ideias"
   },
   "seo": {
     "title": "Saúde do site e SEO",
@@ -151,6 +158,8 @@
     "pages": "Páginas verificadas"
   },
   "connect": {
+    "otherOrigin": "O Studio roda em {{studio}}, mas este endereço aponta para {{mcp}}. Confira MCP_PUBLIC_URL ou DOMAIN.",
+    "loopback": "Serviços de IA na nuvem (claude.ai, ChatGPT) não acessam localhost. Use um endereço HTTPS público, ou o comando local em um app neste computador.",
     "title": "Conectar IA",
     "close": "Fechar",
     "urlHelp": "Cole este endereço em um conector personalizado no Claude ou no ChatGPT. Você aprova a conexão no Studio.",
@@ -166,7 +175,7 @@
       },
       "topics": {
         "title": "Revisar temas aguardando aprovação",
-        "text": "Liste os temas pontuados aguardando aprovação no Gate 1 no workspace '{{workspace}}'."
+        "text": "Liste os temas pontuados aguardando sua aprovação no workspace '{{workspace}}'."
       },
       "draft": {
         "title": "Avaliar um rascunho",
@@ -212,7 +221,7 @@
       "seo-audit": "Auditoria SEO & GEO",
       "editorial-pipeline": "Pipeline Editorial",
       "route-monitors": "Monitores de Rotas & GSC",
-      "team-collab": "Colaboração em Equipe & RBAC",
+      "team-collab": "Colaboração em equipe e papéis",
       "remote-mcp": "MCP Remoto & Conectores de IA"
     },
     "campaign": {
@@ -227,11 +236,14 @@
       "strategy": "Estratégia",
       "keepStrategy": "Manter estratégia atual",
       "save": "Salvar campanha",
+      "unsaved": "Alterações não salvas",
       "presets": {
         "growth_seo": "Crescimento / SEO",
         "thought_leadership": "Liderança de Pensamento",
         "product_led": "Guiada pelo Produto"
-      }
+      },
+      "needDay": "Escolha ao menos um dia.",
+      "nothingToSave": "Nada para salvar."
     },
     "brand": {
       "title": "Voz da Marca",
@@ -275,16 +287,21 @@
       },
       "locales": "Idiomas (separados por vírgula)",
       "save": "Salvar fonte",
-      "cancel": "Cancelar edição"
+      "cancel": "Cancelar edição",
+      "nameRequired": "Informe um nome.",
+      "urlRequired": "Informe um endereço que comece com http:// ou https://.",
+      "requiredHint": "Campos com * são obrigatórios."
     },
     "features": "Recursos e equipe",
     "featuresOn": "{{count}} recursos ativos",
     "campaignSummary": "{{count}} artigos por semana",
     "sourcesSummary": "{{count}} fontes",
-    "appsSummary": "{{count}} apps conectados",
+    "appsSummary": "{{ok}} de {{count}} verificados",
     "hooksSummary": "{{count}} endpoints de notificação",
     "brandSet": "Voz da marca definida",
-    "brandUnset": "Sem voz da marca ainda"
+    "brandUnset": "Sem voz da marca ainda",
+    "turnedOn": "Ativado: {{name}}",
+    "turnedOff": "Desativado: {{name}}"
   },
   "runs": {
     "title": "Execuções",
@@ -320,6 +337,9 @@
     "untested": "Não testado",
     "test": "Testar {{app}}",
     "testShort": "Testar",
+    "testAll": "Testar todos",
+    "verified": "{{ok}} de {{count}} verificados",
+    "lastTest": "Último teste {{when}}",
     "port": "Tipo de serviço",
     "plugin": "App",
     "save": "Salvar app",
@@ -332,7 +352,59 @@
       "extractor": "Leitor de artigos",
       "publisher": "Publicação",
       "analytics_source": "Análises"
-    }
+    },
+    "fields": {
+      "api_key": "Chave de API",
+      "api_login": "Login da API",
+      "api_password": "Senha da API",
+      "auth_mode": "Forma de acesso",
+      "auth_token": "Token de acesso",
+      "base_url": "Endereço do serviço (URL)",
+      "client_id": "ID do cliente",
+      "client_secret": "Segredo do cliente",
+      "count": "Resultados por busca",
+      "data_policy": "Uso de dados pelos provedores de IA",
+      "default_cpc": "Custo por clique padrão",
+      "default_items_count": "Quantidade padrão de itens",
+      "default_mode": "Modo de publicação",
+      "default_model": "Modelo padrão",
+      "default_response": "Resposta padrão",
+      "default_results_count": "Quantidade padrão de resultados",
+      "default_volume": "Volume de busca padrão",
+      "endpoint_url": "URL do endpoint",
+      "export_dir": "Pasta de exportação",
+      "include_links": "Manter links",
+      "max_results": "Máximo de resultados",
+      "model_name": "Nome do modelo",
+      "platform_name": "Nome da plataforma",
+      "refresh_token": "Token de renovação",
+      "respect_robots_txt": "Respeitar robots.txt",
+      "service_account_json": "Conta de serviço (JSON)",
+      "signing_secret": "Segredo de assinatura",
+      "site_url": "URL do site",
+      "timeout_seconds": "Tempo limite (segundos)",
+      "ttl_seconds": "Tempo de cache (segundos)",
+      "unit_cost_usd": "Custo por requisição (US$)",
+      "user_agent": "Identificação do navegador (user agent)",
+      "views_multiplier": "Multiplicador de visualizações"
+    },
+    "options": {
+      "allow": "Permitir",
+      "deny": "Não permitir",
+      "draft": "Rascunho",
+      "live": "Publicado",
+      "oauth2": "OAuth (login Google)",
+      "scheduled": "Agendado",
+      "service_account": "Conta de serviço"
+    },
+    "inheritFrom": "Usar apps de",
+    "inherit": "Usar estes apps",
+    "replaceOwn": "Substituir as chaves próprias deste workspace",
+    "inheritHint": "As chaves ficam no outro workspace. Uma troca de chave lá vale aqui também. Publicação e análise ficam separadas. Para usar outro app, salve sua própria chave abaixo.",
+    "inheritedFrom": "Herdado de {{name}}",
+    "stopInheriting": "Parar de herdar {{app}}",
+    "stopShort": "Parar",
+    "replaceConfirm": "Apagar as chaves próprias deste workspace para: {{apps}}? Não é possível recuperá-las."
   },
   "hooks": {
     "title": "Webhooks",
@@ -404,6 +476,17 @@
       "ready": "Nada para publicar ainda.",
       "published": "Nada publicado ainda."
     },
+    "ready": {
+      "title": "Antes da primeira execução",
+      "sources": "Adicionar fontes confiáveis",
+      "sourcesDone": "{{count}} fontes confiáveis",
+      "brand": "Definir a voz da marca",
+      "brandDone": "Voz da marca definida",
+      "done": "Feito",
+      "todo": "Pendente",
+      "runCap": "Limite: US$ {{cap}} por execução",
+      "setCap": "Definir o limite de custo por execução"
+    },
     "firstRun": {
       "title": "Comece sua primeira execução",
       "text": "A Macy lê suas fontes confiáveis, pontua os temas e preenche esta mesa. Suas ideias aparecem aqui em poucos minutos."
@@ -420,7 +503,7 @@
     },
     "pro_cloud": {
       "label": "Pro na Nuvem",
-      "description": "APIs na nuvem: OpenRouter, Brave Search, DataForSEO, feeds RSS, o leitor de artigos e publicação por webhook HTTP."
+      "description": "APIs na nuvem: OpenRouter, TinyFish Search, DataForSEO, feeds RSS, o leitor de artigos e publicação por webhook HTTP."
     }
   }
 }
