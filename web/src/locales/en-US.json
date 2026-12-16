@@ -124,7 +124,7 @@
     "publishConfirm": "Publish \"{{title}}\" now?",
     "publishYes": "Yes, publish",
     "publishAs": "Publish as",
-    "publishModes": { "draft": "Draft on your site", "live": "Live on your site" },
+    "publishModes": { "default": "Publisher default", "draft": "Draft (not public)", "live": "Live (public)" },
     "cancel": "Cancel",
     "notes": "Notes",
     "notesCount": "Notes ({{count}})",

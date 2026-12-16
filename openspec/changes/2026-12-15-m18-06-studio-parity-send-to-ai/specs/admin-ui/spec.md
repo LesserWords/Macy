@@ -103,11 +103,11 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 
 #### Scenario: Admin checks all sources
 - **WHEN** an admin chooses **Check all** on Sources, with one source switched off and no news search app connected in a live environment
-- **THEN** Studio lists one result per source: the switched-off source is not fetched, and each site-search source says no news search app is connected; the server never falls back to an environment search key
+- **THEN** Studio lists one result per source: the switched-off source is not fetched, and each site-search source says no news search app is connected; the server never falls back to an environment search key, refuses at the monthly cap before any search call, and marks sources it has no time left for as timed out
 - **Tests:** `tests/test_m18_06_misc.py::test_check_all_sources_reports_every_listed_source`, `tests/test_m18_06_misc.py::test_check_all_without_search_app_reports_error`, `web/src/__tests__/SourcesSettings.test.tsx`
 
 #### Scenario: Editor publishes live from the confirm dialog
-- **WHEN** an approver picks **Live on your site** in the Publish dialog
+- **WHEN** an approver picks **Live (public)** in the Publish dialog
 - **THEN** `POST /drafts/{id}/publish` sends `mode=live` to `publish_draft`; `scheduled`, unknown modes and a destination that is not a plain name are refused with a validation error; staging still forces `draft`
 - **Tests:** `tests/test_m18_06_misc.py::test_publish_route_passes_mode_and_destination`, `web/src/__tests__/DraftStudio.test.tsx`
 

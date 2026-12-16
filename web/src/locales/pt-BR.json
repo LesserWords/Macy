@@ -124,7 +124,7 @@
     "publishConfirm": "Publicar \"{{title}}\" agora?",
     "publishYes": "Sim, publicar",
     "publishAs": "Publicar como",
-    "publishModes": { "draft": "Rascunho no seu site", "live": "No ar no seu site" },
+    "publishModes": { "default": "Padrão do publicador", "draft": "Rascunho (não público)", "live": "No ar (público)" },
     "cancel": "Cancelar",
     "notes": "Notas",
     "notesCount": "Notas ({{count}})",

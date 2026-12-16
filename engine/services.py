@@ -14,6 +14,7 @@ import inspect
 import os
 import re
 import secrets
+import time
 import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping, Sequence
@@ -3030,6 +3031,10 @@ def verify_sources(  # noqa: PLR0913
     return results
 
 
+# Check all stops fetching after this long; the rest report a timeout (one request holds a worker).
+CHECK_ALL_SECONDS = 60.0
+
+
 @_authorized
 def verify_workspace_sources(
     conn: psycopg.Connection[Any] | None = None,
@@ -3061,9 +3066,9 @@ def _execute_verify_workspace_sources(
     from engine.integrations.rss import RSSFeedSource
 
     live = pipeline._is_live_mode(None)
-    # Workspace apps only: a live workspace with no search app gets None, never the env key.
-    feed_adapter, search_adapter = (
-        pipeline._resolve_port_adapter(
+
+    def resolve(port: str, fallback: Any) -> Any:
+        return pipeline._resolve_port_adapter(
             conn,
             workspace_id=workspace_id,
             run_id=None,
@@ -3073,23 +3078,42 @@ def _execute_verify_workspace_sources(
             fallback_factory=fallback,
             required_in_live=False,
         )
-        for port, fallback in (
-            ("feed_source", RSSFeedSource if live else FakeFeedSource),
-            ("news_search", (lambda: None) if live else FakeNewsSearch),
-        )
-    )
+
+    # Workspace apps only: a live workspace with no search app gets None, never the env key.
+    feed_adapter = resolve("feed_source", RSSFeedSource if live else FakeFeedSource)
+    try:
+        search_adapter = resolve("news_search", (lambda: None) if live else FakeNewsSearch)
+    except ValueError:  # a misconfigured app counts as not connected
+        search_adapter = None
     since_dt = datetime.now(UTC) - timedelta(days=days)
     sources = _execute_list_sources(
         conn, workspace_id=workspace_id, user_id=user_id, include_shared=True
     )
-    # ponytail: one source at a time; fetch in a thread pool if a long list gets slow.
-    return [
-        {
-            "source_id": str(src["id"]),
-            **_verify_single_source(src, since_dt, since_dt.date(), feed_adapter, search_adapter),
-        }
-        for src in sources
-    ]
+    if search_adapter is not None and any(
+        s.get("enabled", True) and s.get("fetch_mode") != "feed" for s in sources
+    ):
+        # Site search is paid: refuse at the monthly cap before any call (ADR-016).
+        unit = getattr(getattr(search_adapter, "settings", None), "unit_cost_usd", Decimal(0))
+        count = sum(1 for s in sources if s.get("enabled", True) and s.get("fetch_mode") != "feed")
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal(unit) * count
+        )
+    deadline = time.monotonic() + CHECK_ALL_SECONDS
+    rows: list[dict[str, Any]] = []
+    for src in sources:
+        if time.monotonic() >= deadline and src.get("enabled", True):
+            row = {
+                **_verify_single_source(
+                    {**src, "enabled": False}, since_dt, since_dt.date(), feed_adapter, None
+                )
+            }
+            row.update(status="error", enabled=True, error="Timed out; check again")
+        else:
+            row = _verify_single_source(
+                src, since_dt, since_dt.date(), feed_adapter, search_adapter
+            )
+        rows.append({"source_id": str(src["id"]), **row})
+    return rows
 
 
 LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate", "review")

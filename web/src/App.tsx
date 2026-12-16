@@ -363,7 +363,7 @@ export function App() {
       onCheck: () => void run("/check", "POST")(),
       onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
-      onPublish: (mode: "draft" | "live") => void run("/publish", "POST", { mode })(),
+      onPublish: (mode?: "draft" | "live") => void run("/publish", "POST", { mode })(),
     };
   }
   const role = studioRole(ws?.role);
