@@ -267,8 +267,9 @@ def test_publish_route_refuses_unapproved_and_staging_forces_draft(
 
     staged = _publish_bed(db_conn, tmp_path, "staging", monkeypatch)
     with _client(monkeypatch) as client:
+        hdrs = studio_api._login(client, staged["email"])  # staging cookies need https
         monkeypatch.setenv("APP_ENV", "staging")
-        resp = _publish(client, studio_api._login(client, staged["email"]), staged, "live")
+        resp = _publish(client, hdrs, staged, "live")
     assert resp.status_code == 200, resp.text
     assert resp.json()["mode"] == "draft"
 
