@@ -74,6 +74,7 @@ def test_presets_apply_and_test_connection_reports_status(
         assert _preset("local_ollama") == 200
         assert _test("llm")["ok"] is True  # localhost is free; Test skips the public-host check
         monkeypatch.setenv("OLLAMA_BASE_URL", "http://no-such-host.invalid:11434/v1")
+        assert _preset("local_ollama") == 200  # the preset saves the address it resolves
         failed = _test("llm")
         assert failed["ok"] is False
         assert "Unknown cost" in failed["message"]
