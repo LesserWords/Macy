@@ -298,6 +298,14 @@ def test_rerun_stage_refuses_other_workspace(
             {"workspace_id": str(team["workspace_id"]), "stage": "score"},
         )
     assert status == 400, out
+    with pytest.raises(ValueError, match="not found"):
+        services.rerun_stage(
+            db_conn,
+            workspace_id=team["workspace_id"],
+            run_id=foreign_run,
+            user_id=team["admin"],
+            stage="score",
+        )
     assert _statuses(db_conn, other) == ["failed"]
 
 
