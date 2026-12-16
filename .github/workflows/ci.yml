@@ -46,6 +46,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       HYPOTHESIS_PROFILE: ci
       # H2-01: tests derive every role URL from this and refuse non-*_test databases.

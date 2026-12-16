@@ -749,6 +749,8 @@ def _gather_evidence_documents(  # noqa: PLR0913
 _SEED_PUNCTUATION = re.compile(r"[:;,.!?\"'“”‘’«»()\[\]{}|/\\—–]+")
 _SEED_MAX_CHARS = 60
 _keyword_log = logging.getLogger(__name__)
+# With no provider configured, serve cached real volumes (the only provider that stores them).
+_REAL_VOLUME_CACHE = "dataforseo"
 
 
 def _sanitize_seed_term(raw: str) -> str:
@@ -812,11 +814,12 @@ def _estimate_keywords_with_cache(
     seed_terms: list[str],
     locale: str,
     market: str,
+    provider_name: str,
 ) -> list[KeywordData]:
     norm_map = {term: seo.normalize_keyword(term) for term in seed_terms}
     cached = db.get_fresh_keywords_from_cache(
         conn,
-        provider="dataforseo",
+        provider=provider_name,
         locale=locale,
         market=market,
         normalized_keywords=list(dict.fromkeys(norm_map.values())),
@@ -859,7 +862,6 @@ def _resolve_brief_keywords(
     market = str(opp_ctx.get("campaign_market") or "BR")
 
     if keyword_provider is not None:
-        prov_name = "fake" if isinstance(keyword_provider, FakeKeywordProvider) else "dataforseo"
         return seo.keywords_for(
             seed_terms,
             conn=conn,
@@ -868,7 +870,7 @@ def _resolve_brief_keywords(
             locale=locale,
             market=market,
             provider=keyword_provider,
-            provider_name=prov_name,
+            provider_name=seo.provider_name_for(keyword_provider),
         )
 
     if offline:
@@ -883,10 +885,11 @@ def _resolve_brief_keywords(
             provider_name="fake",
         )
 
+    prov_name = _REAL_VOLUME_CACHE
     try:
         cls_kw, cfg_kw = plugin_config(conn, workspace_id=ws_id, port="keyword_provider")
         instance = cls_kw(settings=cfg_kw)
-        prov_name = "fake" if cls_kw is FakeKeywordProvider else "dataforseo"
+        prov_name = seo.provider_name_for(instance)
         return seo.keywords_for(
             seed_terms,
             conn=conn,
@@ -899,7 +902,7 @@ def _resolve_brief_keywords(
         )
     except IntegrationMissing:
         return _estimate_keywords_with_cache(
-            conn, seed_terms=seed_terms, locale=locale, market=market
+            conn, seed_terms=seed_terms, locale=locale, market=market, provider_name=prov_name
         )
     except IntegrationMisconfigured:
         raise  # a refused endpoint fails the run (ADR-031)
@@ -908,7 +911,7 @@ def _resolve_brief_keywords(
             "keyword provider failed (%s); falling back to estimated keywords", exc
         )
         return _estimate_keywords_with_cache(
-            conn, seed_terms=seed_terms, locale=locale, market=market
+            conn, seed_terms=seed_terms, locale=locale, market=market, provider_name=prov_name
         )
 
 

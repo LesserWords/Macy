@@ -99,6 +99,7 @@
     "checkAgain": "Verificar de novo",
     "needsCheck": "Sua edição precisa de uma nova verificação de qualidade antes da aprovação.",
     "tabs": {
+      "findings": "Apontamentos",
       "facts": "Checagem de fatos",
       "quality": "Lista de qualidade"
     },
@@ -113,7 +114,13 @@
       "audience_relevance": "Adequado ao público",
       "brand_voice_alignment": "Tom da sua marca",
       "editorial_review": "Revisão editorial",
-      "overall_quality": "Qualidade geral"
+      "overall_quality": "Qualidade geral",
+      "invented_experience": "Experiência inventada",
+      "unsupported_claim": "Afirmação sem fonte",
+      "generic_section": "Seção genérica",
+      "serp_gap": "Tema que outras páginas cobrem",
+      "voice_drift": "Fora da voz da marca",
+      "structure_repeat": "Mesma estrutura de um rascunho recente"
     },
     "askAiFix": "Pedir à IA para corrigir",
     "fixRewrites": "A IA escreve uma nova versão a partir do briefing. Ela não mantém suas edições manuais.",
@@ -337,6 +344,7 @@
     "campaignSummary": "{{count}} artigos por semana",
     "sourcesSummary": "{{count}} fontes",
     "appsSummary": "{{ok}} de {{count}} verificados",
+    "postsSummary": "{{count}} posts publicados",
     "hooksSummary": "{{count}} endpoints de notificação",
     "brandSet": "Voz da marca definida",
     "brandUnset": "Sem voz da marca ainda",
@@ -365,6 +373,18 @@
       "completed": "Concluída",
       "failed": "Falhou",
       "cancelled": "Cancelada"
+    },
+    "options": "Opções da execução",
+    "themes": "Ideias a encontrar",
+    "depth": "Profundidade da pesquisa",
+    "windowDays": "Dias para olhar para trás",
+    "campaignDefault": "Padrão da campanha",
+    "runWithOptions": "Executar com opções",
+    "actions": "Ações",
+    "rerun": "Refazer {{stage}}",
+    "stages": {
+      "research": "pesquisa",
+      "score": "pontuação"
     }
   },
   "apps": {
@@ -446,6 +466,16 @@
     "stopShort": "Parar",
     "replaceConfirm": "Apagar as chaves próprias deste workspace para: {{apps}}? Não é possível recuperá-las."
   },
+  "posts": {
+    "title": "Posts publicados",
+    "help": "A Macy pula ideias sobre posts que você já publicou. Importe o sitemap do seu blog para listá-los.",
+    "sitemap": "Endereço do sitemap",
+    "fetchTitles": "Ler o título de cada página (mais lento)",
+    "import": "Importar sitemap",
+    "result": "{{count}} posts lidos: {{inserted}} novos, {{updated}} atualizados, {{skipped}} mantidos como já publicados pela Macy.",
+    "list": "Posts publicados",
+    "empty": "Nenhum post publicado ainda."
+  },
   "hooks": {
     "title": "Webhooks",
     "url": "Endereço que recebe os eventos",
@@ -522,6 +552,8 @@
       "sourcesDone": "{{count}} fontes confiáveis",
       "brand": "Definir a voz da marca",
       "brandDone": "Voz da marca definida",
+      "posts": "Importar seus posts publicados",
+      "postsDone": "{{count}} posts publicados",
       "done": "Feito",
       "todo": "Pendente",
       "runCap": "Limite: US$ {{cap}} por execução",
@@ -544,6 +576,16 @@
     "pro_cloud": {
       "label": "Pro na Nuvem",
       "description": "APIs na nuvem: OpenRouter, TinyFish Search, DataForSEO, feeds RSS, o leitor de artigos e publicação por webhook HTTP."
+    }
+  },
+  "anchors": {
+    "showInText": "Mostrar no texto",
+    "notFound": "Não encontrado no texto",
+    "openFinding": "Abrir apontamento {{label}}",
+    "severity": {
+      "critical": "Crítico",
+      "major": "Importante",
+      "minor": "Menor"
     }
   }
 }

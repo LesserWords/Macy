@@ -1,4 +1,4 @@
-import { ArrowLeft, Megaphone, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
+import { ArrowLeft, Megaphone, Newspaper, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
@@ -14,12 +14,13 @@ import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
 import { Join, type InviteInfo } from "./pages/Join";
 import { OnboardingWizard, type OnboardingWizardProps, type SetupAnswers } from "./pages/OnboardingWizard";
-import { Runs, type RunItem } from "./pages/Runs";
+import { Runs, type RunItem, type RunOptions } from "./pages/Runs";
 import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
 import { CampaignSettings, type Campaign, type Estimate, type EstimateQuery } from "./pages/settings/CampaignSettings";
 import { ConnectedApps, verifiedCount, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
+import { PublishedPosts, type Publication, type SitemapImport } from "./pages/settings/PublishedPosts";
 import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
 import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
 
@@ -84,6 +85,8 @@ export function App() {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
+  const [publications, setPublications] = useState<{ items: Publication[]; total: number }>({ items: [], total: 0 });
+  const [lastImport, setLastImport] = useState<SitemapImport | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [ideasError, setIdeasError] = useState<string | null>(null);
   const [apps, setApps] = useState<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>({
@@ -105,6 +108,11 @@ export function App() {
     const q = `workspace_id=${workspaceId}`;
     setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
     setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
+    setPublications(
+      editorial
+        ? await apiFetch<{ items: Publication[]; total: number }>(`/api/v1/publications?${q}`)
+        : { items: [], total: 0 },
+    );
     setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
     setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
   };
@@ -373,7 +381,7 @@ export function App() {
     const run = async (path: string, method: string, body?: Record<string, unknown>) => {
       setSettingsError(null);
       try {
-        const res = await apiFetch<{ invite?: { token: string }; secret?: string }>(path, {
+        const res = await apiFetch<{ invite?: { token: string }; secret?: string } & Partial<SitemapImport>>(path, {
           method,
           body: body ? JSON.stringify({ workspace_id: workspaceId, ...body }) : undefined,
         });
@@ -427,6 +435,12 @@ export function App() {
         void run("/api/v1/admin/webhooks", "POST", { url, event_types: eventTypes }).then((res) => {
           if (res?.secret) setHookSecret(res.secret);
         }),
+      onImportSitemap: (url: string, fetchTitles: boolean) => {
+        setLastImport(null);
+        void run("/api/v1/admin/publications/import-sitemap", "POST", { url, fetch_titles: fetchTitles }).then((res) => {
+          if (res?.total !== undefined) setLastImport(res as SitemapImport);
+        });
+      },
       onDeleteHook: (id: string) => void run(`/api/v1/admin/webhooks/${id}${q}`, "DELETE"),
       onResendHook: (subscriptionId: string, eventId: string) =>
         void run(`/api/v1/admin/webhooks/${subscriptionId}/deliveries/${eventId}/resend`, "POST", {}),
@@ -497,6 +511,13 @@ export function App() {
         summary: t("settings.sourcesSummary", { count: sources.length }),
         icon: Rss,
         content: <SourcesSettings sources={sources} onSave={a.onSaveSource} onToggle={a.onToggleSource} />,
+      },
+      editorial && {
+        id: "posts",
+        title: t("posts.title"),
+        summary: t("settings.postsSummary", { count: publications.total }),
+        icon: Newspaper,
+        content: <PublishedPosts items={publications.items} lastImport={lastImport} onImport={a.onImportSitemap} />,
       },
       {
         id: "brand",
@@ -573,11 +594,11 @@ export function App() {
     }
   }
 
-  async function startRun(workspaceId: string) {
+  async function runAction(workspaceId: string, path: string, body: Record<string, unknown>) {
     setRunsBusy(true);
     setRunsError(null);
     try {
-      await apiFetch("/api/v1/runs", { method: "POST", body: JSON.stringify({ workspace_id: workspaceId }) });
+      await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
       await loadRuns(workspaceId);
     } catch (err) {
       setRunsError(err instanceof Error ? err.message : String(err));
@@ -585,6 +606,7 @@ export function App() {
       setRunsBusy(false);
     }
   }
+  const startRun = (workspaceId: string, options?: RunOptions) => runAction(workspaceId, "/api/v1/runs", { ...options });
 
   return (
     <AppShell
@@ -651,7 +673,8 @@ export function App() {
           canStart={role !== "viewer"}
           busy={runsBusy}
           error={runsError}
-          onStart={() => void startRun(ws.workspace_id)}
+          onStart={(options) => void startRun(ws.workspace_id, options)}
+          onRerun={(runId, stage) => void runAction(ws.workspace_id, `/api/v1/runs/${runId}/rerun`, { stage })}
           onRefresh={() => void loadRuns(ws.workspace_id).catch(() => undefined)}
         />
       ) : shown === "seo" && ws ? (
@@ -722,6 +745,7 @@ export function App() {
             appsTotal: apps.items.length,
             // The API sends money as a decimal string.
             runCapUsd: campaign?.run_cap_usd != null ? Number(campaign.run_cap_usd) : null,
+            published: publications.total,
           }}
           onOpenSettings={
             role === "admin"

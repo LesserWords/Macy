@@ -26,7 +26,7 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 #### Scenario: Edited passage is not found
 - **WHEN** a member edits the quoted sentence away and saves
 - **THEN** the finding stays in the panel, says **Not found in the text**, and has no scroll link
-- **Tests:** `web/src/__tests__/anchors.test.ts`
+- **Tests:** `web/src/__tests__/anchors.test.ts`, `web/src/__tests__/DraftStudioLayout.test.tsx`
 
 ### Requirement: Send to AI shows target, prompt and cost before sending
 `web/` SHALL offer one Send to AI dialog for every promptable action. The dialog SHALL let the member choose the target (`integrated`, `local`, `chat`), SHALL show the full prompt, the estimated cost in US$ with its basis or **unknown**, and the remaining monthly budget, and SHALL disable each target with a reason when it is not configured or not allowed for the member's role. Prompts SHALL use the campaign content locale; dialog text SHALL use the UI locale (`M18-06`, `ADR-047`).
@@ -108,7 +108,7 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 #### Scenario: Admin imports the published sitemap
 - **WHEN** an admin imports `https://blog.example.com/sitemap.xml`
 - **THEN** Published posts shows the inserted, updated and total counts, and those URLs no longer come back as Gate 1 ideas
-- **Tests:** `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`
+- **Tests:** `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`, `tests/test_m18_06_sitemap.py::test_list_publications_is_workspace_scoped`, `tests/test_inventory.py::test_already_covered_check_ac4`, `web/src/__tests__/PublishedPosts.test.tsx`
 
 #### Scenario: Private sitemap address refused
 - **WHEN** an admin imports `http://169.254.169.254/sitemap.xml` or `http://10.0.0.5/sitemap.xml`
@@ -119,6 +119,26 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 - **WHEN** a `viewer` starts a run with options or re-runs a stage, and an `editor` imports a sitemap
 - **THEN** each call fails with `PERMISSION_DENIED` and changes nothing; `editor` and above may start runs with options and re-run a stage; only `owner` and `admin` import a sitemap
 - **Tests:** `tests/test_m18_06_runs.py::test_run_roles`, `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`
+
+#### Scenario: Run now with options
+- **WHEN** an `editor` starts **Run now** with 12 ideas to find, depth `deep` and 14 days to look back
+- **THEN** the run window is 14 days, the run cap stays the campaign value, and the worker reads the other options from the run's `run.config_snapshot` event; out-of-range options are refused before a run is created
+- **Tests:** `tests/test_m18_06_runs.py::test_run_with_options_applied_by_worker`, `tests/test_m18_06_runs.py::test_run_options_bounded_at_service`
+
+#### Scenario: Re-run one stage of a failed run
+- **WHEN** an `editor` re-runs `score` or `research` on a failed or blocked run
+- **THEN** the run is claimed once (a second click, or another active run in the campaign, gets `409`), the monthly and run caps are checked first, `score` scores the run's research again without collecting it, and `research` collects and then scores
+- **Tests:** `tests/test_m18_06_runs.py::test_rerun_stage_resumes_failed_run`, `tests/test_m18_06_runs.py::test_rerun_stage_claims_run_once`, `tests/test_m18_06_runs.py::test_rerun_stage_refuses_while_campaign_has_active_run`, `tests/test_m18_06_runs.py::test_rerun_stage_respects_caps`
+
+#### Scenario: Re-run never undoes a Gate 1 decision
+- **WHEN** a run with an approved or rejected idea is later blocked (for example on the run cap during a brief) and an `editor` re-runs `score`, or re-runs a run that is not the campaign's latest
+- **THEN** the call fails with a validation error and changes nothing; scoring a decided idea again keeps its status, `decided_by`, `decided_at` and note (`ADR-013`)
+- **Tests:** `tests/test_m18_06_runs.py::test_rerun_stage_keeps_gate1_decisions`, `tests/test_m18_06_runs.py::test_rescoring_keeps_decided_opportunities`, `tests/test_m18_06_runs.py::test_rerun_stage_refuses_older_run`
+
+#### Scenario: Re-run a blocked run
+- **WHEN** an `editor` re-runs a run blocked on `cap_reached`, or on `integration_missing`
+- **THEN** a capped run resumes only while its spend is strictly below the run cap (at the cap the call fails with `BUDGET_CAP_EXCEEDED` and the run stays blocked), and a run blocked on a missing integration runs again
+- **Tests:** `tests/test_m18_06_runs.py::test_rerun_capped_run_resumes_only_below_cap`, `tests/test_m18_06_runs.py::test_rerun_run_blocked_on_missing_integration`
 
 ### Requirement: Draft Studio routes after Send to AI
 `engine/api` SHALL serve `GET`/`PATCH /api/v1/drafts/{id}` and `POST /api/v1/drafts/{id}/check`, `/publish`, each calling one `engine.services` function. `POST /drafts/{id}/fix` is removed; AI corrections use `/ai-actions` (`ADR-036`, `M17-01`, `ADR-047`).

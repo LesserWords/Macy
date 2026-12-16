@@ -250,6 +250,7 @@ def _normalize_finding(item: Finding) -> Finding:
         severity=norm_sev,
         detail=item.detail,
         responsible_module=norm_mod,
+        quote=item.quote,
     )
 
 

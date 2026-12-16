@@ -517,6 +517,7 @@ class Finding(BaseModel):
     severity: str  # critical, major, minor
     detail: str
     responsible_module: str  # research, brief, write
+    quote: str | None = None  # passage as the reader sees it, no Markdown (M18-06, ADR-048)
 
 
 class QualityReport(BaseModel):
@@ -594,6 +595,9 @@ class KeywordData(BaseModel):
     cpc_usd: float = 0.0
     intent: str = "informational"
     is_estimate: bool = False
+    related_queries: list[str] = Field(default_factory=list)
+    # False for a placeholder made after a failed lookup: returned once, never cached.
+    cacheable: bool = Field(default=True, exclude=True)
 
 
 AuditCategory = Literal[
