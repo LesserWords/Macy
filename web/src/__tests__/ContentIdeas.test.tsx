@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { ContentIdeas, type ContentIdeaItem } from "../pages/ContentIdeas";
@@ -117,5 +117,22 @@ describe("ContentIdeas", () => {
     expect(rest).toHaveAttribute("title", "Only the campaign owner decides ideas.");
     for (const btn of screen.getAllByRole("button", { name: "Approve" })) expect(btn).toBeDisabled();
     expect(screen.getAllByRole("button", { name: "Approve with options", hidden: true })[0]).toBeDisabled();
+  });
+
+  it("brings a card back when its decision fails", async () => {
+    const onDecide = vi.fn().mockResolvedValue(false);
+    render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={onDecide} onBulkDecide={vi.fn()} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    await waitFor(() => expect(screen.getByText("B2B Content Ops Checklist")).toBeInTheDocument());
+  });
+
+  it("keeps a card hidden when its decision lands", async () => {
+    const onDecide = vi.fn().mockResolvedValue(true);
+    render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={onDecide} onBulkDecide={vi.fn()} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    await Promise.resolve();
+    expect(screen.queryByText("B2B Content Ops Checklist")).toBeNull();
   });
 });

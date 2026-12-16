@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { AppShell } from "../components/AppShell";
@@ -151,5 +151,24 @@ describe("Readiness checklist (M18-03 R2)", () => {
     const steps = within(screen.getByRole("list", { name: "Before your first run" })).getAllByRole("listitem");
     expect(steps.slice(0, 4).every((s) => s.textContent?.includes("Done"))).toBe(true);
     expect(steps[3]).toHaveTextContent("12 published posts");
+  });
+});
+
+describe("Home Gate 1 card", () => {
+  it("brings the idea card back when its decision fails", async () => {
+    const onDecideIdea = vi.fn().mockResolvedValue(false);
+    render(
+      <Home
+        pendingIdeasCount={1}
+        pendingDraftsCount={0}
+        monthlySpentUsd={0}
+        monthlyCapUsd={25}
+        onNavigate={() => {}}
+        ideas={[{ id: "idea-1", title: "Failing idea", primaryKeyword: "kw", score: 80, funnelStage: "mofu", angle: "a", runId: "run-1" }]}
+        onDecideIdea={onDecideIdea}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(screen.getByText("Failing idea")).toBeInTheDocument());
   });
 });
