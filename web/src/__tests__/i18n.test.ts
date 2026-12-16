@@ -20,3 +20,19 @@ describe("i18n translation parity", () => {
     expect(enKeys).toEqual(ptKeys);
   });
 });
+
+describe("Plain words and page language (M18-03 G3, G5)", () => {
+  it("keeps internal jargon out of UI text", () => {
+    for (const text of [JSON.stringify(enUS), JSON.stringify(ptBR)]) {
+      expect(text).not.toMatch(/Gate 1|RBAC/);
+    }
+  });
+
+  it("sets <html lang> to the UI language", async () => {
+    const { default: i18n } = await import("../i18n");
+    await i18n.changeLanguage("pt-BR");
+    expect(document.documentElement.lang).toBe("pt-BR");
+    await i18n.changeLanguage("en-US");
+    expect(document.documentElement.lang).toBe("en-US");
+  });
+});

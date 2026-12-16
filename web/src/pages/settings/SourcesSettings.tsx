@@ -32,11 +32,24 @@ function hostOf(url: string): string {
   }
 }
 
+// The asterisk is CSS only, so labels keep their plain accessible names.
+const requiredMark = "after:ml-0.5 after:text-strike after:content-['*']";
+
 export function SourcesSettings({ sources, onSave, onToggle }: SourcesSettingsProps) {
   const { t, i18n } = useTranslation();
   const blank = { name: "", url: "", fetch_mode: "feed", feed_url: "", tier: 1, role: "news", locales: i18n.language };
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState(blank);
+  const [errors, setErrors] = useState<{ name?: string; url?: string }>({});
+  // Errors sit next to their field and are its accessible description (M18-04 Y6).
+  const fieldError = (key: "name" | "url") =>
+    errors[key] ? { "aria-invalid": true, "aria-describedby": `source-${key}-error` } : {};
+  const errorText = (key: "name" | "url") =>
+    errors[key] && (
+      <span id={`source-${key}-error`} className="text-meta text-strike">
+        {errors[key]}
+      </span>
+    );
   const set = (key: keyof typeof blank) => (e: { target: { value: string } }) =>
     setForm({ ...form, [key]: key === "tier" ? Number(e.target.value) : e.target.value });
 
@@ -44,6 +57,7 @@ export function SourcesSettings({ sources, onSave, onToggle }: SourcesSettingsPr
     <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-sm">
       <h3 className="font-medium">{t("settings.sources.title")}</h3>
       <p className="text-slate-600">{t("settings.sources.help")}</p>
+      <p className="text-meta text-on-surface-muted">{t("settings.sources.requiredHint")}</p>
       <ul aria-label={t("settings.sources.list")} className="space-y-1">
         {sources.map((s) => (
           <li key={s.id} className="flex items-center justify-between gap-2">
@@ -82,12 +96,14 @@ export function SourcesSettings({ sources, onSave, onToggle }: SourcesSettingsPr
       </ul>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="flex flex-col">
-          {t("settings.sources.name")}
-          <input value={form.name} onChange={set("name")} className={field} />
+          <span className={requiredMark}>{t("settings.sources.name")}</span>
+          <input required value={form.name} onChange={set("name")} className={field} {...fieldError("name")} />
+          {errorText("name")}
         </label>
         <label className="flex flex-col">
-          {t("settings.sources.url")}
-          <input type="url" value={form.url} onChange={set("url")} className={field} />
+          <span className={requiredMark}>{t("settings.sources.url")}</span>
+          <input required type="url" value={form.url} onChange={set("url")} className={field} {...fieldError("url")} />
+          {errorText("url")}
         </label>
         <label className="flex flex-col">
           {t("settings.sources.fetchMode")}
@@ -131,6 +147,12 @@ export function SourcesSettings({ sources, onSave, onToggle }: SourcesSettingsPr
         <button
           type="button"
           onClick={() => {
+            const next = {
+              name: form.name.trim() ? undefined : t("settings.sources.nameRequired"),
+              url: /^https?:\/\/\S+$/.test(form.url.trim()) ? undefined : t("settings.sources.urlRequired"),
+            };
+            setErrors(next);
+            if (next.name || next.url) return;
             onSave({
               source_id: editing ?? undefined,
               name: form.name,
@@ -145,7 +167,7 @@ export function SourcesSettings({ sources, onSave, onToggle }: SourcesSettingsPr
             setEditing(null);
             setForm(blank);
           }}
-          className="rounded-lg bg-slate-900 px-3 py-1.5 text-white"
+          className="btn btn-primary"
         >
           {t("settings.sources.save")}
         </button>

@@ -172,6 +172,24 @@ def get_campaign(
     }
 
 
+@router.get("/campaign/estimate")
+def estimate_campaign(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    articles_per_week: int = Query(...),
+    candidate_themes_count: int = Query(10),
+    research_depth: str = Query("standard"),
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Rough monthly cost in USD at fixed rates for the Campaign form (M18-06 S11)."""
+    return services.estimate_campaign_cost(
+        workspace_id=workspace_id,
+        user_id=user["user_id"],
+        articles_per_week=articles_per_week,
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+    )
+
+
 @router.put("/admin/campaign", dependencies=_CSRF)
 def save_campaign(
     payload: CampaignRequest,
@@ -308,6 +326,22 @@ class PresetRequest(BaseModel):
     preset_name: str
 
 
+class InheritRequest(BaseModel):
+    """Use a parent workspace's apps for one port or every inheritable port (ADR-046)."""
+
+    workspace_id: uuid.UUID
+    parent_workspace_id: uuid.UUID
+    port: str | None = None
+    replace_own: bool = False
+
+
+class InheritClearRequest(BaseModel):
+    """Stop inheriting one port, or every port when `port` is empty."""
+
+    workspace_id: uuid.UUID
+    port: str | None = None
+
+
 class WorkspaceRequest(BaseModel):
     """Workspace-only payload."""
 
@@ -365,6 +399,33 @@ def apply_integration_preset(
         preset_name=payload.preset_name,
     )
     return {"items": [_public_integration(r) for r in rows]}
+
+
+@router.post("/admin/integrations/inherit", dependencies=_CSRF)
+def inherit_integrations(
+    payload: InheritRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, list[str]]:
+    """Link this workspace's apps to a parent workspace; secrets stay in the parent."""
+    return services.set_integration_parent(
+        workspace_id=payload.workspace_id,
+        user_id=user["user_id"],
+        parent_workspace_id=payload.parent_workspace_id,
+        port=payload.port,
+        replace_own=payload.replace_own,
+    )
+
+
+@router.post("/admin/integrations/inherit/clear", dependencies=_CSRF)
+def clear_inherited_integrations(
+    payload: InheritClearRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, list[str]]:
+    """Stop inheriting apps from the parent workspace."""
+    ports = services.clear_integration_parent(
+        workspace_id=payload.workspace_id, user_id=user["user_id"], port=payload.port
+    )
+    return {"ports": ports}
 
 
 @router.post("/admin/integrations/{port}/test", dependencies=_CSRF)

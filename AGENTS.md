@@ -16,6 +16,7 @@ Activate these project skills whenever a task matches their domain:
 | `documentation-and-adrs` | `.agents/skills/documentation-and-adrs/SKILL.md` | Writing or updating any file in `docs/`, `README.md`, ADRs, feature specs, or guides |
 | `handoff` | `.agents/skills/handoff/SKILL.md` | Summarizing state into `$TMPDIR`/`%TEMP%` between PR slices |
 | OpenSpec `/opsx:*` | `.claude/commands/opsx/*.md` | Proposing, validating, syncing, and archiving OpenSpec capability deltas |
+| `macy-code-reviewer` (subagent) | `.claude/agents/macy-code-reviewer.md` | Reviewing a branch or PR against Macy invariants before opening a PR to `dev` (findings only) |
 
 ---
 
@@ -49,6 +50,7 @@ Follow [docs/plans/README.md](docs/plans/README.md) on every PR slice:
 2. **Red (Failing Tests First):** Write failing unit, contract, and tenant-scoping tests for the slice before writing implementation code.
 3. **Green & Refactor:** Write minimal code to pass, keeping cyclomatic/cognitive complexity within gates (`mccabe <= 10`, `complexipy <= 15`, `PR <= ~400` non-test lines).
 4. **Universal Quality Gate:** Run `sh scripts/check.sh` (`ruff`, `mypy --strict`, `complexipy`, `vulture`, `lint-imports`, `jscpd`, `squawk`, `pytest >= 90%` branch coverage, `100% diff-cover`, `hotspots.py`, `check_oss_hygiene.py`, `openspec validate`).
+5. **Code Review Before the PR:** Claude Code runs the review-only subagent `macy-code-reviewer` (`.claude/agents/macy-code-reviewer.md`) on the branch; other agents apply its invariant list by hand. Fix or answer every `block` and `high` finding, then paste the verdict and findings into the PR body under **Code review**.
 
 ---
 

@@ -30,9 +30,39 @@ const base: ConnectedAppsProps = {
   onApplyPreset: vi.fn(),
   onSave: vi.fn(),
   onTest: vi.fn(),
+  parents: [],
+  onInherit: vi.fn(),
+  onStopInheriting: vi.fn(),
 };
 
 describe("Connected Apps", () => {
+  it("shows an inherited app and stops inheriting it (M18-05)", () => {
+    const onStopInheriting = vi.fn();
+    const parent = { workspace_id: "ws-parent", slug: "acme-group", name: "Acme Group" };
+    const items = base.items.map((i) => (i.port === "llm" ? { ...i, inherited_from: parent } : i));
+    render(<ConnectedApps {...base} items={items} onStopInheriting={onStopInheriting} />);
+    const llm = within(screen.getByRole("list", { name: "Connected apps" })).getByText("AI writing model").closest("li")!;
+    expect(llm).toHaveTextContent("Inherited from Acme Group");
+    fireEvent.click(within(llm).getByRole("button", { name: "Stop inheriting AI writing model" }));
+    expect(onStopInheriting).toHaveBeenCalledWith("llm");
+  });
+
+  it("uses apps from another workspace the member administers (M18-05)", () => {
+    const onInherit = vi.fn();
+    const { rerender } = render(<ConnectedApps {...base} />);
+    expect(screen.queryByLabelText("Use apps from")).not.toBeInTheDocument();
+    rerender(<ConnectedApps {...base} parents={[{ workspace_id: "ws-parent", name: "Acme Group" }]} onInherit={onInherit} />);
+    expect(screen.getByLabelText("Use apps from")).toHaveValue("ws-parent");
+    fireEvent.click(screen.getByLabelText("Replace this workspace's own keys"));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole("button", { name: "Use these apps" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("AI writing model, Article reader"));
+    expect(onInherit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Use these apps" }));
+    expect(onInherit).toHaveBeenCalledWith("ws-parent", true);
+    confirm.mockRestore();
+  });
+
   it("applies a preset", () => {
     const onApplyPreset = vi.fn();
     render(<ConnectedApps {...base} onApplyPreset={onApplyPreset} />);
@@ -55,13 +85,35 @@ describe("Connected Apps", () => {
     expect(onTest).toHaveBeenCalledWith("llm");
   });
 
+  it("counts verified apps and shows each state with colour, icon, and last test time (M18-03 R3)", () => {
+    const onTest = vi.fn();
+    const items = base.items.map((i) => (i.port === "llm" ? { ...i, last_tested_at: "2026-12-15T09:30:00Z" } : i));
+    render(<ConnectedApps {...base} items={items} onTest={onTest} />);
+    expect(screen.getByText("1 of 3 verified")).toBeInTheDocument();
+    const list = within(screen.getByRole("list", { name: "Connected apps" }));
+    const llm = list.getByText("AI writing model").closest("li")!;
+    expect(within(llm).getByText("Connected")).toHaveClass("text-sourced");
+    expect(within(llm).getByText("Connected").querySelector("svg")).not.toBeNull();
+    expect(llm).toHaveTextContent(/Last test/);
+    expect(within(list.getByText("Publishing").closest("li")!).getByText("Could not connect")).toHaveClass("text-strike");
+    expect(within(list.getByText("Article reader").closest("li")!).getByText("Not tested")).toHaveClass("text-query");
+    fireEvent.click(screen.getByRole("button", { name: "Test all" }));
+    expect(onTest.mock.calls.map((c) => c[0])).toEqual(["llm", "publisher", "extractor"]);
+  });
+
+  it("fills the app form when ports load after the panel opens", () => {
+    const { rerender } = render(<ConnectedApps {...base} items={[]} ports={{}} />);
+    rerender(<ConnectedApps {...base} />);
+    expect(screen.getByLabelText("App")).toHaveValue("openrouter");
+  });
+
   it("keeps a saved secret hidden and sends only a new one", () => {
     const onSave = vi.fn();
     render(<ConnectedApps {...base} onSave={onSave} />);
-    const key = screen.getByLabelText("Api Key");
+    const key = screen.getByLabelText("API key");
     expect(key).toHaveValue("");
     expect(key).toHaveAttribute("placeholder", "Saved (leave empty to keep)");
-    expect(screen.getByLabelText("Default Model")).toHaveValue("m-1");
+    expect(screen.getByLabelText("Default model")).toHaveValue("m-1");
     fireEvent.change(key, { target: { value: "sk-new" } });
     fireEvent.click(screen.getByRole("button", { name: "Save app" }));
     expect(onSave).toHaveBeenCalledWith("llm", "openrouter", { default_model: "m-1" }, { api_key: "sk-new" });

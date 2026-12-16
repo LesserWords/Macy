@@ -98,7 +98,7 @@ def _is_paywalled_html(html: str) -> bool:
     return bool(PAYWALL_JSONLD_RE.search(html) or PAYWALL_CLASS_RE.search(html))
 
 
-def _check_robots_allowed(url: str, *, user_agent: str, timeout: float) -> bool:
+def check_robots_allowed(url: str, *, user_agent: str, timeout: float) -> bool:
     parsed = urlsplit(url)
     robots_url = urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
     try:
@@ -119,7 +119,7 @@ def _check_robots_allowed(url: str, *, user_agent: str, timeout: float) -> bool:
     return rp.can_fetch(user_agent, url)
 
 
-def _build_status_record(  # noqa: PLR0913
+def build_status_record(  # noqa: PLR0913
     *,
     url: str,
     canonical: str,
@@ -176,12 +176,12 @@ class TrafilaturaExtractor:
             raise ValueError(msg)
 
     def _fetch_html(self, url: str, canonical: str, host: str) -> tuple[str, int] | ResearchRecord:
-        if self.extractor_settings.respect_robots_txt and not _check_robots_allowed(
+        if self.extractor_settings.respect_robots_txt and not check_robots_allowed(
             url,
             user_agent=self.extractor_settings.user_agent,
             timeout=self.extractor_settings.timeout_seconds,
         ):
-            return _build_status_record(
+            return build_status_record(
                 url=url,
                 canonical=canonical,
                 source_name=host,
@@ -198,7 +198,7 @@ class TrafilaturaExtractor:
                 headers={"User-Agent": self.extractor_settings.user_agent},
             )
         except (SafeHTTPError, OSError):
-            return _build_status_record(
+            return build_status_record(
                 url=url,
                 canonical=canonical,
                 source_name=host,
@@ -209,7 +209,7 @@ class TrafilaturaExtractor:
 
         if resp.status_code >= 400:
             status_kind = "paywalled" if resp.status_code == 402 else "http_error"
-            return _build_status_record(
+            return build_status_record(
                 url=url,
                 canonical=canonical,
                 source_name=host,
@@ -234,7 +234,7 @@ class TrafilaturaExtractor:
             html_content = html
 
         if _is_paywalled_html(html_content):
-            return _build_status_record(
+            return build_status_record(
                 url=url,
                 canonical=canonical,
                 source_name=host,
@@ -254,7 +254,7 @@ class TrafilaturaExtractor:
         )
         extracted_text = (getattr(doc, "text", None) or "").strip() if doc is not None else ""
         if not extracted_text:
-            return _build_status_record(
+            return build_status_record(
                 url=url,
                 canonical=canonical,
                 source_name=host,

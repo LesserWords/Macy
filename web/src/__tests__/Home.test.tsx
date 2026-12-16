@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { AppShell } from "../components/AppShell";
 import { Home } from "../pages/Home";
@@ -17,10 +17,11 @@ describe("AppShell capability & role navigation", () => {
         <div>Body</div>
       </AppShell>,
     );
-    expect(screen.getByText("Home")).toBeInTheDocument();
-    expect(screen.queryByText("Content Ideas")).not.toBeInTheDocument();
-    expect(screen.queryByText("Site & SEO Health")).not.toBeInTheDocument();
-    expect(screen.queryByText("Workspace Settings")).not.toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation"));
+    expect(nav.getByText("Home")).toBeInTheDocument();
+    expect(nav.queryByText("Ideas")).not.toBeInTheDocument();
+    expect(nav.queryByText("SEO")).not.toBeInTheDocument();
+    expect(nav.queryByText("Settings")).not.toBeInTheDocument();
   });
 
   it("shows Workspace Settings for admins and renders enabled capability tabs", () => {
@@ -41,10 +42,110 @@ describe("AppShell capability & role navigation", () => {
         />
       </AppShell>,
     );
-    expect(screen.getByText("Content Ideas")).toBeInTheDocument();
-    expect(screen.getByText("Site & SEO Health")).toBeInTheDocument();
-    expect(screen.getByText("Workspace Settings")).toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation"));
+    expect(nav.getByText("Ideas")).toBeInTheDocument();
+    expect(nav.getByText("SEO")).toBeInTheDocument();
+    expect(nav.getByText("Settings")).toBeInTheDocument();
     expect(screen.getByText(/12\.50/)).toBeInTheDocument();
     expect(screen.getByText(/50\.00/)).toBeInTheDocument();
+  });
+});
+
+describe("Short menu and language menu (M18-04 Y4, Y9)", () => {
+  it("uses short labels and offers the languages in a menu", async () => {
+    const { default: i18n } = await import("../i18n");
+    await i18n.changeLanguage("pt-BR");
+    const onChangeLocale = vi.fn();
+    render(
+      <AppShell
+        workspaceName="Acme"
+        role="admin"
+        enabledCapabilities={["core-compliance", "editorial-pipeline", "seo-audit"]}
+        activeTab="home"
+        onSelectTab={() => {}}
+        onChangeLocale={onChangeLocale}
+      >
+        <div />
+      </AppShell>,
+    );
+    const nav = within(screen.getByRole("navigation"));
+    for (const label of ["Início", "Ideias", "Rascunhos", "SEO", "Configurações"]) {
+      expect(nav.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+    const language = screen.getByRole("combobox", { name: "Idioma" });
+    expect(within(language).getAllByRole("option").map((o) => o.textContent)).toEqual(["Português (BR)", "English (US)"]);
+    fireEvent.change(language, { target: { value: "en-US" } });
+    expect(onChangeLocale).toHaveBeenCalledWith("en-US");
+    await i18n.changeLanguage("en-US");
+  });
+});
+
+describe("Readiness checklist (M18-03 R2)", () => {
+  it("shows what is missing before a run, links each step, and shows the per-run cap", () => {
+    const onOpenSettings = vi.fn();
+    const onStartRun = vi.fn();
+    render(
+      <Home
+        pendingIdeasCount={0}
+        pendingDraftsCount={0}
+        monthlySpentUsd={0}
+        monthlyCapUsd={25}
+        onNavigate={() => {}}
+        canStartRun
+        onStartRun={onStartRun}
+        readiness={{ sources: 0, brand: false, appsVerified: 1, appsTotal: 6, runCapUsd: 5 }}
+        onOpenSettings={onOpenSettings}
+      />,
+    );
+    const steps = within(screen.getByRole("list", { name: "Before your first run" })).getAllByRole("listitem");
+    expect(steps.map((s) => s.textContent)).toEqual([
+      expect.stringContaining("Add trusted sources"),
+      expect.stringContaining("Set your brand voice"),
+      expect.stringContaining("1 of 6 verified"),
+      expect.stringContaining("Run now"),
+    ]);
+    expect(steps[0]).toHaveTextContent("Not done");
+    fireEvent.click(within(steps[0]).getByRole("button", { name: "Add trusted sources" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("sources");
+    expect(steps[3]).toHaveTextContent("Limit: US$ 5.00 per run");
+    fireEvent.click(within(steps[3]).getByRole("button", { name: "Run now" }));
+    expect(onStartRun).toHaveBeenCalled();
+  });
+
+  it("links to the cost limit when no campaign sets one", () => {
+    const onOpenSettings = vi.fn();
+    render(
+      <Home
+        pendingIdeasCount={0}
+        pendingDraftsCount={0}
+        monthlySpentUsd={0}
+        monthlyCapUsd={25}
+        onNavigate={() => {}}
+        canStartRun
+        onStartRun={() => {}}
+        readiness={{ sources: 0, brand: false, appsVerified: 0, appsTotal: 0, runCapUsd: null }}
+        onOpenSettings={onOpenSettings}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Set the cost limit per run" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("campaign");
+  });
+
+  it("marks finished steps as done", () => {
+    render(
+      <Home
+        pendingIdeasCount={0}
+        pendingDraftsCount={0}
+        monthlySpentUsd={0}
+        monthlyCapUsd={25}
+        onNavigate={() => {}}
+        canStartRun
+        onStartRun={() => {}}
+        readiness={{ sources: 3, brand: true, appsVerified: 6, appsTotal: 6, runCapUsd: 5 }}
+        onOpenSettings={() => {}}
+      />,
+    );
+    const steps = within(screen.getByRole("list", { name: "Before your first run" })).getAllByRole("listitem");
+    expect(steps.slice(0, 3).every((s) => s.textContent?.includes("Done"))).toBe(true);
   });
 });

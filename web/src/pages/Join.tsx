@@ -67,7 +67,7 @@ export function Join({ invite, error, google, token, signedInEmail, onAccept }: 
               <p className="text-xs text-slate-500">{t("join.passwordHint")}</p>
             </>
           )}
-          <button type="submit" className="w-full rounded-lg bg-slate-900 py-2 text-sm font-medium text-white">
+          <button type="submit" className="btn btn-primary w-full justify-center">
             {t("join.accept")}
           </button>
         </form>

@@ -29,13 +29,17 @@ interface AppShellProps {
   enabledCapabilities: string[];
   activeTab: StudioTab;
   onSelectTab: (tab: StudioTab) => void;
-  onToggleLocale?: () => void;
+  onChangeLocale?: (locale: string) => void;
   /** Items waiting for the user, shown as a dot count on the tab. */
   counts?: Partial<Record<StudioTab, number>>;
   children: ReactNode;
 }
 
-const WIDE: StudioTab[] = ["home", "ideas", "drafts"];
+// Each language names itself, so a reader finds theirs in any UI language.
+export const LOCALES = [
+  ["pt-BR", "Português (BR)"],
+  ["en-US", "English (US)"],
+] as const;
 
 export function AppShell({
   workspaceName,
@@ -46,7 +50,7 @@ export function AppShell({
   enabledCapabilities,
   activeTab,
   onSelectTab,
-  onToggleLocale,
+  onChangeLocale,
   counts = {},
   children,
 }: AppShellProps) {
@@ -117,19 +121,26 @@ export function AppShell({
               })}
           </nav>
 
-          {onToggleLocale && (
-            <button
-              type="button"
-              onClick={onToggleLocale}
-              className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-meta text-on-surface-muted hover:text-on-surface"
-            >
+          {onChangeLocale && (
+            <label className="ml-auto flex shrink-0 items-center gap-1 text-meta text-on-surface-muted">
               <Languages aria-hidden size={14} />
-              {i18n.language === "pt-BR" ? "Português (BR)" : "English (US)"}
-            </button>
+              <select
+                aria-label={t("nav.language")}
+                value={i18n.language}
+                onChange={(e) => onChangeLocale(e.target.value)}
+                className="rounded-md border border-transparent bg-transparent py-1 hover:border-rule hover:text-on-surface"
+              >
+                {LOCALES.map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
         </div>
       </header>
-      <main className={`mx-auto w-full px-4 py-6 md:px-8 ${WIDE.includes(activeTab) ? "max-w-[96rem]" : "max-w-5xl"}`}>
+      <main className="mx-auto w-full max-w-[96rem] px-4 py-6 md:px-8">
         {children}
       </main>
     </div>

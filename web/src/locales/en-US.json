@@ -1,13 +1,14 @@
 {
   "nav": {
     "home": "Home",
-    "ideas": "Content Ideas",
-    "drafts": "Draft Studio",
-    "seoHealth": "Site & SEO Health",
+    "ideas": "Ideas",
+    "drafts": "Drafts",
+    "seoHealth": "SEO",
     "connectAi": "Connect AI",
-    "settings": "Workspace Settings",
+    "settings": "Settings",
     "workspace": "Workspace",
-    "runs": "Runs"
+    "runs": "Runs",
+    "language": "Language"
   },
   "home": {
     "welcome": "Your desk",
@@ -44,7 +45,33 @@
       "urgency": "Urgency"
     },
     "keyword": "Keyword: {{keyword}}",
-    "stage": "Stage: {{stage}}"
+    "stage": "Stage: {{stage}}",
+    "goToRuns": "Go to Runs",
+    "options": "Brief options and note",
+    "brief": {
+      "research_depth": "Research depth",
+      "format_slug": "Format",
+      "funnel_stage": "Funnel stage",
+      "default": "Automatic",
+      "values": {
+        "shallow": "Shallow",
+        "standard": "Standard",
+        "deep": "Deep",
+        "blog-short": "Short post",
+        "blog": "Post",
+        "blog-long": "Long post",
+        "tofu": "Top of funnel",
+        "mofu": "Middle of funnel",
+        "bofu": "Bottom of funnel"
+      }
+    },
+    "note": "Note",
+    "approveWithOptions": "Approve with options",
+    "skipWithNote": "Skip with note",
+    "rejectRest": "Skip the rest ({{count}})",
+    "rejectRestConfirm": "Skip the {{count}} ideas of this run that still wait for a decision? You cannot undo this.",
+    "rejectRestConfirm_one": "Skip {{count}} idea of this run that still waits for a decision? You cannot undo this.",
+    "readOnly": "Only the campaign owner decides ideas. With Team collaboration on, admins and editors decide too."
   },
   "auth": {
     "signInTitle": "Sign in to Macy Studio",
@@ -97,6 +124,9 @@
     "publishConfirm": "Publish \"{{title}}\" now?",
     "publishYes": "Yes, publish",
     "cancel": "Cancel",
+    "notes": "Notes",
+    "notesCount": "Notes ({{count}})",
+    "closeNotes": "Close notes",
     "errors": {
       "BUDGET_CAP_EXCEEDED": "You reached your spending limit.",
       "PERMISSION_DENIED": "Your role cannot do this.",
@@ -119,9 +149,11 @@
     "facts": "Facts sourced",
     "factsOf": "{{sourced}} of {{total}}",
     "approveNext": "Approve & next ({{count}})",
+    "humanInput": "What only you can add",
     "askAiFixAll": "Ask AI to fix all",
     "sourceN": "Source {{n}}",
-    "readTime": "{{count}} min read"
+    "readTime": "{{count}} min read",
+    "goToIdeas": "Go to Ideas"
   },
   "seo": {
     "title": "Site & SEO Health",
@@ -151,6 +183,8 @@
     "pages": "Pages checked"
   },
   "connect": {
+    "otherOrigin": "Studio runs at {{studio}}, but this address points to {{mcp}}. Check MCP_PUBLIC_URL or DOMAIN.",
+    "loopback": "Cloud AI services (claude.ai, ChatGPT) cannot reach localhost. Use a public HTTPS address, or the local command in an app on this computer.",
     "title": "Connect AI",
     "close": "Close",
     "urlHelp": "Paste this address into a custom connector in Claude or ChatGPT. You approve the connection in Studio.",
@@ -166,7 +200,7 @@
       },
       "topics": {
         "title": "Review topics awaiting approval",
-        "text": "List scored topics awaiting Gate 1 approval in workspace '{{workspace}}'."
+        "text": "List scored topics waiting for your approval in workspace '{{workspace}}'."
       },
       "draft": {
         "title": "Evaluate a draft",
@@ -212,7 +246,7 @@
       "seo-audit": "SEO & GEO Audit",
       "editorial-pipeline": "Editorial Pipeline",
       "route-monitors": "Route Monitors & GSC",
-      "team-collab": "Team Collaboration & RBAC",
+      "team-collab": "Team collaboration & roles",
       "remote-mcp": "Remote MCP & AI Connectors"
     },
     "campaign": {
@@ -227,11 +261,29 @@
       "strategy": "Strategy",
       "keepStrategy": "Keep current strategy",
       "save": "Save campaign",
+      "unsaved": "Unsaved changes",
       "presets": {
         "growth_seo": "Growth / SEO",
         "thought_leadership": "Thought Leadership",
         "product_led": "Product-Led"
-      }
+      },
+      "needDay": "Pick at least one day.",
+      "nothingToSave": "Nothing to save.",
+      "locale": "Content language",
+      "market": "Market",
+      "research": "Research",
+      "themes": "Candidate themes per run",
+      "depth": "Research depth",
+      "depths": { "shallow": "Shallow", "standard": "Standard", "deep": "Deep" },
+      "autoWiden": "Widen the lookback window when few themes are found",
+      "imageBriefs": "Suggest images in briefs",
+      "estimate": "Estimated monthly cost: {{amount}} (rough guide at fixed rates)",
+      "costNotTracked": "Cost not tracked: your AI app does not report the real cost of each call, so the monthly cap may not count it.",
+      "overCap": "Above your monthly cap of {{cap}}. Runs stop when the cap is reached.",
+      "advanced": "Advanced",
+      "maxPerSource": "Max items per source",
+      "cta": "CTA intensity {{stage}}",
+      "intensity": { "low": "Low", "medium": "Medium", "high": "High" }
     },
     "brand": {
       "title": "Brand Voice",
@@ -275,16 +327,21 @@
       },
       "locales": "Languages (comma-separated)",
       "save": "Save source",
-      "cancel": "Cancel edit"
+      "cancel": "Cancel edit",
+      "nameRequired": "Enter a name.",
+      "urlRequired": "Enter an address that starts with http:// or https://.",
+      "requiredHint": "Fields with * are required."
     },
     "features": "Features and team",
     "featuresOn": "{{count}} features on",
     "campaignSummary": "{{count}} articles a week",
     "sourcesSummary": "{{count}} sources",
-    "appsSummary": "{{count}} apps connected",
+    "appsSummary": "{{ok}} of {{count}} verified",
     "hooksSummary": "{{count}} notification endpoints",
     "brandSet": "Brand voice set",
-    "brandUnset": "No brand voice yet"
+    "brandUnset": "No brand voice yet",
+    "turnedOn": "Turned on: {{name}}",
+    "turnedOff": "Turned off: {{name}}"
   },
   "runs": {
     "title": "Runs",
@@ -320,6 +377,9 @@
     "untested": "Not tested",
     "test": "Test {{app}}",
     "testShort": "Test",
+    "testAll": "Test all",
+    "verified": "{{ok}} of {{count}} verified",
+    "lastTest": "Last test {{when}}",
     "port": "Service type",
     "plugin": "App",
     "save": "Save app",
@@ -332,7 +392,59 @@
       "extractor": "Article reader",
       "publisher": "Publishing",
       "analytics_source": "Analytics"
-    }
+    },
+    "fields": {
+      "api_key": "API key",
+      "api_login": "API login",
+      "api_password": "API password",
+      "auth_mode": "Sign-in method",
+      "auth_token": "Access token",
+      "base_url": "Service address (URL)",
+      "client_id": "Client ID",
+      "client_secret": "Client secret",
+      "count": "Results per search",
+      "data_policy": "Data use by AI providers",
+      "default_cpc": "Default cost per click",
+      "default_items_count": "Default item count",
+      "default_mode": "Publishing mode",
+      "default_model": "Default model",
+      "default_response": "Default response",
+      "default_results_count": "Default result count",
+      "default_volume": "Default search volume",
+      "endpoint_url": "Endpoint URL",
+      "export_dir": "Export folder",
+      "include_links": "Keep links",
+      "max_results": "Maximum results",
+      "model_name": "Model name",
+      "platform_name": "Platform name",
+      "refresh_token": "Refresh token",
+      "respect_robots_txt": "Respect robots.txt",
+      "service_account_json": "Service account (JSON)",
+      "signing_secret": "Signing secret",
+      "site_url": "Site URL",
+      "timeout_seconds": "Time limit (seconds)",
+      "ttl_seconds": "Cache time (seconds)",
+      "unit_cost_usd": "Cost per request (US$)",
+      "user_agent": "Browser identity (user agent)",
+      "views_multiplier": "Views multiplier"
+    },
+    "options": {
+      "allow": "Allow",
+      "deny": "Do not allow",
+      "draft": "Draft",
+      "live": "Published",
+      "oauth2": "OAuth (Google sign-in)",
+      "scheduled": "Scheduled",
+      "service_account": "Service account"
+    },
+    "inheritFrom": "Use apps from",
+    "inherit": "Use these apps",
+    "replaceOwn": "Replace this workspace's own keys",
+    "inheritHint": "Keys stay in the other workspace. A key change there applies here too. Publishing and analytics stay separate. To override one app, save your own key below.",
+    "inheritedFrom": "Inherited from {{name}}",
+    "stopInheriting": "Stop inheriting {{app}}",
+    "stopShort": "Stop",
+    "replaceConfirm": "Delete this workspace's own keys for: {{apps}}? They cannot be recovered."
   },
   "hooks": {
     "title": "Webhooks",
@@ -404,6 +516,17 @@
       "ready": "Nothing to publish yet.",
       "published": "Nothing out yet."
     },
+    "ready": {
+      "title": "Before your first run",
+      "sources": "Add trusted sources",
+      "sourcesDone": "{{count}} trusted sources",
+      "brand": "Set your brand voice",
+      "brandDone": "Brand voice set",
+      "done": "Done",
+      "todo": "Not done",
+      "runCap": "Limit: US$ {{cap}} per run",
+      "setCap": "Set the cost limit per run"
+    },
     "firstRun": {
       "title": "Start your first run",
       "text": "Macy reads your trusted sources, scores topics, and fills this desk. Your ideas show up here in a few minutes."
@@ -420,7 +543,7 @@
     },
     "pro_cloud": {
       "label": "Pro Cloud",
-      "description": "Cloud APIs: OpenRouter, Brave Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
+      "description": "Cloud APIs: OpenRouter, TinyFish Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
     }
   }
 }

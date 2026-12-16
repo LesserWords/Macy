@@ -15,7 +15,7 @@ import psycopg
 from engine import budget, db, events, observability, research
 from engine.integrations.config import plugin_config
 from engine.integrations.ports import ExtractorPort, FeedSourcePort, LLMPort, NewsSearchPort
-from engine.integrations.registry import IntegrationMissing
+from engine.integrations.registry import IntegrationMisconfigured, IntegrationMissing
 from engine.integrations.rss import RSSFeedSource
 from engine.integrations.trafilatura_extractor import TrafilaturaExtractor
 
@@ -131,14 +131,15 @@ def _finish_run(  # noqa: PLR0913
     else:
         payload["finished_at"] = now_dt.isoformat()
 
-    db.update_run_status(
+    if not db.update_run_status(
         conn,
         workspace_id=ws_id,
         run_id=run_id,
         expected_status="running",
         new_status=status,
         **kwargs,
-    )
+    ):
+        return  # the run left `running` (e.g. blocked at the run cap): it did not finish
     events.emit(
         conn,
         workspace_id=ws_id,
@@ -381,6 +382,16 @@ def execute_run(  # noqa: PLR0913
         )
     except IntegrationMissing as exc:
         return _mark_integration_missing(conn, ws_id, run_id, run_row, exc)
+    except IntegrationMisconfigured as exc:
+        _finish_run(
+            conn,
+            ws_id,
+            run_id,
+            run_row["campaign_id"],
+            status="failed",
+            error={"message": str(exc)},
+        )
+        return db.get_run(conn, workspace_id=ws_id, run_id=run_id) or run_row
 
     # 3. Execute Research and Scoring Stages
     try:
@@ -409,6 +420,8 @@ def execute_run(  # noqa: PLR0913
         score.score_run(conn, run_row, llm_adapter=l_adapter, keyword_provider=kw_adapter)
 
         _finish_run(conn, ws_id, run_id, run_row["campaign_id"], status="completed")
+    except budget.BudgetCapReached:
+        pass  # check_run_budget already moved the run to blocked(cap_reached)
     except Exception as exc:
         observability.capture_exception(
             exc,

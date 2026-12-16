@@ -26,6 +26,7 @@ export function Settings(p: SettingsProps) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("editor");
   const on = new Set(p.enabled);
+  const [notice, setNotice] = useState("");
   const roleOptions = ROLES.map((r) => (
     <option key={r} value={r}>
       {t(`settings.roles.${r}`)}
@@ -37,21 +38,31 @@ export function Settings(p: SettingsProps) {
       <section className={card}>
         <h3 className="font-medium">{t("settings.capabilities")}</h3>
         <p className="text-sm text-slate-600">{t("settings.capabilitiesHelp")}</p>
-        {p.available.map((cap) => (
-          <label key={cap.slug} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={cap.always_enabled || on.has(cap.slug)}
-              disabled={cap.always_enabled}
-              onChange={(e) =>
-                p.onSetCapabilities(
-                  e.target.checked ? [...p.enabled, cap.slug] : p.enabled.filter((s) => s !== cap.slug),
-                )
-              }
-            />
-            {t(`settings.caps.${cap.slug}`, { defaultValue: cap.slug })}
-          </label>
-        ))}
+        {p.available.map((cap) => {
+          const name = t(`settings.caps.${cap.slug}`, { defaultValue: cap.slug });
+          return (
+            <label key={cap.slug} className="flex items-center gap-2 text-sm">
+              {/* A switch, not a checkbox: the change applies at once, with no Save (M18-04 Y8). */}
+              <input
+                type="checkbox"
+                role="switch"
+                checked={cap.always_enabled || on.has(cap.slug)}
+                disabled={cap.always_enabled}
+                onChange={(e) => {
+                  p.onSetCapabilities(
+                    e.target.checked ? [...p.enabled, cap.slug] : p.enabled.filter((s) => s !== cap.slug),
+                  );
+                  setNotice(t(e.target.checked ? "settings.turnedOn" : "settings.turnedOff", { name }));
+                }}
+                className="relative h-5 w-9 shrink-0 appearance-none rounded-full bg-surface-sunk ring-1 ring-rule transition-colors before:absolute before:top-0.5 before:left-0.5 before:h-4 before:w-4 before:rounded-full before:bg-surface before:shadow before:transition-transform checked:bg-primary checked:before:translate-x-4 disabled:opacity-50"
+              />
+              {name}
+            </label>
+          );
+        })}
+        <p role="status" className="text-meta font-semibold text-sourced">
+          {notice}
+        </p>
       </section>
 
       {on.has("team-collab") && (
@@ -109,7 +120,7 @@ export function Settings(p: SettingsProps) {
             >
               {roleOptions}
             </select>
-            <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm text-white">
+            <button type="submit" className="btn btn-primary">
               {t("settings.sendInvite")}
             </button>
           </form>

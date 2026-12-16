@@ -1691,6 +1691,63 @@ def test_integration_ssrf_guard_and_failure_branches(
     assert row_after["last_test_ok"] is False
 
 
+def test_integration_without_stored_key_needs_key(
+    db_conn: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime
+
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("BRAVE_API_KEY", raising=False)
+
+    slug = f"int-key-{uuid.uuid4().hex[:8]}"
+    ws_id = db.create_workspace(db_conn, slug=slug, name="Needs Key WS", industry_pack="general")
+    res = services.add_workspace_owner(
+        db_conn, workspace_slug=slug, email=f"int-key-{uuid.uuid4().hex[:8]}@example.com"
+    )
+    user_id = res["user"]["user_id"]
+
+    with patch("engine.safe_http.resolve_and_validate_host", return_value=["93.184.216.34"]):
+        services.save_integration(
+            db_conn, workspace_id=ws_id, user_id=user_id, port="news_search", plugin="brave"
+        )
+        services.save_integration(
+            db_conn, workspace_id=ws_id, user_id=user_id, port="feed_source", plugin="rss"
+        )
+        services.save_integration(
+            db_conn, workspace_id=ws_id, user_id=user_id, port="llm", plugin="fake"
+        )
+        with pytest.raises(ValueError, match="Needs key: api_key"):
+            services.test_integration(
+                db_conn, workspace_id=ws_id, user_id=user_id, port="news_search"
+            )
+    row = db.get_workspace_integration(db_conn, workspace_id=ws_id, port="news_search")
+    assert row is not None
+    assert row["last_test_ok"] is False
+
+    # Keyless plugins still pass with nothing stored.
+    ok = services.test_integration(db_conn, workspace_id=ws_id, user_id=user_id, port="llm")
+    assert ok["last_test_ok"] is True
+
+    # Rows marked ok before this fix are listed as failing until a key is saved.
+    for port in ("news_search", "feed_source"):
+        db.update_workspace_integration_test_status(
+            db_conn,
+            workspace_id=ws_id,
+            port=port,
+            last_test_ok=True,
+            last_tested_at=datetime.now(UTC),
+        )
+    listed = {
+        r["port"]: r
+        for r in services.list_integrations(db_conn, workspace_id=ws_id, user_id=user_id)
+    }
+    assert listed["news_search"]["last_test_ok"] is False
+    assert listed["feed_source"]["last_test_ok"] is True
+
+
 def test_integration_defensive_and_edge_branches(
     db_conn: psycopg.Connection,
     monkeypatch: pytest.MonkeyPatch,
@@ -1794,17 +1851,6 @@ def test_integration_defensive_and_edge_branches(
             settings={},
             secrets=None,
             updated_by=user_id,
-        )
-
-    with (
-        patch("engine.db.update_workspace_integration_test_status", return_value=None),
-        pytest.raises(RuntimeError, match="Failed to update test status"),
-    ):
-        services.test_integration(
-            db_conn,
-            workspace_id=ws_id,
-            user_id=user_id,
-            port="feed_source",
         )
 
     # 6. structured_call when llm port is not configured in workspace (IntegrationMissing fallback)

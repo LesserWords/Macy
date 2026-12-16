@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from engine import capabilities, services
 from engine.api.deps import get_current_user, require_csrf
+from engine.contracts import ResearchDepth
 
 router = APIRouter(prefix="/api/v1", tags=["editorial"])
 
@@ -20,6 +21,29 @@ class DecisionRequest(BaseModel):
 
     workspace_id: uuid.UUID
     decision: str
+    note: str | None = None
+
+
+class BriefOptions(BaseModel):
+    """Brief settings chosen with a Gate 1 approval; unset keys keep the defaults."""
+
+    research_depth: ResearchDepth | None = None
+    format_slug: Literal["blog-short", "blog", "blog-long"] | None = None
+    funnel_stage: Literal["tofu", "mofu", "bofu"] | None = None
+
+
+class IdeaDecisionRequest(DecisionRequest):
+    """Gate 1 decision with optional brief options."""
+
+    brief_options: BriefOptions = Field(default_factory=BriefOptions)
+
+
+class RejectRestRequest(BaseModel):
+    """Skip the ideas of one run that still await a decision."""
+
+    workspace_id: uuid.UUID
+    run_id: uuid.UUID
+    opportunity_ids: list[uuid.UUID] | None = None
     note: str | None = None
 
 
@@ -81,7 +105,7 @@ def list_ideas(
 @router.post("/ideas/{opportunity_id}/decide", dependencies=[Depends(require_csrf)])
 def decide_idea(
     opportunity_id: uuid.UUID,
-    payload: DecisionRequest,
+    payload: IdeaDecisionRequest,
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
     """Approve or skip a scored content idea at Gate 1; an approval creates the brief."""
@@ -103,10 +127,26 @@ def decide_idea(
             opportunity_id=opportunity_id,
             user_id=user_id,
             offline=_offline_brief(ws_id, user_id),
+            **payload.brief_options.model_dump(exclude_none=True),
         )
     except Exception as exc:  # noqa: BLE001 - the approval stands, as in the Weekly Report
         return {**result, "brief_error": str(exc)}
     return {**result, "brief_id": brief["id"]}
+
+
+@router.post("/ideas/reject-rest", dependencies=[Depends(require_csrf)])
+def reject_rest_ideas(
+    payload: RejectRestRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Skip the ideas of one run that still await a decision (ADR-035), one event per idea."""
+    return services.bulk_reject_topics(
+        workspace_id=payload.workspace_id,
+        run_id=payload.run_id,
+        user_id=user["user_id"],
+        opportunity_ids=payload.opportunity_ids,
+        note=payload.note,
+    )
 
 
 def _offline_brief(workspace_id: uuid.UUID, user_id: uuid.UUID) -> bool:
@@ -223,6 +263,7 @@ def get_draft_studio(
     """Draft Studio view: editable fields (no frontmatter), sources, checklist, publish state."""
     bundle = _bundle(workspace_id, draft_id, user)
     report = bundle["quality_report"] or {}
+    review = bundle["review_report"]
     return {
         "draft": _draft_view(bundle["draft"]),
         "claims": bundle["claims"],
@@ -232,6 +273,7 @@ def get_draft_studio(
             "checks": report.get("checks") or {},
             "findings": report.get("findings") or [],
         },
+        "review": review and {k: review[k] for k in ("verdict", "human_input_notes")},
         "can_ask_ai_fix": bundle["draft"]["revision"] < 2,  # noqa: PLR2004 - F13 AC3 cap
         "publication": bundle["publication"],
         "has_publisher": bundle["has_publisher"],

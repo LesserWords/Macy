@@ -36,6 +36,13 @@ function renderStudio(overrides: Partial<StudioDraft> = {}, error: ApiError | nu
 }
 
 describe("DraftStudio", () => {
+  it("lists the reviewer's human-input notes in the Quality Checklist", () => {
+    renderStudio({ review: { verdict: "pass", human_input_notes: ["Ask one store owner for a real case."] } });
+    fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
+    const notes = screen.getByRole("region", { name: "What only you can add" });
+    expect(within(notes).getByText("Ask one store owner for a real case.")).toBeInTheDocument();
+  });
+
   it("opens in reading mode with a glance strip and no form fields", () => {
     renderStudio();
     expect(screen.queryByLabelText("Article body")).toBeNull();

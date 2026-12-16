@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { withTransition } from "../lib/motion";
 
@@ -12,9 +12,16 @@ export interface SettingsPanel {
 }
 
 /** Settings as a deck of tiles: each shows one summary line, and its form opens only when asked. */
-export function SettingsDeck({ panels }: { panels: SettingsPanel[] }) {
+export function SettingsDeck({
+  panels,
+  open,
+  onOpen,
+}: {
+  panels: SettingsPanel[];
+  open: string | null;
+  onOpen: (id: string | null) => void;
+}) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState<string | null>(null);
   const active = panels.find((p) => p.id === open);
 
   return (
@@ -26,7 +33,7 @@ export function SettingsDeck({ panels }: { panels: SettingsPanel[] }) {
             key={id}
             type="button"
             aria-expanded={open === id}
-            onClick={() => withTransition(() => setOpen(open === id ? null : id))}
+            onClick={() => withTransition(() => onOpen(open === id ? null : id))}
             className={`card flex items-start gap-3 ${open === id ? "mark-work border-primary" : ""}`}
           >
             <Icon aria-hidden size={18} className="mt-0.5 shrink-0 text-on-surface-muted" />

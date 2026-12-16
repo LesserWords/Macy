@@ -44,9 +44,11 @@ from engine.contracts import (
 )
 from engine.crawl import crawl_site as _run_site_crawl_core
 from engine.integrations.config import (
+    INHERITABLE_PORTS,
     _get_fernet_instance,
     _resolve_keys,
     decrypt_secrets,
+    effective_integration,
     encrypt_secrets,
     mask_secrets,
     plugin_config,
@@ -62,6 +64,7 @@ from engine.integrations.ports import (
 from engine.integrations.registry import (
     DEFAULT_SUPPORTED_LOCALES,
     PORTS,
+    IntegrationMisconfigured,
     IntegrationMissing,
     UnsupportedLocale,
     discover_plugins,
@@ -127,6 +130,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "cost_summary",
             "create_user_mcp_token",
             "current_brand",
+            "estimate_campaign_cost",
             "export_brand_fixture_yaml",
             "get_active_campaign",
             "get_draft",
@@ -189,6 +193,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
         (
             "apply_integration_preset",
             "autoseed_from_url",
+            "clear_integration_parent",
             "create_workspace_invite",
             "delete_subscription",
             "import_brand_fixture_yaml",
@@ -203,6 +208,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "save_source",
             "save_subscription",
             "set_enabled_capabilities",
+            "set_integration_parent",
             "set_source_enabled",
             "set_workspace_member_role",
             "test_integration",
@@ -354,9 +360,7 @@ def list_user_workspaces(
 
 
 def _select_primary_campaign(campaigns: list[dict[str, Any]]) -> dict[str, Any] | None:
-    if not campaigns:
-        return None
-    return next((c for c in campaigns if c.get("status") == "active"), campaigns[0])
+    return budget.primary_campaign(campaigns)
 
 
 def _is_non_local_environment() -> bool:
@@ -490,7 +494,7 @@ def _execute_get_workspace_status(
         industry_pack=str(ws["industry_pack"]),
         include_shared=True,
     )
-    integrations = db.list_workspace_integrations(conn, workspace_id=workspace_id)
+    configured_ports = db.list_effective_integration_ports(conn, workspace_id=workspace_id)
     awaiting_topics = db.list_opportunities(conn, workspace_id=workspace_id, status="scored")
     awaiting_drafts = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=("pass",))
     runs = db.list_runs(conn, workspace_id=workspace_id)
@@ -512,8 +516,8 @@ def _execute_get_workspace_status(
         ),
         "active_sources_count": sum(1 for s in sources if s.get("enabled")),
         "total_sources_count": len(sources),
-        "configured_integrations_count": len(integrations),
-        "configured_ports": [str(row["port"]) for row in integrations],
+        "configured_integrations_count": len(configured_ports),
+        "configured_ports": configured_ports,
         "gate1_awaiting_count": len(awaiting_topics),
         "gate2_awaiting_count": len(awaiting_drafts),
         "latest_run": _summarize_latest_run(runs[0] if runs else None),
@@ -1941,6 +1945,40 @@ def estimate_monthly_cost(
     return max(Decimal("0.01"), total.quantize(Decimal("0.01")))
 
 
+@_authorized
+def estimate_campaign_cost(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    articles_per_week: int,
+    candidate_themes_count: int = 10,
+    research_depth: str = "standard",
+) -> dict[str, Any]:
+    """Rough monthly estimate at fixed rates for the Campaign form; no LLM call (M18-06 S11).
+
+    `cost_tracked` is false unless the `llm` app runs would use reports the real cost of
+    each call (OpenRouter), so the monthly cap may not count the spend (design §8). With no
+    app, runs fall back to OpenRouter like `llm._resolve_llm_adapter`.
+    """
+    estimate = estimate_monthly_cost(
+        articles_per_week,
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+    )
+    if conn is None:
+        with db.get_connection() as managed_conn:
+            llm = effective_integration(managed_conn, workspace_id=workspace_id, port="llm")
+    else:
+        llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
+    del user_id
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    plugin_cls = get_plugin("llm", llm["plugin"]) if llm else OpenRouterLLM
+    tracked = bool(getattr(plugin_cls, "reports_real_cost", False))
+    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
+
+
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:
     base = atom
     if "/" in atom:
@@ -2021,11 +2059,12 @@ def _validate_locale_with_plugins(
     locale: str,
     market: str,
 ) -> None:
-    integrations = db.list_workspace_integrations(conn, workspace_id=workspace_id)
-    targets: list[tuple[str, str, dict[str, Any]]] = [
-        (str(row["port"]), str(row["plugin"]), dict(row.get("settings") or {}))
-        for row in integrations
-    ]
+    targets: list[tuple[str, str, dict[str, Any]]] = []
+    for port in db.list_effective_integration_ports(conn, workspace_id=workspace_id):
+        row = cast(
+            "dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port)
+        )
+        targets.append((port, str(row["plugin"]), dict(row["settings"] or {})))
     if not targets:
         targets = [("llm", "openrouter", {})]
 
@@ -2987,7 +3026,7 @@ def verify_sources(  # noqa: PLR0913
     return results
 
 
-LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate")
+LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate", "review")
 
 
 def _unwrap_schema_prop(prop: dict[str, Any]) -> dict[str, Any]:
@@ -3135,6 +3174,7 @@ def _format_integration_row(
         "last_tested_at": row.get("last_tested_at"),
         "updated_by": row.get("updated_by"),
         "updated_at": row.get("updated_at"),
+        "inherited_from": row.get("inherited_from"),
     }
 
 
@@ -3179,15 +3219,23 @@ def _execute_list_integrations(
     encryption_key: str | list[str] | None,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    rows = db.list_workspace_integrations(conn, workspace_id=workspace_id)
     results: list[dict[str, Any]] = []
-    for row in rows:
-        full_row = db.get_workspace_integration(
-            conn, workspace_id=workspace_id, port=str(row["port"])
+    for port in db.list_effective_integration_ports(conn, workspace_id=workspace_id):
+        row = cast(
+            "dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port)
         )
-        masked = _resolve_integration_masked_secrets(full_row, encryption_key)
-        results.append(_format_integration_row(row, masked))
+        masked = _resolve_integration_masked_secrets(row, encryption_key)
+        formatted = _format_integration_row(row, masked)
+        port_plugins = discover_plugins(formatted["port"]).get(formatted["port"], {})
+        if _missing_required_secrets(port_plugins.get(formatted["plugin"]), masked):
+            formatted["last_test_ok"] = False
+        results.append(formatted)
     return results
+
+
+def _missing_required_secrets(plugin_cls: type[Any] | None, masked: dict[str, str]) -> list[str]:
+    """Secrets the plugin needs that the workspace has not stored (env fallbacks don't count)."""
+    return [name for name in getattr(plugin_cls, "required_secrets", ()) if name not in masked]
 
 
 def _merge_secret_inputs(
@@ -3341,6 +3389,151 @@ def _execute_save_integration(
         return _upsert_integration_inside_tx(conn, params)
 
 
+@_authorized
+def set_integration_parent(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    parent_workspace_id: uuid.UUID,
+    port: str | None = None,
+    replace_own: bool = False,
+) -> dict[str, list[str]]:
+    """Link inheritable ports of a workspace to a parent workspace's apps (ADR-046)."""
+    params: dict[str, Any] = {
+        "workspace_id": workspace_id,
+        "user_id": user_id,
+        "parent_workspace_id": parent_workspace_id,
+        "port": port,
+        "replace_own": replace_own,
+    }
+    if conn is not None:
+        return _execute_set_integration_parent(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_set_integration_parent(managed_conn, params)
+
+
+def _inherit_ports(
+    conn: psycopg.Connection[Any], parent_workspace_id: uuid.UUID, port: str | None
+) -> list[str]:
+    if port is not None and port not in INHERITABLE_PORTS:
+        msg = f"Port '{port}' cannot be inherited; it stays per workspace"
+        raise ValueError(msg)
+    parent_ports = [
+        str(row["port"])
+        for row in db.list_workspace_integrations(conn, workspace_id=parent_workspace_id)
+        if row["port"] in INHERITABLE_PORTS
+    ]
+    if port is None and not parent_ports:
+        msg = "The parent workspace has no app to inherit"
+        raise ValueError(msg)
+    if port is None:
+        return parent_ports
+    if port not in parent_ports:
+        msg = f"The parent workspace has no '{port}' app to inherit"
+        raise ValueError(msg)
+    return [port]
+
+
+def _execute_set_integration_parent(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, list[str]]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    parent_id: uuid.UUID = params["parent_workspace_id"]
+    user_id: uuid.UUID = params["user_id"]
+    if parent_id == workspace_id:
+        msg = "A workspace cannot inherit apps from itself"
+        raise ValueError(msg)
+    _execute_require_role(
+        conn,
+        workspace_id=parent_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="sharing this workspace's integrations",
+    )
+    ports = _inherit_ports(conn, parent_id, params["port"])
+    with conn.transaction():
+        for port in ports:
+            db.upsert_integration_link(
+                conn,
+                workspace_id=workspace_id,
+                port=port,
+                parent_workspace_id=parent_id,
+                created_by=user_id,
+            )
+        own = [
+            str(row["port"])
+            for row in db.list_workspace_integrations(conn, workspace_id=workspace_id)
+            if row["port"] in ports
+        ]
+        replaced = own if params["replace_own"] else []
+        db.delete_workspace_integrations(conn, workspace_id=workspace_id, ports=replaced)
+        _emit_link_event(
+            conn,
+            workspace_id,
+            user_id,
+            {"parent_workspace_id": str(parent_id), "ports": ports, "replaced_own": replaced},
+        )
+        # The parent's audit log shows who lends its keys, and to which workspace.
+        _emit_link_event(
+            conn, parent_id, user_id, {"child_workspace_id": str(workspace_id), "ports": ports}
+        )
+    return {"ports": ports, "kept_own": [p for p in own if p not in replaced]}
+
+
+@_authorized
+def clear_integration_parent(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    port: str | None = None,
+) -> list[str]:
+    """Remove parent links for one port or every port (ADR-046)."""
+    if conn is not None:
+        return _execute_clear_integration_parent(conn, workspace_id, user_id, port)
+    with db.get_connection() as managed_conn:
+        return _execute_clear_integration_parent(managed_conn, workspace_id, user_id, port)
+
+
+def _execute_clear_integration_parent(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, user_id: uuid.UUID, port: str | None
+) -> list[str]:
+    with conn.transaction():
+        removed = db.delete_integration_links(conn, workspace_id=workspace_id, port=port)
+        ports = [p for p, _ in removed]
+        if not ports:
+            return ports
+        _emit_link_event(conn, workspace_id, user_id, {"parent_workspace_id": None, "ports": ports})
+        for parent_id in {parent for _, parent in removed}:
+            cleared = [p for p, parent in removed if parent == parent_id]
+            _emit_link_event(
+                conn,
+                parent_id,
+                user_id,
+                {"child_workspace_id": str(workspace_id), "ports": [], "cleared": cleared},
+            )
+    return ports
+
+
+def _emit_link_event(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> None:
+    """Audit a link change; payloads hold ports and workspace ids, never secrets (ADR-046)."""
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="integration_link",
+        entity_id=uuid.uuid5(workspace_id, "integration_link"),
+        payload=payload,
+        actor_user_id=user_id,
+    )
+
+
 def list_integration_presets() -> list[dict[str, Any]]:
     """Return all predefined integration stack presets (ADR-031)."""
     from engine.integrations.presets import list_presets
@@ -3461,44 +3654,52 @@ def _execute_test_integration(
         allowed_roles=("admin",),
         action="testing integrations",
     )
-    plugin_cls, settings_instance = plugin_config(
-        conn,
-        workspace_id=workspace_id,
-        port=port,
-        encryption_key=encryption_key,
-    )
     now = datetime.now(UTC)
     try:
+        plugin_cls, settings_instance = plugin_config(
+            conn,
+            workspace_id=workspace_id,
+            port=port,
+            encryption_key=encryption_key,
+        )
+    except IntegrationMisconfigured:
+        _record_test_status(conn, workspace_id=workspace_id, port=port, ok=False, at=now)
+        raise
+    row = cast("dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port))
+    masked = _resolve_integration_masked_secrets(row, encryption_key)
+    try:
+        missing = _missing_required_secrets(plugin_cls, masked)
+        if missing:
+            msg = f"Needs key: {', '.join(missing)}"
+            raise ValueError(msg)
         _validate_integration_urls(settings_instance.model_dump())
         adapter = plugin_cls(settings=settings_instance)
         adapter.healthcheck()
     except Exception as exc:
-        db.update_workspace_integration_test_status(
-            conn,
-            workspace_id=workspace_id,
-            port=port,
-            last_test_ok=False,
-            last_tested_at=now,
-        )
+        _record_test_status(conn, workspace_id=workspace_id, port=port, ok=False, at=now)
         raise ValueError(str(exc)) from exc
 
-    updated = db.update_workspace_integration_test_status(
-        conn,
-        workspace_id=workspace_id,
-        port=port,
-        last_test_ok=True,
-        last_tested_at=now,
-    )
-    if updated is None:
-        msg = f"Failed to update test status for port '{port}'"
-        raise RuntimeError(msg)
+    _record_test_status(conn, workspace_id=workspace_id, port=port, ok=True, at=now)
     return {
         "ok": True,
         "port": port,
-        "plugin": str(updated["plugin"]),
+        "plugin": str(row["plugin"]),
         "last_test_ok": True,
-        "last_tested_at": updated["last_tested_at"],
+        "last_tested_at": now,
     }
+
+
+def _record_test_status(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, port: str, ok: bool, at: datetime
+) -> None:
+    """Store the result on the own row, or on the parent link for an inherited app (ADR-046)."""
+    own = db.update_workspace_integration_test_status(
+        conn, workspace_id=workspace_id, port=port, last_test_ok=ok, last_tested_at=at
+    )
+    if own is None:
+        db.update_integration_link_test_status(
+            conn, workspace_id=workspace_id, port=port, last_test_ok=ok, last_tested_at=at
+        )
 
 
 @_authorized
@@ -4912,8 +5113,34 @@ def _execute_evaluate_draft(
         actor_user_id=user_id,
         options=params.get("options"),
         deterministic_only=bool(params.get("deterministic_only", False)),
+        serp_adapters=lambda run_id: _resolve_serp_adapters(conn, ws_id, run_id, params),
     )
     return evaluate_persisted_draft(conn, spec)
+
+
+def _resolve_serp_adapters(
+    conn: psycopg.Connection[Any],
+    ws_id: uuid.UUID,
+    run_id: uuid.UUID,
+    params: dict[str, Any],
+) -> tuple[Any, Any]:
+    """Workspace search and extractor plugins for the review SERP digest; None when absent."""
+    from engine import pipeline
+
+    ns, ext = (
+        pipeline._resolve_port_adapter(
+            conn,
+            workspace_id=ws_id,
+            run_id=run_id,
+            port=port,
+            explicit=params.get(f"{port}_adapter"),
+            offline=params.get("offline"),
+            fallback_factory=lambda: None,
+            required_in_live=False,
+        )
+        for port in ("news_search", "extractor")
+    )
+    return ns, ext
 
 
 @_authorized
@@ -5263,6 +5490,7 @@ def _execute_get_draft_review_bundle(
         "context": ctx,
         "claims": claims,
         "quality_report": quality_report,
+        "review_report": db.get_review_report(conn, workspace_id=workspace_id, draft_id=draft_id),
         "revision_history": revision_history,
         "cost_breakdown": cost_breakdown,
         "total_run_cost_usd": total_run_cost,
@@ -6841,6 +7069,10 @@ def _resolve_verify_claims_inputs(
     run_id: uuid.UUID | None = params.get("run_id")
     claim_texts = [str(c).strip() for c in (params.get("claims") or ()) if str(c).strip()]
     passages = [str(p).strip() for p in (params.get("passages") or ()) if str(p).strip()]
+    # The ledger row needs a run of this workspace (ADR-016): refuse before any paid request.
+    if run_id is not None and db.get_run(conn, workspace_id=workspace_id, run_id=run_id) is None:
+        msg = f"Run {run_id} not found"
+        raise ValueError(msg)
 
     if draft_id is None:
         if not claim_texts:
@@ -6875,13 +7107,19 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     run_id: uuid.UUID | None,
     draft_id: uuid.UUID | None,
     results: Sequence[Any],
-    jev_api_key: str | None,
+    jev_costs: Sequence[Decimal],
     jev_model: str,
-) -> Decimal:
-    total_cost = sum((r.cost_usd for r in results), Decimal("0.000000")).quantize(
-        Decimal("0.000001")
-    )
-    jev_used = bool(jev_api_key) or any(r.judge == "jev" for r in results)
+) -> None:
+    """One row for the Jev call and the claims Jev or the deterministic check judged.
+
+    LLM escalations have their own rows (structured_call), so they are not counted here.
+    When an escalation raises, `results` is empty: the Jev row keeps its cost with 0 units.
+    """
+    total_cost = sum(jev_costs, Decimal("0.000000")).quantize(Decimal("0.000001"))
+    units = sum(1 for r in results if r.judge != "llm")
+    jev_used = bool(jev_costs)
+    if not units and not jev_used:
+        return
     db.record_usage(
         conn,
         workspace_id=workspace_id,
@@ -6890,12 +7128,51 @@ def _record_verify_claims_usage(  # noqa: PLR0913
         kind="llm",
         vendor="openrouter" if jev_used else "deterministic",
         model=jev_model if jev_used else "deterministic:v1",
-        units=Decimal(len(results)),
+        units=Decimal(units),
         cost_usd=total_cost,
         entity_type="draft" if draft_id is not None else None,
         entity_id=draft_id,
     )
-    return total_cost
+
+
+class _LedgeredClaimLLM:
+    """Send claim escalations through `llm.structured_call`, so each is priced (ADR-016).
+
+    OpenRouter rows carry `usage.cost`; `openai_compat`/`ollama` rows carry
+    `unit_cost_usd` per request, and an unpriced public endpoint is refused first.
+    """
+
+    def __init__(
+        self,
+        conn: psycopg.Connection[Any],
+        workspace_id: uuid.UUID,
+        run_id: uuid.UUID | None,
+        llm: LLMPort,
+        draft_id: uuid.UUID | None = None,
+    ) -> None:
+        self._conn, self._workspace_id, self._run_id, self._llm = conn, workspace_id, run_id, llm
+        self._entity = ("draft", draft_id) if draft_id is not None else None
+
+    def healthcheck(self) -> None:  # pragma: no cover - verify_claims never health-checks
+        self._llm.healthcheck()
+
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        from engine import llm as llm_mod
+
+        result = llm_mod.structured_call(
+            stage="verify_claims",
+            model_cls=cast(type[BaseModel], schema),  # claims always pass a schema
+            prompt="Answer the request in the user message with JSON only.",
+            input=prompt,  # claim and source go in the user turn, not the cached system turn
+            workspace_id=self._workspace_id,
+            run_id=self._run_id,
+            conn=self._conn,
+            plugin=self._llm,
+            max_retries=0,
+            entity=self._entity,
+        )
+        dumped: dict[str, Any] = result.model_dump()
+        return dumped
 
 
 def _execute_verify_claims(
@@ -6927,18 +7204,35 @@ def _execute_verify_claims(
             llm_adapter=None,
         )
 
-    results = claims_mod.verify_claims_against_sources(
-        claim_texts, passages, llm=resolved_llm, jev_api_key=jev_api_key
+    escalation_llm = (
+        _LedgeredClaimLLM(conn, workspace_id, target_run_id, resolved_llm, draft_id)
+        if resolved_llm is not None and not claims_mod.is_unconfigured_fake_llm(resolved_llm)
+        else resolved_llm
     )
-    total_cost = _record_verify_claims_usage(
-        conn,
-        workspace_id=workspace_id,
-        run_id=target_run_id,
-        draft_id=draft_id,
-        results=results,
-        jev_api_key=jev_api_key,
-        jev_model=claims_mod.JEV_MODEL,
-    )
+    # ponytail: month-spend delta; a concurrent row in the same window inflates only this
+    # reported total, never the ledger. Return the cost from structured_call if that matters.
+    spend_before = db.get_monthly_spend(conn, workspace_id=workspace_id)
+    results: list[Any] = []
+    jev_costs: list[Decimal] = []
+    try:
+        results = claims_mod.verify_claims_against_sources(
+            claim_texts,
+            passages,
+            llm=escalation_llm,
+            jev_api_key=jev_api_key,
+            on_jev_cost=jev_costs.append,
+        )
+    finally:  # the Jev call is paid even when an escalation raises (ADR-016)
+        _record_verify_claims_usage(
+            conn,
+            workspace_id=workspace_id,
+            run_id=target_run_id,
+            draft_id=draft_id,
+            results=results,
+            jev_costs=jev_costs,
+            jev_model=claims_mod.JEV_MODEL,
+        )
+    total_cost = db.get_monthly_spend(conn, workspace_id=workspace_id) - spend_before
 
     serialized = [
         {

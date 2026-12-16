@@ -1,6 +1,6 @@
 # F05 — Integrations management
 
-**Status:** Done (`M0-06`, `M0-07`, `M1-06`, `M4-07`, `M6-02`–`M6-03`, `M7-03` zero-key adapters & presets delivered) · **Milestone:** M0, M1, M4, M6, M7 · **Plan items:** M0-06, M0-07, M1-06, M4-07, M6-02, M6-03, M7-03 · **ADRs:** 005, 007, 008, 028, 031 · **OpenSpec capability:** `integrations`
+**Status:** Done (`M0-06`, `M0-07`, `M1-06`, `M4-07`, `M6-02`–`M6-03`, `M7-03` zero-key adapters & presets delivered) · **Milestone:** M0, M1, M4, M6, M7 · **Plan items:** M0-06, M0-07, M1-06, M4-07, M6-02, M6-03, M7-03, M18-05 · **ADRs:** 005, 007, 008, 028, 031, 046 · **OpenSpec capability:** `integrations`
 
 ## User story
 As an owner, I connect the external services myself, entering keys once and testing them. That covers the OpenRouter LLM (and its model for each stage), news search, keywords and publisher.
@@ -13,7 +13,8 @@ As an owner, I connect the external services myself, entering keys once and test
   - Test connection;
   - model per stage;
   - `cli integrations set`;
-  - key rotation.
+  - key rotation;
+  - inheritance of apps from a parent workspace per port (`M18-05`, `ADR-046`).
 - Out: OAuth-based integrations (e.g. Google Search Console) until Phase 4.
 
 ## Acceptance criteria
@@ -24,14 +25,18 @@ As an owner, I connect the external services myself, entering keys once and test
 - **AC5** WHEN the LLM model for a stage is changed, THEN the next stage uses it and `usage_ledger.model` reflects the change.
 - **AC6** WHEN `cli.py rotate-key` runs with a new key, THEN all secrets are re-encrypted and remain readable.
 - **AC7** WHEN a URL setting points to a private or metadata IP, THEN saving or testing is refused (`safe_http`).
+- **AC8** WHEN a workspace inherits a port from a parent, THEN runs and Test connection use the parent's app at read time. The workspace's own key wins. Secrets are never copied, and spend stays with the child (`ADR-046`).
+- **AC9** WHEN a user is not `owner`/`admin` of both workspaces, THEN the link is refused. A stored link stops working when its creator loses that role in the parent. `publisher` and `analytics_source` are never inherited.
 
 ## Data
-`workspace_integrations`
+`workspace_integrations`, `workspace_integration_links`
 
 ## Interfaces
 - `plugin_config(workspace_id, port)`
 - `services.save_integration()`
 - `services.test_integration()`
+- `services.set_integration_parent()`, `services.clear_integration_parent()`
+- `macy integrations inherit --workspace X --from Y [--port P] [--replace-own]` / `--clear`
 - plugin `Settings` + `healthcheck()`
 
 ## Tests
@@ -39,7 +44,8 @@ As an owner, I connect the external services myself, entering keys once and test
 |---|---|---|
 | services | Encryption round-trip; secrets absent from returned objects and logs (caplog) | — |
 | plugins | Contract suite per port (fake + real plugins, recorded) | — |
-| UI | Configure OpenRouter, Brave and `http_webhook`; Test connection | **J8** |
+| UI | Configure OpenRouter, TinyFish, Brave and `http_webhook`; Test connection | **J8** |
+| services, CLI, API | Inheritance order, isolation, inherited Test connection, ledger per child (`tests/test_m18_05_integration_inheritance.py`) | — |
 
 ## Dependencies
 F01, M0-06

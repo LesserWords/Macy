@@ -1,3 +1,4 @@
+import { CircleCheck, CircleDashed, CircleX, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -16,6 +17,28 @@ export interface Integration {
   settings: Record<string, unknown>;
   secret_set: Record<string, boolean>;
   last_test_ok: boolean | null;
+  last_tested_at?: string | null;
+  /** Workspace whose key this app uses (ADR-046); the key itself never reaches the browser. */
+  inherited_from?: { workspace_id: string; slug: string; name: string } | null;
+}
+
+type TestResult = { ok: boolean; message?: string; at?: string };
+type AppState = "ok" | "failed" | "untested";
+
+const STATE_STYLE: Record<AppState, { icon: LucideIcon; tone: string }> = {
+  ok: { icon: CircleCheck, tone: "bg-sourced-soft text-sourced" },
+  failed: { icon: CircleX, tone: "bg-strike-soft text-strike" },
+  untested: { icon: CircleDashed, tone: "bg-query-soft text-query" },
+};
+
+function appState(item: Integration, results: Record<string, TestResult>): AppState {
+  const ok = results[item.port]?.ok ?? item.last_test_ok;
+  return ok === true ? "ok" : ok === false ? "failed" : "untested";
+}
+
+/** Apps whose latest test passed: the Settings tile counts these, not saved rows (M18-03 R3). */
+export function verifiedCount(items: Integration[], results: Record<string, TestResult>): number {
+  return items.filter((i) => appState(i, results) === "ok").length;
 }
 
 export interface Preset {
@@ -29,10 +52,14 @@ export interface ConnectedAppsProps {
   items: Integration[];
   ports: Record<string, Array<{ plugin: string; fields: FieldSpec[] }>>;
   presets: Preset[];
-  results: Record<string, { ok: boolean; message?: string }>;
+  results: Record<string, TestResult>;
   onApplyPreset: (name: string) => void;
   onSave: (port: string, plugin: string, settings: Record<string, unknown>, secrets: Record<string, string>) => void;
   onTest: (port: string) => void;
+  /** Other workspaces this member administers: candidates to inherit apps from. */
+  parents: Array<{ workspace_id: string; name: string }>;
+  onInherit: (parentWorkspaceId: string, replaceOwn: boolean) => void;
+  onStopInheriting: (port: string) => void;
 }
 
 const input = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
@@ -79,7 +106,9 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
       return (
         <select className={input} value={String(value ?? "")} onChange={(e) => set(e.target.value)}>
           {(f.options ?? []).map((o) => (
-            <option key={o}>{o}</option>
+            <option key={o} value={o}>
+              {t(`apps.options.${o}`, { defaultValue: o })}
+            </option>
           ))}
         </select>
       );
@@ -137,25 +166,65 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
         .filter((f) => f.widget !== "stage_models")
         .map((f) => (
           <label key={f.name} className="block text-sm font-medium text-slate-700">
-            {f.title}
+            {t(`apps.fields.${f.name}`, { defaultValue: f.title })}
             {field(f)}
           </label>
         ))}
-      <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">
+      <button type="submit" className="btn btn-primary">
         {t("apps.save")}
       </button>
     </form>
   );
 }
 
-export function ConnectedApps({ items, ports, presets, results, onApplyPreset, onSave, onTest }: ConnectedAppsProps) {
+// ADR-046: publisher and analytics_source always stay per workspace.
+const INHERITABLE = ["llm", "news_search", "extractor", "keyword_provider", "feed_source"];
+
+function InheritForm({ items, parents, onInherit }: Pick<ConnectedAppsProps, "items" | "parents" | "onInherit">) {
   const { t } = useTranslation();
+  const [parent, setParent] = useState(parents[0]?.workspace_id ?? "");
+  const [replaceOwn, setReplaceOwn] = useState(false);
+  const owned = items
+    .filter((i) => !i.inherited_from && INHERITABLE.includes(i.port))
+    .map((i) => t(`apps.ports.${i.port}`, { defaultValue: i.port }));
+  const submit = () => {
+    if (replaceOwn && owned.length > 0 && !window.confirm(t("apps.replaceConfirm", { apps: owned.join(", ") }))) return;
+    onInherit(parent, replaceOwn);
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex items-end gap-2">
+        <label className="flex-1 text-sm font-medium text-slate-700">
+          {t("apps.inheritFrom")}
+          <select className={input} value={parent} onChange={(e) => setParent(e.target.value)}>
+            {parents.map((p) => (
+              <option key={p.workspace_id} value={p.workspace_id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" onClick={submit} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          {t("apps.inherit")}
+        </button>
+      </div>
+      <label className="flex items-center gap-2 text-xs text-slate-600">
+        <input type="checkbox" checked={replaceOwn} onChange={(e) => setReplaceOwn(e.target.checked)} />
+        {t("apps.replaceOwn")}
+      </label>
+      <p className="text-xs text-slate-500">{t("apps.inheritHint")}</p>
+    </div>
+  );
+}
+
+export function ConnectedApps(props: ConnectedAppsProps) {
+  const { items, ports, presets, results, onApplyPreset, onSave, onTest, parents, onInherit, onStopInheriting } = props;
+  const { t, i18n } = useTranslation();
   const [preset, setPreset] = useState(presets[0]?.name ?? "");
   const chosen = presets.find((p) => p.name === preset);
-  const status = (i: Integration) => {
-    const ok = results[i.port]?.ok ?? i.last_test_ok;
-    return ok === true ? t("apps.ok") : ok === false ? t("apps.failed") : t("apps.untested");
-  };
+  const testedAt = (i: Integration) => results[i.port]?.at ?? i.last_tested_at;
+  const when = (iso: string) =>
+    new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
 
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
@@ -176,16 +245,35 @@ export function ConnectedApps({ items, ports, presets, results, onApplyPreset, o
         </button>
       </div>
       {chosen && <p className="text-xs text-slate-500">{t(`presetNames.${chosen.name}.description`, { defaultValue: chosen.description })}</p>}
+      {parents.length > 0 && <InheritForm key={parents.map((p) => p.workspace_id).join()} items={items} parents={parents} onInherit={onInherit} />}
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{t("apps.verified", { ok: verifiedCount(items, results), count: items.length })}</p>
+        {items.length > 0 && (
+          <button type="button" onClick={() => items.forEach((i) => onTest(i.port))} className="btn">
+            {t("apps.testAll")}
+          </button>
+        )}
+      </div>
       <ul aria-label={t("apps.list")} className="divide-y divide-slate-100 text-sm">
         {items.map((i) => {
           const label = t(`apps.ports.${i.port}`, { defaultValue: i.port });
+          const state = appState(i, results);
+          const { icon: Icon, tone } = STATE_STYLE[state];
+          const at = testedAt(i);
           return (
             <li key={i.port} className="flex items-center justify-between gap-2 py-2">
               <span>
                 <span className="font-medium">{label}</span> · {i.plugin}
+                {i.inherited_from && (
+                  <span className="ml-2 text-xs text-on-surface-muted">{t("apps.inheritedFrom", { name: i.inherited_from.name })}</span>
+                )}
               </span>
               <span className="flex items-center gap-2">
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{status(i)}</span>
+                {at && <span className="text-xs text-on-surface-muted">{t("apps.lastTest", { when: when(at) })}</span>}
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>
+                  <Icon aria-hidden size={12} />
+                  {t(`apps.${state}`)}
+                </span>
                 {results[i.port]?.message && <span className="text-xs text-rose-600">{results[i.port]?.message}</span>}
                 <button
                   type="button"
@@ -195,12 +283,23 @@ export function ConnectedApps({ items, ports, presets, results, onApplyPreset, o
                 >
                   {t("apps.testShort")}
                 </button>
+                {i.inherited_from && (
+                  <button
+                    type="button"
+                    aria-label={t("apps.stopInheriting", { app: label })}
+                    onClick={() => onStopInheriting(i.port)}
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  >
+                    {t("apps.stopShort")}
+                  </button>
+                )}
               </span>
             </li>
           );
         })}
       </ul>
-      <AppForm items={items} ports={ports} onSave={onSave} />
+      {/* Remount when ports arrive: a deep link (M18-03 R4) can open this panel before they load. */}
+      <AppForm key={Object.keys(ports).join()} items={items} ports={ports} onSave={onSave} />
     </section>
   );
 }
