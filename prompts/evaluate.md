@@ -40,5 +40,5 @@ Produce a validated `QualityReport` JSON object:
   - `"PASS"`: No critical criterion fails, zero `"critical"` findings exist, and weighted `score >= 70.0`.
   - `"REVISION"`: Fixable in brief or writing (`score < 70.0`, `"major"` structural/SEO/brand/relevance defect, or fixable `factual_accuracy` write defect).
   - `"REJECT"`: Underlying topic or evidence is fundamentally unsupported, contradictory, or unrecoverable (`responsible_module: "research"`).
-- **`findings[]`**: List of `{ "criterion", "severity": "critical"|"major"|"minor", "detail", "responsible_module": "research"|"brief"|"write", "quote" }`. Cite concrete defects concisely; leave empty or minor-only on `"PASS"`. When a finding is about one passage, copy that exact span from `body_md` into `quote`, character for character; leave `quote` out for whole-draft findings.
+- **`findings[]`**: List of `{ "criterion", "severity": "critical"|"major"|"minor", "detail", "responsible_module": "research"|"brief"|"write", "quote" }`. Cite concrete defects concisely; leave empty or minor-only on `"PASS"`. When a finding is about one passage, copy it into `quote` exactly as the reader sees it (same words and punctuation, without Markdown syntax); leave `quote` out for whole-draft findings.
 - **`score`**: Weighted numeric score in `[0.0, 100.0]`.

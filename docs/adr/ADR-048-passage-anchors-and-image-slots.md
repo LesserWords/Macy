@@ -17,7 +17,7 @@
 
 | Option | Complexity | Token cost | Fit |
 |---|---|---|---|
-| **A. One anchor union: `quote` (text match) for claims and findings, `marker` (`<!-- macy:image id -->`) for image slots, `document` for whole-draft checks** (chosen) | Low | Near zero (quotes exist today) | Works on current data; one resolver in Studio and the server |
+| **A. One anchor union: `quote` (text match) for claims and findings, `marker` (`<!-- macy:image id -->`) for image slots, `document` for whole-draft checks** (chosen) | Low | Small: one `quote` per finding (measured in the S2 live eval) | Works on current data; one resolver for Studio |
 | B. Character offsets in every finding and claim | Medium | Low | Break on every edit; LLMs count offsets badly |
 | C. Block IDs in `body_md` for every paragraph | High | +5–10 % on each call | Stable, but every write and rewrite must keep the IDs; diffs get noisy |
 | D. Image slots as a separate stage after Gate 2 | Medium | One more call per draft | Slots miss the reviewer, and placement is guessed later |
@@ -26,7 +26,7 @@
 
 Select **Option A**, with image slots written in the same `write` call.
 
-1. **Anchor union:** `{kind: "quote", text, occurrence}` | `{kind: "marker", id}` | `{kind: "document"}`. `web/src/lib/anchors.ts` resolves it; the server check uses the same rules.
+1. **Anchor union:** `{kind: "quote", text, occurrence}` | `{kind: "marker", id}` | `{kind: "document"}`. `web/src/lib/anchors.ts` resolves it on the text the reader sees (Markdown syntax stripped, Unicode and typographic quotes folded), with the same parser Studio renders, so a passage is found exactly when Studio can mark it. S7's server `image_anchor` check is separate: it only matches markers, which need no text rules.
 2. **`Finding.quote`.** It is an optional, additive field (`schema_version` stays 1), filled by the reviewer and the evaluator. If it is empty, consumers read the leading `"…"` of `detail`.
 3. **Unresolved anchors stay visible.** The item says **Not found in the text**. It is never dropped.
 4. **`EditorialBrief.image_ideas`** (optional) and **`ContentDraft.image_slots`** (optional). A slot has:
@@ -52,7 +52,7 @@ flowchart LR
 
 - **Easier:**
   - one model for findings, claims and images;
-  - no anchor tokens added to prompts;
+  - few anchor tokens: findings gain one `quote` each (the reviewer no longer repeats it in `detail`); the S2 live eval checks the cost;
   - image work starts at Gate 2, with prompts ready to copy.
 - **Harder:**
   - quotes drift after edits;

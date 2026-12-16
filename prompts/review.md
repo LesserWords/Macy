@@ -12,7 +12,7 @@ Act as a senior editor reading a draft that already passed the rubric evaluator.
 - **`sameness`**: deterministic signals comparing the draft with the workspace's recent drafts.
 
 ## Criteria
-Emit one finding per problem. Copy the exact span from `body_md` into `quote`, character for character, and say in `detail` what is wrong and how to fix it. Leave `quote` out when the finding is about the whole draft (`serp_gap`).
+Emit one finding per problem. Copy the passage into `quote` exactly as the reader sees it: the same words and punctuation, without Markdown syntax (`**`, `_`, backticks, `[text](url)`). Say in `detail` what is wrong and how to fix it. Leave `quote` out when the finding is about the whole draft (`serp_gap`).
 1. **`invented_experience`** (`critical`, `write`): a testimonial, quote, customer case, "our customers", "we saw in stores" or first-person experience that no evidence document or brief fact supports.
 2. **`unsupported_claim`** (`critical`, `write`): a number, statistic, study, law or named source that no `claims[]` entry backs with an evidence document. Never judge facts from your own memory.
 3. **`generic_section`** (`major`, `write`): a section that only restates what the `serp_digest` pages already say, with no specific example, step, figure or local detail. Skip when `serp_digest` is `null`.

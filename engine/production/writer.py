@@ -115,19 +115,18 @@ def build_write_system_prompt(
 
 def _normalize_finding_entry(item: Finding | dict[str, Any] | str) -> dict[str, str]:
     if isinstance(item, Finding):
-        return {
-            "criterion": item.criterion,
-            "severity": item.severity,
-            "detail": item.detail,
-            "responsible_module": item.responsible_module,
-        }
+        item = item.model_dump()
     if isinstance(item, dict):
-        return {
+        entry = {
             "criterion": str(item.get("criterion") or "editorial_review"),
             "severity": str(item.get("severity") or "major"),
             "detail": str(item.get("detail") or ""),
             "responsible_module": str(item.get("responsible_module") or "write"),
         }
+        # The passage the finding is about (M18-06, ADR-048), so the revision fixes that text.
+        if item.get("quote"):
+            entry["quote"] = str(item["quote"])
+        return entry
     return {
         "criterion": "editorial_review",
         "severity": "major",

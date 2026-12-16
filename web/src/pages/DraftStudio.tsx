@@ -1,9 +1,9 @@
 import { CircleAlert, CircleCheck, Pencil, BookOpen } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { findingAnchor } from "../lib/anchors";
+import { findingAnchor, locateAnchor, type Anchor } from "../lib/anchors";
 import type { ApiError } from "../lib/api";
-import { Markdown, readingMinutes } from "../lib/markdown";
+import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
 
@@ -45,8 +45,8 @@ const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND"];
 const humanize = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const SCORE_TEXT = { sourced: "text-sourced", query: "text-query", strike: "text-strike", work: "text-primary" };
 const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body text-on-surface";
-// Findings are lettered (A, B, …) so they never read as the numbered sources.
-const letter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
+// Findings are lettered (A … Z, AA, AB, …) so they never read as the numbered sources.
+const letter = (i: number): string => (i >= 26 ? letter(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + (i % 26));
 
 /** Quality findings, then review findings the quality report does not already hold. */
 function studioFindings(data: StudioDraft) {
@@ -96,7 +96,7 @@ function useModal(ref: RefObject<HTMLDialogElement | null>, open: boolean) {
   }, [ref, open]);
 }
 
-/** **Show in text** when the passage is marked in the article, else **Not found in the text**. */
+/** **Show in text** when the passage is in the text (`locateAnchor`), else **Not found in the text**. */
 function PassageLink({ found, onShow }: { found: boolean; onShow: () => void }) {
   const { t } = useTranslation();
   return found ? (
@@ -143,9 +143,6 @@ export function DraftStudio({
   const [active, setActive] = useState<number | null>(null);
   // One-shot scroll request: the id of a panel item or a passage mark; cleared once it scrolled.
   const [jump, setJump] = useState<string | null>(null);
-  // Passage marks the article really drew: a quote that spans inline markup or a paragraph is not marked.
-  const [placed, setPlaced] = useState<ReadonlySet<string>>(new Set());
-  const article = useRef<HTMLDivElement>(null);
   const [drawer, setDrawer] = useState(false);
   const wide = useWide();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -157,11 +154,54 @@ export function DraftStudio({
   const sourced = data.claims.filter((c) => c.document_url).length;
   const score = data.checklist.score;
   const mark = draftMark(d.status);
-  const citations = data.claims.map((c, i) => ({ n: i + 1, text: c.text, sourced: Boolean(c.document_url) }));
   const findings = studioFindings(data);
-  const marks = findings.flatMap((f) =>
-    f.anchor.kind === "quote" ? [{ n: f.n, label: f.label, text: f.anchor.text, active: active === f.n }] : [],
-  );
+  const found = (anchor: Anchor) => locateAnchor(d.body_md, anchor, d.title) !== null;
+  const open = (e: MouseEvent<HTMLAnchorElement>, tabId: InspectorTab, target: string) => {
+    e.preventDefault();
+    setTab(tabId);
+    setJump(target);
+    if (wide) return;
+    opener.current = e.currentTarget;
+    setDrawer(true);
+  };
+  const marks: PassageMark[] = [
+    ...data.claims.map((c, i) => ({
+      id: `passage-c${i + 1}`,
+      anchor: { kind: "quote" as const, text: c.text },
+      className: c.document_url ? "cite" : "cite cite-missing",
+      label: c.document_url ? (
+        <a
+          href={`#claim-${i + 1}`}
+          aria-label={t("studio.sourceN", { n: i + 1 })}
+          onClick={(e) => {
+            setCited(i + 1);
+            open(e, "facts", `claim-${i + 1}`);
+          }}
+        >
+          {i + 1}
+        </a>
+      ) : (
+        <span aria-label={t("studio.noSource")}>?</span>
+      ),
+    })),
+    ...findings.map((f) => ({
+      id: `passage-${f.n}`,
+      anchor: f.anchor,
+      className: `cite cite-finding${active === f.n ? " anchor-active" : ""}`,
+      label: (
+        <a
+          href={`#finding-${f.n}`}
+          aria-label={t("anchors.openFinding", { label: f.label })}
+          onClick={(e) => {
+            setActive(f.n);
+            open(e, "findings", `finding-${f.n}`);
+          }}
+        >
+          {f.label}
+        </a>
+      ),
+    })),
+  ];
   const showPassage = (id: string) => {
     setEditing(false);
     setJump(id);
@@ -182,15 +222,9 @@ export function DraftStudio({
     const el = jump ? document.getElementById(jump) : null;
     if (!el) return; // not drawn yet: runs again after the tab, drawer or reading view renders
     el.scrollIntoView?.({ block: "center", behavior: "smooth" });
-    if (!el.id.startsWith("passage-")) el.focus();
+    el.focus();
     setJump(null);
   }, [jump, tab, showDrawer, editing]);
-
-  useLayoutEffect(() => {
-    if (editing || !article.current) return;
-    const ids = new Set([...article.current.querySelectorAll("mark[id]")].map((m) => m.id));
-    setPlaced((prev) => (prev.size === ids.size && [...ids].every((id) => prev.has(id)) ? prev : ids));
-  });
 
   const notes = (
     <>
@@ -233,7 +267,7 @@ export function DraftStudio({
                 <span className="chip mark-strike mt-1">{t("studio.noSource")}</span>
               )}
               <div className="mt-2">
-                <PassageLink found={placed.has(`passage-c${i + 1}`)} onShow={() => showPassage(`passage-c${i + 1}`)} />
+                <PassageLink found={found({ kind: "quote", text: c.text })} onShow={() => showPassage(`passage-c${i + 1}`)} />
               </div>
             </li>
           ))}
@@ -275,7 +309,7 @@ export function DraftStudio({
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {f.anchor.kind === "quote" && (
                     <PassageLink
-                      found={placed.has(`passage-${f.n}`)}
+                      found={found(f.anchor)}
                       onShow={() => {
                         setActive(f.n);
                         showPassage(`passage-${f.n}`);
@@ -417,32 +451,8 @@ export function DraftStudio({
                 {d.title}
               </h1>
               {d.meta_description && <p className="mt-2 max-w-[68ch] text-on-surface-muted">{d.meta_description}</p>}
-              <div ref={article} className="reading prose-reader mt-6 text-on-surface">
-                <Markdown
-                  source={d.body_md}
-                  title={d.title}
-                  citations={citations}
-                  sourceLabel={(n) => t("studio.sourceN", { n })}
-                  noSourceLabel={t("studio.noSource")}
-                  onCite={(n, link) => {
-                    setTab("facts");
-                    setCited(n);
-                    setJump(`claim-${n}`);
-                    if (wide) return;
-                    opener.current = link;
-                    setDrawer(true);
-                  }}
-                  findings={marks}
-                  findingLabel={(label) => t("anchors.openFinding", { label })}
-                  onFinding={(n, link) => {
-                    setTab("findings");
-                    setActive(n);
-                    setJump(`finding-${n}`);
-                    if (wide) return;
-                    opener.current = link;
-                    setDrawer(true);
-                  }}
-                />
+              <div className="reading prose-reader mt-6 text-on-surface">
+                <Markdown source={d.body_md} title={d.title} marks={marks} />
               </div>
             </>
           )}
