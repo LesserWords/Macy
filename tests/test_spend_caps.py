@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+import urllib.error
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -10,12 +12,20 @@ from unittest.mock import MagicMock
 import psycopg
 import pytest
 
-from engine import budget, db, services
+from engine import budget, db, safe_http, services
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.openrouter import OpenRouterLLM
-from engine.llm import UnknownLLMCost, structured_call
-from tests.test_llm_cost_and_key_scope import _Idea, _openrouter_completion, _workspace
+from engine.llm import UnknownLLMCost, _llm_plugin_classes, structured_call
+from engine.quality import claims as claims_mod
+from tests.test_llm_cost_and_key_scope import (
+    _DNS,
+    _fake_dns,
+    _Idea,
+    _openrouter_completion,
+    _workspace,
+)
 from tests.test_mcp_spend import _seed_spend_workspace
+from tests.test_spend_followups import _jev_reply, _priced_claim_llm, _verify_claims_rows
 
 _VERDICT = {"verdict": "supported", "confidence": 0.9, "evidence_quote": "optical sales grew 18%"}
 
@@ -138,9 +148,10 @@ def test_llm_plugin_discovery_is_cached(monkeypatch: pytest.MonkeyPatch) -> None
         return real(port)
 
     monkeypatch.setattr(registry, "discover_plugins", _counting)
+    _llm_plugin_classes.cache_clear()
     _call(_openrouter("0.001"))
     _call(_openrouter("0.001"))
-    assert scans[0] <= 1
+    assert scans[0] == 1
 
 
 def test_missing_cost_estimate_scales_with_tokens(
@@ -217,3 +228,120 @@ def test_json_fallback_is_not_sent_past_the_monthly_cap(
     with pytest.raises(budget.MonthlyCapReached):
         _call(adapter, db_conn, workspace_id=ws["workspace_id"])
     assert adapter.client.chat.completions.create.call_count == 0
+
+
+def test_provider_cost_request_stops_at_the_run_cap(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ws = _seed_spend_workspace(db_conn, tag="runcap", run_cap=Decimal("0.01"))
+    ws_id, run_id = ws["workspace_id"], ws["run_id"]
+    db.update_run_status(
+        db_conn, workspace_id=ws_id, run_id=run_id, expected_status=None, new_status="running"
+    )
+    db.record_usage(
+        db_conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        stage="score",
+        kind="llm",
+        vendor="openrouter",
+        model="m",
+        units=Decimal(1),
+        cost_usd=Decimal("0.01"),
+    )
+    adapter = _openrouter("0.001")
+    with pytest.raises(budget.BudgetCapReached):
+        _call(adapter, db_conn, workspace_id=ws_id, run_id=run_id)
+    run = db.get_run(db_conn, workspace_id=ws_id, run_id=run_id)
+    assert run is not None
+    assert (run["status"], run["blocked_reason"]) == ("blocked", "cap_reached")
+    assert adapter.instructor_client.chat.completions.create_with_completion.call_count == 0
+
+
+def test_jev_cost_counts_before_the_first_escalation(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns(_DNS))
+    ws = _seed_spend_workspace(
+        db_conn, tag="jevcap", monthly_cap=Decimal("1.00"), run_cap=Decimal("1.00")
+    )
+    db.record_usage(
+        db_conn,
+        workspace_id=ws["workspace_id"],
+        run_id=None,
+        stage="score",
+        kind="llm",
+        vendor="custom",
+        model="m",
+        units=Decimal(1),
+        cost_usd=Decimal("0.97"),
+    )
+    _jev_reply(monkeypatch, {}, "0.03")  # no confident answer: both claims escalate
+    priced, instructor_client = _priced_claim_llm()  # US$ 0.02 per request
+
+    # Jev took spend to the cap (0.97 + 0.03), so no escalation starts.
+    with pytest.raises(budget.MonthlyCapReached):
+        services.verify_claims(
+            db_conn,
+            workspace_id=ws["workspace_id"],
+            user_id=ws["owner_id"],
+            claims=["Optical sales grew 18% in 2026.", "Lens sales fell 3% in 2026."],
+            passages=["In 2026, optical sales grew 18% nationwide."],
+            llm_adapter=priced,
+            jev_api_key="jev-key",
+        )
+    assert instructor_client.chat.completions.create.call_count == 0
+
+
+def _jev_status(code: int) -> Any:
+    response = MagicMock(status_code=code)
+    return lambda *_a, **_k: response
+
+
+def _jev_raises(exc: Exception) -> Any:
+    def _request(*_a: Any, **_k: Any) -> Any:
+        raise exc
+
+    return _request
+
+
+@pytest.mark.parametrize(
+    ("request_fn", "error", "billed"),
+    [
+        (_jev_raises(TimeoutError("read timed out")), TimeoutError, True),
+        (_jev_raises(urllib.error.URLError(TimeoutError())), urllib.error.URLError, True),
+        (_jev_status(503), RuntimeError, True),
+        (_jev_status(401), RuntimeError, False),
+        (
+            _jev_raises(urllib.error.URLError(ConnectionRefusedError())),
+            urllib.error.URLError,
+            False,
+        ),
+    ],
+    ids=["timeout", "connect-timeout", "5xx", "4xx", "refused"],
+)
+def test_jev_request_that_may_be_billed_is_recorded(
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request_fn: Any,
+    error: type[Exception],
+    billed: bool,
+) -> None:
+    ws = _seed_spend_workspace(db_conn, tag="jeverr")
+    monkeypatch.setattr(safe_http, "safe_request", request_fn)
+    with pytest.raises(error):
+        services.verify_claims(
+            db_conn,
+            workspace_id=ws["workspace_id"],
+            user_id=ws["owner_id"],
+            claims=["Optical sales grew 18% in 2026."],
+            passages=["In 2026, optical sales grew 18% nationwide."],
+            jev_api_key="jev-key",
+        )
+    rows = _verify_claims_rows(db_conn, ws["workspace_id"])
+    if not billed:  # rejected or never sent: the provider does no work
+        assert rows == []
+        return
+    # The server may have done the work: the row keeps the ceiling estimate, never US$ 0.
+    assert [r["model"] for r in rows] == [claims_mod.JEV_MODEL]
+    assert Decimal(str(rows[0]["cost_usd"])) >= Decimal("0.01")
