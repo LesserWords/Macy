@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import db, pipeline, services
+from engine import budget, db, pipeline, services
 from engine.integrations.fakes import FakeExtractor, FakeFeedSource, FakeLLM, FakeNewsSearch
 from tests import test_m16_01_admin_api as admin_api
 from tests.test_m16_02_runs_crawl_gate1 import _campaign
@@ -157,13 +157,26 @@ def test_run_roles(
     assert _statuses(db_conn, ws_id) == ["failed"]
 
 
+def _events(conn: psycopg.Connection[Any], run_id: uuid.UUID, kind: str) -> int:
+    row = conn.execute(
+        "SELECT count(*) FROM events WHERE entity_id = %s AND type = %s", (run_id, kind)
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+@pytest.mark.parametrize(("stage", "research_runs"), [("research", 1), ("score", 0)])
 def test_rerun_stage_resumes_failed_run(
-    db_conn: psycopg.Connection[Any], team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
+    team: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+    research_runs: int,
 ) -> None:
     ws_id = team["workspace_id"]
     run_id = _failed_run(db_conn, ws_id, team["admin"])
     path = f"/api/v1/runs/{run_id}/rerun"
-    body = {"workspace_id": str(ws_id), "stage": "score"}
+    body = {"workspace_id": str(ws_id), "stage": stage}
     with _client(monkeypatch) as client:
         bad = _post(client, team["editor_email"], path, {**body, "stage": "publish"})
         ok = _post(client, team["editor_email"], path, body)
@@ -177,7 +190,67 @@ def test_rerun_stage_resumes_failed_run(
         "AND entity_id = %s AND type = 'run.stage_rerun'",
         (ws_id, run_id),
     ).fetchall()
-    assert rows == [(team["editor"], "score")]
+    assert rows == [(team["editor"], stage)]
+    # Re-run scoring must not pay for research again.
+    assert _events(db_conn, run_id, "run.discovery_summary") == research_runs
+
+
+def test_rerun_stage_refuses_while_campaign_has_active_run(
+    db_conn: psycopg.Connection[Any], team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws_id = team["workspace_id"]
+    run_id = _failed_run(db_conn, ws_id, team["admin"])
+    old = db.get_run(db_conn, workspace_id=ws_id, run_id=run_id)
+    assert old is not None
+    db.create_run(
+        db_conn,
+        workspace_id=ws_id,
+        campaign_id=old["campaign_id"],
+        trigger="manual",
+        window_start=old["window_start"],
+        window_end=old["window_end"],
+        run_cap_usd=Decimal("5.00"),
+        code_version="0.1.0",
+        pack_version="general-v1",
+        created_by=team["admin"],
+    )
+    db_conn.commit()
+    with _client(monkeypatch) as client:
+        status, out = _post(
+            client,
+            team["editor_email"],
+            f"/api/v1/runs/{run_id}/rerun",
+            {"workspace_id": str(ws_id), "stage": "score"},
+        )
+    assert status == 409, out
+    assert out["code"] == "RUN_ALREADY_ACTIVE"
+    assert sorted(_statuses(db_conn, ws_id)) == ["failed", "queued"]
+    assert _events(db_conn, run_id, "run.stage_rerun") == 0
+
+
+def test_rerun_stage_claims_run_once(
+    db_conn: psycopg.Connection[Any], team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second click (another tab) that read the run as failed loses the claim."""
+    ws_id = team["workspace_id"]
+    run_id = _failed_run(db_conn, ws_id, team["admin"])
+    real_check = budget.check_run_budget
+
+    def other_tab_claims_first(conn: psycopg.Connection[Any], **kwargs: Any) -> Any:
+        conn.execute("UPDATE runs SET status = 'running' WHERE id = %s", (run_id,))
+        return real_check(conn, **kwargs)
+
+    monkeypatch.setattr(budget, "check_run_budget", other_tab_claims_first)
+    with _client(monkeypatch) as client:
+        status, out = _post(
+            client,
+            team["editor_email"],
+            f"/api/v1/runs/{run_id}/rerun",
+            {"workspace_id": str(ws_id), "stage": "research"},
+        )
+    assert status == 409, out
+    assert _events(db_conn, run_id, "run.stage_rerun") == 0
+    assert _events(db_conn, run_id, "run.discovery_summary") == 0
 
 
 def test_rerun_stage_needs_editorial_pipeline(
