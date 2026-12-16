@@ -8,6 +8,8 @@ import { draftMark, scoreMark } from "../lib/status";
 
 type EditableField = "title" | "meta_description" | "body_md";
 
+export type StudioFinding = { criterion: string; severity: string; detail: string; responsible_module?: string; quote?: string | null };
+
 export interface StudioDraft {
   draft: { id: string; revision: number; status: string; slug: string } & Record<EditableField, string>;
   claims: Array<{ idx: number; text: string; document_title: string | null; document_url: string | null }>;
@@ -17,7 +19,7 @@ export interface StudioDraft {
     checks: Record<string, { passed: boolean }>;
     findings: Array<{ criterion: string; severity: string; detail: string }>;
   };
-  review?: { verdict: string; human_input_notes: string[] } | null;
+  review?: { verdict: string; human_input_notes: string[]; findings?: StudioFinding[] } | null;
   can_ask_ai_fix: boolean;
   publication: Record<string, unknown> | null;
   has_publisher: boolean;

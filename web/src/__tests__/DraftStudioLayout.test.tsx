@@ -120,4 +120,46 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     expect(within(drawer).getByRole("tab", { name: "Fact Check" })).toHaveAttribute("aria-selected", "true");
     expect(within(drawer).getByRole("link", { name: "Retail report" })).toBeInTheDocument();
   });
+
+  it("links a review finding and its passage both ways, and keeps a lost passage listed (M18-06 S2)", () => {
+    screenWidth(true);
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const body = "# Retail growth guide\n\nOur customers love it. The market grew 8% in Q3.";
+    const findings = [
+      {
+        criterion: "invented_experience",
+        severity: "critical",
+        detail: "No evidence backs this testimonial.",
+        responsible_module: "write",
+        quote: "Our customers love it.",
+      },
+      { criterion: "voice_drift", severity: "minor", detail: '"A sentence the editor removed." is off voice', responsible_module: "write" },
+    ];
+    render(
+      <DraftStudio
+        data={{ ...DRAFT, draft: { ...DRAFT.draft, body_md: body }, review: { verdict: "revision", human_input_notes: [], findings } }}
+        error={null}
+        onSave={vi.fn()}
+        onCheck={vi.fn()}
+        onFix={vi.fn()}
+        onApprove={vi.fn()}
+        onPublish={vi.fn()}
+      />,
+    );
+    const panel = screen.getByRole("complementary", { name: "Notes" });
+    fireEvent.click(within(panel).getByRole("tab", { name: "Findings" }));
+    expect(within(panel).getByText("Not found in the text")).toBeInTheDocument();
+    expect(within(panel).getByText("Tighten the intro.")).toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Show in text" }));
+    const passage = within(screen.getByRole("article")).getByText("Our customers love it.");
+    expect(passage).toHaveClass("anchor-active");
+    expect(scroll).toHaveBeenCalled();
+
+    fireEvent.click(within(panel).getByRole("tab", { name: "Fact Check" }));
+    fireEvent.click(screen.getByRole("link", { name: "Open finding A" }));
+    expect(within(panel).getByRole("tab", { name: "Findings" })).toHaveAttribute("aria-selected", "true");
+    expect(within(panel).getByText("No evidence backs this testimonial.").closest("li")).toHaveAttribute("aria-current", "true");
+  });
 });
