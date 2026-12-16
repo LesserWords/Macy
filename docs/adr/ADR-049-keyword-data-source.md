@@ -21,7 +21,7 @@ The `keyword_provider` port is `dataforseo` in the owner's workspaces, with no c
 No code gates a brief on a volume. The pipeline needs two things: **real search phrasing** for the LLM to choose from, and a **coarse demand signal**. Exact monthly volume is a bonus.
 
 ### Defects found while reading the code
-These apply whichever source the owner picks.
+These apply whichever source the owner picks. All four are fixed by OpenSpec change `2026-12-15-fix-keyword-cost-cache-and-phrases` (amended 2026-12-15). The text below describes the code before that fix.
 
 1. **DataForSEO cost is under-recorded.** The plugin records `unit_cost_usd` (default US$0.0005) per keyword. The vendor bills per task. A brief sends one task of ≤5 terms. Macy records US$0.0025. The vendor bills US$0.09 (live). The ledger is about **36 times too low**, so the ADR-016 caps do not protect the budget.
 2. **One task per record in `deep` pre-score.** `_lookup_prescore_keyword_data` makes one call per record. It passes no `conn`, so it has no cache and no ledger row. With DataForSEO, each call is a separate US$0.09 task.
@@ -86,14 +86,14 @@ Rejected: scraping Google (ToS), open-source tools (no volume data), SE Ranking 
 |---|---|---|
 | Select `autocomplete` as `keyword_provider` on the parent workspace; link the other five | Studio → Connected Apps, or `macy integrations set --port keyword_provider --plugin autocomplete`, then `macy integrations inherit` | Config only |
 | Cache key uses the real plugin name | `engine/strategy/brief.py` lines 841 and 868 (`prov_name`), and `_estimate_keywords_with_cache` | ~10 lines + test |
-| Return suggestion phrases as extra `KeywordData` rows (`search_volume=0`, `is_estimate=True`); stop deriving volume from the suggestion count | `engine/integrations/autocomplete_keywords.py` | ~25 lines + test |
+| Return suggestion phrases in `KeywordData.related_queries` (done; the count-derived volume stays, flagged `is_estimate`) | `engine/integrations/autocomplete_keywords.py` | ~25 lines + test |
 | Price DataForSEO per task, not per keyword | `engine/integrations/dataforseo.py` (`unit_cost_usd`, `total_cost`) | ~10 lines + test |
-| Batch or cache the `deep` pre-score lookups | `engine/strategy/score.py` | ~20 lines + test |
+| Cache the `deep` pre-score lookups (done); batching them into one task is a later saving | `engine/strategy/score.py` | ~20 lines + test |
 | `gsc` `keyword_provider` adapter (reuses `engine/integrations/gsc.py` auth) | New `engine/integrations/gsc_keywords.py`, entry point `macy.keyword_provider` | New plugin, own PR |
 
 ## Action items
 - [ ] Owner — accept, change, or reject this ADR; then set the status and close #129.
-- [ ] `M-TBD` — cache key, autocomplete suggestions, and DataForSEO cost fixes (one PR, red tests first).
+- [x] `2026-12-15-fix-keyword-cost-cache-and-phrases` — cache key, autocomplete phrases, DataForSEO per-task price, and pre-score cache, ledger and caps (one PR, red tests first).
 - [ ] `M-TBD` — `gsc` keyword adapter and fallback chain.
 - [ ] Update [F11](../features/F11-keyword-research.md) and the [credentials guide](../guides/environment-and-credentials.md) after acceptance.
 

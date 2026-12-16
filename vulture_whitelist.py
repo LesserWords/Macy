@@ -90,6 +90,8 @@ _.search_volume = contracts.KeywordData.search_volume
 _.difficulty = contracts.KeywordData.difficulty
 _.cpc_usd = contracts.KeywordData.cpc_usd
 _.intent = contracts.KeywordData.intent
+_.related_queries = contracts.KeywordData.related_queries
+_.cacheable = contracts.KeywordData.cacheable
 
 # Config pack models
 _.locales = config.IndustryPack.locales
