@@ -6,6 +6,7 @@ import email.message
 import http.client
 import io
 import socket
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -427,3 +428,53 @@ def test_m18_06_sitemap_list_returns_the_real_total(
         out = client.get(f"/api/v1/publications?workspace_id={team['workspace_id']}").json()
     assert len(out["items"]) == 100
     assert out.get("total") == 101
+
+
+# --- Security review: cross-host children, one child budget, slow drip, title scan bound ---
+
+
+def test_m18_06_sitemap_children_stay_on_host_under_one_budget(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    pages, requested = web
+    nested = "https://blog.example.com/nested.xml"
+    pages[ROOT] = _index("https://other.example.com/s.xml", nested)
+    pages["https://other.example.com/s.xml"] = _urlset("https://other.example.com/x")
+    grandchildren = [f"https://blog.example.com/g{n}.xml" for n in range(60)]
+    pages[nested] = _index(*grandchildren)
+    for n, child in enumerate(grandchildren):
+        pages[child] = _urlset(f"https://blog.example.com/p{n}")
+    resp = _import(team, monkeypatch, ROOT)
+    assert resp.status_code == 200, resp.text
+    assert not any("other.example.com" in u for u in requested)
+    assert len(requested) == 1 + 50  # the index, then 50 children in total across levels
+
+
+class _DripResp(_Resp):
+    def read(self, n: int = -1) -> bytes:
+        time.sleep(0.02)
+        return self._body.read(1)
+
+
+def test_m18_06_sitemap_slow_drip_meets_the_deadline(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    monkeypatch.setattr(
+        safe_http, "_execute_request", lambda req, **_: _DripResp(_urlset(f"{ROOT}/a"))
+    )
+    monkeypatch.setattr(sitemap, "DEADLINE_SECONDS", 0.3)
+    started = time.monotonic()
+    resp = _import(team, monkeypatch, ROOT)
+    assert resp.status_code == 502, resp.text
+    assert resp.json()["code"] == "SITEMAP_FETCH_FAILED"
+    assert time.monotonic() - started < 1.5
+
+
+def test_m18_06_sitemap_title_scan_is_bounded() -> None:
+    late = "x" * 70_000 + "<title>Late</title>"
+    assert sitemap.extract_title_from_html(late) is None
+    assert sitemap.extract_title_from_html("<title>Early</title>" + late) == "Early"
