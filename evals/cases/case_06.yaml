@@ -51,3 +51,110 @@ write_expected:
   min_fact_claims: 2
   min_faq_items: 2
   slug_pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+
+good_draft:
+  title: "Gestão de estoque ótica: curva ABC e giro para liberar capital"
+  meta_description: "Gestão de estoque ótica com curva ABC: veja como classificar armações por giro, ler indicadores no ERP e reduzir capital parado na vitrine."
+  slug: "gestao-de-estoque-otica"
+  body_md: |-
+    # Gestão de estoque ótica: curva ABC e giro para liberar capital
+
+    Para quem administra uma ótica independente, a gestão de estoque ótica define quanto dinheiro fica parado na vitrine e quanto sobra para pagar fornecedores, investir em atendimento e atravessar meses mais fracos. O mercado dá sinais positivos. Vendas do segmento óptico cresceram 6,4% no acumulado de 12 meses segundo a PMC/IBGE. Vender mais, porém, não garante margem. Se a compra de armações não acompanha a demanda real, o crescimento das vendas convive com prateleiras cheias de modelos que quase não saem.
+
+    Este guia mostra como usar a curva ABC e alguns indicadores de giro no ERP para decidir o que repor, o que promover e o que deixar de comprar.
+
+    ## O cenário atual: vendas em alta e capital parado
+
+    O ponto de partida é separar faturamento de saúde financeira. Uma loja pode registrar boas semanas de venda e, ao mesmo tempo, ver o caixa apertar, porque boa parte do dinheiro está imobilizada em produto exposto. No varejo óptico esse risco é alto: há muitas referências, cores e tamanhos, e cada coleção nova chega antes de a anterior sair.
+
+    <!-- macy:image image-1 -->
+
+    A cartilha do Sebrae sobre capital de giro para óticas dá a dimensão do problema. Armações classe C chegam a imobilizar até 38% do capital de giro quando não há reposição orientada por demanda. Em outras palavras, a parte do estoque que menos vende pode ser justamente a que mais prende dinheiro. Reduzir esse peso é a forma mais direta de liberar caixa sem cortar o mix que o cliente procura.
+
+    ## Como montar a curva ABC de armações no ERP
+
+    A curva ABC organiza os produtos pela contribuição de cada um para o resultado da loja. A lógica é simples e pode ser aplicada com os relatórios que a maioria dos sistemas de gestão já oferece:
+
+    1. Exporte do ERP as vendas por referência de armação de um período representativo, com quantidade vendida, receita e custo.
+    2. Ordene as referências da maior para a menor receita e calcule a participação acumulada de cada uma no total.
+    3. Classifique como A o pequeno grupo que concentra a maior parte da receita, como B o grupo intermediário e como C a longa cauda de modelos com pouca venda.
+    4. Cruze a classificação com a quantidade em estoque de cada referência. É nesse cruzamento que aparecem os modelos classe C com muitas unidades paradas.
+
+    Vale repetir a classificação a cada ciclo de compras, porque uma armação pode mudar de classe com a estação, com uma campanha ou com a chegada de um concorrente no bairro.
+
+    ## Indicadores de giro que orientam a reposição
+
+    A curva ABC diz o que vende; os indicadores de giro dizem com que velocidade o estoque se renova. Para a rotina de uma ótica, quatro leituras costumam bastar:
+
+    - **Giro por classe:** compare quantas vezes o estoque de cada classe se renova no período. Classes A com giro baixo indicam ruptura de grade ou exposição ruim; classes C com giro baixo indicam excesso de compra.
+    - **Cobertura em dias:** estime por quantos dias o estoque atual atende a demanda média. Cobertura longa em itens C é capital parado; cobertura curta em itens A é venda perdida.
+    - **Idade do estoque:** acompanhe há quanto tempo cada referência está na loja. Modelos antigos pedem ação comercial antes que percam valor.
+    - **Margem por classe:** confirme se os itens que mais giram também sustentam a margem. Às vezes um modelo de giro alto só vende porque está com desconto permanente.
+
+    <!-- macy:image image-2 -->
+
+    Com esses números lado a lado no ERP, a decisão de compra deixa de depender da memória do vendedor ou da insistência do representante e passa a seguir a demanda observada.
+
+    ## Boas práticas para a rotina da loja
+
+    A análise só gera resultado quando vira rotina. Algumas práticas ajudam a manter o estoque saudável sem burocracia:
+
+    - **Reposição orientada por demanda:** reponha itens A conforme a venda e evite recompor automaticamente itens C só porque saíram uma vez.
+    - **Negociação com fornecedores:** use a curva ABC para pedir troca, consignação ou condições de devolução nos modelos de giro lento.
+    - **Vitrine com critério:** dê às armações classe A os espaços mais visíveis e use ações pontuais para girar os modelos parados.
+    - **Equipe informada:** mostre aos consultores de venda quais modelos precisam sair e por quê. Quem atende no balcão influencia diretamente o giro.
+    - **Revisão periódica:** reserve um momento fixo no calendário para revisar os indicadores com quem compra e com quem vende.
+
+    ## Perguntas frequentes sobre gestão de estoque ótica
+
+    **Preciso de um sistema novo para aplicar a curva ABC?** Normalmente não. Os relatórios de venda e estoque do ERP atual já bastam para montar a primeira classificação em uma planilha.
+
+    **O que fazer com as armações classe C que já estão na loja?** Priorize ações comerciais, negocie troca com o fornecedor e suspenda novas compras dessas referências até o estoque voltar a um nível compatível com a demanda.
+
+    ## Próximos passos e checklist
+
+    Para começar sem travar a operação, siga esta ordem:
+
+    - Exporte as vendas e o estoque por referência e monte a curva ABC.
+    - Identifique os modelos classe C com mais unidades e mais tempo de loja.
+    - Defina, para cada classe, uma regra simples de reposição.
+    - Combine com a equipe de vendas as ações para os itens parados.
+    - Agende a próxima revisão dos indicadores antes do pedido seguinte.
+
+    Com o mercado em crescimento, a ótica que compra com base em dados transforma mais venda em mais caixa, em vez de mais estoque parado.
+  faq:
+    - question: "Preciso de um sistema novo para aplicar a curva ABC na ótica?"
+      answer: "Normalmente não. Os relatórios de venda e estoque do ERP atual bastam para montar a primeira classificação em uma planilha."
+    - question: "O que fazer com as armações classe C paradas na loja?"
+      answer: "Priorize ações comerciais, negocie troca com o fornecedor e suspenda novas compras dessas referências até o estoque voltar a um nível compatível com a demanda."
+  cta:
+    headline: "Organize o estoque com dados verificados"
+    body: "Acesse o checklist operacional completo e, se quiser ir além, rode uma auditoria de exemplo em uma página do site da sua loja para ver quais conteúdos precisam de fontes verificadas."
+    button_text: "Acessar o checklist"
+  claims:
+    - text: "Vendas do segmento óptico cresceram 6,4% no acumulado de 12 meses segundo a PMC/IBGE."
+      kind: fact
+      source_id: "11111111-1111-4111-8111-111111111101"
+    - text: "Armações classe C chegam a imobilizar até 38% do capital de giro quando não há reposição orientada por demanda."
+      kind: fact
+      source_id: "11111111-1111-4111-8111-111111111102"
+    - text: "Cruzar a curva ABC com o estoque por referência revela os modelos que mais prendem capital."
+      kind: analysis
+    - text: "Reponha itens classe A conforme a venda e suspenda novas compras de itens classe C parados."
+      kind: recommendation
+  image_slots:
+    - id: hero
+      purpose: hero
+      prompt: "Editorial photo, natural light, no text: optical store owner reviewing eyeglass frames on a display wall with a tablet"
+      alt_text: "Gestora de ótica revisa armações expostas na parede da loja"
+      aspect_ratio: "16:9"
+    - id: image-1
+      purpose: inline
+      prompt: "Editorial photo, natural light, no text: crowded drawer of unsold eyeglass frames in an optical shop back room"
+      alt_text: "Gaveta com armações paradas no estoque de uma ótica"
+      aspect_ratio: "16:9"
+    - id: image-2
+      purpose: inline
+      prompt: "Editorial photo, natural light, no text: store manager reading inventory turnover reports on a laptop at an optical shop counter"
+      alt_text: "Gestor lê relatório de giro de estoque no computador da loja"
+      aspect_ratio: "16:9"
