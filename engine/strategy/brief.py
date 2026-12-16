@@ -236,8 +236,14 @@ def synthesize_brief_with_prompt(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     model: str | None = None,
     image_briefs: bool = True,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
 ) -> EditorialBrief:
-    """Pure editorial brief synthesis helper evaluated against prompts/brief.md and contracts."""
+    """Editorial brief synthesis evaluated against prompts/brief.md and contracts.
+
+    A priced adapter needs `conn` and `workspace_id`, so the call is capped and recorded.
+    """
     validated_brand = (
         brand_profile
         if isinstance(brand_profile, BrandProfile)
@@ -271,7 +277,10 @@ def synthesize_brief_with_prompt(  # noqa: PLR0913
         model_cls=EditorialBrief,
         prompt=system_prompt,
         input=input_payload,
-        plugin=llm_adapter,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        conn=conn,
+        plugin=llm.metered_adapter(conn, workspace_id, llm_adapter, run_id),
         prompt_version=prompt_ver,
         model=model,
     )

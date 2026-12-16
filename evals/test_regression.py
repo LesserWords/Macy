@@ -9,6 +9,8 @@ Runs against the 5 regression cases in evals/cases/ verifying priority bands:
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -182,31 +184,49 @@ def test_calibrated_regression_cases_priority_bands() -> None:
         )
 
 
-@pytest.mark.eval
-def test_live_regression_cases_scoring() -> None:
-    """Run regression cases 1-5 against live LLM when OPENROUTER_API_KEY is available (F09 AC6)."""
+@contextmanager
+def _live_openrouter() -> Iterator[tuple[Any, dict[str, Any]]]:
+    """Live adapter and the test workspace that records its spend in the ledger (ADR-016, #171).
+
+    The workspace has no campaign, so no cap applies: the OpenRouter key's own limit does.
+    """
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
         pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("TEST_DATABASE_URL is not configured: live evals record their spend there")
 
     from pydantic import SecretStr
 
+    from engine import db
     from engine.integrations.openrouter import OpenRouterLLM
+    from tests.dbenv import resolve_test_db_env
+
+    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
+    with db.get_connection(resolve_test_db_env(os.environ)["DATABASE_URL"]) as conn:
+        ws = db.get_workspace_by_slug(conn, slug="live-eval")
+        ws_id = ws["workspace_id"] if ws else None
+        if ws_id is None:
+            ws_id = db.create_workspace(
+                conn, slug="live-eval", name="Live eval", industry_pack="general"
+            )
+        yield adapter, {"conn": conn, "workspace_id": ws_id}
+
+
+@pytest.mark.eval
+def test_live_regression_cases_scoring() -> None:
+    """Run regression cases 1-5 against live LLM when OPENROUTER_API_KEY is available (F09 AC6)."""
     from engine.strategy.score import score_record_with_prompt
 
     cases = load_regression_cases()
-    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-
-    for case in cases:
-        opp = score_record_with_prompt(
-            case["record"],
-            llm_adapter=adapter,
-        )
-        band = determine_priority_band(opp.weighted_total)
-        assert band == case["expected_band"], (
-            f"Case {case['id']} ({case['name']}) landed in band '{band}' "
-            f"with total {opp.weighted_total}, expected '{case['expected_band']}'"
-        )
+    with _live_openrouter() as (adapter, ledger):
+        for case in cases:
+            opp = score_record_with_prompt(case["record"], llm_adapter=adapter, **ledger)
+            band = determine_priority_band(opp.weighted_total)
+            assert band == case["expected_band"], (
+                f"Case {case['id']} ({case['name']}) landed in band '{band}' "
+                f"with total {opp.weighted_total}, expected '{case['expected_band']}'"
+            )
 
 
 def test_brief_regression_case_fixtures_validity() -> None:
@@ -269,7 +289,9 @@ def _load_seed_brand_for_regression(
     return brand_profile, prohibited, uuid.uuid4()
 
 
-def _run_brief_regression_cases(adapter: Any, *, include_prohibited: bool) -> None:
+def _run_brief_regression_cases(
+    adapter: Any, *, include_prohibited: bool, ledger: dict[str, Any] | None = None
+) -> None:
     from engine.strategy.brief import synthesize_brief_with_prompt
 
     cases = load_brief_regression_cases()
@@ -287,6 +309,7 @@ def _run_brief_regression_cases(adapter: Any, *, include_prohibited: bool) -> No
             brand_version=1,
             locale=case["campaign"]["locale"],
             llm_adapter=adapter,
+            **(ledger or {}),
         )
         valid_doc_ids = {str(d["id"]) for d in case["evidence_documents"]}
         assert brief_model.brand_profile_id == pinned_brand_id
@@ -303,16 +326,8 @@ def test_brief_cases_synthesize_grounded_briefs() -> None:
 @pytest.mark.eval
 def test_live_regression_cases_brief() -> None:
     """Run brief regression cases 6-7 against live LLM when OPENROUTER_API_KEY is available."""
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
-
-    from pydantic import SecretStr
-
-    from engine.integrations.openrouter import OpenRouterLLM
-
-    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-    _run_brief_regression_cases(adapter, include_prohibited=False)
+    with _live_openrouter() as (adapter, ledger):
+        _run_brief_regression_cases(adapter, include_prohibited=False, ledger=ledger)
 
 
 def _check_draft_prohibited_patterns(
@@ -420,7 +435,9 @@ def test_stub_draft_fails_regression_assertions() -> None:
             assert_draft_meets_regression_spec(stub_draft, sample_brief, case, valid_ids)
 
 
-def _run_write_regression_cases(adapter: Any, *, include_prohibited: bool) -> None:
+def _run_write_regression_cases(
+    adapter: Any, *, include_prohibited: bool, ledger: dict[str, Any] | None = None
+) -> None:
     from engine.production.writer import write_draft_with_prompt
     from engine.strategy.brief import synthesize_brief_with_prompt
 
@@ -440,6 +457,7 @@ def _run_write_regression_cases(adapter: Any, *, include_prohibited: bool) -> No
             brand_version=1,
             locale=locale,
             llm_adapter=adapter,
+            **(ledger or {}),
         )
         draft_model = write_draft_with_prompt(
             brief=brief_model,
@@ -482,16 +500,8 @@ def test_write_cases_produce_grounded_drafts() -> None:
 @pytest.mark.eval
 def test_live_regression_cases_write_with_images() -> None:
     """Live writer cases 6-7: grounding and M18-06 S7 image checks (needs OPENROUTER_API_KEY)."""
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
-
-    from pydantic import SecretStr
-
-    from engine.integrations.openrouter import OpenRouterLLM
-
-    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-    _run_write_regression_cases(adapter, include_prohibited=False)
+    with _live_openrouter() as (adapter, ledger):
+        _run_write_regression_cases(adapter, include_prohibited=False, ledger=ledger)
 
 
 def _fresh_case_evidence(case: dict[str, Any]) -> list[dict[str, Any]]:

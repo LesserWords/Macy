@@ -362,3 +362,150 @@ def test_jev_request_that_may_be_billed_is_recorded(
     # The server may have done the work: the row keeps the ceiling estimate, never US$ 0.
     assert [r["model"] for r in rows] == [claims_mod.JEV_MODEL]
     assert Decimal(str(rows[0]["cost_usd"])) >= Decimal("0.01")
+
+
+# --- #171: the `*_with_prompt` helpers are capped and ledgered ----------------------------
+
+
+class _PricedFakeLLM(FakeLLM):
+    """The fake LLM's replies at US$ 0.02 a request, like a remote endpoint."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sent = 0
+
+    def call_cost_usd(self) -> Decimal:
+        return Decimal("0.02")
+
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        self.sent += 1
+        return super().complete(prompt, schema)
+
+
+def _score_with_prompt(adapter: Any, **ledger: Any) -> Any:
+    from engine.strategy.score import score_record_with_prompt
+
+    record = {"headline": "Lentes", "summary": "Novas lentes fotossensíveis."}
+    return score_record_with_prompt(record, llm_adapter=adapter, **ledger)
+
+
+def _brief_with_prompt(adapter: Any, **ledger: Any) -> Any:
+    from pathlib import Path
+
+    import yaml
+
+    from engine.strategy import synthesize_brief_with_prompt
+
+    return synthesize_brief_with_prompt(
+        opportunity={"title": "Lentes", "angle": "Guia", "funnel_stage": "mofu"},
+        evidence_documents=[],
+        keywords=[{"keyword": "lentes"}],
+        brand_profile=yaml.safe_load(Path("fixtures/seed_example.yaml").read_text("utf-8")),
+        llm_adapter=adapter,
+        **ledger,
+    )
+
+
+def _prompt_version(stage: str) -> str:
+    from engine.strategy.brief import get_brief_prompt_and_version
+    from engine.strategy.score import get_score_prompt_and_version
+
+    versions = {"score": get_score_prompt_and_version, "brief": get_brief_prompt_and_version}
+    return versions[stage]()[1]
+
+
+_WITH_PROMPT = [
+    pytest.param(_score_with_prompt, "score", id="score"),
+    pytest.param(_brief_with_prompt, "brief", id="brief"),
+]
+
+
+@pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
+def test_with_prompt_helper_refuses_a_priced_call_without_a_ledger(
+    db_conn: psycopg.Connection[Any], call: Any, stage: str
+) -> None:
+    from engine.llm import UnmeteredLLMCall
+
+    del stage  # only the ledger tests below check it
+    adapter = _PricedFakeLLM()
+    with pytest.raises(UnmeteredLLMCall):
+        call(adapter)
+    with pytest.raises(UnmeteredLLMCall):  # a connection without a workspace
+        call(adapter, conn=db_conn)
+    with pytest.raises(UnmeteredLLMCall):  # the default (provider-cost) adapter too
+        call(None)
+    assert adapter.sent == 0
+    assert call(FakeLLM()) is not None  # a free fake call needs no ledger
+
+
+@pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
+def test_with_prompt_helper_is_refused_at_the_monthly_cap(
+    db_conn: psycopg.Connection[Any], call: Any, stage: str
+) -> None:
+    ws = _seed_spend_workspace(
+        db_conn, tag=f"wp{stage}", monthly_cap=Decimal("1.00"), run_cap=Decimal("1.00")
+    )
+    db.record_usage(
+        db_conn,
+        workspace_id=ws["workspace_id"],
+        run_id=None,
+        stage=stage,
+        kind="llm",
+        vendor="custom",
+        model="m",
+        units=Decimal(1),
+        cost_usd=Decimal("0.995"),
+    )
+    adapter = _PricedFakeLLM()
+    with pytest.raises(budget.MonthlyCapReached):
+        call(adapter, conn=db_conn, workspace_id=ws["workspace_id"], run_id=ws["run_id"])
+    assert adapter.sent == 0
+    rows = db.list_usage(db_conn, workspace_id=ws["workspace_id"])
+    # The refused call keeps its US$ 0 error row, as every refused `structured_call` does.
+    got = [(r["stage"], r["run_id"], Decimal(str(r["cost_usd"]))) for r in rows]
+    assert sorted(got, key=lambda row: row[2]) == [
+        (stage, ws["run_id"], Decimal("0")),
+        (stage, None, Decimal("0.995")),
+    ]
+
+
+@pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
+def test_with_prompt_helper_refuses_a_run_outside_the_workspace(
+    db_conn: psycopg.Connection[Any], call: Any, stage: str
+) -> None:
+    from engine.llm import UnmeteredLLMCall
+
+    ws = _seed_spend_workspace(db_conn, tag=f"wr{stage}")
+    other = _seed_spend_workspace(db_conn, tag=f"wo{stage}")
+    adapter = _PricedFakeLLM()
+    with pytest.raises(UnmeteredLLMCall):  # its ledger row would fail the run foreign key
+        call(adapter, conn=db_conn, workspace_id=ws["workspace_id"], run_id=other["run_id"])
+    assert adapter.sent == 0
+    assert db.list_usage(db_conn, workspace_id=ws["workspace_id"]) == []
+
+
+@pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
+def test_with_prompt_helper_writes_one_ledger_row(
+    db_conn: psycopg.Connection[Any], call: Any, stage: str
+) -> None:
+    ws = _seed_spend_workspace(db_conn, tag=f"wl{stage}")
+    adapter = _PricedFakeLLM()
+    call(adapter, conn=db_conn, workspace_id=ws["workspace_id"], run_id=ws["run_id"])
+    rows = db.list_usage(db_conn, workspace_id=ws["workspace_id"])
+    assert adapter.sent == 1
+    assert [
+        (r["stage"], r["run_id"], r["vendor"], r["prompt_version"], Decimal(str(r["cost_usd"])))
+        for r in rows
+    ] == [(stage, ws["run_id"], "custom", _prompt_version(stage), Decimal("0.02"))]
+
+
+@pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
+def test_with_prompt_helper_records_a_call_without_a_run(
+    db_conn: psycopg.Connection[Any], call: Any, stage: str
+) -> None:
+    ws = _seed_spend_workspace(db_conn, tag=f"wn{stage}")
+    call(_PricedFakeLLM(), conn=db_conn, workspace_id=ws["workspace_id"])
+    rows = db.list_usage(db_conn, workspace_id=ws["workspace_id"])
+    assert [(r["stage"], r["run_id"], Decimal(str(r["cost_usd"]))) for r in rows] == [
+        (stage, None, Decimal("0.02"))
+    ]
