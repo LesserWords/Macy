@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from engine import llm as llm_mod
 from engine import safe_http
 from engine.integrations.ports import LLMPort
 
@@ -200,6 +201,7 @@ def _post_jev_decisions(
     source_text: str,
     claims: Sequence[str],
     jev_api_key: str,
+    on_cost: Callable[[Decimal], None],
 ) -> tuple[dict[int, tuple[ClaimVerdict | None, float]], Decimal]:
     questions = {
         f"claim_{idx}": {
@@ -225,9 +227,11 @@ def _post_jev_decisions(
         msg = f"Jev decisions API returned HTTP {resp.status_code}"
         raise RuntimeError(msg)
 
-    data = resp.json()
-    raw_cost = (data.get("usage") or {}).get("cost") or 0.0
-    total_cost = Decimal(str(raw_cost)).quantize(Decimal("0.000001"))
+    data, total_cost = _jev_paid_reply(resp)
+    on_cost(total_cost)
+    if data is None:
+        msg = "Jev returned no usage.cost; the row keeps a ceiling estimate (ADR-016)"
+        raise llm_mod.UnknownLLMCost(msg)
     answers = data.get("answers") or {}
     parsed: dict[int, tuple[ClaimVerdict | None, float]] = {}
     for idx in range(len(claims)):
@@ -237,6 +241,28 @@ def _post_jev_decisions(
         else:
             parsed[idx] = (normalize_verdict(ans["choice"]), float(ans.get("confidence") or 0.0))
     return parsed, total_cost
+
+
+def _jev_paid_reply(resp: Any) -> tuple[dict[str, Any] | None, Decimal]:
+    """A 2xx Jev reply and its cost (ADR-016).
+
+    Without a valid `usage.cost` (missing, not a number, negative) or valid JSON, the data is
+    None and the cost is the ceiling estimate of an LLM row without a cost, never US$ 0.
+    """
+    usage: Any = {}
+    try:
+        data = resp.json()
+        usage = data.get("usage") or {}
+        cost = Decimal(str(usage["cost"])).quantize(Decimal("0.000001"))
+    except (ValueError, AttributeError, KeyError, TypeError, ArithmeticError):
+        cost = Decimal(-1)
+    if cost.is_finite() and cost >= 0:
+        return data, cost
+    counts = usage if isinstance(usage, dict) else {}
+    tokens = sum(
+        n for key in ("prompt_tokens", "completion_tokens") if isinstance(n := counts.get(key), int)
+    )
+    return None, llm_mod.estimate_unknown_cost(tokens)
 
 
 def is_unconfigured_fake_llm(llm: LLMPort | None) -> bool:
@@ -334,8 +360,13 @@ def verify_claims_against_sources(
     *,
     llm: LLMPort | None = None,
     jev_api_key: str | None = None,
+    on_jev_cost: Callable[[Decimal], None] | None = None,
 ) -> list[ClaimVerificationResult]:
-    """Verify factual claims using numeric/quote guards, optional Jev HTTP API, and LLMPort."""
+    """Verify factual claims using numeric/quote guards, optional Jev HTTP API, and LLMPort.
+
+    `on_jev_cost` gets the Jev cost as soon as Jev answers, before any LLM escalation, also
+    when the reply has no `usage.cost` (ceiling estimate, then `UnknownLLMCost`).
+    """
     clean_claims = [c.strip() for c in claims if c and c.strip()]
     if not clean_claims:
         return []
@@ -343,7 +374,9 @@ def verify_claims_against_sources(
     jev_answers: dict[int, tuple[ClaimVerdict | None, float]] = {}
     total_cost = Decimal("0.000000")
     if jev_api_key and combined_source:
-        jev_answers, total_cost = _post_jev_decisions(combined_source, clean_claims, jev_api_key)
+        jev_answers, total_cost = _post_jev_decisions(
+            combined_source, clean_claims, jev_api_key, on_jev_cost or (lambda _cost: None)
+        )
 
     active_llm = None if is_unconfigured_fake_llm(llm) else llm
     per_costs = _distribute_costs(total_cost, len(clean_claims))

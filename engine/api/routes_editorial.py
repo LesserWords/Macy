@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from engine import capabilities, services
 from engine.api.deps import get_current_user, require_csrf
+from engine.contracts import ResearchDepth
 
 router = APIRouter(prefix="/api/v1", tags=["editorial"])
 
@@ -26,7 +27,7 @@ class DecisionRequest(BaseModel):
 class BriefOptions(BaseModel):
     """Brief settings chosen with a Gate 1 approval; unset keys keep the defaults."""
 
-    research_depth: Literal["shallow", "standard", "deep"] | None = None
+    research_depth: ResearchDepth | None = None
     format_slug: Literal["blog-short", "blog", "blog-long"] | None = None
     funnel_stage: Literal["tofu", "mofu", "bofu"] | None = None
 

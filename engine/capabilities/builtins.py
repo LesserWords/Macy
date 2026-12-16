@@ -112,6 +112,7 @@ class EditorialPipelineCapability:
                 "rerun_stage",
                 "execute_run_pipeline",
                 "save_campaign",
+                "estimate_campaign_cost",
                 "save_source",
                 "set_source_enabled",
                 "import_sitemap",

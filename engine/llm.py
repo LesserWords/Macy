@@ -17,6 +17,7 @@ from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, ValidationError
 
 from engine import budget, db
+from engine.integrations import registry
 from engine.integrations.openai_compat import UniversalOpenAILLM
 from engine.integrations.openrouter import OpenRouterLLM
 from engine.integrations.ports import LLMPort
@@ -135,6 +136,14 @@ _UNKNOWN_COST_USD_PER_TOKEN = Decimal("0.000150")
 _UNKNOWN_COST_FLOOR_USD = Decimal("0.010000")
 
 
+def estimate_unknown_cost(tokens: int) -> Decimal:
+    """Ceiling estimate for a paid reply without a cost, so the caps count it (ADR-016)."""
+    return max(
+        (Decimal(tokens) * _UNKNOWN_COST_USD_PER_TOKEN).quantize(Decimal("0.000001")),
+        _UNKNOWN_COST_FLOOR_USD,
+    )
+
+
 class UnknownLLMCost(ValueError):
     """A provider that reports its cost sent none; the row is kept and the run must stop."""
 
@@ -223,6 +232,7 @@ def _persist_usage_and_payload(  # noqa: PLR0913
     request_payload: dict[str, Any],
     response_payload: dict[str, Any],
     reports_real_cost: bool = False,
+    entity: tuple[str, uuid.UUID] | None = None,
 ) -> None:
     cost_calc, in_toks, out_toks, cached_toks, gen_id = _extract_cost_and_tokens(raw_completion)
     cost_missing = reports_real_cost and cost_calc is None
@@ -230,12 +240,7 @@ def _persist_usage_and_payload(  # noqa: PLR0913
     if cost_missing:
         # Keep tokens and generation id for reconciliation, record a ceiling estimate so the
         # caps count it, then stop the run (ADR-016).
-        final_cost = max(
-            (Decimal(in_toks + out_toks) * _UNKNOWN_COST_USD_PER_TOKEN).quantize(
-                Decimal("0.000001")
-            ),
-            _UNKNOWN_COST_FLOOR_USD,
-        )
+        final_cost = estimate_unknown_cost(in_toks + out_toks)
         response_payload = {**response_payload, "error": "usage.cost missing; cost estimated"}
     usage_id = db.record_usage(
         conn,
@@ -252,6 +257,8 @@ def _persist_usage_and_payload(  # noqa: PLR0913
         cost_usd=final_cost,
         latency_ms=latency_ms,
         prompt_version=prompt_version,
+        entity_type=entity[0] if entity else None,
+        entity_id=entity[1] if entity else None,
     )
     db.record_llm_payload(
         conn,
@@ -326,10 +333,7 @@ def _structured_call_non_openrouter[T: BaseModel](
     ctx: dict[str, Any],
 ) -> T:
     """Run a non-OpenRouter call; charge unit_cost_usd per HTTP request, also on failure."""
-    # ADR-016: the price is known (or the call refused) before the first request.
-    unit_cost = (
-        adapter.call_cost_usd() if isinstance(adapter, UniversalOpenAILLM) else Decimal("0.000000")
-    )
+    unit_cost = _unit_cost(adapter)
     calls_before = getattr(adapter, "calls_made", 0)
     request = {"prompt": prompt, "input": input_payload}
     effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
@@ -356,24 +360,54 @@ def _structured_call_non_openrouter[T: BaseModel](
     return result
 
 
+def _unit_cost(adapter: LLMPort) -> Decimal:
+    """The price per request, known (or the call refused) before the first request (ADR-016).
+
+    A registered `llm` plugin other than `fake` must declare `call_cost_usd()` (as
+    `openai_compat` and `ollama` do) or `reports_real_cost`; otherwise it is refused.
+    """
+    price = getattr(type(adapter), "call_cost_usd", None)
+    if callable(price):
+        return cast(Decimal, price(adapter))
+    # ponytail: an unregistered class is an in-process double (tests); production adapters
+    # come from the registry, OpenRouterLLM or FakeLLM.
+    name = _plugin_name(adapter) or "fake"
+    if name == "fake":
+        return Decimal("0.000000")
+    msg = f"LLM plugin '{name}' declares no price (call_cost_usd or reports_real_cost) (ADR-016)"
+    raise UnknownLLMCost(msg)
+
+
+def _plugin_name(adapter: LLMPort) -> str | None:
+    """The registry name of the adapter's `llm` plugin class, if it is registered."""
+    registered = registry.discover_plugins("llm").get("llm", {})
+    return next((n for n, cls in registered.items() if type(adapter) is cls), None)
+
+
 def _check_caps(ctx: dict[str, Any], cost: Decimal) -> None:
-    """Refuse a priced request that would pass the run or monthly cap (ADR-016)."""
+    """Refuse a priced request that would pass the run or monthly cap (ADR-016).
+
+    Without a run, the workspace monthly cap (primary campaign) still applies.
+    """
     conn, workspace_id, run_id = ctx["conn"], ctx["workspace_id"], ctx["run_id"]
-    if cost <= 0 or conn is None or workspace_id is None or run_id is None:
+    if cost <= 0 or conn is None or workspace_id is None:
         return
-    run_row = db.get_run(conn, workspace_id=workspace_id, run_id=run_id)
-    campaign = run_row and db.get_campaign(
-        conn, workspace_id=workspace_id, campaign_id=run_row["campaign_id"]
-    )
-    if run_row is None or campaign is None:  # pragma: no cover - a run always has both
+    run_row = run_id and db.get_run(conn, workspace_id=workspace_id, run_id=run_id)
+    if run_row:
+        budget.check_run_budget(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_row["id"],
+            run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
+            estimated_cost=cost,
+        )
+        campaign = db.get_campaign(
+            conn, workspace_id=workspace_id, campaign_id=run_row["campaign_id"]
+        )
+    else:
+        campaign = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
+    if campaign is None:  # no campaign, no cap to check
         return
-    budget.check_run_budget(
-        conn,
-        workspace_id=workspace_id,
-        run_id=run_id,
-        run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
-        estimated_cost=cost,
-    )
     monthly_cap = Decimal(str(campaign["monthly_cap_usd"]))
     spent = budget.check_monthly_budget(
         conn, workspace_id=workspace_id, monthly_cap_usd=monthly_cap
@@ -403,6 +437,7 @@ def _record_non_openrouter(
         cost_usd=cost_usd,
         latency_ms=int((time.perf_counter() - ctx["start_time"]) * 1000),
         prompt_version=ctx["prompt_version"],
+        entity=ctx["entity"],
         raw_completion=None,
         request_payload=request_payload,
         response_payload=response_payload,
@@ -423,8 +458,16 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
     reasoning_effort: str | None = None,
     prompt_version: str | None = None,
     model: str | None = None,
+    entity: tuple[str, uuid.UUID] | None = None,
 ) -> T:
-    """Execute a structured completion returning validated model instance and logging usage."""
+    """Execute a structured completion returning validated model instance and logging usage.
+
+    `entity` (type, id) is written on the ledger rows, such as the draft of a claim check.
+    An adapter that declares `reports_real_cost = True` goes through the provider-cost path
+    (cost from `usage.cost`) and must offer what `OpenRouterLLM` offers: `client`,
+    `instructor_client` and `settings` with `default_model`, `models_by_stage` and
+    `data_policy`. Other adapters are priced per request (`unit_cost_usd`).
+    """
     start_time = time.perf_counter()
     adapter = _resolve_llm_adapter(conn, workspace_id, plugin)
     input_payload: dict[str, Any] | str = (
@@ -433,7 +476,7 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
         else (dict(input) if isinstance(input, dict) else input)
     )
 
-    if not isinstance(adapter, OpenRouterLLM):
+    if getattr(adapter, "reports_real_cost", False) is not True:
         return _structured_call_non_openrouter(
             adapter,
             model_cls,
@@ -448,8 +491,11 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
                 "prompt_version": prompt_version,
                 "model": model,
                 "start_time": start_time,
+                "entity": entity,
             },
         )
+    adapter = cast(OpenRouterLLM, adapter)
+    vendor = _plugin_name(adapter) or "openrouter"
 
     target_model = model or adapter.settings.models_by_stage.get(
         stage, adapter.settings.default_model
@@ -472,10 +518,11 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
             workspace_id=workspace_id,
             run_id=run_id,
             stage=stage,
-            vendor="openrouter",
+            vendor=vendor,
             model=target_model,
             cost_usd=Decimal("0.000000"),
-            reports_real_cost=adapter.reports_real_cost,
+            reports_real_cost=True,
+            entity=entity,
             latency_ms=int((time.perf_counter() - start_time) * 1000),
             prompt_version=prompt_version,
             raw_completion=raw,

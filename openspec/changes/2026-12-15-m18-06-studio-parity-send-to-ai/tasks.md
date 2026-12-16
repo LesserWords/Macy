@@ -107,7 +107,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
   - **Green:** routes, panel, Send to AI kinds `regenerate_brief` and `revise_brief`.
   - **Verify:** `uv run pytest -k m18_06_brief`.
 - [ ] **S10. Gate 1 options (#139).**
-  - **Red:** `decide` accepts `brief_options` (`research_depth`, `format_slug`, `funnel_stage`) and `note`; **Reject the rest** calls `bulk_reject_topics(run_id=<current run>)` after a confirm that names the count, writes one event per idea with the actor, and leaves ideas of other runs unchanged.
+  - **Red:** `decide` accepts `brief_options` (`research_depth`, `format_slug`, `funnel_stage`) and `note`; **Skip the rest** (reject the rest) calls `bulk_reject_topics(run_id=<current run>)` after a confirm that names the count, writes one event per idea with the actor, and leaves ideas of other runs unchanged.
   - **Green:** `routes_editorial.py`, `ContentIdeas.tsx`.
   - **Verify:** `uv run pytest -k m18_06_gate1`; `npm --prefix web test`.
 - [ ] **S11. Campaign research settings and estimate (#140).**
