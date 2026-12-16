@@ -36,7 +36,7 @@ interface AppShellProps {
 }
 
 // Each language names itself, so a reader finds theirs in any UI language.
-const LOCALES = [
+export const LOCALES = [
   ["pt-BR", "Português (BR)"],
   ["en-US", "English (US)"],
 ] as const;
