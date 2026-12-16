@@ -9,6 +9,7 @@ PLACEMENT: dict[str, tuple[tuple[str, ...], str | None]] = {
     "estimate_campaign_cost": (("admin", "editor", "viewer"), "editorial-pipeline"),
     "preview_verify_claims": (("admin", "editor", "viewer"), "editorial-pipeline"),
     "list_publications": (("admin", "editor", "viewer"), None),
+    "rerun_stage": (("admin", "editor"), "editorial-pipeline"),
 }
 
 

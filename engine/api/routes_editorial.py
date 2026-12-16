@@ -162,9 +162,19 @@ def _offline_brief(workspace_id: uuid.UUID, user_id: uuid.UUID) -> bool:
 
 
 class RunRequest(BaseModel):
-    """Start a run for the active campaign."""
+    """Start a run for the active campaign; the service bounds the optional overrides."""
 
     workspace_id: uuid.UUID
+    candidate_themes_count: int | None = None
+    research_depth: str | None = None
+    window_days: int = 7
+
+
+class RerunRequest(BaseModel):
+    """Re-run one stage of a failed or blocked run."""
+
+    workspace_id: uuid.UUID
+    stage: str
 
 
 @router.get("/runs")
@@ -187,8 +197,30 @@ def start_run(
     if campaign is None:
         msg = "Set up a campaign in Settings before you start a run."
         raise ValueError(msg)
-    run_id = services.run_now(workspace_id=ws_id, campaign_id=campaign["id"], user_id=user_id)
+    run_id = services.run_now(
+        workspace_id=ws_id,
+        campaign_id=campaign["id"],
+        user_id=user_id,
+        candidate_themes_count=payload.candidate_themes_count,
+        research_depth=payload.research_depth,
+        window_days=payload.window_days,
+    )
     return {"run_id": run_id}
+
+
+@router.post("/runs/{run_id}/rerun", dependencies=[Depends(require_csrf)])
+def rerun_run_stage(
+    run_id: uuid.UUID,
+    payload: RerunRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Re-run one stage of a failed or blocked run (F18 AC3)."""
+    return services.rerun_stage(
+        workspace_id=payload.workspace_id,
+        run_id=run_id,
+        user_id=user["user_id"],
+        stage=payload.stage,
+    )
 
 
 @router.get("/drafts")

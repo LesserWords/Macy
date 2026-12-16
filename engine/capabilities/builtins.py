@@ -110,6 +110,7 @@ class EditorialPipelineCapability:
                 "verify_claims",
                 "preview_verify_claims",
                 "run_now",
+                "rerun_stage",
                 "execute_run_pipeline",
                 "save_campaign",
                 "estimate_campaign_cost",

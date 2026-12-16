@@ -3,6 +3,7 @@
 Implements ADR-002, ADR-007, and ADR-016.
 """
 
+import functools
 import json
 import logging
 import time
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from engine import budget, db
 from engine.integrations import registry
+from engine.integrations.fakes import FakeLLM
 from engine.integrations.openai_compat import UniversalOpenAILLM
 from engine.integrations.openrouter import OpenRouterLLM
 from engine.integrations.ports import LLMPort
@@ -144,6 +146,11 @@ def estimate_unknown_cost(tokens: int) -> Decimal:
     )
 
 
+# The provider-cost path has no price before the reply: check that spend is still under
+# each cap with the smallest ledger amount (ADR-016).
+_REQUEST_FLOOR_USD = Decimal("0.000001")
+
+
 class UnknownLLMCost(ValueError):
     """A provider that reports its cost sent none; the row is kept and the run must stop."""
 
@@ -171,7 +178,9 @@ def _execute_openrouter[T: BaseModel](  # noqa: PLR0913
     call_params: dict[str, Any],
     max_retries: int,
     charge: Callable[[Any, dict[str, Any]], None],
+    before_request: Callable[[], None],
 ) -> tuple[T, Any]:
+    before_request()  # ADR-016: no request starts past a cap
     try:
         raw_result = adapter.instructor_client.chat.completions.create_with_completion(
             model=target_model,
@@ -192,6 +201,7 @@ def _execute_openrouter[T: BaseModel](  # noqa: PLR0913
             target_model,
             type(exc).__name__,
         )
+    before_request()
     schema_message: Any = {
         "role": "user",
         "content": (
@@ -334,7 +344,7 @@ def _structured_call_non_openrouter[T: BaseModel](
 ) -> T:
     """Run a non-OpenRouter call; charge unit_cost_usd per HTTP request, also on failure."""
     unit_cost = _unit_cost(adapter)
-    calls_before = getattr(adapter, "calls_made", 0)
+    sent = [0]  # Macy counts what it sends; a plugin counter is not trusted (ADR-016)
     request = {"prompt": prompt, "input": input_payload}
     effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
 
@@ -342,6 +352,7 @@ def _structured_call_non_openrouter[T: BaseModel](
 
     def send(attempt: int, attempt_prompt: str) -> dict[str, Any]:
         _check_caps(ctx, unit_cost * (attempt + 1))  # earlier attempts are recorded after
+        sent[0] += 1
         if isinstance(adapter, UniversalOpenAILLM):  # send the model the ledger names
             return adapter.complete(attempt_prompt, schema=model_cls, model=model)
         return adapter.complete(attempt_prompt, schema=model_cls)
@@ -350,38 +361,41 @@ def _structured_call_non_openrouter[T: BaseModel](
         result = _execute_non_openrouter(model_cls, effective_prompt, ctx["max_retries"], send)
     except Exception as exc:
         if unit_cost > 0:
-            calls = getattr(adapter, "calls_made", 0) - calls_before
             _record_non_openrouter(
-                adapter, ctx, unit_cost * calls, request, {"error": type(exc).__name__}
+                adapter, ctx, unit_cost * sent[0], request, {"error": type(exc).__name__}
             )
         raise
-    calls = getattr(adapter, "calls_made", 0) - calls_before
-    _record_non_openrouter(adapter, ctx, unit_cost * calls, request, result.model_dump(mode="json"))
+    _record_non_openrouter(
+        adapter, ctx, unit_cost * sent[0], request, result.model_dump(mode="json")
+    )
     return result
 
 
 def _unit_cost(adapter: LLMPort) -> Decimal:
     """The price per request, known (or the call refused) before the first request (ADR-016).
 
-    A registered `llm` plugin other than `fake` must declare `call_cost_usd()` (as
-    `openai_compat` and `ollama` do) or `reports_real_cost`; otherwise it is refused.
+    Only `FakeLLM` (and its subclasses) runs free. Every other adapter must declare
+    `call_cost_usd()` (as `openai_compat` and `ollama` do) or `reports_real_cost`.
     """
     price = getattr(type(adapter), "call_cost_usd", None)
     if callable(price):
         return cast(Decimal, price(adapter))
-    # ponytail: an unregistered class is an in-process double (tests); production adapters
-    # come from the registry, OpenRouterLLM or FakeLLM.
-    name = _plugin_name(adapter) or "fake"
-    if name == "fake":
+    if isinstance(adapter, FakeLLM):
         return Decimal("0.000000")
-    msg = f"LLM plugin '{name}' declares no price (call_cost_usd or reports_real_cost) (ADR-016)"
+    name = _plugin_name(adapter) or type(adapter).__name__
+    msg = f"LLM adapter '{name}' declares no price (call_cost_usd or reports_real_cost) (ADR-016)"
     raise UnknownLLMCost(msg)
+
+
+@functools.cache
+def _llm_plugin_classes() -> tuple[tuple[str, type[Any]], ...]:
+    """Registered `llm` plugins, scanned once per process (entry points do not change)."""
+    return tuple(registry.discover_plugins("llm").get("llm", {}).items())
 
 
 def _plugin_name(adapter: LLMPort) -> str | None:
     """The registry name of the adapter's `llm` plugin class, if it is registered."""
-    registered = registry.discover_plugins("llm").get("llm", {})
-    return next((n for n, cls in registered.items() if type(adapter) is cls), None)
+    return next((n for n, cls in _llm_plugin_classes() if type(adapter) is cls), None)
 
 
 def _check_caps(ctx: dict[str, Any], cost: Decimal) -> None:
@@ -400,6 +414,8 @@ def _check_caps(ctx: dict[str, Any], cost: Decimal) -> None:
             run_id=run_row["id"],
             run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
             estimated_cost=cost,
+            # A later stage on a finished run is refused; the run keeps its status.
+            move_to_blocked=run_row["status"] == "running",
         )
         campaign = db.get_campaign(
             conn, workspace_id=workspace_id, campaign_id=run_row["campaign_id"]
@@ -496,6 +512,7 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
         )
     adapter = cast(OpenRouterLLM, adapter)
     vendor = _plugin_name(adapter) or "openrouter"
+    caps = {"conn": conn, "workspace_id": workspace_id, "run_id": run_id}
 
     target_model = model or adapter.settings.models_by_stage.get(
         stage, adapter.settings.default_model
@@ -534,7 +551,13 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
         )
 
     response_model, raw_completion = _execute_openrouter(
-        adapter, target_model, model_cls, call_params, max_retries, persist
+        adapter,
+        target_model,
+        model_cls,
+        call_params,
+        max_retries,
+        persist,
+        lambda: _check_caps(caps, _REQUEST_FLOOR_USD),
     )
     persist(raw_completion, response_model.model_dump(mode="json"))
     return response_model
