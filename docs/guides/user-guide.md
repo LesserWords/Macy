@@ -161,18 +161,20 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
 **Gate 2 — Draft Studio**
 1. Open **Draft Studio** and pick a draft card, or click a draft card on **Home**.
 2. **Read:** The draft opens as an article. A small number after a claim links to its source in **Fact Check**. A `?` marks a claim with no source. The bar at the top shows the status, the quality score, how many facts have a source, and the reading time.
-3. **Fact Check:** Each claim shows **Verified source** with a link, or **No source**.
+3. **Fact Check:** Each claim shows **Verified source** with a link, or **No source**. Click **Re-verify claims** to check the claims against their sources again. Macy first shows how many claims it will check and what re-checks cost on average, or **Cost unknown**. Click **Re-verify now** to run it; each claim then shows **Supported**, **Contradicted**, or **Can't verify**.
 4. **Quality Checklist:** Each check shows pass or fix. Click **Ask AI to Fix** for one item, or **Ask AI to fix all** for every item, for a new AI version (maximum 2). The AI writes from the brief, so it does not keep your manual edits.
-5. **Edit (optional):** Click **Edit text** to change the **Title**, **Search description**, or **Article body**. Click **Save changes**, then **Check again**. Click **Back to reading** to close the fields.
-6. **Approve:** Click **Approve**, or **Approve & next** to open the next draft that waits for review.
+5. **Edit (optional):** Click **Edit text** to change the **Title**, **Search description**, or **Article body**. Click **Save changes**, then **Quick check (free)** or **Full check**. The quick check runs only the free automatic checks; the full check also runs the paid AI review and score. Click **Back to reading** to close the fields.
+6. **Approve or decline:** Click **Approve**, or **Approve & next** to open the next draft that waits for review. Or click **Decline**, write an optional note, and click **Decline draft**. The note stays with the decision.
+   The bar at the top also shows the cost of the run that wrote the draft and, after publishing, a link to the published page. Viewers see these controls disabled, with the reason.
 7. **Publish:** Click **Publish**, then **Yes, publish**. Press `Escape` to cancel. You need a publisher in **Connected Apps**.
 
 > **Staging rule:** With `APP_ENV=staging`, Macy always publishes in draft mode.
 
 ```mermaid
 flowchart LR
-    Edit["Save changes"] --> Check["Check again"]
+    Edit["Save changes"] --> Check["Quick check or Full check"]
     Check -->|pass| Approve["Approve"]
+    Check -->|pass| Decline["Decline with note"]
     Check -->|needs changes| Fix["Ask AI to Fix"]
     Fix --> Check
     Approve --> Publish["Publish"]

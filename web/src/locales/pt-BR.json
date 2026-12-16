@@ -106,7 +106,9 @@
       "body_md": "Texto do artigo"
     },
     "save": "Salvar alterações",
-    "checkAgain": "Verificar de novo",
+    "quickCheck": "Verificação rápida (grátis)",
+    "quickCheckOnly": "Só verificação rápida — sem revisão por IA",
+    "fullCheck": "Verificação completa",
     "needsCheck": "Sua edição precisa de uma nova verificação de qualidade antes da aprovação.",
     "tabs": {
       "findings": "Apontamentos",
@@ -170,7 +172,23 @@
     "askAiFixAll": "Pedir à IA para corrigir tudo",
     "sourceN": "Fonte {{n}}",
     "readTime": "{{count}} min de leitura",
-    "goToIdeas": "Ir para Ideias"
+    "goToIdeas": "Ir para Ideias",
+    "decline": "Recusar",
+    "declineTitle": "Recusar este rascunho?",
+    "declineNote": "Nota (opcional)",
+    "declineYes": "Recusar rascunho",
+    "declineNoteLabel": "Nota da recusa",
+    "reverify": "Verificar fatos de novo",
+    "reverifyAsk": "Verificar {{count}} fatos de novo? As últimas verificações custaram em média {{cost}} por rascunho.",
+    "reverifyAskUnknown": "Verificar {{count}} fatos de novo? Custo desconhecido.",
+    "reverifyAskUntracked": "Verificar {{count}} fatos de novo? Custo não registrado.",
+    "reverifyYes": "Verificar agora",
+    "verdicts": { "supported": "Confirmado", "refuted": "Contradito", "unverifiable": "Não verificável" },
+    "cost": "Custo",
+    "costValue": "Execução {{run}}, incluindo {{draft}} de verificações deste rascunho",
+    "costHint": "O custo da execução cobre todos os artigos que ela escreveu. As verificações deste rascunho fazem parte dele.",
+    "publishedOn": "Publicado em {{date}}",
+    "readOnly": "Leitores veem os rascunhos, mas não os alteram."
   },
   "seo": {
     "title": "Saúde do site e SEO",

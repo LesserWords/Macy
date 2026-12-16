@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
 from tests.test_m15_03_draft_studio_api import PASSWORD, _bed
+from tests.test_m18_06_gate2 import make_evaluable
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 WEB_DIST = ROOT_DIR / "web" / "dist"
@@ -125,6 +126,7 @@ def _seed_ideas(conn: psycopg.Connection[Any], ws_id: uuid.UUID, user_id: uuid.U
 def _seed(db_url: str) -> dict[str, Any]:
     with psycopg.connect(db_url) as conn:
         bed = _bed(conn, "jstudio")
+        make_evaluable(conn, bed["draft"]["id"], long_body=False)
         services.set_enabled_capabilities(
             conn,
             workspace_id=bed["workspace_id"],
@@ -222,6 +224,14 @@ def _nav(page: Page, label: str) -> None:
     page.get_by_role("navigation").get_by_role("button", name=re.compile(label)).click()
 
 
+def _quick_check(page: Page) -> None:
+    """M18-06 S6: the free Quick check runs only the deterministic checks and leaves `draft`."""
+    full = page.get_by_role("button", name=re.compile("^(Full check|Verificação completa)$"))
+    expect(full).to_be_visible()
+    page.get_by_role("button", name=re.compile("Quick check|Verificação rápida")).click()
+    expect(full).to_be_hidden()
+
+
 def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]) -> None:
     base, users = studio
     page_errors: list[str] = []
@@ -240,7 +250,7 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
         title = page.get_by_label(re.compile("^(Title|Título)"))
         title.fill("Varejo: guia de lentes digitais")
         page.get_by_role("button", name=re.compile("Save changes|Salvar")).click()
-        expect(page.get_by_role("button", name=re.compile("Check again|Verificar"))).to_be_visible()
+        _quick_check(page)
         page.get_by_role("tab", name=re.compile("Fact Check|Checagem")).click()
         expect(page.get_by_text(re.compile("Verified source|Fonte verificada"))).to_be_visible()
 

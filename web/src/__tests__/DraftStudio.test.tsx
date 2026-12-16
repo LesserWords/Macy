@@ -65,10 +65,10 @@ describe("DraftStudio", () => {
     expect(screen.getByText(/needs a new quality check/i)).toBeInTheDocument();
   });
 
-  it("shows a check-again action when the draft is back in status draft", () => {
+  it("shows a full-check action when the draft is back in status draft", () => {
     const { onCheck } = renderStudio({ draft: { ...DRAFT.draft, status: "draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-    expect(onCheck).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Full check" }));
+    expect(onCheck).toHaveBeenCalledWith(false);
   });
 
   it("renders Fact Check source badges, Quality Checklist, Findings with Ask AI to Fix, and Publish confirm", () => {
