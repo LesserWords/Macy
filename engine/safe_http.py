@@ -16,16 +16,21 @@ import ipaddress
 import json
 import os
 import socket
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any
 
 DEFAULT_TIMEOUT_SECONDS: float = 10.0
 DEFAULT_MAX_BYTES: int = 1_048_576  # 1 MB
 MAX_REDIRECTS: int = 3
+LOOKUP_TIMEOUT_SECONDS: float = 2.0
+LOOKUP_CACHE_SECONDS: float = 30.0
+LOOKUP_FAILURE_CACHE_SECONDS: float = 5.0
 
 CGNAT_NETWORK_V4 = ipaddress.ip_network("100.64.0.0/10")
 LINK_LOCAL_NETWORK_V4 = ipaddress.ip_network("169.254.0.0/16")
@@ -172,33 +177,102 @@ _LOCAL_NETWORKS = tuple(
     ipaddress.ip_network(net)
     for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
 )
-_METADATA_IPS = frozenset({ipaddress.ip_address("fd00:ec2::254")})
+_METADATA_IPS = frozenset(
+    ipaddress.ip_address(ip)
+    for ip in ("fd00:ec2::254", "fd20:ce::254", "100.100.100.200", "192.0.0.192")
+)
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
-def _is_local_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+def _unwrap(ip_str: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """The IPv4 address inside an IPv4-mapped, NAT64 (`64:ff9b::/96`) or 6to4 address."""
+    ip = ipaddress.ip_address(ip_str)
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return ip.ipv4_mapped
+        if ip.sixtofour is not None:
+            return ip.sixtofour
+        if ip in _NAT64:
+            return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip
+
+
+def is_local_ip(ip_str: str) -> bool:
+    """True for loopback, RFC 1918 or IPv6 ULA; never link-local, metadata or unspecified."""
+    ip = _unwrap(ip_str)
     if ip.is_loopback:
         return True
     return ip not in _METADATA_IPS and any(ip in net for net in _LOCAL_NETWORKS)
 
 
-def resolves_to_local_only(hostname: str) -> bool:
+def is_forbidden_llm_ip(ip_str: str) -> bool:
+    """True for link-local, multicast, unspecified or cloud metadata addresses."""
+    ip = _unwrap(ip_str)
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _METADATA_IPS
+
+
+def is_loopback_ip(ip_str: str) -> bool:
+    """True for `127.0.0.0/8`, `::1` and their IPv4-mapped, NAT64 and 6to4 forms."""
+    return _unwrap(ip_str).is_loopback
+
+
+# One daemon thread per host being resolved, shared by concurrent callers, so a hung name
+# never blocks another host's lookup. ponytail: a hung name keeps its thread until the OS
+# resolver gives up; callers for that name time out meanwhile.
+_lookup_lock = threading.Lock()
+_lookup_pending: dict[str, Future[tuple[str, ...]]] = {}
+_lookup_cache: dict[str, tuple[float, tuple[str, ...]]] = {}
+
+
+def _resolve_into(host: str, future: Future[tuple[str, ...]]) -> None:
+    try:
+        infos = socket.getaddrinfo(host, None)
+        ips = tuple(dict.fromkeys(str(info[4][0]).split("%")[0] for info in infos))
+    except (OSError, UnicodeError):
+        ips = ()
+    ttl = LOOKUP_CACHE_SECONDS if ips else LOOKUP_FAILURE_CACHE_SECONDS
+    with _lookup_lock:
+        _lookup_cache[host] = (time.monotonic() + ttl, ips)
+        _lookup_pending.pop(host, None)
+    future.set_result(ips)
+
+
+def lookup_host(hostname: str) -> tuple[str, ...]:
+    """Resolve a host with a bounded wait and a short per-host cache (issue #151).
+
+    Returns the unique addresses (zone ids removed), or `()` when the lookup fails or
+    takes longer than `LOOKUP_TIMEOUT_SECONDS`. Answers are kept `LOOKUP_CACHE_SECONDS`,
+    failures `LOOKUP_FAILURE_CACHE_SECONDS`.
+    """
+    host = hostname.strip().lower()
+    if not host:
+        return ()
+    with _lookup_lock:
+        hit = _lookup_cache.get(host)
+        if hit is not None and hit[0] > time.monotonic():
+            return hit[1]
+        future = _lookup_pending.get(host)
+        if future is None:
+            future = _lookup_pending[host] = Future()
+            threading.Thread(
+                target=_resolve_into, args=(host, future), name="macy-dns", daemon=True
+            ).start()
+    try:
+        return future.result(timeout=LOOKUP_TIMEOUT_SECONDS)
+    except TimeoutError:
+        return ()
+
+
+def resolves_to_local_only(hostname: str) -> bool:  # for M18-06 `require_local_llm_url`
     """True when every resolved address is loopback, RFC 1918 or IPv6 ULA (ADR-016, ADR-031).
 
     The name alone never decides: `host.docker.internal` passes because it resolves to a
     private address. Link-local and metadata (`169.254.169.254`, `fd00:ec2::254`),
-    unspecified, multicast and CGNAT addresses are not local; a lookup failure is not local.
+    unspecified, multicast and CGNAT addresses are not local; a lookup failure or timeout
+    is not local.
     """
-    host = hostname.strip()
-    if not host:
-        return False
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except (socket.gaierror, UnicodeError):
-        return False
-    ips = {ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos}
-    return bool(ips) and all(_is_local_ip(ip) for ip in ips)
+    ips = lookup_host(hostname)
+    return bool(ips) and all(is_local_ip(ip) for ip in ips)
 
 
 def _is_production_environment(is_production: bool | None = None) -> bool:

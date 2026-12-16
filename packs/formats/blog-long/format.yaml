@@ -9,3 +9,7 @@ structure:
   - body
   - faq
   - cta
+image_slots:
+  min: 3
+  max: 6
+  require_hero: true

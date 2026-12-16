@@ -4,7 +4,7 @@ Act as a senior editor reading a draft that already passed the rubric evaluator.
 
 ## Supplied Input Payload
 - **`locale` & `funnel_stage`**: campaign language and funnel stage.
-- **`draft`**: `title`, `meta_description`, `body_md`, `faq`, `cta`, `claims[]`.
+- **`draft`**: `title`, `meta_description`, `body_md`, `faq`, `cta`, `claims[]`, `image_slots[]`. Image slots and their `<!-- macy:image <id> -->` markers are placeholders that code checks; do not quote or flag them.
 - **`brief`**: topic, audience, keyword, angle, outline, `required_facts`, `cta_goal`.
 - **`evidence_documents`**: the only sources the draft may rely on (`id`, `title`, `url`, `summary`, `facts`).
 - **`brand_profile`**: voice, persona, terminology, prohibited claims.

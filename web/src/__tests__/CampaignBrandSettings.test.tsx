@@ -174,7 +174,11 @@ describe("Campaign research settings and monthly estimate (M18-06 S11)", () => {
       articles_per_week: 3,
       candidate_themes_count: 20,
       research_depth: "deep",
+      image_briefs: true,
     });
+    // Image briefs add to the writer's tokens, so turning them off re-estimates.
+    fireEvent.click(screen.getByLabelText("Suggest images in briefs"));
+    expect(onEstimate).toHaveBeenLastCalledWith(expect.objectContaining({ image_briefs: false }));
   });
 
   it("saves locale, market, research and advanced keys", async () => {

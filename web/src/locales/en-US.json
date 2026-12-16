@@ -106,7 +106,9 @@
       "body_md": "Article body"
     },
     "save": "Save changes",
-    "checkAgain": "Check again",
+    "quickCheck": "Quick check (free)",
+    "quickCheckOnly": "Quick check only — no AI review",
+    "fullCheck": "Full check",
     "needsCheck": "Your edit needs a new quality check before approval.",
     "tabs": {
       "findings": "Findings",
@@ -172,7 +174,23 @@
     "askAiFixAll": "Ask AI to fix all",
     "sourceN": "Source {{n}}",
     "readTime": "{{count}} min read",
-    "goToIdeas": "Go to Ideas"
+    "goToIdeas": "Go to Ideas",
+    "decline": "Decline",
+    "declineTitle": "Decline this draft?",
+    "declineNote": "Note (optional)",
+    "declineYes": "Decline draft",
+    "declineNoteLabel": "Decline note",
+    "reverify": "Re-verify claims",
+    "reverifyAsk": "Re-verify {{count}} claims? Recent re-checks averaged {{cost}} per draft.",
+    "reverifyAskUnknown": "Re-verify {{count}} claims? Cost unknown.",
+    "reverifyAskUntracked": "Re-verify {{count}} claims? Cost not tracked.",
+    "reverifyYes": "Re-verify now",
+    "verdicts": { "supported": "Supported", "refuted": "Contradicted", "unverifiable": "Can't verify" },
+    "cost": "Cost",
+    "costValue": "Run {{run}}, including {{draft}} of re-checks on this draft",
+    "costHint": "The run cost covers every article the run wrote. Re-checks of this draft are part of it.",
+    "publishedOn": "Published {{date}}",
+    "readOnly": "Viewers can read drafts but not change them."
   },
   "seo": {
     "title": "Site & SEO Health",
@@ -474,6 +492,7 @@
       "site_url": "Site URL",
       "timeout_seconds": "Time limit (seconds)",
       "ttl_seconds": "Cache time (seconds)",
+      "free_local": "Free on a private (LAN) address — a LAN proxy to a paid API is then not counted",
       "unit_cost_usd": "Cost per request (US$)",
       "user_agent": "Browser identity (user agent)",
       "views_multiplier": "Views multiplier"
@@ -550,6 +569,7 @@
     "features": "Features",
     "preset": "Quick setup",
     "baseUrl": "Local AI address",
+    "baseUrlHint": "A Docker or LAN address (such as host.docker.internal) runs free only after an admin ticks “Free on a private (LAN) address” in Connected apps. localhost is always free.",
     "apiKey": "AI API key (optional)",
     "apiKeyHint": "Leave empty to start without paid AI. You can add it later in Connected apps.",
     "site": "Your website (optional)",

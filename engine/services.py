@@ -156,6 +156,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_topics_for_approval",
             "list_user_mcp_tokens",
             "list_workspace_members",
+            "preview_verify_claims",
             "revoke_user_mcp_token",
         ),
         _READ,
@@ -1895,6 +1896,9 @@ CRON_FIELD_LIMITS: tuple[tuple[str, int, int], ...] = (
 )
 DEFAULT_PER_ARTICLE_MONTHLY_USD = Decimal("6.00")
 DEFAULT_FIXED_RESEARCH_MONTHLY_USD = Decimal("10.00")
+# Image briefs add about 10-15% to a draft's LLM tokens (M18-06 design §9); midpoint.
+# The fake-LLM fixture measured about +17% for the writer; revise after the live eval.
+IMAGE_BRIEFS_PER_ARTICLE_FACTOR = Decimal("1.125")
 
 
 _DEPTH_RESEARCH_MULTIPLIERS: dict[str, Decimal] = {
@@ -1909,15 +1913,16 @@ _DEPTH_PER_ARTICLE_DELTA_USD: dict[str, Decimal] = {
 }
 
 
-def estimate_monthly_cost(
+def estimate_monthly_cost(  # noqa: PLR0913
     articles_per_week: int,
     *,
     per_article_monthly_usd: Decimal = DEFAULT_PER_ARTICLE_MONTHLY_USD,
     fixed_research_monthly_usd: Decimal = DEFAULT_FIXED_RESEARCH_MONTHLY_USD,
     candidate_themes_count: int = 10,
     research_depth: str = "standard",
+    image_briefs: bool = True,
 ) -> Decimal:
-    """Estimate monthly cost in USD across weekly volume, theme pool (5-30), and depth."""
+    """Estimate monthly cost in USD across weekly volume, theme pool (5-30), depth and images."""
     if (
         isinstance(articles_per_week, bool)
         or not isinstance(articles_per_week, int)
@@ -1941,6 +1946,8 @@ def estimate_monthly_cost(
         Decimal("1.00"),
         per_article_monthly_usd + _DEPTH_PER_ARTICLE_DELTA_USD[norm_depth],
     )
+    if image_briefs:
+        effective_per_article *= IMAGE_BRIEFS_PER_ARTICLE_FACTOR
     pool_factor = Decimal(candidate_themes_count) / Decimal(10)
     research_component = (
         fixed_research_monthly_usd * pool_factor * _DEPTH_RESEARCH_MULTIPLIERS[norm_depth]
@@ -1958,6 +1965,7 @@ def estimate_campaign_cost(  # noqa: PLR0913
     articles_per_week: int,
     candidate_themes_count: int = 10,
     research_depth: str = "standard",
+    image_briefs: bool = True,
 ) -> dict[str, Any]:
     """Rough monthly estimate at fixed rates for the Campaign form; no LLM call (M18-06 S11).
 
@@ -1969,18 +1977,24 @@ def estimate_campaign_cost(  # noqa: PLR0913
         articles_per_week,
         candidate_themes_count=candidate_themes_count,
         research_depth=research_depth,
+        image_briefs=image_briefs,
     )
     if conn is None:
         with db.get_connection() as managed_conn:
-            llm = effective_integration(managed_conn, workspace_id=workspace_id, port="llm")
+            tracked = _llm_reports_real_cost(managed_conn, workspace_id)
     else:
-        llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
+        tracked = _llm_reports_real_cost(conn, workspace_id)
     del user_id
+    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
+
+
+def _llm_reports_real_cost(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> bool:
+    """True when the `llm` app runs would use (OpenRouter when none is set) reports real cost."""
     from engine.integrations.openrouter import OpenRouterLLM
 
+    llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
     plugin_cls = get_plugin("llm", llm["plugin"]) if llm else OpenRouterLLM
-    tracked = bool(getattr(plugin_cls, "reports_real_cost", False))
-    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
+    return bool(getattr(plugin_cls, "reports_real_cost", False))
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:
@@ -3817,7 +3831,9 @@ def _execute_test_integration(
         if missing:
             msg = f"Needs key: {', '.join(missing)}"
             raise ValueError(msg)
-        _validate_integration_urls(settings_instance.model_dump())
+        _validate_integration_urls(
+            settings_instance.model_dump(), allow_local=str(row["plugin"]) in _LOCAL_LLM_PLUGINS
+        )  # same rule as save; the adapter's healthcheck then applies the cost rule (#151)
         adapter = plugin_cls(settings=settings_instance)
         adapter.healthcheck()
     except Exception as exc:
@@ -5751,6 +5767,9 @@ def _execute_get_draft_review_bundle(
         conn, workspace_id=workspace_id, draft_id=draft_id
     )
     has_publisher = db.get_workspace_integration(conn, workspace_id=workspace_id, port="publisher")
+    draft_cost = db.get_entity_usage_cost(
+        conn, workspace_id=workspace_id, entity_type="draft", entity_id=draft_id
+    )
     surfaced = _is_surfaced_after_max_revisions(
         status=draft_row["status"],
         revision=draft_row["revision"],
@@ -5765,6 +5784,7 @@ def _execute_get_draft_review_bundle(
         "revision_history": revision_history,
         "cost_breakdown": cost_breakdown,
         "total_run_cost_usd": total_run_cost,
+        "draft_cost_usd": draft_cost,
         "surfaced_after_max_revisions": surfaced,
         "publication": publication,
         "publications": publications,
@@ -7598,6 +7618,44 @@ def verify_claims(  # noqa: PLR0913
         return _execute_verify_claims(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_verify_claims(managed_conn, params)
+
+
+def _execute_preview_verify_claims(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> dict[str, Any]:
+    draft_row = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+    if draft_row is None:
+        msg = f"Draft {draft_id} not found"
+        raise ValueError(msg)
+    claim_rows = db.list_draft_claims(conn, workspace_id=workspace_id, draft_id=draft_id)
+    # ponytail: average paid re-verification per draft, not per claim; the ledger has no
+    # claim count for LLM escalations. Scale by claims if drafts vary a lot in size.
+    average = db.get_average_entity_stage_cost(
+        conn, workspace_id=workspace_id, stage="verify_claims", entity_type="draft"
+    )
+    return {
+        "claims_count": len(_load_draft_claim_texts(draft_row, claim_rows)),
+        "estimate_usd": None if average is None else str(average.quantize(Decimal("0.000001"))),
+        "cost_tracked": _llm_reports_real_cost(conn, workspace_id),
+    }
+
+
+@_authorized
+def preview_verify_claims(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Claim count and rough cost of Re-verify claims from usage_ledger; no LLM call (M18-06)."""
+    del user_id
+    if conn is not None:
+        return _execute_preview_verify_claims(conn, workspace_id=workspace_id, draft_id=draft_id)
+    with db.get_connection() as managed_conn:
+        return _execute_preview_verify_claims(
+            managed_conn, workspace_id=workspace_id, draft_id=draft_id
+        )
 
 
 def get_draft_workspace_id(

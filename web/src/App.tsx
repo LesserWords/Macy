@@ -11,7 +11,7 @@ import { pathToRoute, routeToPath } from "./lib/routes";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
 import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
-import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
+import { DraftStudio, type StudioDraft, type VerifyPreview, type VerifyResult } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
 import { Join, type InviteInfo } from "./pages/Join";
 import { OnboardingWizard, type OnboardingWizardProps, type SetupAnswers } from "./pages/OnboardingWizard";
@@ -376,15 +376,31 @@ export function App() {
         return false;
       }
     };
+    const verify = async <T,>(preview: boolean): Promise<T> => {
+      setStudioError(null);
+      try {
+        return await apiFetch<T>(`/api/v1/drafts/${draftId}/verify-claims`, {
+          method: "POST",
+          body: JSON.stringify({ workspace_id: workspaceId, preview }),
+        });
+      } catch (err) {
+        if (err instanceof ApiError) setStudioError(err);
+        throw err;
+      }
+    };
     const waiting = drafts.filter((d) => d.status === "pass" && d.id !== draftId);
     return {
+      readOnlyReason: studioRole(ws?.role) === "viewer" ? t("studio.readOnly") : undefined,
+      onDecline: (note: string) => void run("/decide", "POST", { decision: "declined", note })(),
+      onPreviewVerify: () => verify<VerifyPreview>(true),
+      onVerify: () => verify<VerifyResult>(false),
       nextCount: waiting.length,
       onApproveNext: () =>
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {
           if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id);
         }),
       onSave: (changes: Record<string, string>) => void run("", "PATCH", changes)(),
-      onCheck: () => void run("/check", "POST")(),
+      onCheck: (quick: boolean) => void run("/check", "POST", { deterministic_only: quick })(),
       onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
       onPublish: (mode?: "draft" | "live") => void run("/publish", "POST", { mode })(),
@@ -423,8 +439,8 @@ export function App() {
         void run(`/api/v1/admin/members/${userId}/role`, "PUT", { role }),
       onRemoveMember: (userId: string) => void run(`/api/v1/admin/members/${userId}${q}`, "DELETE"),
       onSaveCampaign: (payload: Record<string, unknown>) => void run("/api/v1/admin/campaign", "PUT", payload),
-      onEstimateCampaign: async ({ articles_per_week, candidate_themes_count, research_depth }: EstimateQuery) => {
-        const params = `articles_per_week=${articles_per_week}&candidate_themes_count=${candidate_themes_count}&research_depth=${research_depth}`;
+      onEstimateCampaign: async (query: EstimateQuery) => {
+        const params = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
         return apiFetch<Estimate>(`/api/v1/campaign/estimate${q}&${params}`);
       },
       onSaveSource: (payload: Record<string, unknown>) => void run("/api/v1/admin/sources", "POST", payload),
