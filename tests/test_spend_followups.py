@@ -215,6 +215,11 @@ def test_brief_hydration_at_the_run_cap_sends_no_priced_request(
     assert doc is not None
     meta = doc["meta"] or {}
     assert (meta.get("extraction_status"), meta.get("hydration_fallback")) == ("hydrated", False)
+    # Two cap hits: hydration, then the brief's own call. The brief went on past hydration.
+    cap_events = db.list_events(
+        db_conn, workspace_id=env["workspace_id"], event_type="budget.cap_reached"
+    )
+    assert len(cap_events) == 2
 
 
 def test_reports_real_cost_routes_to_the_provider_cost_path(
@@ -292,3 +297,88 @@ def test_cap_reached_mid_score_leaves_the_run_blocked(
 
     assert run["status"] == "blocked"
     assert db.list_events(db_conn, workspace_id=ws_id, event_type="run.completed") == []
+
+
+def test_verify_claims_refuses_a_run_outside_the_workspace(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns(_DNS))
+    ws = _seed_spend_workspace(db_conn, tag="ownrun")
+    other = _seed_spend_workspace(db_conn, tag="otherrun")
+    priced, instructor_client = _priced_claim_llm()
+
+    with pytest.raises(Exception) as raised:  # noqa: PT011 - the type is asserted below
+        services.verify_claims(
+            db_conn,
+            workspace_id=ws["workspace_id"],
+            user_id=ws["owner_id"],
+            claims=_CLAIMS[:1],
+            passages=_PASSAGES,
+            run_id=other["run_id"],
+            llm_adapter=priced,
+        )
+    assert instructor_client.chat.completions.create.call_count == 0
+    assert isinstance(raised.value, ValueError)
+    assert "not found" in str(raised.value)
+
+
+@pytest.mark.parametrize("reply", ["no_cost", "bad_json"])
+def test_jev_reply_without_cost_is_estimated_and_stops(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, reply: str
+) -> None:
+    ws = _seed_spend_workspace(db_conn, tag=f"jev-{reply.replace('_', '-')}")
+    response = MagicMock(status_code=200)
+    if reply == "no_cost":
+        response.json.return_value = {"answers": {}, "usage": {}}
+    else:
+        response.json.side_effect = ValueError("Expecting value")
+    monkeypatch.setattr(safe_http, "safe_request", lambda *_a, **_k: response)
+
+    with pytest.raises(ValueError, match="usage.cost"):
+        services.verify_claims(
+            db_conn,
+            workspace_id=ws["workspace_id"],
+            user_id=ws["owner_id"],
+            claims=_CLAIMS[:1],
+            passages=_PASSAGES,
+            jev_api_key="jev-key",
+        )
+    rows = _verify_claims_rows(db_conn, ws["workspace_id"])
+    assert [(r["model"], Decimal(str(r["cost_usd"]))) for r in rows] == [
+        (claims_mod.JEV_MODEL, Decimal("0.010000"))
+    ]
+
+
+def test_registered_llm_plugin_without_a_price_is_refused(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine.integrations import registry
+    from engine.llm import UnknownLLMCost, structured_call
+    from tests.test_llm_cost_and_key_scope import _workspace
+
+    class _ThirdPartyLLM:
+        """An entry-point plugin that is neither openai_compat nor reports a real cost."""
+
+        calls = 0
+
+        def healthcheck(self) -> None:  # pragma: no cover - not called
+            return None
+
+        def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+            type(self).calls += 1
+            return {"topic": "Lentes", "score": 90}
+
+    monkeypatch.setattr(
+        registry, "discover_plugins", lambda port=None: {"llm": {"thirdparty": _ThirdPartyLLM}}
+    )
+    with pytest.raises(UnknownLLMCost):
+        structured_call(
+            stage="score",
+            model_cls=_Idea,
+            prompt="Score topic",
+            input="Lentes",
+            workspace_id=_workspace(db_conn),
+            conn=db_conn,
+            plugin=_ThirdPartyLLM(),
+        )
+    assert _ThirdPartyLLM.calls == 0
