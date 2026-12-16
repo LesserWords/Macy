@@ -9,7 +9,7 @@
 > This ADR recommends. It does not change code or config. The owner accepts, edits, or rejects it. Prices come from the vendor pages on 2026-12-15 and can change.
 
 ## Context
-The `keyword_provider` port is `dataforseo` in the owner's workspaces, with no credentials. Studio shows **Needs key** (#128). The port is optional, so runs still finish. The owner runs 6 brand workspaces (optical retail, fashion, ERP and shop brands) in pt-BR for Brazil. Each brand plans about 4 posts a week, which is about **104 briefs a month**. The LLM budget is US$11 a month in total.
+The `keyword_provider` port is `dataforseo` in the owner's workspaces, with no credentials. Studio shows **Needs key** (#128). The port is optional, so runs still finish. The owner runs 6 brand workspaces (retail: optical, fashion, contact lenses, ERP software, e-commerce, kids) in pt-BR for Brazil. Each brand plans about 4 posts a week, which is about **104 briefs a month**. The LLM budget is a small fixed monthly amount in total.
 
 ### What Macy uses keyword data for
 | Stage | Code | What happens | Dependency on real volume |
@@ -60,7 +60,7 @@ Rejected: scraping Google (ToS), open-source tools (no volume data), SE Ranking 
 | Criterion | A | B | C |
 |---|---|---|---|
 | Fits the "phrasing + coarse demand" need | Phrasing yes, demand no | Demand yes for owned queries | Both, thin on rare terms |
-| Fits the US$11 budget | Yes | Yes | Only with batching. Leaves ~US$1.64 at 1 task per brief. |
+| Fits the small fixed monthly budget | Yes | Yes | Only with batching. Takes most of the budget at 1 task per brief. |
 | Time to value | Today | Days of work per site | One top-up |
 | Cold-start (new brand or new topic) | Works | Fails | Works |
 
@@ -78,7 +78,7 @@ Rejected: scraping Google (ToS), open-source tools (no volume data), SE Ranking 
 
 ## Revisit when
 - Autocomplete returns 429 or empty results on more than 20% of lookups for two weeks.
-- The owner wants a volume for an approval decision at Gate 1 that GSC and autocomplete cannot give (for example, a new product category for the fashion brand).
+- The owner wants a volume for an approval decision at Gate 1 that GSC and autocomplete cannot give (for example, a new product category).
 - Google Trends API leaves alpha, or Keyword Planner access is approved for the owner's Ads account.
 
 ## What changes to adopt it
