@@ -414,7 +414,7 @@ def test_expand_sitemapindex_warning(monkeypatch: pytest.MonkeyPatch) -> None:
             timeout=5.0,
             is_production=False,
             max_depth=1,
-            deadline=float("inf"),
+            budget={"host": "example.com", "children_left": 50, "deadline": float("inf")},
         )
 
 

@@ -6170,8 +6170,23 @@ def import_sitemap(  # noqa: PLR0913
     }
     if conn is not None:
         return _execute_import_sitemap(conn, params)
+    # @_authorized checked the role; fetch (up to DEADLINE_SECONDS) before holding a connection.
+    params["articles"] = _fetch_sitemap(params)
     with db.get_connection() as managed_conn:
         return _execute_import_sitemap(managed_conn, params)
+
+
+def _fetch_sitemap(params: dict[str, Any]) -> list[dict[str, Any]]:
+    sitemap_url = str(params["sitemap_url"]).strip()
+    if not sitemap_url:
+        msg = "Sitemap URL cannot be empty"
+        raise ValueError(msg)
+    return sitemap.fetch_sitemap_articles(
+        sitemap_url,
+        timeout=float(params["timeout"]),
+        is_production=params["is_production"],
+        fetch_titles=bool(params["fetch_titles"]),
+    )
 
 
 @_authorized
@@ -6193,27 +6208,14 @@ def _execute_import_sitemap(
     params: dict[str, Any],
 ) -> dict[str, Any]:
     workspace_id: uuid.UUID = params["workspace_id"]
-    sitemap_url: str = str(params["sitemap_url"]).strip()
     user_id: uuid.UUID = params["user_id"]
-    fetch_titles: bool = bool(params["fetch_titles"])
-    timeout: float = float(params["timeout"])
-    is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to import sitemaps"
         raise PermissionError(msg)
 
-    if not sitemap_url:
-        msg = "Sitemap URL cannot be empty"
-        raise ValueError(msg)
-
-    articles = sitemap.fetch_sitemap_articles(
-        sitemap_url,
-        timeout=timeout,
-        is_production=is_production,
-        fetch_titles=fetch_titles,
-    )
+    articles = params["articles"] if "articles" in params else _fetch_sitemap(params)
 
     inserted_count = 0
     updated_count = 0
@@ -8454,7 +8456,7 @@ def _execute_autoseed_from_url(
             },
         )
         sitemap_imported = int(sitemap_res.get("total", 0))
-    except (ValueError, RuntimeError, safe_http.SafeHTTPError):
+    except (ValueError, RuntimeError, OSError, safe_http.SafeHTTPError):
         sitemap_imported = 0
 
     return {

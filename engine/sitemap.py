@@ -50,17 +50,25 @@ def clean_page_title(raw_title: str) -> str:
     return cleaned if cleaned else unescaped
 
 
+TITLE_SCAN_CHARS = 65_536
+
+
 def extract_title_from_html(html_content: str) -> str | None:
-    """Extract article title from OpenGraph metadata or <title> tag in HTML."""
+    """Extract article title from OpenGraph metadata or <title> tag in HTML.
+
+    Scans only the first `TITLE_SCAN_CHARS` with bounded classes, so a hostile page
+    cannot make the regexes run for minutes.
+    """
+    html_content = html_content[:TITLE_SCAN_CHARS]
     # 1. Check og:title
     og_match = re.search(
-        r'<meta\s+[^>]*property=["\']og:title["\']\s+content=["\'](.*?)["\']',
+        r'<meta\s[^>]{0,1024}?property=["\']og:title["\']\s+content=["\']([^"\']{0,1024})["\']',
         html_content,
         re.IGNORECASE,
     )
     if not og_match:
         og_match = re.search(
-            r'<meta\s+[^>]*content=["\'](.*?)["\']\s+property=["\']og:title["\']',
+            r'<meta\s[^>]{0,1024}?content=["\']([^"\']{0,1024})["\']\s+property=["\']og:title["\']',
             html_content,
             re.IGNORECASE,
         )
@@ -68,12 +76,16 @@ def extract_title_from_html(html_content: str) -> str | None:
         return clean_page_title(og_match.group(1))
 
     # 2. Check <title> tag
-    title_match = re.search(r"<title[^>]*>(.*?)</title>", html_content, re.IGNORECASE | re.DOTALL)
+    title_match = re.search(
+        r"<title[^>]{0,256}>([^<]{0,1024})</title>", html_content, re.IGNORECASE | re.DOTALL
+    )
     if title_match and title_match.group(1).strip():
         return clean_page_title(title_match.group(1))
 
     # 3. Check <h1> tag
-    h1_match = re.search(r"<h1[^>]*>(.*?)</h1>", html_content, re.IGNORECASE | re.DOTALL)
+    h1_match = re.search(
+        r"<h1[^>]{0,256}>(.{0,2048}?)</h1>", html_content, re.IGNORECASE | re.DOTALL
+    )
     if h1_match and h1_match.group(1).strip():
         # Remove inner tags from h1 if any
         h1_text = re.sub(r"<[^>]+>", "", h1_match.group(1)).strip()
@@ -100,6 +112,7 @@ def _load_content(
     *,
     timeout: float = 10.0,
     is_production: bool | None = None,
+    deadline: float | None = None,
 ) -> bytes:
     """Load content safely from HTTP/HTTPS URL, or a local fixture file outside production."""
     local_ok = not safe_http._is_production_environment(is_production)
@@ -116,6 +129,7 @@ def _load_content(
         headers={"User-Agent": config.get_user_agent()},
         timeout=timeout,
         is_production=is_production,
+        deadline=deadline,
     )
     if resp.status_code >= 400:
         msg = f"Failed to fetch sitemap {url_or_path}: HTTP {resp.status_code}"
@@ -160,11 +174,19 @@ def _expand_sitemapindex(
     timeout: float,
     is_production: bool | None,
     max_depth: int,
-    deadline: float,
+    budget: dict[str, Any],
 ) -> list[dict[str, Any]]:
     aggregated: list[dict[str, Any]] = []
     read = 0
-    for sub_url in sub_sitemaps[:MAX_CHILD_SITEMAPS]:
+    for sub_url in sub_sitemaps:
+        # sitemaps.org: children live on the sitemap's host; one child budget per import.
+        # A local fixture file (development only) has no host.
+        host = budget["host"]
+        if host is not None and urllib.parse.urlsplit(sub_url).hostname != host:
+            continue
+        if budget["children_left"] <= 0:
+            break
+        budget["children_left"] -= 1
         try:
             aggregated.extend(
                 _collect_entries(
@@ -172,7 +194,7 @@ def _expand_sitemapindex(
                     timeout=timeout,
                     is_production=is_production,
                     max_depth=max_depth - 1,
-                    deadline=deadline,
+                    budget=budget,
                 )
             )
             read += 1
@@ -194,6 +216,7 @@ def _resolve_article_title(
     timeout: float,
     is_production: bool | None,
     fetch_titles: bool,
+    deadline: float | None = None,
 ) -> str:
     fallback = slug_to_title(loc)
     if not fetch_titles or not loc.startswith(("http://", "https://")):
@@ -205,6 +228,7 @@ def _resolve_article_title(
             headers={"User-Agent": config.get_user_agent()},
             timeout=min(timeout, 5.0),
             is_production=is_production,
+            deadline=deadline,
         )
         if 200 <= resp.status_code < 300:
             extracted = extract_title_from_html(resp.text)
@@ -225,13 +249,19 @@ def _collect_entries(
     timeout: float,
     is_production: bool | None,
     max_depth: int,
-    deadline: float,
+    budget: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Raw `{loc, lastmod}` entries of a sitemap, expanding index files."""
+    """Raw `{loc, lastmod}` entries of a sitemap, expanding index files.
+
+    `budget` is shared by the whole import: `host`, `children_left` and `deadline`.
+    """
+    deadline = budget["deadline"]
     if time.monotonic() > deadline:
         msg = "Sitemap import passed its time limit"
         raise TimeoutError(msg)
-    raw_content = _load_content(url_or_path, timeout=timeout, is_production=is_production)
+    raw_content = _load_content(
+        url_or_path, timeout=timeout, is_production=is_production, deadline=deadline
+    )
     try:
         root = ET.fromstring(raw_content)
     except ET.ParseError as err:
@@ -243,7 +273,7 @@ def _collect_entries(
             timeout=timeout,
             is_production=is_production,
             max_depth=max_depth,
-            deadline=deadline,
+            budget=budget,
         )
     return _parse_urlset(root)
 
@@ -268,17 +298,18 @@ def fetch_sitemap_articles(  # noqa: PLR0913
         raw: metadata dict
     """
     deadline = time.monotonic() + DEADLINE_SECONDS
+    parts = urllib.parse.urlsplit(sitemap_url_or_path)
+    host = parts.hostname if parts.scheme in ("http", "https") else None
     entries = _collect_entries(
         sitemap_url_or_path,
         timeout=timeout,
         is_production=is_production,
         max_depth=max_depth,
-        deadline=deadline,
+        budget={"host": host, "children_left": MAX_CHILD_SITEMAPS, "deadline": deadline},
     )
     if len(entries) > MAX_URLS:
         msg = f"The sitemap lists more than {MAX_URLS} posts; import its child sitemaps one by one"
         raise ValueError(msg)
-    host = urllib.parse.urlsplit(sitemap_url_or_path).hostname
     titles_left = MAX_TITLE_FETCHES if fetch_titles else 0
     articles: list[dict[str, Any]] = []
     for entry in entries:
@@ -294,7 +325,11 @@ def fetch_sitemap_articles(  # noqa: PLR0913
             {
                 "url": loc,
                 "title": _resolve_article_title(
-                    loc, timeout=timeout, is_production=is_production, fetch_titles=fetch
+                    loc,
+                    timeout=timeout,
+                    is_production=is_production,
+                    fetch_titles=fetch,
+                    deadline=deadline,
                 ),
                 "published_at": parse_iso_datetime(entry["lastmod"]),
                 "raw": {"lastmod": entry["lastmod"]},

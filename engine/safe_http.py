@@ -11,10 +11,12 @@ Implements requirements from ADR-008, ADR-023, and F20:
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import os
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -263,8 +265,8 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, full_new_url)
 
 
-def _read_body_with_cap(response: Any, max_bytes: int) -> bytes:
-    """Read response body in chunks enforcing max_bytes ceiling."""
+def _read_body_with_cap(response: Any, max_bytes: int, deadline: float | None = None) -> bytes:
+    """Read response body in chunks enforcing max_bytes and an optional monotonic deadline."""
     cl = response.headers.get("Content-Length")
     if cl is not None:
         try:
@@ -278,8 +280,12 @@ def _read_body_with_cap(response: Any, max_bytes: int) -> bytes:
     chunks: list[bytes] = []
     total_read = 0
     chunk_size = 64 * 1024
+    # read1 returns after one socket read, so a slow-drip server meets the deadline check.
+    read = response.read1 if isinstance(response, http.client.HTTPResponse) else response.read
     while True:
-        chunk = response.read(chunk_size)
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("Response passed its time limit")
+        chunk = read(chunk_size)
         if not chunk:
             break
         total_read += len(chunk)
@@ -313,6 +319,7 @@ def safe_request(  # noqa: PLR0913
     headers: dict[str, str] | None = None,
     data: bytes | None = None,
     json_data: Any = None,
+    deadline: float | None = None,
 ) -> SafeResponse:
     """Perform a safe outbound HTTP request with SSRF guards and size limits."""
     prod = _is_production_environment(is_production)
@@ -334,7 +341,7 @@ def safe_request(  # noqa: PLR0913
     try:
         response = _execute_request(req, timeout=timeout, is_production=prod)
     except urllib.error.HTTPError as err:
-        body = _read_body_with_cap(err, max_bytes=max_bytes)
+        body = _read_body_with_cap(err, max_bytes=max_bytes, deadline=deadline)
         resp_headers = {k: v for k, v in err.headers.items()}
         return SafeResponse(
             status_code=err.code,
@@ -343,7 +350,7 @@ def safe_request(  # noqa: PLR0913
         )
 
     try:
-        body = _read_body_with_cap(response, max_bytes=max_bytes)
+        body = _read_body_with_cap(response, max_bytes=max_bytes, deadline=deadline)
         status_code = getattr(response, "status", getattr(response, "code", 200))
         resp_headers = {k: v for k, v in response.headers.items()}
         return SafeResponse(
