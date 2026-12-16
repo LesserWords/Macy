@@ -421,8 +421,8 @@ export function App() {
         void run(`/api/v1/admin/members/${userId}/role`, "PUT", { role }),
       onRemoveMember: (userId: string) => void run(`/api/v1/admin/members/${userId}${q}`, "DELETE"),
       onSaveCampaign: (payload: Record<string, unknown>) => void run("/api/v1/admin/campaign", "PUT", payload),
-      onEstimateCampaign: async ({ articles_per_week, candidate_themes_count, research_depth }: EstimateQuery) => {
-        const params = `articles_per_week=${articles_per_week}&candidate_themes_count=${candidate_themes_count}&research_depth=${research_depth}`;
+      onEstimateCampaign: async (query: EstimateQuery) => {
+        const params = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
         return apiFetch<Estimate>(`/api/v1/campaign/estimate${q}&${params}`);
       },
       onSaveSource: (payload: Record<string, unknown>) => void run("/api/v1/admin/sources", "POST", payload),

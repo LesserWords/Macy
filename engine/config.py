@@ -12,6 +12,8 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field
 
+from engine.contracts import ImageSlotLimits
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INDUSTRY_PACK = "general"
 DEFAULT_BRAND_FIXTURE_NAME = "seed_example.yaml"
@@ -57,6 +59,7 @@ class FormatPack(BaseModel):
     max_words: int
     structure: list[str] = Field(default_factory=list)
     rubric: list[RubricCriterion] = Field(default_factory=list)
+    image_slots: ImageSlotLimits | None = None
 
 
 def _env_path(name: str) -> Path | None:
@@ -398,6 +401,7 @@ def load_format_pack(format_slug: str, base_dir: Path | str | None = None) -> Fo
         max_words=format_data["max_words"],
         structure=format_data["structure"],
         rubric=rubric_items,
+        image_slots=format_data.get("image_slots"),
     )
 
 

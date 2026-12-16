@@ -115,6 +115,48 @@ def _build_localized_brief_copy(
     )
 
 
+def _fake_image_ideas(plan: dict[str, Any], sections: list[str]) -> list[dict[str, Any]]:
+    count = max(1, min(int(plan.get("max") or 1), int(plan.get("min") or 0) + 1))
+    names = [str(s) for s in sections if str(s).strip()] or ["Introduction"]
+    return [
+        {
+            "section": names[i % len(names)],
+            "purpose": "hero" if i == 0 else "inline",
+            "idea": f"Photo for: {names[i % len(names)]}",
+        }
+        for i in range(count)
+    ]
+
+
+def _add_fake_image_slots(draft: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    plan = payload.get("image_plan")
+    # A rewrite or revision keeps the current slots and puts their markers back.
+    keep = plan.get("keep_slots") if isinstance(plan, dict) else None
+    slots = list((payload.get("draft") or {}).get("image_slots") or keep or [])
+    if not slots and isinstance(plan, dict):
+        brief = payload.get("brief") or {}
+        ideas = brief.get("image_ideas") or _fake_image_ideas(plan, brief.get("outline") or [])
+        slots = [
+            {
+                "id": "hero" if idea["purpose"] == "hero" else f"image-{n}",
+                "purpose": idea["purpose"],
+                "prompt": f"Editorial photo, natural light, no text: {idea['idea']}",
+                "alt_text": str(idea["section"])[:125],
+                "aspect_ratio": "16:9",
+            }
+            for n, idea in enumerate(ideas[: int(plan.get("max") or len(ideas))])
+        ]
+    if not slots:
+        return draft
+    paragraphs = draft["body_md"].split("\n\n")
+    headings = [i for i, p in enumerate(paragraphs) if p.startswith("## ")] or [len(paragraphs) - 1]
+    marked = [slot["id"] for slot in slots if slot["purpose"] in ("inline", "diagram")]
+    for k, slot_id in reversed(list(enumerate(marked))):
+        at = headings[k % len(headings)] + 1
+        paragraphs.insert(at, f"<!-- macy:image {slot_id} -->")
+    return draft | {"body_md": "\n\n".join(paragraphs), "image_slots": slots}
+
+
 def _build_fake_editorial_brief(prompt: str) -> dict[str, Any]:
     payload = _extract_json_input(prompt)
     is_pt = str(payload.get("locale") or "pt-BR").lower().startswith("pt")
@@ -151,7 +193,11 @@ def _build_fake_editorial_brief(prompt: str) -> dict[str, Any]:
             payload.get("evidence_documents") or [], is_pt=is_pt
         ),
         "cta_goal": cta_goal,
-    }
+    } | (
+        {"image_ideas": _fake_image_ideas(payload["image_plan"], outline)}
+        if isinstance(payload.get("image_plan"), dict)
+        else {}
+    )
 
 
 def _build_fake_extracted_research(prompt: str) -> dict[str, Any]:
@@ -473,7 +519,7 @@ def _build_fake_adapted_draft(payload: dict[str, Any]) -> dict[str, Any]:
 def _build_fake_content_draft(prompt: str) -> dict[str, Any]:
     payload = _extract_json_input(prompt)
     if payload.get("rewrite_mode") == "adapt_brand":
-        return _build_fake_adapted_draft(payload)
+        return _add_fake_image_slots(_build_fake_adapted_draft(payload), payload)
     is_pt = str(payload.get("locale") or "pt-BR").lower().startswith("pt")
     brief_dict = payload.get("brief") or {}
     evidence_docs = payload.get("evidence_documents") or []
@@ -528,7 +574,7 @@ def _build_fake_content_draft(prompt: str) -> dict[str, Any]:
     finding_notes = _extract_finding_notes(findings)
     body_md = _build_fake_draft_body_md(title, brief_dict, claims, finding_notes, is_pt=is_pt)
 
-    return {
+    draft = {
         "title": title,
         "meta_description": meta[:158],
         "slug": _slugify_kebab(primary_kw or title),
@@ -537,6 +583,7 @@ def _build_fake_content_draft(prompt: str) -> dict[str, Any]:
         "cta": cta,
         "claims": claims,
     }
+    return _add_fake_image_slots(draft, payload)
 
 
 def _extract_doc_corpus_chunks(doc: dict[str, Any]) -> list[str]:

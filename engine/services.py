@@ -1893,6 +1893,9 @@ CRON_FIELD_LIMITS: tuple[tuple[str, int, int], ...] = (
 )
 DEFAULT_PER_ARTICLE_MONTHLY_USD = Decimal("6.00")
 DEFAULT_FIXED_RESEARCH_MONTHLY_USD = Decimal("10.00")
+# Image briefs add about 10-15% to a draft's LLM tokens (M18-06 design §9); midpoint.
+# The fake-LLM fixture measured about +17% for the writer; revise after the live eval.
+IMAGE_BRIEFS_PER_ARTICLE_FACTOR = Decimal("1.125")
 
 
 _DEPTH_RESEARCH_MULTIPLIERS: dict[str, Decimal] = {
@@ -1907,15 +1910,16 @@ _DEPTH_PER_ARTICLE_DELTA_USD: dict[str, Decimal] = {
 }
 
 
-def estimate_monthly_cost(
+def estimate_monthly_cost(  # noqa: PLR0913
     articles_per_week: int,
     *,
     per_article_monthly_usd: Decimal = DEFAULT_PER_ARTICLE_MONTHLY_USD,
     fixed_research_monthly_usd: Decimal = DEFAULT_FIXED_RESEARCH_MONTHLY_USD,
     candidate_themes_count: int = 10,
     research_depth: str = "standard",
+    image_briefs: bool = True,
 ) -> Decimal:
-    """Estimate monthly cost in USD across weekly volume, theme pool (5-30), and depth."""
+    """Estimate monthly cost in USD across weekly volume, theme pool (5-30), depth and images."""
     if (
         isinstance(articles_per_week, bool)
         or not isinstance(articles_per_week, int)
@@ -1939,6 +1943,8 @@ def estimate_monthly_cost(
         Decimal("1.00"),
         per_article_monthly_usd + _DEPTH_PER_ARTICLE_DELTA_USD[norm_depth],
     )
+    if image_briefs:
+        effective_per_article *= IMAGE_BRIEFS_PER_ARTICLE_FACTOR
     pool_factor = Decimal(candidate_themes_count) / Decimal(10)
     research_component = (
         fixed_research_monthly_usd * pool_factor * _DEPTH_RESEARCH_MULTIPLIERS[norm_depth]
@@ -1956,6 +1962,7 @@ def estimate_campaign_cost(  # noqa: PLR0913
     articles_per_week: int,
     candidate_themes_count: int = 10,
     research_depth: str = "standard",
+    image_briefs: bool = True,
 ) -> dict[str, Any]:
     """Rough monthly estimate at fixed rates for the Campaign form; no LLM call (M18-06 S11).
 
@@ -1967,6 +1974,7 @@ def estimate_campaign_cost(  # noqa: PLR0913
         articles_per_week,
         candidate_themes_count=candidate_themes_count,
         research_depth=research_depth,
+        image_briefs=image_briefs,
     )
     if conn is None:
         with db.get_connection() as managed_conn:

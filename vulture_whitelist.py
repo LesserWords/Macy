@@ -264,3 +264,5 @@ _.import_brand_yaml = routes_admin.import_brand_yaml
 _.list_sources = routes_admin.list_sources
 _.save_source = routes_admin.save_source
 _.set_source_enabled = routes_admin.set_source_enabled
+_.style_notes = contracts.ImageSlot.style_notes  # S8 export and Studio read it
+_.asset_url = contracts.ImageSlot.asset_url  # S8 update_image_slot sets it
