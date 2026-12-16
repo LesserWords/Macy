@@ -31,15 +31,17 @@ export interface Readiness {
   appsVerified: number;
   appsTotal: number;
   runCapUsd: number | null;
+  published: number;
 }
 
-/** Sources → brand voice → apps → run, so nobody starts a run blind (M18-03 R2). */
+/** Sources → brand voice → apps → published posts → run, so nobody starts a run blind (M18-03 R2, M18-06 S13). */
 function ReadinessList({ readiness: r, onOpenSettings, onStartRun }: { readiness: Readiness; onOpenSettings?: (panel: string) => void; onStartRun: () => void }) {
   const { t } = useTranslation();
   const steps = [
     { panel: "sources", done: r.sources > 0, label: r.sources > 0 ? t("desk.ready.sourcesDone", { count: r.sources }) : t("desk.ready.sources") },
     { panel: "brand", done: r.brand, label: r.brand ? t("desk.ready.brandDone") : t("desk.ready.brand") },
     { panel: "apps", done: r.appsTotal > 0 && r.appsVerified === r.appsTotal, label: t("apps.verified", { ok: r.appsVerified, count: r.appsTotal }) },
+    { panel: "posts", done: r.published > 0, label: r.published > 0 ? t("desk.ready.postsDone", { count: r.published }) : t("desk.ready.posts") },
   ];
   return (
     <ol aria-label={t("desk.ready.title")} className="mt-3 space-y-2">

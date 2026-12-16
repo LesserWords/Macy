@@ -105,6 +105,10 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
             f"/api/v1/admin/webhooks/{uuid.uuid4()}/deliveries/{uuid.uuid4()}/resend",
             {"workspace_id": ws_id},
         ),
+        ("POST", "/api/v1/admin/publications/import-sitemap"): (
+            "/api/v1/admin/publications/import-sitemap",
+            {"workspace_id": ws_id, "url": "https://blog.example.com/sitemap.xml"},
+        ),
         ("POST", "/api/v1/admin/brand/yaml"): (
             "/api/v1/admin/brand/yaml",
             {"workspace_id": ws_id, "yaml_text": "voice: x\npositioning: y\n"},

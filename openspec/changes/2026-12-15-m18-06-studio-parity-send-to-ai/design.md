@@ -16,7 +16,7 @@
      - `{kind: "quote", text, occurrence}` for claims and findings;
      - `{kind: "marker", id}` for image slots (`<!-- macy:image <id> -->` in `body_md`);
      - `{kind: "document"}` for checks with no passage (word count).
-   - `web/src/lib/anchors.ts` turns an anchor into a text range. The server uses the same rules for the image-anchor check.
+   - `web/src/lib/anchors.ts` turns an anchor into a range of the text the reader sees (`web/src/lib/mdparse.ts`, the parser Studio renders with). The server image-anchor check (S7) matches markers only.
    - When the text changes and a quote is gone, the item says **Not found in the text** and keeps working.
 2. **Quote matching now, explicit anchors later.**
    - Studio reads the quote from `Finding.detail` (leading `"…"`). Slice S2 adds an optional `Finding.quote`, filled by the reviewer and the evaluator; it is additive, and `schema_version` stays 1.

@@ -33,6 +33,7 @@ As an owner, every draft is checked by code and by an independent evaluator befo
 - **AC6** WHEN the evaluator runs, THEN it never receives the writer's prompt or reasoning.
 - **AC7 (`M18-02`)** WHEN a draft passes the rubric, THEN the review stage runs and stores a `review_reports` row. Its critical and major findings route like evaluator findings and share the 2-revision cap. Without a search plugin, the SERP digest is skipped and so are `serp_gap` and `generic_section`.
 - **AC8 (`M18-02`)** WHEN a draft has the same shape as at least 3 of the last 5 drafts, or its opening, headings or closing are too similar to a recent draft, THEN a `structure_repeat` finding routes to `brief`.
+- **AC9 (`M18-06` S2, `ADR-048`)** WHEN the evaluator or the reviewer emits a finding about one passage, THEN the finding carries an optional `quote`: that passage as the reader sees it, without Markdown syntax (`schema_version` stays 1). When `quote` is empty, consumers read the leading `"…"` of `detail`.
 
 ## Data
 `quality_reports` (1:1 per draft revision), `review_reports` (1:1 per reviewed revision: findings, human-input notes, sameness signals, cached SERP digest), `drafts.status`

@@ -242,6 +242,8 @@ markers = [
     "eval: live LLM evaluation suite (costs money, run on prompt/pack changes)",
     "live_e2e: live E2E journey suite against staging or local live server (ADR-018)",
 ]
+# Dump every thread's stack to real stderr when one test runs past 120 s (a hang or runaway).
+faulthandler_timeout = 120
 addopts = "-q -m 'not eval and not live_e2e' --cov=engine --cov-branch --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=json:artifacts/coverage.json --cov-fail-under=90"
 
 [tool.coverage.run]
