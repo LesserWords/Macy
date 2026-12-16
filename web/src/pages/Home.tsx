@@ -17,7 +17,8 @@ interface HomeProps {
   ideas?: ContentIdeaItem[];
   drafts?: DraftQueueItem[];
   showIdeas?: boolean;
-  onDecideIdea?: (id: string, decision: "approved" | "rejected") => void;
+  /** A promise that resolves false means the decision failed: the card comes back. */
+  onDecideIdea?: (id: string, decision: "approved" | "rejected") => void | boolean | Promise<void | boolean>;
   onOpenDraft?: (id: string) => void;
   canStartRun?: boolean;
   onStartRun?: () => void;
@@ -139,7 +140,9 @@ export function Home({
 
   const decide = (id: string, decision: "approved" | "rejected") => {
     withTransition(() => setDecided((prev) => [...prev, id]));
-    onDecideIdea?.(id, decision);
+    void Promise.resolve(onDecideIdea?.(id, decision)).then((ok) => {
+      if (ok === false) setDecided((prev) => prev.filter((x) => x !== id));
+    });
   };
 
   const moreButton = (hidden: number, tab: StudioTab) =>

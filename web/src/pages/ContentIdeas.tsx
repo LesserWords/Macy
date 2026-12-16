@@ -36,10 +36,11 @@ export interface DecisionExtra {
 
 interface ContentIdeasProps {
   items: ContentIdeaItem[];
-  onDecide: (id: string, decision: Decision, extra?: DecisionExtra) => void;
-  onBulkDecide: (ids: string[], decision: Decision) => void;
+  /** A promise that resolves false means the decision failed: the card comes back. */
+  onDecide: (id: string, decision: Decision, extra?: DecisionExtra) => void | boolean | Promise<void | boolean>;
+  onBulkDecide: (ids: string[], decision: Decision) => void | boolean | Promise<void | boolean>;
   /** Skips the listed ideas of one run that still await a decision. */
-  onRejectRest?: (runId: string, ids: string[]) => void;
+  onRejectRest?: (runId: string, ids: string[]) => void | boolean | Promise<void | boolean>;
   /** Set when this member cannot decide ideas: controls stay disabled and show the reason. */
   readOnlyReason?: string;
   onNavigate?: (tab: StudioTab) => void;
@@ -159,6 +160,8 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
   const [decided, setDecided] = useState<string[]>([]);
   const open = items.filter((i) => !decided.includes(i.id));
   const recommended = open.filter((i) => i.recommended).map((i) => i.id);
+  // Ids a failed bulk call left selected may be gone after the reload: only listed cards count.
+  const chosen = selected.filter((id) => open.some((i) => i.id === id));
   const restRunId = open[0]?.runId;
   const rest = open.filter((i) => i.runId === restRunId).map((i) => i.id);
 
@@ -167,19 +170,24 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
       setDecided((prev) => [...prev, ...ids]);
       setSelected((prev) => prev.filter((id) => !ids.includes(id)));
     });
-  const decide = (id: string, decision: Decision, extra?: DecisionExtra) => {
-    hide([id]);
-    if (extra) onDecide(id, decision, extra);
-    else onDecide(id, decision);
+  // Hides the cards at once; shows them again if the call resolves false.
+  const hideUntilFailed = (ids: string[], call: () => void | boolean | Promise<void | boolean>) => {
+    const wasSelected = ids.filter((id) => selected.includes(id));
+    hide(ids);
+    void Promise.resolve(call()).then((ok) => {
+      if (ok !== false) return;
+      setDecided((prev) => prev.filter((id) => !ids.includes(id)));
+      setSelected((prev) => [...prev, ...wasSelected.filter((id) => !prev.includes(id))]);
+    });
   };
+  const decide = (id: string, decision: Decision, extra?: DecisionExtra) =>
+    hideUntilFailed([id], () => (extra ? onDecide(id, decision, extra) : onDecide(id, decision)));
   const rejectRest = () => {
     if (!restRunId || !onRejectRest || !window.confirm(t("ideas.rejectRestConfirm", { count: rest.length }))) return;
-    onRejectRest(restRunId, rest);
-    hide(rest);
+    hideUntilFailed(rest, () => onRejectRest(restRunId, rest));
   };
   const bulk = (ids: string[], decision: Decision) => {
-    onBulkDecide(ids, decision);
-    hide(ids);
+    hideUntilFailed(ids, () => onBulkDecide(ids, decision));
   };
   const toggleSelection = (id: string) => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -216,13 +224,13 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
               {t("ideas.rejectRest", { count: rest.length })}
             </button>
           )}
-          {selected.length > 0 ? (
+          {chosen.length > 0 ? (
             <>
-              <button type="button" onClick={() => bulk(selected, "rejected")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn border-strike text-strike">
-                {t("ideas.skipSelected", { count: selected.length })}
+              <button type="button" onClick={() => bulk(chosen, "rejected")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn border-strike text-strike">
+                {t("ideas.skipSelected", { count: chosen.length })}
               </button>
-              <button type="button" onClick={() => bulk(selected, "approved")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn btn-primary">
-                {t("ideas.approveSelected", { count: selected.length })}
+              <button type="button" onClick={() => bulk(chosen, "approved")} disabled={readOnlyReason !== undefined} title={readOnlyReason} className="btn btn-primary">
+                {t("ideas.approveSelected", { count: chosen.length })}
               </button>
             </>
           ) : (

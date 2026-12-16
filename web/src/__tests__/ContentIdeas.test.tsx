@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { ContentIdeas, type ContentIdeaItem } from "../pages/ContentIdeas";
@@ -117,5 +117,47 @@ describe("ContentIdeas", () => {
     expect(rest).toHaveAttribute("title", "Only the campaign owner decides ideas.");
     for (const btn of screen.getAllByRole("button", { name: "Approve" })) expect(btn).toBeDisabled();
     expect(screen.getAllByRole("button", { name: "Approve with options", hidden: true })[0]).toBeDisabled();
+  });
+
+  it("brings a card back when its decision fails", async () => {
+    const onDecide = vi.fn().mockResolvedValue(false);
+    render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={onDecide} onBulkDecide={vi.fn()} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    await waitFor(() => expect(screen.getByText("B2B Content Ops Checklist")).toBeInTheDocument());
+  });
+
+  it("keeps a card hidden when its decision lands", async () => {
+    const onDecide = vi.fn().mockResolvedValue(true);
+    render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={onDecide} onBulkDecide={vi.fn()} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    await act(async () => {});
+    expect(screen.queryByText("B2B Content Ops Checklist")).toBeNull();
+  });
+
+  it("drops selected ids that the reload no longer lists", async () => {
+    const onBulkDecide = vi.fn().mockResolvedValue(false);
+    const { rerender } = render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={vi.fn()} onBulkDecide={onBulkDecide} />);
+
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    fireEvent.click(screen.getByRole("button", { name: /Skip selected/i }));
+    await act(async () => {});
+    rerender(<ContentIdeas items={[SAMPLE_IDEAS[1]]} onDecide={vi.fn()} onBulkDecide={onBulkDecide} />);
+
+    expect(screen.getByRole("button", { name: "Skip selected (1)" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Skip selected (1)" }));
+    expect(onBulkDecide).toHaveBeenLastCalledWith(["idea-2"], "rejected");
+  });
+
+  it("keeps the selection of cards whose bulk decision failed", async () => {
+    const onBulkDecide = vi.fn().mockResolvedValue(false);
+    render(<ContentIdeas items={SAMPLE_IDEAS} onDecide={vi.fn()} onBulkDecide={onBulkDecide} />);
+
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Skip selected/i }));
+    await waitFor(() => expect(screen.getByText("B2B Content Ops Checklist")).toBeInTheDocument());
+    expect(screen.getAllByRole("checkbox")[0]).toBeChecked();
   });
 });
