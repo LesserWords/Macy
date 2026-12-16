@@ -574,6 +574,8 @@ def test_openrouter_missing_cost_keeps_the_row_and_fails(
         )
     rows = db.list_usage(db_conn, workspace_id=ws_id)
     assert [(r["generation_id"], r["input_tokens"]) for r in rows] == [("gen-no-cost", 5)]
+    # Caps must see it: a conservative estimate, never US$ 0 (10 tokens, US$ 0.01 floor).
+    assert Decimal(str(rows[0]["cost_usd"])) == Decimal("0.01")
 
 
 def test_child_settings_are_keyed_by_port_and_need_real_cost() -> None:
@@ -1062,3 +1064,50 @@ def test_cap_reached_mid_research_leaves_the_run_blocked(
 
     assert run["status"] == "blocked"
     assert db.list_events(db_conn, workspace_id=ws_id, event_type="run.failed") == []
+
+
+def test_priced_rows_name_the_model_that_was_sent(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ws_id = _workspace(db_conn)
+    plain, plain_instructor = _compat(
+        "https://api.openai.com/v1", unit_cost_usd=Decimal("0.02"), default_model="gpt-x-mini"
+    )
+    _call(db_conn, ws_id, plain)
+    staged, staged_instructor = _compat(
+        "https://api.openai.com/v1",
+        unit_cost_usd=Decimal("0.02"),
+        default_model="gpt-x-mini",
+        models_by_stage={"score": "gpt-x-score"},
+    )
+    _call(db_conn, ws_id, staged)
+
+    sent = [
+        plain_instructor.chat.completions.create.call_args.kwargs["model"],
+        staged_instructor.chat.completions.create.call_args.kwargs["model"],
+    ]
+    rows = sorted(db.list_usage(db_conn, workspace_id=ws_id), key=lambda r: r["created_at"])
+    assert sent == ["gpt-x-mini", "gpt-x-score"]
+    assert [r["model"] for r in rows] == sent
+
+
+def test_run_with_missing_provider_cost_fails(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    from engine import pipeline
+    from tests.test_pipeline import (
+        _make_pipeline_run,
+        _seed_test_feed_source,
+        _setup_test_workspace_and_campaign,
+    )
+
+    ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    _seed_test_feed_source(db_conn, workspace_id=ws_id)
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
+
+    run = pipeline.execute_run(
+        db_conn, run_id, workspace_id=ws_id, offline=True, llm_adapter=_no_cost_openrouter()
+    )
+
+    assert run["status"] == "failed"
+    assert "usage.cost" in str(run["error"])
