@@ -115,19 +115,20 @@ def test_first_boot_wizard_needs_a_password(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def _setup_llm_settings(
-    monkeypatch: pytest.MonkeyPatch, extra: dict[str, object]
+    monkeypatch: pytest.MonkeyPatch, extra: dict[str, object], preset: str = "local_ollama"
 ) -> dict[str, object]:
-    """Run first-boot setup with the `local_ollama` preset; return the stored llm settings."""
+    """Run first-boot setup with a preset (default `local_ollama`); return the llm settings."""
     from engine.api.app import create_api_app
 
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
     body = {
         "email": "a@b.example",
         "password": PASSWORD,
         "workspace_name": "A",
         "workspace_slug": "a-ws",
-        "preset_name": "local_ollama",
+        "preset_name": preset,
         **extra,
     }
     with TestClient(create_api_app()) as client:
@@ -171,3 +172,10 @@ def test_setup_stores_free_local_only_when_sent(
     settings = _setup_llm_settings(monkeypatch, extra)
     assert settings["base_url"] == base_url
     assert settings["free_local"] is free_local
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+def test_setup_ignores_free_local_outside_local_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#170: `free_local` only applies to `local_ollama`; other presets ignore it."""
+    settings = _setup_llm_settings(monkeypatch, {"free_local": True}, "pro_cloud")
+    assert "free_local" not in settings
