@@ -165,12 +165,12 @@ def test_stored_cta_limits_in_any_case_keep_research_settings(
 
 
 @pytest.mark.parametrize(
-    "limits", [{"TOFU": "extreme"}, {"XOFU": "low"}, {"TOFU": "low", "MOFU": 3}]
+    "limits", [{"TOFU": "extreme"}, {"XOFU": "low"}, {"TOFU": "low", "MOFU": 3}, "low"]
 )
 def test_cta_intensity_limits_are_validated(
     team: dict[str, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
-    limits: dict[str, Any],
+    limits: Any,
 ) -> None:
     ws = str(team["workspace_id"])
     body = _campaign(ws, config={"cta_intensity_limits": limits})
