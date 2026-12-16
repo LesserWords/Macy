@@ -34,6 +34,15 @@ def _creator_email(conn: psycopg.Connection[Any], bed: dict[str, Any]) -> str:
     return str(row[0])
 
 
+def make_evaluable(conn: psycopg.Connection[Any], draft_id: uuid.UUID) -> None:
+    """The shared review bed stores `cta` as a string; the evaluator needs a DraftCTA object."""
+    conn.execute(
+        "UPDATE drafts SET payload = jsonb_set(payload, '{cta}', %s::jsonb) WHERE id = %s",
+        ('{"headline": "Solicite nosso checklist operacional gratuito."}', draft_id),
+    )
+    conn.commit()
+
+
 def _usage(conn: psycopg.Connection[Any], ws_id: uuid.UUID, **kwargs: Any) -> None:
     db.record_usage(conn, workspace_id=ws_id, kind="llm", vendor="openrouter", **kwargs)
 
@@ -85,6 +94,7 @@ def test_quick_check_makes_no_llm_call(db_conn: psycopg.Connection[Any]) -> None
     """The free path writes no usage row: the rubric LLM is never asked."""
     bed = _bed(db_conn, "gate2-free")
     ws_id, draft_id = bed["workspace_id"], bed["draft"]["id"]
+    make_evaluable(db_conn, draft_id)
     services.edit_draft(
         db_conn,
         workspace_id=ws_id,

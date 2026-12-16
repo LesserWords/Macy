@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
 from tests.test_m15_03_draft_studio_api import PASSWORD, _bed
+from tests.test_m18_06_gate2 import make_evaluable
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 WEB_DIST = ROOT_DIR / "web" / "dist"
@@ -125,6 +126,7 @@ def _seed_ideas(conn: psycopg.Connection[Any], ws_id: uuid.UUID, user_id: uuid.U
 def _seed(db_url: str) -> dict[str, Any]:
     with psycopg.connect(db_url) as conn:
         bed = _bed(conn, "jstudio")
+        make_evaluable(conn, bed["draft"]["id"])
         services.set_enabled_capabilities(
             conn,
             workspace_id=bed["workspace_id"],
