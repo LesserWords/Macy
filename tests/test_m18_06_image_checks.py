@@ -17,7 +17,7 @@ from engine.production import write
 from engine.production.rewrite import rewrite_draft
 from engine.production.writer import write_draft_with_prompt
 from engine.quality import checks
-from engine.quality.evaluate import evaluate
+from engine.quality.evaluate import _resolve_word_bounds, evaluate
 from engine.services import estimate_monthly_cost
 from engine.strategy.brief import synthesize_brief_with_prompt
 from tests.test_writer import _seed_workspace_and_brief
@@ -331,3 +331,17 @@ def test_rewrite_restores_slots_a_model_dropped() -> None:
     adapter = FakeLLM(FakeLLM.Settings(default_response=no_slots))
     rewritten = rewrite_draft(original, mode="improve", locale="en-US", llm_adapter=adapter)
     assert rewritten.image_slots == original.image_slots
+
+
+def test_word_bounds_keep_given_image_limits() -> None:
+    limits = {"min": 1, "max": 1, "require_hero": False}
+    given = checks.DeterministicRunOptions.model_validate(
+        {"min_words": 10, "max_words": 20, "image_slots": limits}
+    )
+    assert _resolve_word_bounds("blog", given) is given
+    filled = _resolve_word_bounds(
+        "blog", checks.DeterministicRunOptions(min_words=10, max_words=20)
+    )
+    assert (filled.min_words, filled.max_words) == (10, 20)
+    assert filled.image_slots is not None
+    assert filled.image_slots.model_dump() == {"min": 2, "max": 4, "require_hero": True}
