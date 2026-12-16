@@ -158,3 +158,29 @@ def test_pack_slug_is_lowercase_letters_digits_and_hyphens_only(tmp_path: Path, 
     err = _raised(lambda: config.load_format_pack(slug, base_dir=tmp_path))
     assert isinstance(err, config.PackValidationError)
     assert err.field == "slug"
+
+
+def test_unauthorized_caller_gets_permission_error_not_format_error() -> None:
+    with patch.object(services, "_execute_require_member", return_value="viewer"):
+        err = _raised(
+            lambda: services.import_external_draft(
+                MagicMock(),
+                workspace_id=uuid.uuid4(),
+                user_id=uuid.uuid4(),
+                markdown_text=MD,
+                format_slug="../x",
+            )
+        )
+    assert isinstance(err, PermissionError)
+
+
+def test_compute_pack_version_ignores_format_slug_outside_packs_dir(tmp_path: Path) -> None:
+    packs = tmp_path / "packs"
+    (packs / "formats").mkdir(parents=True)
+    (packs / "industries").mkdir()
+    (packs / "outside").mkdir()
+    (packs / "outside" / "secret.txt").write_text("not a pack file", encoding="utf-8")
+    kwargs = {"packs_dir": packs, "prompts_dir": tmp_path / "none"}
+    assert config.compute_pack_version("x", "../outside", **kwargs) == config.compute_pack_version(
+        "x", "missing", **kwargs
+    )
