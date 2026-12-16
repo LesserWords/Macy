@@ -12,7 +12,7 @@ import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/
 import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft, type VerifyPreview, type VerifyResult } from "./pages/DraftStudio";
-import type { AiActionInput, AiPreview } from "./components/SendToAI";
+import type { AiAcceptMeta, AiActionInput, AiPreview, AiRunInput, AiRunResult } from "./components/SendToAI";
 import { Home } from "./pages/Home";
 import { Join, type InviteInfo } from "./pages/Join";
 import { OnboardingWizard, type OnboardingWizardProps, type SetupAnswers } from "./pages/OnboardingWizard";
@@ -392,7 +392,7 @@ export function App() {
     };
     const save = (changes: Record<string, string>) => run("", "PATCH", changes)();
     // The dialog shows the reason itself: the page banner sits behind its backdrop.
-    const saveFromDialog = (changes: Record<string, string>) => run("", "PATCH", changes, true)();
+    const saveFromDialog = (changes: Record<string, string>, meta?: AiAcceptMeta) => run("", "PATCH", { ...changes, ...meta }, true)();
     const waiting = drafts.filter((d) => d.status === "pass" && d.id !== draftId);
     return {
       readOnlyReason: studioRole(ws?.role) === "viewer" ? t("studio.readOnly") : undefined,
@@ -411,6 +411,18 @@ export function App() {
           throw err;
         }
       },
+      onAiRun: async (action: AiRunInput) => {
+        setStudioError(null);
+        try {
+          return await apiFetch<AiRunResult>(`/api/v1/drafts/${draftId}/ai-actions`, {
+            method: "POST",
+            body: JSON.stringify({ workspace_id: workspaceId, ...action }),
+          });
+        } catch (err) {
+          if (err instanceof ApiError) setStudioError(err);
+          throw err;
+        }
+      },
       nextCount: waiting.length,
       onApproveNext: () =>
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {
@@ -419,7 +431,6 @@ export function App() {
       onSave: (changes: Record<string, string>) => void save(changes),
       onAiAccept: saveFromDialog,
       onCheck: (quick: boolean) => void run("/check", "POST", { deterministic_only: quick })(),
-      onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
       onPublish: (mode?: "draft" | "live") => void run("/publish", "POST", { mode })(),
     };

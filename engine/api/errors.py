@@ -48,6 +48,13 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             user_message="Your monthly or run budget cap has been reached.",
             recovery_hint="Raise your campaign budget cap in Settings or wait for the next cycle.",
         )
+    if isinstance(exc, services.DraftChanged):
+        return PlainAPIError(
+            status_code=409,
+            code="DRAFT_CHANGED",
+            user_message="Someone saved this draft after the AI read it.",
+            recovery_hint="Run the action again so the AI reads the saved text.",
+        )
     if isinstance(exc, ActiveRunExistsError):
         return PlainAPIError(
             status_code=409,

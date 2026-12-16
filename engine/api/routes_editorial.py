@@ -327,12 +327,6 @@ class AiActionRunRequest(AiActionRequest):
     confirm_unknown_cost: bool = False
 
 
-class DraftFixRequest(WorkspaceRequest):
-    """Checklist criteria to hand to the AI rewrite."""
-
-    criteria: list[str]
-
-
 def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:
     payload = draft["payload"]
     return {
@@ -370,7 +364,6 @@ def get_draft_studio(
             "findings": report.get("findings") or [],
         },
         "review": review and {k: review[k] for k in ("verdict", "human_input_notes", "findings")},
-        "can_ask_ai_fix": bundle["draft"]["revision"] < 2,  # noqa: PLR2004 - F13 AC3 cap
         "publication": bundle["publication"],
         "has_publisher": bundle["has_publisher"],
         "cost": {
@@ -462,30 +455,6 @@ def run_ai_action(
         passage=payload.passage.model_dump() if payload.passage else None,
         findings=[ref.model_dump() for ref in payload.findings],
         confirm_unknown_cost=payload.confirm_unknown_cost,
-    )
-
-
-@router.post("/drafts/{draft_id}/fix", dependencies=[Depends(require_csrf)])
-def fix_draft(
-    draft_id: uuid.UUID,
-    payload: DraftFixRequest,
-    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
-) -> dict[str, Any]:
-    """Ask AI to fix the chosen checklist items (new revision from the brief)."""
-    bundle = _bundle(payload.workspace_id, draft_id, user)
-    findings = [
-        f
-        for f in (bundle["quality_report"] or {}).get("findings") or []
-        if f.get("criterion") in payload.criteria
-    ]
-    if not findings:
-        msg = "Choose one or more checklist items to fix"
-        raise ValueError(msg)
-    return services.revise_draft(
-        workspace_id=payload.workspace_id,
-        brief_id=bundle["draft"]["brief_id"],
-        user_id=user["user_id"],
-        findings=findings,
     )
 
 

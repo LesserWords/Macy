@@ -53,7 +53,7 @@ function setup(role: string) {
       if (path.includes("/ai-actions")) {
         state.runs.push(body);
         const proposal = { title: "Guide", meta_description: "Short.", body_md: "# Guide\n\nRun text." };
-        return new Response(JSON.stringify({ kind: body.kind, target: body.target, proposal, base_body_sha256: "a".repeat(64) }), { status: 200 });
+        return new Response(JSON.stringify({ kind: body.kind, target: body.target, proposal, base_body_sha256: await sha(state.body) }), { status: 200 });
       }
       if (init?.method === "PATCH" && state.fail)
         return new Response(JSON.stringify({ code: "CONFLICT", user_message: "Someone else edited this draft" }), { status: 409 });
@@ -176,6 +176,7 @@ describe("Send to AI in the Studio (App wiring, M18-06 S3b)", () => {
 
   it("runs the integrated target and saves the proposal with the hash the run read (M18-06 S4)", async () => {
     const state = setup("editor");
+    const read = await sha(state.body);
     const dialog = await openDialog();
     fireEvent.click(within(dialog).getByRole("radio", { name: /Integrated/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
@@ -190,7 +191,7 @@ describe("Send to AI in the Studio (App wiring, M18-06 S3b)", () => {
     expect(state.patches[0]).toEqual({
       workspace_id: "ws-1",
       body_md: "# Guide\n\nRun text.",
-      base_body_sha256: "a".repeat(64),
+      base_body_sha256: read,
       ai_action: { kind: "improve", target: "integrated" },
     });
   });
