@@ -124,8 +124,9 @@ def _normalize_finding_entry(item: Finding | dict[str, Any] | str) -> dict[str, 
             "responsible_module": str(item.get("responsible_module") or "write"),
         }
         # The passage the finding is about (M18-06, ADR-048), so the revision fixes that text.
-        if item.get("quote"):
-            entry["quote"] = str(item["quote"])
+        quote = str(item.get("quote") or "").strip()[:500]
+        if quote:
+            entry["quote"] = quote
         return entry
     return {
         "criterion": "editorial_review",

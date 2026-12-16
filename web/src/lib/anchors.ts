@@ -14,13 +14,13 @@ export type Anchor = { kind: "quote"; text: string; occurrence?: number } | { ki
 export type Range = { start: number; end: number };
 
 const FOLD: Record<string, string> = { "“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "‘": "'", "’": "'", "‚": "'", "–": "-", "—": "-", " ": " " };
-// One character in, one out: ranges in the folded text are ranges in the NFC text.
-const fold = (text: string) => text.normalize("NFC").replace(/[“”„«»‘’‚–— ]/g, (c) => FOLD[c]);
+// One character in, one out, so a range in the folded text is the same range in `text`.
+const fold = (text: string) => text.replace(/[“”„«»‘’‚–— ]/g, (c) => FOLD[c]);
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A reviewer quotes what the reader sees: line breaks and paragraph gaps read as spaces.
-const quotePattern = (text: string) => fold(text).trim().split(/\s+/).map(escape).join("\\s+");
+const quotePattern = (text: string) => fold(text.normalize("NFC")).trim().split(/\s+/).map(escape).join("\\s+");
 
-/** Character range of the anchor in `text` (its NFC form), or `null` when the passage is gone. */
+/** Character range of the anchor in `text` as given, or `null` when the passage is gone. Quotes are compared in NFC. */
 export function resolveAnchor(text: string, anchor: Anchor): Range | null {
   if (anchor.kind === "document") return { start: 0, end: text.length };
   const pattern =
@@ -40,7 +40,7 @@ export function documentText(body: string, title = ""): string {
   return last.text;
 }
 
-/** Where an anchor sits in a draft: quotes in `documentText`, markers in the raw `body`. */
+/** Where an anchor sits in a draft: quote ranges index `documentText` (NFC, Markdown stripped), marker ranges the raw `body`. */
 export function locateAnchor(body: string, anchor: Anchor, title?: string): Range | null {
   if (anchor.kind === "marker") return resolveAnchor(body, anchor);
   const text = documentText(body, title);

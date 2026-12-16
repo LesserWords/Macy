@@ -12,9 +12,11 @@ export type Doc = { blocks: Block[]; text: string };
 
 // Link targets may hold one balanced pair of parentheses, e.g. a Wikipedia URL.
 const TARGET = String.raw`[^()\s]*(?:\([^()\s]*\)[^()\s]*)?`;
-const EMPHASIS = String.raw`\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_`;
-// split() keeps every capture group, so INLINE has exactly one; LINK captures text and target.
-const INLINE = new RegExp(String.raw`(${EMPHASIS}|` + "`[^`]+`" + String.raw`|\[[^\]]+\]\(${TARGET}\))`);
+// `_` only opens and closes at a word edge (snake_case stays text); a backslash escapes `*` and `_`.
+const EMPHASIS = String.raw`(?<!\\)\*\*[^*]+\*\*|(?<![\\\w])__[^_]+__(?!\w)|(?<!\\)\*[^*\s][^*]*\*|(?<![\\\w])_[^_\s][^_]*_(?!\w)`;
+const ESCAPE = String.raw`\\[\\\x60*_{}\[\]()#+\-.!>]`;
+// split() keeps every capture group, so INLINE has exactly one: odd pieces are matches. LINK captures text and target.
+const INLINE = new RegExp(String.raw`(${ESCAPE}|${EMPHASIS}|` + "`[^`]+`" + String.raw`|\[[^\]]+\]\(${TARGET}\))`);
 const LINK = new RegExp(String.raw`^\[([^\]]+)\]\((${TARGET})\)$`);
 const SAFE_LINK = /^(https?:|mailto:)/i;
 const LIST = /^\s*([-*+]|\d+[.)])\s+/;
@@ -23,8 +25,10 @@ const MARKER = /^\s*<!--\s*macy:image\s+([a-z0-9-]{1,32})\s*-->\s*$/;
 type Run = Omit<Segment, "start">;
 
 function inline(text: string, styles: Style[] = []): Run[] {
-  return text.split(INLINE).flatMap((part): Run[] => {
+  return text.split(INLINE).flatMap((part, i): Run[] => {
     if (!part) return [];
+    if (i % 2 === 0) return [{ text: part, styles }];
+    if (part.startsWith("\\")) return [{ text: part.slice(1), styles }];
     if (/^(\*\*|__)/.test(part)) return inline(part.slice(2, -2), [...styles, { tag: "strong" }]);
     if (/^[*_]/.test(part)) return inline(part.slice(1, -1), [...styles, { tag: "em" }]);
     if (part.startsWith("`")) return [{ text: part.slice(1, -1), styles: [...styles, { tag: "code" }] }];
