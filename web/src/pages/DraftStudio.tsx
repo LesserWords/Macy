@@ -166,7 +166,7 @@ export function DraftStudio({
   useModal(dialog, confirming);
   useModal(declineDialog, declining);
   const pub = data.publication;
-  const pubUrl = typeof pub?.url === "string" ? pub.url : null;
+  const pubUrl = pub?.status === "published" && typeof pub.url === "string" ? pub.url : null;
   const pubDate = typeof pub?.published_at === "string" ? new Date(pub.published_at) : null;
   const verifyPrompt = (p: VerifyPreview) =>
     !p.cost_tracked
@@ -209,10 +209,14 @@ export function DraftStudio({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  {...blocked}
+                  disabled={blocked.disabled || verifyAsk.claims_count === 0}
+                  title={blocked.title}
                   onClick={() => {
                     setVerifyAsk(null);
-                    void onVerify().then((r) => setVerdicts(Object.fromEntries(r.results.map((v) => [v.claim, v.verdict]))));
+                    // The App shows the error banner; nothing else to do here.
+                    void onVerify()
+                      .then((r) => setVerdicts(Object.fromEntries(r.results.map((v) => [v.claim, v.verdict]))))
+                      .catch(() => undefined);
                   }}
                 >
                   {t("studio.reverifyYes")}
@@ -223,7 +227,12 @@ export function DraftStudio({
               </div>
             </div>
           ) : (
-            <button type="button" className="btn" {...blocked} onClick={() => void onPreviewVerify().then(setVerifyAsk)}>
+            <button
+              type="button"
+              className="btn"
+              {...blocked}
+              onClick={() => void onPreviewVerify().then(setVerifyAsk).catch(() => undefined)}
+            >
               {t("studio.reverify")}
             </button>
           )}
@@ -331,7 +340,7 @@ export function DraftStudio({
         <span className="text-meta text-on-surface-muted">{t("studio.readTime", { count: readingMinutes(d.body_md) })}</span>
         {data.cost && (
           <Stat label={t("studio.cost")}>
-            <span className="text-meta">
+            <span className="text-meta" title={t("studio.costHint")}>
               {t("studio.costValue", {
                 run: usd.format(Number(data.cost.run_usd)),
                 draft: usd.format(Number(data.cost.draft_usd)),

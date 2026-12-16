@@ -92,7 +92,7 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 
 #### Scenario: Editor runs the free quick check and re-verifies claims
 - **WHEN** an editor chooses **Quick check (free)** on an edited draft, then **Re-verify claims** on the Fact Check tab
-- **THEN** the check runs only the deterministic checks with no LLM call, and the re-verify first shows the claim count and the average paid re-verify cost per draft from `usage_ledger` (or **Cost unknown**) before it runs
+- **THEN** the check runs only the deterministic checks with no LLM call (a pass moves the draft to Gate 2 with no rubric score; the human still decides), and the re-verify first shows the claim count and the average paid re-verify spend per draft from `usage_ledger` (or **Cost unknown**) before it runs
 - **Tests:** `tests/test_m18_06_gate2.py::test_quick_check_is_deterministic_only`, `tests/test_m18_06_gate2.py::test_quick_check_makes_no_llm_call`, `tests/test_m18_06_gate2.py::test_verify_claims_preview_then_run`, `web/src/__tests__/DraftStudioGate2.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py`
 
 ### Requirement: Setup screens expose research, run and inventory options

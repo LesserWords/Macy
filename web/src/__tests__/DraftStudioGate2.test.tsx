@@ -24,10 +24,9 @@ const DRAFT = {
   cost: { run_usd: "0.079500", draft_usd: "0.030000" },
 } as StudioDraft;
 
-// Props S6 adds; typed loosely so this file compiles before they exist.
-type Extra = Record<string, unknown>;
+type Props = Parameters<typeof DraftStudio>[0];
 
-function renderStudio(overrides: Partial<StudioDraft> = {}, extra: Extra = {}) {
+function renderStudio(overrides: Partial<StudioDraft> = {}, extra: Partial<Props> = {}) {
   const handlers = {
     onSave: vi.fn(),
     onCheck: vi.fn(),
@@ -42,10 +41,8 @@ function renderStudio(overrides: Partial<StudioDraft> = {}, extra: Extra = {}) {
         { claim: "Digital lenses raise ticket size.", verdict: "unverifiable" },
       ],
     }),
-    ...extra,
   };
-  const Studio = DraftStudio as unknown as (props: Extra) => ReturnType<typeof DraftStudio>;
-  render(<Studio data={{ ...DRAFT, ...overrides }} error={null} {...handlers} />);
+  render(<DraftStudio data={{ ...DRAFT, ...overrides }} error={null} {...handlers} {...extra} />);
   return handlers;
 }
 
@@ -70,7 +67,7 @@ describe("DraftStudio Gate 2 (M18-06 S6)", () => {
     const { onPreviewVerify, onVerify } = renderStudio();
     fireEvent.click(screen.getByRole("button", { name: "Re-verify claims" }));
     expect(onPreviewVerify).toHaveBeenCalled();
-    expect(await screen.findByText("Re-verify 2 claims for about $0.03?")).toBeInTheDocument();
+    expect(await screen.findByText("Re-verify 2 claims? Recent re-checks averaged $0.03 per draft.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Re-verify now" }));
     expect(onVerify).toHaveBeenCalled();
     await waitFor(() => expect(screen.getByText("Supported")).toBeInTheDocument());
@@ -90,13 +87,29 @@ describe("DraftStudio Gate 2 (M18-06 S6)", () => {
       draft: { ...DRAFT.draft, status: "published" },
       publication: { status: "published", url: "https://blog.example.com/retail", published_at: "2026-12-10T12:00:00Z" },
     });
-    expect(screen.getByText("Run $0.08 · this draft $0.03")).toBeInTheDocument();
+    expect(screen.getByText("Run $0.08, including $0.03 of re-checks on this draft")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Published/ })).toHaveAttribute("href", "https://blog.example.com/retail");
   });
 
   it("shows the decline note on a declined draft", () => {
     renderStudio({ draft: { ...DRAFT.draft, status: "declined", decision_note: "angle is off-brand" } as StudioDraft["draft"] });
     expect(screen.getByText("angle is off-brand")).toBeInTheDocument();
+  });
+
+  it("does not offer to re-verify a draft with no claims", async () => {
+    renderStudio({}, {
+      onPreviewVerify: vi.fn().mockResolvedValue({ claims_count: 0, estimate_usd: null, cost_tracked: true }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Re-verify claims" }));
+    expect(await screen.findByRole("button", { name: "Re-verify now" })).toBeDisabled();
+  });
+
+  it("keeps the page alive when the preview fails", async () => {
+    const onPreviewVerify = vi.fn().mockRejectedValue(new Error("403"));
+    renderStudio({}, { onPreviewVerify });
+    fireEvent.click(screen.getByRole("button", { name: "Re-verify claims" }));
+    await waitFor(() => expect(onPreviewVerify).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Re-verify claims" })).toBeInTheDocument();
   });
 
   it("disables Gate 2 actions with the reason for a viewer", () => {

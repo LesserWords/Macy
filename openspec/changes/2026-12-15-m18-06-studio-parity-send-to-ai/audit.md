@@ -47,7 +47,7 @@ Audit of `origin/dev` at `5fc95fa` (2026-12-15).
 | 22 | Editorial-review findings | ◐ (`GET /drafts/{id}` returns verdict and notes only) | `macy://drafts/{id}/claims` returns the bundle | — | ◐ (notes only, verdict hidden) | Findings tab: severity, quote, route; linked to text; Send to AI per finding | S2 |
 | 23 | Link findings and claims to their passage | — | — | — | ◐ (claims marked by text match, `markdown.tsx:38`) | Shared passage anchors: click item → scroll and highlight; click marker → open item | S2 |
 | 24 | Inspector fits the viewport | — | — | — | — (`aside` is `lg:sticky` with no max height, `DraftStudio.tsx:214`) | Sticky panel with its own scroll; drawer under `lg` | S1 |
-| 25 | Quick check, free (deterministic only) | — (`/check` always runs the LLM rubric) | `deterministic_only` | `evaluate --deterministic-only` | — | **Quick check (free)** next to **Full check (≈ US$)** | S6 |
+| 25 | Quick check, free (deterministic only) | — (`/check` always runs the LLM rubric) | `deterministic_only` | `evaluate --deterministic-only` | — | **Quick check (free)** next to **Full check** (no estimate on the button) | S6 |
 | 26 | Re-verify claims | — | `macy_verify_claims` | — | — (Fact Check is read-only) | Facts tab › **Re-verify** with cost preview | S6 |
 | 27 | Draft and run cost | ◐ (run cost in `/runs`) | resource includes run cost | — | ◐ (Runs table only) | Cost of this draft in the sticky bar | S6 |
 | 28 | Publication state | `GET /drafts/{id}` returns `publication` | — | — | — (never rendered) | Published URL and date in the sticky bar | S6 |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
@@ -163,19 +164,61 @@ def test_verify_claims_preview_unknown_without_history(db_conn: psycopg.Connecti
     assert out["estimate_usd"] is None
 
 
+def test_verify_claims_preview_refuses_other_workspace_and_capability_off(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    bed = _bed(db_conn, "gate2-deny-a")
+    other = _bed(db_conn, "gate2-deny-b")
+    before = _ledger_rows(db_conn, bed["workspace_id"])
+    with pytest.raises(ValueError, match="not found"):
+        services.preview_verify_claims(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=other["draft"]["id"],
+            user_id=bed["viewer"]["user_id"],
+        )
+    services.set_enabled_capabilities(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        user_id=bed["creator_id"],
+        enabled_capabilities=["core-compliance", "team-collab"],
+    )
+    with pytest.raises(services.CapabilityDisabled):
+        services.preview_verify_claims(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=bed["draft"]["id"],
+            user_id=bed["viewer"]["user_id"],
+        )
+    assert _ledger_rows(db_conn, bed["workspace_id"]) == before
+
+
 def test_studio_view_has_cost_and_publication(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bed = _bed(db_conn, "gate2-cost")
     ws_id, draft_id = bed["workspace_id"], bed["draft"]["id"]
-    # The seeded run spent 0.0125 (brief) + 0.042 (write) + 0.025 (evaluate).
+    # The seeded run spent 0.0125 (brief) + 0.042 (write) + 0.025 (evaluate); a re-verify of
+    # this draft is recorded on the same run and tagged to the draft, so the run includes it.
     _usage(
         db_conn,
         ws_id,
+        run_id=bed["run_id"],
         stage="verify_claims",
         cost_usd=Decimal("0.030000"),
         entity_type="draft",
         entity_id=draft_id,
+    )
+    db.upsert_draft_publication(
+        db_conn,
+        workspace_id=ws_id,
+        draft_id=draft_id,
+        destination="webhook",
+        mode="live",
+        status="published",
+        title="Varejo",
+        url="https://blog.example.com/varejo",
+        published_at=datetime(2026, 12, 10, 12, tzinfo=UTC),
     )
     db_conn.commit()
 
@@ -183,5 +226,6 @@ def test_studio_view_has_cost_and_publication(
         _login(client, bed["viewer"]["email"])
         view = client.get(f"/api/v1/drafts/{draft_id}?workspace_id={ws_id}").json()
 
-    assert view.get("cost") == {"run_usd": "0.079500", "draft_usd": "0.030000"}
-    assert "publication" in view
+    assert view.get("cost") == {"run_usd": "0.109500", "draft_usd": "0.030000"}
+    assert view["publication"]["url"] == "https://blog.example.com/varejo"
+    assert view["publication"]["published_at"].startswith("2026-12-10")
