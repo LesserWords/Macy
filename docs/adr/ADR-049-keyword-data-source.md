@@ -50,11 +50,11 @@ Volume math: 104 briefs a month × 1 task each. "Live" is the only mode the plug
 | **A. `autocomplete`** (built, ADR-031) | Real phrases people type, in pt-BR. Good for long-tail phrasing in all 3 verticals. No real volume, CPC, or difficulty. | **US$0.** About 520 requests a month. | None. Select the plugin. | Medium. Unofficial endpoint `suggestqueries.google.com`. [Google Terms](https://policies.google.com/terms) bar "automated means to access content". Google has removed an unofficial autocomplete API before. The failure mode is a 429 or a block, and the brief already falls back to estimates. |
 | **B. Search Console API** (new adapter; the `analytics_source` plugin `gsc` already holds auth) | Real impressions and clicks for queries the owner's site **already ranks for**. Strong for striking-distance and decay topics. Empty for new topics and new sites. | **US$0.** Quota is 1,200 queries per minute per site ([limits](https://developers.google.com/webmaster-tools/limits)). | Medium. Verify each site. Add a `keyword_provider` adapter that reads cached query rows. | Low. Official API, own data. |
 | **C. DataForSEO** (built) | Real Google Ads volume, CPC, competition. Google Ads groups close variants and often returns nothing for rare long-tail terms ([DataForSEO docs](https://docs.dataforseo.com/v3/keywords_data/google_ads/search_volume/live.md)). Weak for narrow ERP and niche optical phrases. | US$0.09 per live task ([pricing](https://dataforseo.com/keyword-planner-api)). **~US$9.36** at 1 task per brief. **~US$2.34** if one task serves a brand-week (26 tasks). `deep` pre-score adds US$0.09 per record. | Low. Owner adds login and password. **US$50 minimum top-up**, credits never expire. | Low. Licensed data. |
-| **D. Google Ads Keyword Planner API** | Google's own volume and bid ranges. | Free with an Ads account. | High. A developer token with keyword-research approval is needed. Issue #129 reports weeks of delay, ranges for low-spend accounts, and a Basic-access 404 fixed by enabling keyword research. The cited sources confirm none of the three. | Low. |
-| **E. Bing `GetKeywordStats`** | Weekly Bing impressions per term. Bing share in Brazil is small. | Free. | Medium. Only a third-party, unsupported write-up describes it. | Medium. No official contract, so it can change. |
+| **D. Google Ads Keyword Planner API** | Google's own volume and bid ranges. | Free with an Ads account (per #129; not in Google's docs). | High. A developer token with keyword-research approval is needed. Issue #129 reports weeks of delay, ranges for low-spend accounts, and a Basic-access 404 fixed by enabling keyword research. The cited sources confirm none of the three. | Low. |
+| **E. Bing `GetKeywordStats`** | Weekly Bing impressions per term. Bing share in Brazil is small (per #129, unsourced). | Free. | Medium. Only a third-party, unsupported write-up describes it. | Medium. No official contract, so it can change. |
 | **F. Google Trends API** | Interest over 5 years, consistently scaled. The page does not state the unit. No volume. | Free. | Alpha. Needs an application ([page](https://developers.google.com/search/apis/trends)). | Medium. Access is limited and prioritised. |
 
-Rejected: scraping Google (ToS), open-source tools (no volume data), SE Ranking and Apify actors (not cheaper than C), SERP APIs (they return result pages, not metrics).
+Rejected: scraping Google (ToS), open-source tools (no volume data; per #129, unsourced), SE Ranking (its API add-on starts at US$149/month) and Apify actors (not cheaper than C; per #129, unsourced), SERP APIs (they return result pages, not metrics; per #129, unsourced).
 
 ### How the options meet the criteria
 | Criterion | A | B | C |
@@ -98,7 +98,7 @@ Rejected: scraping Google (ToS), open-source tools (no volume data), SE Ranking 
 - [ ] Update [F11](../features/F11-keyword-research.md) and the [credentials guide](../guides/environment-and-credentials.md) after acceptance.
 
 ## Source check (2026-12-16)
-Each claim in the options table of issue #129 was read again against its cited source on 2026-12-16. **8 confirmed, 5 changed, 10 unsourced** (23 claims). "Unsourced" means the cited sources do not state it. It does not mean the claim is false.
+Each claim in issue #129 that states a fact or a price was read again against its cited source on 2026-12-16. Claims that only name the effort ("new plugin") or repeat a "Free" cell are not listed. **8 confirmed, 5 changed, 10 unsourced** (23 claims). "Unsourced" means the cited sources do not state it. It does not mean the claim is false.
 
 | # | Claim in #129 | Source read | Result |
 |---|---|---|---|
