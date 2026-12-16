@@ -14,8 +14,10 @@ from engine.contracts import BrandProfile
 from engine.integrations.config import set_workspace_integration
 from tests.test_m11_03_adapt_surfaces import _sample_markdown_with_source
 from tests.test_m16_01_admin_api import _client, _login, team  # noqa: F401 - pytest fixture
+from tests.test_schema_constraints import _create_user, _seed_draft_chain
 
 IMPORT = "/api/v1/drafts/import"
+GATE_VERDICTS = ("pass", "revision", "reject")  # Gate 2 outcomes; never approved or published
 PLAIN_MD = "# Fechamento de caixa sem retrabalho\n\n" + (
     "Conferir o caixa todo dia evita diferenças no fim do mês. " * 40
 )
@@ -81,7 +83,8 @@ def test_m18_06_import_draft_enters_gate2_as_a_draft(
     assert out["title"] == "Fechamento de caixa sem retrabalho"
     draft = db.get_draft(db_conn, workspace_id=ws, draft_id=uuid.UUID(out["draft_id"]))
     assert draft is not None
-    assert draft["status"] not in ("approved", "published")
+    assert draft["status"] in GATE_VERDICTS
+    assert out["status"] == draft["status"]
     assert draft["prompt_version"] == "external-import:v1"
     # deterministic_only defaults to true: no LLM judge, so nothing is spent.
     assert _count(db_conn, "usage_ledger", ws) == 0
@@ -109,6 +112,8 @@ def test_m18_06_import_is_tenant_scoped_and_size_limited(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     other = services.create_workspace(db_conn, slug=f"ws-s14-{uuid.uuid4().hex[:8]}", name="Other")
+    with db_conn.cursor() as cur:
+        foreign_ws, _, foreign_brief = _seed_draft_chain(cur, "s14-foreign", _create_user(cur))
     db_conn.commit()
     md = _sample_markdown_with_source()
     with _client(monkeypatch) as client:
@@ -121,7 +126,7 @@ def test_m18_06_import_is_tenant_scoped_and_size_limited(
             json={
                 "workspace_id": str(team["workspace_id"]),
                 "body_md": md,
-                "brief_id": str(uuid.uuid4()),
+                "brief_id": str(foreign_brief),  # a real brief of another workspace
             },
             headers=hdrs,
         )
@@ -134,6 +139,7 @@ def test_m18_06_import_is_tenant_scoped_and_size_limited(
     assert bad_brief.status_code == 400
     assert too_big.status_code == 422
     assert _count(db_conn, "drafts", other["workspace_id"]) == 0
+    assert _count(db_conn, "drafts", foreign_ws) == 0
     assert _count(db_conn, "drafts", team["workspace_id"]) == 0
 
 
@@ -151,7 +157,7 @@ def test_m18_06_import_adapt_maps_to_adapt_service(
     assert {"uniqueness", "adapted_markdown"} <= set(out)
     draft = db.get_draft(db_conn, workspace_id=ws, draft_id=uuid.UUID(out["draft_id"]))
     assert draft is not None
-    assert draft["status"] not in ("approved", "published")
+    assert draft["status"] in GATE_VERDICTS
     # The rewrite went through the ledger (fake LLM, US$ 0).
     with db_conn.cursor() as cur:
         cur.execute(
@@ -186,3 +192,66 @@ def test_m18_06_import_paid_paths_check_the_monthly_cap_first(
     assert resp.json()["code"] == "BUDGET_CAP_EXCEEDED"
     assert _count(db_conn, "drafts", ws) == 0
     assert _count(db_conn, "usage_ledger", ws) == 1
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"format": "../../etc/x"}, {"format": "blog/../x"}, {"adapt": True, "brief_id": "B"}],
+    ids=["format_traversal", "format_nested", "adapt_with_brief"],
+)
+def test_m18_06_import_refuses_bad_options_before_any_write(
+    adapt_ready: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, Any],
+) -> None:
+    ws = adapt_ready["workspace_id"]
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, adapt_ready["editor_email"])
+        first = client.post(
+            IMPORT, json={"workspace_id": str(ws), "body_md": PLAIN_MD}, headers=hdrs
+        )
+        assert first.status_code == 201, first.text
+        body = {"workspace_id": str(ws), "body_md": PLAIN_MD, **extra}
+        if body.get("brief_id") == "B":
+            body["brief_id"] = first.json()["brief_id"]
+        resp = client.post(IMPORT, json=body, headers=hdrs)
+    assert resp.status_code == 422, resp.text
+    assert _count(db_conn, "drafts", ws) == 1
+
+
+def test_m18_06_import_llm_judge_checks_the_brief_run_cap_first(
+    adapt_ready: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws = adapt_ready["workspace_id"]
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, adapt_ready["editor_email"])
+        first = client.post(
+            IMPORT, json={"workspace_id": str(ws), "body_md": PLAIN_MD}, headers=hdrs
+        )
+        assert first.status_code == 201, first.text
+        run_id = uuid.UUID(first.json()["run_id"])
+        db.record_usage(
+            db_conn,
+            workspace_id=ws,
+            run_id=run_id,
+            stage="write",
+            kind="llm",
+            vendor="openrouter",
+            cost_usd=Decimal("0.50"),
+        )
+        with db_conn.cursor() as cur:
+            cur.execute("UPDATE runs SET run_cap_usd = 0.50 WHERE id = %s", (run_id,))
+        db_conn.commit()
+        body = {
+            "workspace_id": str(ws),
+            "body_md": PLAIN_MD,
+            "brief_id": first.json()["brief_id"],
+            "deterministic_only": False,
+        }
+        resp = client.post(IMPORT, json=body, headers=hdrs)
+    assert resp.status_code == 402, resp.text
+    assert resp.json()["code"] == "BUDGET_CAP_EXCEEDED"
+    assert _count(db_conn, "drafts", ws) == 1
