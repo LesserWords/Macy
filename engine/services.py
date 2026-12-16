@@ -3672,7 +3672,9 @@ def _execute_test_integration(
         if missing:
             msg = f"Needs key: {', '.join(missing)}"
             raise ValueError(msg)
-        _validate_integration_urls(settings_instance.model_dump())
+        _validate_integration_urls(
+            settings_instance.model_dump(), allow_local=str(row["plugin"]) in _LOCAL_LLM_PLUGINS
+        )  # same rule as save; the adapter's healthcheck then applies the cost rule (#151)
         adapter = plugin_cls(settings=settings_instance)
         adapter.healthcheck()
     except Exception as exc:
