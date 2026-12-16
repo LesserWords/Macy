@@ -26,13 +26,15 @@ As an owner, the weekly run happens on schedule without me, I can trigger it wit
 - **AC4** WHEN a run is blocked (missing integration or cap reached) and the cause is fixed, THEN resuming continues from the blocked stage.
 - **AC5** WHEN a run completes or fails, THEN the corresponding event is emitted and a heartbeat ping is sent.
 - **AC6** Pilot: the weekly run completes unattended from cron to report in under 30 minutes, 4 weeks out of 4.
+- **AC7 (`M18-06` S12, #141)** WHEN an `editor` or `admin` starts **Run now** with options (`candidate_themes_count` 5–30, `research_depth`, `window_days` 1–30), THEN the run window uses `window_days` and a `run.config_snapshot` event with the actor holds the other overrides, which research, scoring and briefs read; values out of range are refused before a run is created, and the overrides never change the run or monthly cap. WHEN a member re-runs the `research` or `score` stage of a failed or blocked run (`POST /api/v1/runs/{id}/rerun`), THEN `rerun_stage` checks the monthly and run caps, writes `run.stage_rerun` with the actor and resumes the run; a `viewer` gets `PERMISSION_DENIED` and, with `editorial-pipeline` off, `CAPABILITY_DISABLED`.
 
 ## Data
 `runs`, plus state columns on the pipeline tables
 
 ## Interfaces
 - `pipeline.run(run_id)`
-- `services.run_now(campaign_id)`
+- `services.run_now(campaign_id, candidate_themes_count?, research_depth?, window_days?)` (`POST /api/v1/runs`)
+- `services.rerun_stage(run_id, stage)` (`POST /api/v1/runs/{id}/rerun`)
 - `cli run-week`
 - `cli run-stage`
 
@@ -42,6 +44,7 @@ As an owner, the weekly run happens on schedule without me, I can trigger it wit
 | pipeline | Full offline run with fakes; failure isolation; resume | — |
 | db | One-active-run constraint; `SKIP LOCKED` claim with two workers | — |
 | UI | Run now → report ready | **J3** |
+| API + UI | Run options, Re-run stage, roles, caps, capability off (`tests/test_m18_06_runs.py`, `RunsAndCrawl.test.tsx`) | **J-STUDIO** |
 
 ## Dependencies
 M0-04, F02

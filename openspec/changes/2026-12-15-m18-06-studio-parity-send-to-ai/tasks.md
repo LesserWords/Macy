@@ -115,7 +115,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
   - **Green:** route, `CampaignSettings.tsx`.
   - **Verify:** `uv run pytest -k m18_06_campaign`; `npm --prefix web test`.
 - [ ] **S12. Run options and re-run stage (#141).**
-  - **Red:** `POST /runs` with `candidate_themes_count`, `research_depth` and `window_days` writes a `run.overrides` event that the worker applies; `POST /runs/{id}/rerun {stage}`; roles: `editor` and above run and re-run, a `viewer` gets `PERMISSION_DENIED`; `rerun_stage` sits in `editorial-pipeline` and fails with `CapabilityDisabled` when it is off.
+  - **Red:** `POST /runs` with `candidate_themes_count`, `research_depth` and `window_days` writes a `run.overrides` event that the worker applies (as built: the existing `run.config_snapshot` event, already read by research, scoring and briefs; `window_days` sets the run window); `POST /runs/{id}/rerun {stage}`; roles: `editor` and above run and re-run, a `viewer` gets `PERMISSION_DENIED`; `rerun_stage` sits in `editorial-pipeline` and fails with `CapabilityDisabled` when it is off.
   - **Green:** `routes_editorial.py`, `pipeline.py`, `Runs.tsx`.
   - **Verify:** `uv run pytest -k m18_06_runs`.
 - [ ] **S13. Published inventory and sitemap import (#142).**

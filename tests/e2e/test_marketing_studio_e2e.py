@@ -391,6 +391,52 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         browser.close()
 
 
+def test_j_studio_m18_06_run_options_and_rerun(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S12 (#141): Run with options, then Re-run a failed run's stage from Runs."""
+    base, users = studio
+    db_url, ws_id = users["db_url"], users["workspace_id"]
+    with psycopg.connect(db_url) as conn:  # the seed's queued run would block a new one (409)
+        conn.execute(
+            "UPDATE runs SET status = 'completed' WHERE status = 'queued' AND workspace_id = %s",
+            (ws_id,),
+        )
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Runs")
+        page.get_by_text("Run options").click()
+        page.get_by_label("Ideas to find").fill("12")
+        page.get_by_label("Research depth").select_option("deep")
+        page.get_by_label("Days to look back").fill("14")
+        with page.expect_response(re.compile("/api/v1/runs$")) as started:
+            page.get_by_role("button", name="Run with options").click()
+        assert started.value.status == 201
+        table = page.get_by_role("table")
+        expect(table).to_contain_text("Queued")
+        with psycopg.connect(db_url) as conn:
+            snap = conn.execute(
+                "SELECT e.payload FROM events e JOIN runs r ON r.id = e.entity_id "
+                "WHERE e.workspace_id = %s AND e.type = 'run.config_snapshot' "
+                "AND r.status = 'queued'",
+                (ws_id,),
+            ).fetchone()
+            conn.execute(
+                "UPDATE runs SET status = 'failed', stage = 'score' "
+                "WHERE status = 'queued' AND workspace_id = %s",
+                (ws_id,),
+            )
+        assert snap == ({"candidate_themes_count": 12, "research_depth": "deep"},)
+        rerun = page.get_by_role("button", name="Re-run scoring")
+        expect(rerun).to_be_visible(timeout=10_000)
+        with page.expect_response(re.compile("/rerun$"), timeout=60_000) as rerun_done:
+            rerun.click()
+        assert rerun_done.value.ok
+        expect(rerun).to_be_hidden()
+        browser.close()
+
+
 def test_ci_builds_studio_spa_before_python_tests() -> None:
     """CI `test` job builds web/dist so J-STUDIO runs against the real SPA (M15-04)."""
     ci = (ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

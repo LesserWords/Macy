@@ -161,6 +161,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
         (
             "adapt_draft_for_workspace",
             "bulk_reject_topics",
+            "rerun_stage",
             "decide_draft",
             "edit_draft",
             "decide_topic",
@@ -3670,47 +3671,59 @@ def _record_test_status(
 
 
 @_authorized
-def run_now(
+def run_now(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
     workspace_id: uuid.UUID,
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
+    candidate_themes_count: int | None = None,
+    research_depth: str | None = None,
+    window_days: int = 7,
 ) -> uuid.UUID:
-    """Trigger manual 'Run now' creating a queued run row (F18 AC2)."""
+    """Trigger manual 'Run now' creating a queued run row with optional overrides (F18 AC2)."""
     from engine import scheduler
 
-    if conn is not None:
-        _execute_require_role(
-            conn,
-            workspace_id=workspace_id,
-            user_id=user_id,
-            allowed_roles=("admin", "editor"),
-            action="triggering campaign runs",
-        )
-        return scheduler.trigger_campaign_run(
-            conn,
-            workspace_id=workspace_id,
-            campaign_id=campaign_id,
-            trigger="manual",
-            created_by=user_id,
-        )
+    override_snapshot = _validate_run_overrides(
+        candidate_themes_count=candidate_themes_count, research_depth=research_depth
+    )
+    if type(window_days) is not int or not 1 <= window_days <= 30:
+        msg = "window_days must be an integer between 1 and 30"
+        raise ValueError(msg)
 
-    with db.get_connection() as new_conn:
+    def _exec(c: psycopg.Connection[Any]) -> uuid.UUID:
         _execute_require_role(
-            new_conn,
+            c,
             workspace_id=workspace_id,
             user_id=user_id,
             allowed_roles=("admin", "editor"),
             action="triggering campaign runs",
         )
-        return scheduler.trigger_campaign_run(
-            new_conn,
+        run_id = scheduler.trigger_campaign_run(
+            c,
             workspace_id=workspace_id,
             campaign_id=campaign_id,
             trigger="manual",
+            window_days=window_days,
             created_by=user_id,
         )
+        # The worker reads this snapshot when it runs research, scoring and briefs.
+        if override_snapshot:
+            events.emit(
+                c,
+                workspace_id=workspace_id,
+                event_type="run.config_snapshot",
+                entity_type="run",
+                entity_id=run_id,
+                payload=override_snapshot,
+                actor_user_id=user_id,
+            )
+        return run_id
+
+    if conn is not None:
+        return _exec(conn)
+    with db.get_connection() as new_conn:
+        return _exec(new_conn)
 
 
 def list_runs(
@@ -3988,7 +4001,7 @@ def _run_stage_pipeline_run(  # noqa: PLR0913
     target_id: uuid.UUID,
     run_row: dict[str, Any],
     stage: str | None,
-    offline: bool,
+    offline: bool | None,
 ) -> dict[str, Any]:
     from engine import pipeline
 
@@ -4076,6 +4089,67 @@ def run_stage(
             run_row=run_row,
             stage=stage,
             offline=offline,
+        )
+
+    if conn is not None:
+        return _exec(conn)
+    with db.get_connection() as managed_conn:
+        return _exec(managed_conn)
+
+
+RERUN_STAGES = ("research", "score")
+
+
+@_authorized
+def rerun_stage(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    user_id: uuid.UUID,
+    stage: str,
+) -> dict[str, Any]:
+    """Re-run one stage of a failed or blocked run, within the campaign caps (F18 AC3, M18-06)."""
+    if stage not in RERUN_STAGES:
+        msg = f"stage must be one of: {', '.join(RERUN_STAGES)}"
+        raise ValueError(msg)
+
+    def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        run_row = db.get_run(c, workspace_id=workspace_id, run_id=run_id)
+        if run_row is None:
+            msg = f"Run {run_id} not found"
+            raise ValueError(msg)
+        if run_row.get("status") not in ("failed", "blocked"):
+            msg = "Only a failed or blocked run can be re-run"
+            raise ValueError(msg)
+        campaign = db.get_campaign(
+            c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
+        )
+        if campaign is not None:
+            budget.check_monthly_budget(
+                c,
+                workspace_id=workspace_id,
+                monthly_cap_usd=Decimal(str(campaign["monthly_cap_usd"])),
+            )
+        budget.check_run_budget(
+            c,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
+        )
+        events.emit(
+            c,
+            workspace_id=workspace_id,
+            event_type="run.stage_rerun",
+            entity_type="run",
+            entity_id=run_id,
+            payload={"stage": stage},
+            actor_user_id=user_id,
+        )
+        # ponytail: runs inside the request, like `macy run-stage`; hand it to the worker
+        # queue if a stage gets slow enough to time out the browser.
+        return _run_stage_pipeline_run(
+            c, run_ws=workspace_id, target_id=run_id, run_row=run_row, stage=stage, offline=None
         )
 
     if conn is not None:

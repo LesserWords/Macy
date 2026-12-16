@@ -226,3 +226,35 @@ def test_rerun_stage_refuses_other_workspace(
         )
     assert status == 400, out
     assert _statuses(db_conn, other) == ["failed"]
+
+
+@pytest.mark.parametrize(("cost", "run_scoped"), [("50.00", False), ("5.50", True)])
+def test_rerun_stage_respects_caps(
+    db_conn: psycopg.Connection[Any],
+    team: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    cost: str,
+    run_scoped: bool,  # noqa: FBT001
+) -> None:
+    ws_id = team["workspace_id"]
+    run_id = _failed_run(db_conn, ws_id, team["admin"])
+    db.record_usage(
+        db_conn,
+        workspace_id=ws_id,
+        run_id=run_id if run_scoped else None,
+        stage="research",
+        kind="llm",
+        vendor="openrouter",
+        cost_usd=Decimal(cost),
+    )
+    db_conn.commit()
+    with _client(monkeypatch) as client:
+        status, out = _post(
+            client,
+            team["editor_email"],
+            f"/api/v1/runs/{run_id}/rerun",
+            {"workspace_id": str(ws_id), "stage": "score"},
+        )
+    assert status == 402, out
+    assert out["code"] == "BUDGET_CAP_EXCEEDED"
+    assert _statuses(db_conn, ws_id) == ["blocked" if run_scoped else "failed"]
