@@ -509,7 +509,7 @@ def test_j_studio_m18_06_integrated_run(studio: tuple[str, dict[str, Any]]) -> N
         " (SELECT count(*) FROM usage_ledger u WHERE u.workspace_id = d.workspace_id"
         "  AND u.stage = 'write'),"
         " (SELECT e.payload->'ai_action' FROM events e WHERE e.entity_id = d.id"
-        "  AND e.type = 'draft.edited' ORDER BY e.created_at DESC LIMIT 1)"
+        "  AND e.type = 'draft.edited' ORDER BY e.occurred_at DESC LIMIT 1)"
         " FROM drafts d WHERE d.id = %s"
     )
     with psycopg.connect(users["db_url"]) as conn:

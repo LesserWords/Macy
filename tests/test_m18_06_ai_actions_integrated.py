@@ -49,6 +49,20 @@ def _run(conn: psycopg.Connection[Any], bed: dict[str, Any], **kwargs: Any) -> d
     )
 
 
+def _leave_this_month(conn: psycopg.Connection[Any], ws_id: uuid.UUID, left: Decimal) -> None:
+    """Spend up to `left` under the US$ 100 cap on another stage, so the write rate stays."""
+    spent = db.get_monthly_spend(conn, workspace_id=ws_id)
+    db.record_usage(
+        conn,
+        workspace_id=ws_id,
+        stage="research",
+        kind="llm",
+        vendor="openrouter",
+        cost_usd=Decimal("100.00") - spent - left,
+    )
+    conn.commit()
+
+
 def _ledger_rows(conn: psycopg.Connection[Any], ws_id: uuid.UUID) -> int:
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM usage_ledger WHERE workspace_id = %s", (ws_id,))
@@ -118,10 +132,9 @@ def test_projected_check_blocks_near_cap(db_conn: psycopg.Connection[Any]) -> No
     db_conn.commit()
     estimate = Decimal(_preview(db_conn, bed, **FIX)["estimate"]["cost_usd"])
     assert estimate > 0
-    spent = db.get_monthly_spend(db_conn, workspace_id=ws_id)
     # Left this month: 1.4 x the estimate, under the 1.5 x projection.
-    _paid_row(db_conn, ws_id, cost=str(Decimal("100.00") - spent - estimate * Decimal("1.4")))
-    db_conn.commit()
+    _leave_this_month(db_conn, ws_id, estimate * Decimal("1.4"))
+    assert Decimal(_preview(db_conn, bed, **FIX)["estimate"]["cost_usd"]) == estimate
     rows = _ledger_rows(db_conn, ws_id)
 
     with pytest.raises(budget.MonthlyCapReached):
@@ -137,9 +150,8 @@ def test_projected_check_passes_with_room(db_conn: psycopg.Connection[Any]) -> N
     _paid_row(db_conn, ws_id)
     db_conn.commit()
     estimate = Decimal(_preview(db_conn, bed, **FIX)["estimate"]["cost_usd"])
-    spent = db.get_monthly_spend(db_conn, workspace_id=ws_id)
-    _paid_row(db_conn, ws_id, cost=str(Decimal("100.00") - spent - estimate * Decimal("1.6")))
-    db_conn.commit()
+    _leave_this_month(db_conn, ws_id, estimate * Decimal("1.6"))
+    assert Decimal(_preview(db_conn, bed, **FIX)["estimate"]["cost_usd"]) == estimate
 
     out = _run(db_conn, bed, llm_adapter=_ProposingLLM())
 

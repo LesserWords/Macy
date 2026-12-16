@@ -42,7 +42,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
     - **Verify:** `npm --prefix web test`.
     - **As built:** the diff lists sourced claims the answer removes (design risk 1). Accept checks `base_body_sha256` on the client only; the server check is S4. The browser journey is `test_j_studio_m18_06_send_to_ai_dialog` (`tests/e2e`). **Not built:** the passage picker for `change_request` (the API accepts `passage`; the dialog sends none). `LesserWords/Macy#200` owns it.
 
-- [x] **S4. Integrated target and projected cap check (#133).** **Needs:** S3.
+- [ ] **S4. Integrated target and projected cap check (#133).** **Needs:** S3.
   - **Red:**
     - `tests/test_m18_06_ai_actions_integrated.py`: the fake LLM returns a proposal and creates no draft revision; a `usage_ledger` row exists; `BUDGET_CAP_EXCEEDED` when month spend + `estimate × 1.5` reaches the monthly cap; `unknown` or **cost not tracked** needs `confirm_unknown_cost`; an `approved`, `evaluating`, `published` or `declined` draft is refused before any LLM call; accepting sends `base_body_sha256`, a changed body gives a conflict, and `draft.edited` gets `ai_action {kind, target}` and the actor (unverified client metadata, no `proposal_id` until S15);
     - `tests/test_m15_03_draft_studio_api.py`: `edit_draft` with `expected_body_sha256` refuses a stale body;
