@@ -1956,15 +1956,27 @@ def estimate_campaign_cost(  # noqa: PLR0913
     articles_per_week: int,
     candidate_themes_count: int = 10,
     research_depth: str = "standard",
-) -> dict[str, str]:
-    """Monthly estimate for the Campaign form; no LLM or network call (M18-06 S11)."""
-    del conn, workspace_id, user_id
+) -> dict[str, Any]:
+    """Rough monthly estimate at fixed rates for the Campaign form; no LLM call (M18-06 S11).
+
+    `cost_tracked` is false unless the workspace `llm` app reports real costs (OpenRouter):
+    other apps record US$ 0, so the monthly cap cannot see their spend (design §8).
+    """
     estimate = estimate_monthly_cost(
         articles_per_week,
         candidate_themes_count=candidate_themes_count,
         research_depth=research_depth,
     )
-    return {"estimate_usd": str(estimate)}
+    if conn is None:
+        with db.get_connection() as managed_conn:
+            llm = effective_integration(managed_conn, workspace_id=workspace_id, port="llm")
+    else:
+        llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
+    del user_id
+    tracked = llm is not None and bool(
+        getattr(get_plugin("llm", llm["plugin"]), "reports_real_cost", False)
+    )
+    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:

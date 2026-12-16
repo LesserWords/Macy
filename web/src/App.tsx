@@ -18,7 +18,7 @@ import { Runs, type RunItem } from "./pages/Runs";
 import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
-import { CampaignSettings, type Campaign, type EstimateQuery } from "./pages/settings/CampaignSettings";
+import { CampaignSettings, type Campaign, type Estimate, type EstimateQuery } from "./pages/settings/CampaignSettings";
 import { ConnectedApps, verifiedCount, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
 import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
 import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
@@ -397,7 +397,7 @@ export function App() {
       onSaveCampaign: (payload: Record<string, unknown>) => void run("/api/v1/admin/campaign", "PUT", payload),
       onEstimateCampaign: async ({ articles_per_week, candidate_themes_count, research_depth }: EstimateQuery) => {
         const params = `articles_per_week=${articles_per_week}&candidate_themes_count=${candidate_themes_count}&research_depth=${research_depth}`;
-        return (await apiFetch<{ estimate_usd: string }>(`/api/v1/campaign/estimate${q}&${params}`)).estimate_usd;
+        return apiFetch<Estimate>(`/api/v1/campaign/estimate${q}&${params}`);
       },
       onSaveSource: (payload: Record<string, unknown>) => void run("/api/v1/admin/sources", "POST", payload),
       onToggleSource: (id: string, enabled: boolean) =>

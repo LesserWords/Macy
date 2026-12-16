@@ -19,3 +19,16 @@
 - **WHEN** a workspace has no paid `usage_ledger` rows for the stage, or its `llm` is not OpenRouter
 - **THEN** the preview says `unknown` or **Cost not tracked**, and the integrated action runs only with `confirm_unknown_cost: true`
 - **Tests:** `tests/test_m18_06_ai_actions.py::test_unknown_estimate_needs_confirm`, `tests/test_m18_06_ai_actions_integrated.py::test_unknown_estimate_needs_confirm_to_run`
+
+### Requirement: Campaign estimate states its basis
+`GET /campaign/estimate` SHALL return a rough monthly estimate from `estimate_monthly_cost` at fixed rates, with `basis: "fixed_rates"` and `cost_tracked`, which SHALL be true only when the workspace `llm` app reports real costs (OpenRouter). Studio SHALL label the estimate a rough guide, SHALL say **Cost not tracked** when `cost_tracked` is false, and SHALL warn when a tracked estimate is above the campaign monthly cap (`M18-06` S11, `ADR-016`).
+
+#### Scenario: Estimate with an app that does not report costs
+- **WHEN** the workspace `llm` is `fake`, `openai_compat` or `ollama`, or not set
+- **THEN** the estimate route returns `cost_tracked: false` and the Campaign form says **Cost not tracked**
+- **Tests:** `tests/test_m18_06_campaign.py::test_estimate_cost_tracked_only_when_llm_reports_real_cost`, `web/src/__tests__/CampaignBrandSettings.test.tsx`
+
+#### Scenario: Estimate above the monthly cap
+- **WHEN** an admin sets 3 articles per week, 20 themes and depth `deep` with an OpenRouter `llm` and a US$ 25 monthly cap
+- **THEN** the form shows **Estimated monthly cost: $58.50 (rough guide at fixed rates)** and warns that runs stop when the cap is reached
+- **Tests:** `web/src/__tests__/CampaignBrandSettings.test.tsx`

@@ -21,11 +21,16 @@ export interface EstimateQuery {
   research_depth: Depth;
 }
 
+export interface Estimate {
+  estimate_usd: string;
+  cost_tracked: boolean;
+}
+
 interface CampaignSettingsProps {
   campaign: Campaign | null;
   onSave: (payload: Record<string, unknown>) => void;
-  /** Resolves to the monthly estimate in USD, e.g. "58.50" (M18-06 S11). */
-  onEstimate?: (query: EstimateQuery) => Promise<string>;
+  /** Rough monthly estimate at fixed rates; `cost_tracked` is false unless the AI app reports real costs (M18-06 S11). */
+  onEstimate?: (query: EstimateQuery) => Promise<Estimate>;
 }
 
 const field = "rounded-lg border border-slate-200 px-2 py-1 text-sm";
@@ -48,8 +53,6 @@ interface CampaignForm {
   autoWiden: boolean;
   imageBriefs: boolean;
   maxPerSource: string;
-  pillars: string;
-  goal: string;
   cta: Record<string, string>;
 }
 
@@ -81,8 +84,6 @@ function savedForm(campaign: Campaign | null, pt: boolean): CampaignForm {
     autoWiden: (cfg.auto_widen_window as boolean | undefined) ?? true,
     imageBriefs: (cfg.image_briefs as boolean | undefined) ?? true,
     maxPerSource: cfg.max_per_source == null ? "" : String(cfg.max_per_source),
-    pillars: ((cfg.pillars as string[] | undefined) ?? []).join(", "),
-    goal: (cfg.goal as string | undefined) ?? "authority",
     cta: (cfg.cta_intensity_limits as Record<string, string> | undefined) ?? { TOFU: "low", MOFU: "medium", BOFU: "high" },
   };
 }
@@ -104,7 +105,7 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
     if (dirty) sessionStorage.setItem(draftKey, JSON.stringify({ base, form }));
     else sessionStorage.removeItem(draftKey);
   }, [formJson, dirty]);
-  const [estimate, setEstimate] = useState<number | null>(null);
+  const [estimate, setEstimate] = useState<{ usd: number; tracked: boolean } | null>(null);
   useEffect(() => {
     // Out-of-range values would only return 400 while the member is still typing.
     if (!onEstimate || perWeek < 1 || perWeek > 20 || themes < 5 || themes > 30) {
@@ -113,7 +114,7 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
     }
     let current = true;
     onEstimate({ articles_per_week: perWeek, candidate_themes_count: themes, research_depth: depth })
-      .then((usd) => current && setEstimate(Number(usd)))
+      .then((res) => current && setEstimate({ usd: Number(res.estimate_usd), tracked: res.cost_tracked }))
       .catch(() => current && setEstimate(null));
     return () => {
       current = false;
@@ -164,7 +165,7 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
       </p>
       <label className="flex items-center gap-2">
         {t("settings.campaign.perWeek")}
-        <input type="number" min={1} max={14} value={perWeek} onChange={(e) => set("perWeek", Number(e.target.value))} className={field} />
+        <input type="number" min={1} max={20} value={perWeek} onChange={(e) => set("perWeek", Number(e.target.value))} className={field} />
       </label>
       <label className="flex items-center gap-2">
         {t("settings.campaign.monthlyCap")}
@@ -222,23 +223,19 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
         {t("settings.campaign.imageBriefs")}
       </label>
       {estimate !== null && (
-        <p role="status" className="font-semibold">
-          {t("settings.campaign.estimate", { amount: usd.format(estimate) })}
-        </p>
+        <div role="status" className="space-y-1">
+          <p className="font-semibold">{t("settings.campaign.estimate", { amount: usd.format(estimate.usd) })}</p>
+          {!estimate.tracked && <p>{t("settings.campaign.costNotTracked")}</p>}
+          {estimate.tracked && estimate.usd > monthlyCap && (
+            <p className="text-query">{t("settings.campaign.overCap", { cap: usd.format(monthlyCap) })}</p>
+          )}
+        </div>
       )}
       <details className="space-y-2">
         <summary className="cursor-pointer">{t("settings.campaign.advanced")}</summary>
         <label className="flex items-center gap-2">
           {t("settings.campaign.maxPerSource")}
           <input type="number" min={1} max={30} value={form.maxPerSource} onChange={(e) => set("maxPerSource", e.target.value)} className={field} />
-        </label>
-        <label className="flex items-center gap-2">
-          {t("settings.campaign.pillars")}
-          <input value={form.pillars} onChange={(e) => set("pillars", e.target.value)} className={field} />
-        </label>
-        <label className="flex items-center gap-2">
-          {t("settings.campaign.goal")}
-          <input value={form.goal} onChange={(e) => set("goal", e.target.value)} className={field} />
         </label>
         {STAGES.map((stage) => (
           <label key={stage} className="flex items-center gap-2">
@@ -276,8 +273,6 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
               auto_widen_window: form.autoWiden,
               image_briefs: form.imageBriefs,
               max_per_source: form.maxPerSource === "" ? null : Number(form.maxPerSource),
-              pillars: form.pillars.split(",").map((p) => p.trim()).filter(Boolean),
-              goal: form.goal,
               cta_intensity_limits: form.cta,
             },
           });

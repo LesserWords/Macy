@@ -16,6 +16,7 @@ _.goal = contracts.CampaignConfig.goal
 _.cta_intensity_limits = contracts.CampaignConfig.cta_intensity_limits
 _.pillars = contracts.CampaignConfig.pillars
 _.image_briefs = contracts.CampaignConfig.image_briefs
+_.validate_cta_intensity_limits = contracts.CampaignConfig.validate_cta_intensity_limits  # type: ignore[misc]
 
 _.voice = contracts.BrandProfile.voice
 _.positioning = contracts.BrandProfile.positioning

@@ -179,8 +179,8 @@ def estimate_campaign(
     candidate_themes_count: int = Query(10),
     research_depth: str = Query("standard"),
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
-) -> dict[str, str]:
-    """Estimated monthly cost in USD for the Campaign form (M18-06 S11)."""
+) -> dict[str, Any]:
+    """Rough monthly cost in USD at fixed rates for the Campaign form (M18-06 S11)."""
     return services.estimate_campaign_cost(
         workspace_id=workspace_id,
         user_id=user["user_id"],

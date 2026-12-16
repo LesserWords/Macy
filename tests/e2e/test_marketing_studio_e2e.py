@@ -530,9 +530,9 @@ def test_j_studio_m18_06_campaign_research(studio: tuple[str, dict[str, Any]]) -
         page.get_by_label("Candidate themes per run").fill("20")
         page.get_by_role("radio", name="Deep").check()
         # 3 x (6.00 + 1.50) + 10.00 x (20 / 10) x 1.80, from GET /campaign/estimate
-        expect(page.get_by_role("status").filter(has_text="Estimated monthly cost")).to_have_text(
-            "Estimated monthly cost: $58.50"
-        )
+        expect(
+            page.get_by_role("status").filter(has_text="Estimated monthly cost")
+        ).to_contain_text("Estimated monthly cost: $58.50 (rough guide at fixed rates)")
         browser.close()
 
 

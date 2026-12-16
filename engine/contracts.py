@@ -148,6 +148,19 @@ class CampaignConfig(BaseModel):
     image_briefs: bool = True
     max_per_source: int | None = Field(default=None, ge=1, le=30)
 
+    @field_validator("cta_intensity_limits")
+    @staticmethod
+    def validate_cta_intensity_limits(value: dict[str, str]) -> dict[str, str]:
+        bad = {
+            stage: level
+            for stage, level in value.items()
+            if stage not in ("TOFU", "MOFU", "BOFU") or level not in ("low", "medium", "high")
+        }
+        if bad:
+            msg = f"cta_intensity_limits expects TOFU/MOFU/BOFU set to low/medium/high, got {bad}"
+            raise ValueError(msg)
+        return value
+
 
 class BrandProfile(BaseModel):
     """Brand voice, positioning and rules contract."""
