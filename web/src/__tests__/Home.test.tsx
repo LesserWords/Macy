@@ -93,7 +93,7 @@ describe("Readiness checklist (M18-03 R2)", () => {
         onNavigate={() => {}}
         canStartRun
         onStartRun={onStartRun}
-        readiness={{ sources: 0, brand: false, appsVerified: 1, appsTotal: 6, runCapUsd: 5 }}
+        readiness={{ sources: 0, brand: false, appsVerified: 1, appsTotal: 6, runCapUsd: 5, published: 0 }}
         onOpenSettings={onOpenSettings}
       />,
     );
@@ -102,13 +102,16 @@ describe("Readiness checklist (M18-03 R2)", () => {
       expect.stringContaining("Add trusted sources"),
       expect.stringContaining("Set your brand voice"),
       expect.stringContaining("1 of 6 verified"),
+      expect.stringContaining("Import your published posts"),
       expect.stringContaining("Run now"),
     ]);
     expect(steps[0]).toHaveTextContent("Not done");
     fireEvent.click(within(steps[0]).getByRole("button", { name: "Add trusted sources" }));
     expect(onOpenSettings).toHaveBeenCalledWith("sources");
-    expect(steps[3]).toHaveTextContent("Limit: US$ 5.00 per run");
-    fireEvent.click(within(steps[3]).getByRole("button", { name: "Run now" }));
+    fireEvent.click(within(steps[3]).getByRole("button", { name: "Import your published posts" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("posts");
+    expect(steps[4]).toHaveTextContent("Limit: US$ 5.00 per run");
+    fireEvent.click(within(steps[4]).getByRole("button", { name: "Run now" }));
     expect(onStartRun).toHaveBeenCalled();
   });
 
@@ -123,7 +126,7 @@ describe("Readiness checklist (M18-03 R2)", () => {
         onNavigate={() => {}}
         canStartRun
         onStartRun={() => {}}
-        readiness={{ sources: 0, brand: false, appsVerified: 0, appsTotal: 0, runCapUsd: null }}
+        readiness={{ sources: 0, brand: false, appsVerified: 0, appsTotal: 0, runCapUsd: null, published: 0 }}
         onOpenSettings={onOpenSettings}
       />,
     );
@@ -141,11 +144,12 @@ describe("Readiness checklist (M18-03 R2)", () => {
         onNavigate={() => {}}
         canStartRun
         onStartRun={() => {}}
-        readiness={{ sources: 3, brand: true, appsVerified: 6, appsTotal: 6, runCapUsd: 5 }}
+        readiness={{ sources: 3, brand: true, appsVerified: 6, appsTotal: 6, runCapUsd: 5, published: 12 }}
         onOpenSettings={() => {}}
       />,
     );
     const steps = within(screen.getByRole("list", { name: "Before your first run" })).getAllByRole("listitem");
-    expect(steps.slice(0, 3).every((s) => s.textContent?.includes("Done"))).toBe(true);
+    expect(steps.slice(0, 4).every((s) => s.textContent?.includes("Done"))).toBe(true);
+    expect(steps[3]).toHaveTextContent("12 published posts");
   });
 });
