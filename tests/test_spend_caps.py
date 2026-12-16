@@ -1,0 +1,155 @@
+"""Caps on the provider-cost path and priced plugins without a call counter (#162, ADR-016)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+from unittest.mock import MagicMock
+
+import psycopg
+import pytest
+
+from engine import budget, db, services
+from engine.integrations.fakes import FakeLLM
+from engine.integrations.openrouter import OpenRouterLLM
+from engine.llm import UnknownLLMCost, structured_call
+from tests.test_llm_cost_and_key_scope import _Idea, _openrouter_completion, _workspace
+from tests.test_mcp_spend import _seed_spend_workspace
+
+_VERDICT = {"verdict": "supported", "confidence": 0.9, "evidence_quote": "optical sales grew 18%"}
+
+
+def _call(adapter: Any, conn: psycopg.Connection[Any] | None = None, **ids: Any) -> _Idea:
+    return structured_call(
+        stage="score",
+        model_cls=_Idea,
+        prompt="Score topic",
+        input="Lentes",
+        conn=conn,
+        plugin=adapter,
+        **ids,
+    )
+
+
+def _openrouter(cost: str | None, prompt_tokens: int = 5, completion_tokens: int = 5) -> Any:
+    completion = _openrouter_completion(cost)
+    completion.usage.prompt_tokens = prompt_tokens
+    completion.usage.completion_tokens = completion_tokens
+    instructor_client = MagicMock()
+    instructor_client.chat.completions.create_with_completion.side_effect = lambda **kw: (
+        kw["response_model"](**_VERDICT)
+        if "verdict" in kw["response_model"].model_fields
+        else kw["response_model"](topic="Lentes", score=90),
+        completion,
+    )
+    return OpenRouterLLM(client=MagicMock(), instructor_client=instructor_client)
+
+
+def test_provider_cost_requests_stop_at_the_monthly_cap(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ws = _seed_spend_workspace(
+        db_conn, tag="orcap", monthly_cap=Decimal("1.00"), run_cap=Decimal("1.00")
+    )
+    db.record_usage(
+        db_conn,
+        workspace_id=ws["workspace_id"],
+        run_id=None,
+        stage="score",
+        kind="llm",
+        vendor="openrouter",
+        model="m",
+        units=Decimal(1),
+        cost_usd=Decimal("0.995"),
+    )
+    adapter = _openrouter("0.003")
+    sent = adapter.instructor_client.chat.completions.create_with_completion
+
+    # Three claims escalate one by one; the third request would start past the cap.
+    with pytest.raises(budget.MonthlyCapReached):
+        services.verify_claims(
+            db_conn,
+            workspace_id=ws["workspace_id"],
+            user_id=ws["owner_id"],
+            claims=[
+                "Optical sales grew 18% in 2026.",
+                "Lens sales grew 9% in 2026.",
+                "Frame sales fell 2% in 2026.",
+            ],
+            passages=["In 2026, optical sales grew 18% nationwide."],
+            llm_adapter=adapter,
+        )
+    assert sent.call_count == 2
+
+
+def test_priced_plugin_without_a_call_counter_is_charged(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    class _PricedPlugin:
+        """Declares a price but keeps no `calls_made` counter."""
+
+        def call_cost_usd(self) -> Decimal:
+            return Decimal("0.02")
+
+        def healthcheck(self) -> None:  # pragma: no cover - not called
+            return None
+
+        def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+            return {"topic": "Lentes", "score": 90}
+
+    ws_id = _workspace(db_conn)
+    _call(_PricedPlugin(), db_conn, workspace_id=ws_id)
+    costs = [Decimal(str(r["cost_usd"])) for r in db.list_usage(db_conn, workspace_id=ws_id)]
+    assert costs == [Decimal("0.02")]
+
+
+def test_only_the_fake_llm_runs_without_a_price() -> None:
+    class _Wrapper:
+        """Not a FakeLLM and not registered: a wrapper or factory product with no price."""
+
+        calls = 0
+
+        def healthcheck(self) -> None:  # pragma: no cover - not called
+            return None
+
+        def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+            type(self).calls += 1
+            return {"topic": "Lentes", "score": 90}
+
+    class _FakeSubclass(FakeLLM):
+        def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+            return {"topic": "Lentes", "score": 90}
+
+    assert _call(_FakeSubclass()) == _Idea(topic="Lentes", score=90)
+    with pytest.raises(UnknownLLMCost):
+        _call(_Wrapper())
+    assert _Wrapper.calls == 0
+
+
+def test_llm_plugin_discovery_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine.integrations import registry
+
+    real = registry.discover_plugins
+    scans = [0]
+
+    def _counting(port: str | None = None) -> Any:
+        scans[0] += 1
+        return real(port)
+
+    monkeypatch.setattr(registry, "discover_plugins", _counting)
+    _call(_openrouter("0.001"))
+    _call(_openrouter("0.001"))
+    assert scans[0] <= 1
+
+
+def test_missing_cost_estimate_scales_with_tokens(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ws_id = _workspace(db_conn)
+    with pytest.raises(UnknownLLMCost):
+        _call(
+            _openrouter(None, prompt_tokens=600, completion_tokens=400), db_conn, workspace_id=ws_id
+        )
+    rows = db.list_usage(db_conn, workspace_id=ws_id)
+    # 1,000 tokens at the US$ 150 per million ceiling, above the US$ 0.01 floor.
+    assert [Decimal(str(r["cost_usd"])) for r in rows] == [Decimal("0.150000")]
