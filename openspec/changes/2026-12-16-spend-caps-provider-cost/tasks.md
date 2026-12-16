@@ -13,5 +13,5 @@
   - `engine/llm.py`; test doubles that ran free become `FakeLLM` subclasses.
   - **Verify:** `uv run pytest tests/test_spend_caps.py tests/test_spend_followups.py tests/test_llm_cost_and_key_scope.py tests/test_llm.py`.
 
-- [ ] **4. Quality gate and review**
+- [x] **4. Quality gate and review**
   - **Verify:** `sh scripts/check.sh`; `macy-code-reviewer` verdict in the PR body.

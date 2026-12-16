@@ -414,6 +414,8 @@ def _check_caps(ctx: dict[str, Any], cost: Decimal) -> None:
             run_id=run_row["id"],
             run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
             estimated_cost=cost,
+            # A later stage on a finished run is refused; the run keeps its status.
+            move_to_blocked=run_row["status"] == "running",
         )
         campaign = db.get_campaign(
             conn, workspace_id=workspace_id, campaign_id=run_row["campaign_id"]

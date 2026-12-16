@@ -181,8 +181,7 @@ def test_capped_call_on_a_finished_run_keeps_its_status(
     run = db.get_run(db_conn, workspace_id=ws_id, run_id=run_id)
     assert run is not None
     assert run["status"] == "completed"
-    kinds = [e["event_type"] for e in db.list_events(db_conn, workspace_id=ws_id)]
-    assert "budget.cap_reached" not in kinds
+    assert db.list_events(db_conn, workspace_id=ws_id, event_type="budget.cap_reached")
 
 
 class _SchemaRejected(Exception):

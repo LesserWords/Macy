@@ -66,28 +66,30 @@ def check_monthly_budget(
     return current_spend
 
 
-def check_run_budget(
+def check_run_budget(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
     run_id: uuid.UUID,
     run_cap_usd: Decimal,
     estimated_cost: Decimal = Decimal("0.000000"),
+    move_to_blocked: bool = True,
 ) -> Decimal:
     """Verify that the proposed call or stage transition does not exceed the per-run cap."""
     current_cost = db.get_run_total_cost(conn, workspace_id=workspace_id, run_id=run_id)
     projected = current_cost + estimated_cost
     if projected > run_cap_usd:
         # Move run to blocked(cap_reached) and emit budget.cap_reached event (F17 AC2)
-        db.update_run_status(
-            conn,
-            workspace_id=workspace_id,
-            run_id=run_id,
-            expected_status=None,
-            new_status="blocked",
-            blocked_reason="cap_reached",
-            cost_usd=current_cost,
-        )
+        if move_to_blocked:
+            db.update_run_status(
+                conn,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                expected_status=None,
+                new_status="blocked",
+                blocked_reason="cap_reached",
+                cost_usd=current_cost,
+            )
         events.emit(
             conn,
             workspace_id=workspace_id,

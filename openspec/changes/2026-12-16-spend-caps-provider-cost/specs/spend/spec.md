@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Provider-cost requests check the caps first
-The system SHALL check the run and monthly caps before each provider-cost LLM request, so that no request starts once spend has reached a cap (`ADR-016`).
+The system SHALL check the run and monthly caps before each provider-cost structured call and before its JSON fallback, so that no call starts once spend has reached a cap (`ADR-016`). A call refused at the run cap SHALL leave a run that is not `running` in its status.
 
 #### Scenario: Claim escalations near the monthly cap
 - **WHEN** `verify_claims` escalates three claims through a provider-cost adapter and the second reply passes the monthly cap
@@ -17,7 +17,7 @@ The system SHALL check the run and monthly caps before each provider-cost LLM re
 
 #### Scenario: Capped call on a finished run
 - **WHEN** a later stage calls the LLM with the `run_id` of a completed run that is at its run cap
-- **THEN** `BudgetCapReached` is raised and the run stays `completed` with no `budget.cap_reached` event
+- **THEN** `BudgetCapReached` is raised, a `budget.cap_reached` event is sent, and the run stays `completed`
 - **Tests:** `tests/test_spend_caps.py::test_capped_call_on_a_finished_run_keeps_its_status`
 
 #### Scenario: Missing cost estimate scales with tokens
