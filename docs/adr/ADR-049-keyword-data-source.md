@@ -1,12 +1,12 @@
 # ADR-049: Keyword Data Source — Autocomplete Now, Search Console Next, DataForSEO Only on Demand
 
-**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Product owner ([#129](https://github.com/LesserWords/Macy/issues/129))
+**Status:** Accepted (2026-12-16) · **Date:** 2026-12-15 · **Deciders:** Product owner ([#129](https://github.com/LesserWords/Macy/issues/129))
 **Related:** features `F09`, `F11`, `F12`, `F17`, `ADR-005`, `ADR-015`, `ADR-016`, `ADR-031`, `ADR-046`
 
 > **Reference:** [F11 — Keyword research](../features/F11-keyword-research.md) · [ADR-031](ADR-031-zero-key-adapters-and-guided-onboarding.md) · [ADR-016](ADR-016-spend-control.md) · [ADR-046](ADR-046-integration-inheritance.md) · [Environment and credentials](../guides/environment-and-credentials.md) · [Issue #129](https://github.com/LesserWords/Macy/issues/129)
 
 > [!NOTE]
-> This ADR recommends. It does not change code or config. The owner accepts, edits, or rejects it. Prices come from the vendor pages on 2026-12-15, checked again on 2026-12-16 (see [Source check](#source-check-2026-12-16)), and can change.
+> This ADR records the owner's choice (2026-12-16, #129). It does not change code or config. Prices come from the vendor pages on 2026-12-15, checked again on 2026-12-16 (see [Source check](#source-check-2026-12-16)), and can change.
 
 ## Context
 The `keyword_provider` port is `dataforseo` in the owner's workspaces, with no credentials. Studio shows **Needs key** (#128). The port is optional, so runs still finish. The owner runs 6 brand workspaces (retail: optical, fashion, contact lenses, ERP software, e-commerce, kids) in pt-BR for Brazil. Each brand plans about 4 posts a week, which is about **104 briefs a month**. The LLM budget is a small fixed monthly amount in total.
