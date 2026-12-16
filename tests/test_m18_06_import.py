@@ -258,3 +258,48 @@ def test_m18_06_import_llm_judge_checks_the_brief_run_cap_first(
     with db_conn.cursor() as cur:
         cur.execute("SELECT status, blocked_reason FROM runs WHERE id = %s", (run_id,))
         assert cur.fetchone() == ("blocked", "cap_reached")  # F17 AC2
+
+
+def test_m18_06_import_records_the_gate1_decision(
+    adapt_ready: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Importing without a brief is the Gate 1 decision: a topic.decided event names the editor."""
+    ws = adapt_ready["workspace_id"]
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, adapt_ready["editor_email"])
+        resp = client.post(
+            IMPORT, json={"workspace_id": str(ws), "body_md": PLAIN_MD}, headers=hdrs
+        )
+    assert resp.status_code == 201, resp.text
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "SELECT actor_user_id, payload->>'decision', payload->>'source' FROM events"
+            " WHERE workspace_id = %s AND event_type = 'topic.decided'",
+            (ws,),
+        )
+        assert cur.fetchall() == [(adapt_ready["editor"], "approved", "external-import")]
+
+
+def test_m18_06_import_failed_rewrite_leaves_no_source_documents(
+    adapt_ready: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from engine.production import rewrite
+
+    def _boom(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("rewrite failed")
+
+    monkeypatch.setattr(rewrite, "rewrite_draft", _boom)
+    ws = adapt_ready["workspace_id"]
+    with pytest.raises(RuntimeError, match="rewrite failed"):
+        services.adapt_draft_for_workspace(
+            db_conn,
+            workspace_id=ws,
+            user_id=adapt_ready["editor"],
+            markdown_text=_sample_markdown_with_source(),
+        )
+    assert _count(db_conn, "documents", ws) == 0
+    assert _count(db_conn, "research_records", ws) == 0
