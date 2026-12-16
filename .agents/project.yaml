@@ -1,0 +1,9 @@
+# Read by agent-route (agent-kit). Owned by this repo: edit freely; `agent-route adopt` never overwrites it.
+egress: open   # open | private | personal: which model providers may see this repo's code
+checks:
+  essential:   # before each commit (pre-commit runs these too); CI runs .github/workflows/ci.yml
+    - "uv run python -m ruff check ."
+    - "uv run python -m mypy"
+  heavy:   # before each push: the full universal quality gate
+    - "sh scripts/check.sh"
+  deep: []   # on request or manual CI dispatch
