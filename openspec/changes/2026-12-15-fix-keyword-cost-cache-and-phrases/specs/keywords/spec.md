@@ -28,7 +28,7 @@ The system SHALL store and read the 30-day `keyword_cache` under the plugin name
 #### Scenario: Estimates cached under dataforseo before the fix are dropped
 - **WHEN** the migration `dataforseo_task_price` runs
 - **THEN** every `keyword_cache` row with `provider = dataforseo` and `is_estimate = true` is deleted, and real rows and rows of other providers stay
-- **Tests:** `tests/test_keyword_defects.py::test_migration_drops_estimates_cached_under_dataforseo`
+- **Tests:** `tests/test_keyword_defects.py::test_migration_drops_every_row_cached_under_dataforseo`
 
 #### Scenario: A custom endpoint gets its own cache key
 - **WHEN** a workspace sets a `base_url` other than the plugin default
