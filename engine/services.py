@@ -7874,22 +7874,21 @@ def _execute_import_external_draft(
     draft_model: ContentDraft = params["draft_model"]
     brief_id: uuid.UUID | None = params.get("brief_id")
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    brief_ctx: dict[str, Any] | None = None
+    resolved_brief_id: uuid.UUID | None = None
+    resolved_run_id: uuid.UUID | None = None
     if brief_id is not None:
         brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
         if brief_ctx is None:
             msg = f"Brief {brief_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
+        resolved_brief_id, resolved_run_id = brief_id, uuid.UUID(str(brief_ctx["run_id"]))
     if not params.get("deterministic_only", True) and not params.get("offline"):
         # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).
         _execute_preflight_mcp_spend(
-            conn,
-            workspace_id=workspace_id,
-            run_id=uuid.UUID(str(brief_ctx["run_id"])) if brief_ctx else None,
-            estimated_cost=Decimal("0"),
+            conn, workspace_id=workspace_id, run_id=resolved_run_id, estimated_cost=Decimal("0")
         )
 
-    if brief_ctx is None:
+    if resolved_brief_id is None:
         resolved_brief_id, resolved_run_id = _ensure_external_brief(
             conn,
             workspace_id=workspace_id,
@@ -7900,9 +7899,6 @@ def _execute_import_external_draft(
             primary_keyword=params.get("primary_keyword"),
             sources=params.get("sources"),
         )
-    else:
-        resolved_brief_id = uuid.UUID(str(brief_ctx["id"]))
-        resolved_run_id = uuid.UUID(str(brief_ctx["run_id"]))
 
     latest = db.get_latest_draft_for_brief(
         conn, workspace_id=workspace_id, brief_id=resolved_brief_id
