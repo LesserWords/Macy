@@ -68,3 +68,9 @@ All Markdown files in `docs/` and `README.md` must follow the `documentation-and
   - Start every doc with a `> **Reference:**` bar linking its ADRs, features, plans, and sibling guides.
   - Include at least one **Mermaid diagram** (`flowchart` or `sequenceDiagram`) for workflows, architecture boundaries, or decision trees (quote labels containing parentheses or special characters).
   - Never commit local paths, `file:///` URIs, or private identifiers (`check_oss_hygiene.py`).
+
+## 5. Agent Kit
+
+Rules shared by every repo that uses the agent kit:
+
+@.agents/rules/agent-kit.md
