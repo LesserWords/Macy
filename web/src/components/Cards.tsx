@@ -15,11 +15,13 @@ interface IdeaCardProps {
   onSelect?: () => void;
   /** Makes the card a keyboard stop for J/K/A/S triage (Content Ideas). */
   focusable?: boolean;
+  /** Disables Approve and Skip and shows why (the role cannot decide). */
+  disabledReason?: string;
   children?: ReactNode;
 }
 
 /** Topic card: spine height is the match score, so strong ideas stand out before reading. */
-export function IdeaCard({ item, onDecide, selected, onSelect, focusable, children }: IdeaCardProps) {
+export function IdeaCard({ item, onDecide, selected, onSelect, focusable, disabledReason, children }: IdeaCardProps) {
   const { t } = useTranslation();
   const mark = scoreMark(item.score);
   const style = { ...cardName("idea", item.id), "--fill": Math.min(1, item.score / 100) } as CSSProperties;
@@ -49,18 +51,20 @@ export function IdeaCard({ item, onDecide, selected, onSelect, focusable, childr
           <button
             type="button"
             aria-label={t("ideas.approve")}
-            title={t("ideas.approve")}
+            title={disabledReason ?? t("ideas.approve")}
+            disabled={disabledReason !== undefined}
             onClick={() => onDecide(item.id, "approved")}
-            className="icon-btn mark-sourced"
+            className="icon-btn mark-sourced disabled:opacity-40"
           >
             <Check size={16} strokeWidth={2.5} />
           </button>
           <button
             type="button"
             aria-label={t("ideas.skip")}
-            title={t("ideas.skip")}
+            title={disabledReason ?? t("ideas.skip")}
+            disabled={disabledReason !== undefined}
             onClick={() => onDecide(item.id, "rejected")}
-            className="icon-btn mark-strike"
+            className="icon-btn mark-strike disabled:opacity-40"
           >
             <X size={16} strokeWidth={2.5} />
           </button>

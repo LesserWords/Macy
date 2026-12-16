@@ -8,7 +8,7 @@ import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
 import { pathToRoute, routeToPath } from "./lib/routes";
-import { ContentIdeas, type ContentIdeaItem } from "./pages/ContentIdeas";
+import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
@@ -85,6 +85,7 @@ export function App() {
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [ideasError, setIdeasError] = useState<string | null>(null);
   const [apps, setApps] = useState<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>({
     items: [],
     ports: {},
@@ -173,6 +174,7 @@ export function App() {
         verifiedDate: Boolean(item.is_verified_date),
         recommended: Boolean(item.is_recommended),
         scores: item.scores as ContentIdeaItem["scores"],
+        runId: item.run_id ? String(item.run_id) : undefined,
       })),
     );
   };
@@ -443,17 +445,38 @@ export function App() {
     (home !== null && (((tab === "ideas" || tab === "runs") && !editorial) || (tab === "seo" && !caps.includes("seo-audit"))));
   const shown: StudioTab = hidden ? "home" : tab;
 
-  async function decideIdeas(ids: string[], decision: "approved" | "rejected") {
-    if (!ws) return;
-    for (const id of ids) {
-      await apiFetch(`/api/v1/ideas/${id}/decide`, {
-        method: "POST",
-        body: JSON.stringify({ workspace_id: ws.workspace_id, decision }),
-      });
+  // A failed decision shows its error and reloads, so the hidden cards come back.
+  async function sendIdeaDecisions(workspaceId: string, send: () => Promise<unknown>) {
+    setIdeasError(null);
+    try {
+      await send();
+    } catch (err) {
+      setIdeasError(err instanceof Error ? err.message : String(err));
     }
-    await loadWorkspace(ws.workspace_id);
+    await loadWorkspace(workspaceId);
   }
-  const decideIdea = (id: string, decision: "approved" | "rejected") => decideIdeas([id], decision);
+  async function decideIdeas(ids: string[], decision: "approved" | "rejected", extra?: DecisionExtra) {
+    if (!ws) return;
+    const body = { workspace_id: ws.workspace_id, decision, note: extra?.note, brief_options: extra?.briefOptions };
+    await sendIdeaDecisions(ws.workspace_id, async () => {
+      for (const id of ids) {
+        await apiFetch(`/api/v1/ideas/${id}/decide`, { method: "POST", body: JSON.stringify(body) });
+      }
+    });
+  }
+  const decideIdea = (id: string, decision: "approved" | "rejected", extra?: DecisionExtra) =>
+    decideIdeas([id], decision, extra);
+  async function rejectRestIdeas(runId: string, ids: string[]) {
+    if (!ws) return;
+    const body = { workspace_id: ws.workspace_id, run_id: runId, opportunity_ids: ids };
+    await sendIdeaDecisions(ws.workspace_id, () =>
+      apiFetch("/api/v1/ideas/reject-rest", { method: "POST", body: JSON.stringify(body) }),
+    );
+  }
+  // Gate 1 human gate (ADR-013, ADR-037): admins and editors with team-collab, else only the campaign creator.
+  const canDecideIdeas = caps.includes("team-collab")
+    ? role !== "viewer"
+    : role === "admin" && (!campaign?.created_by || campaign.created_by === me?.user.user_id);
 
   function settingsPanels(a: NonNullable<typeof actions>): SettingsPanel[] {
     const panels: Array<SettingsPanel | false> = [
@@ -658,12 +681,22 @@ export function App() {
           />
         )
       ) : shown === "ideas" ? (
-        <ContentIdeas
-          items={ideas}
-          onDecide={(id, decision) => void decideIdea(id, decision)}
-          onBulkDecide={(ids, decision) => void decideIdeas(ids, decision)}
-          onNavigate={(next) => withTransition(() => setTab(next))}
-        />
+        <>
+          {ideasError && (
+            <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+              {ideasError}
+            </p>
+          )}
+          <ContentIdeas
+            key={ideasError ?? "ideas"}
+            items={ideas}
+            onDecide={(id, decision, extra) => void decideIdea(id, decision, extra)}
+            onBulkDecide={(ids, decision) => void decideIdeas(ids, decision)}
+            onRejectRest={(runId, ids) => void rejectRestIdeas(runId, ids)}
+            readOnlyReason={canDecideIdeas ? undefined : t("ideas.readOnly")}
+            onNavigate={(next) => withTransition(() => setTab(next))}
+          />
+        </>
       ) : (
         <Home
           pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}
