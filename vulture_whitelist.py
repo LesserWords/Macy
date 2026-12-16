@@ -221,6 +221,8 @@ _.revoke_token = routes_mcp.revoke_token
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit
+_.readable  # io.RawIOBase hooks of the dripping test socket (M18-06 S13)
+_.readinto
 
 # M10 typed draft schema
 _.question = contracts.FAQItem.question
