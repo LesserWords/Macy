@@ -240,9 +240,9 @@ def test_rerun_stage_claims_run_once(
 ) -> None:
     """A second click (another tab) that read the run as failed loses the claim.
 
-    Simulated in one transaction: the other tab's claim lands between the status read and
-    our claim. With two real requests the loser waits on the row lock of the winner's
-    transaction, then sees the new status and gets the same 409.
+    Simulated by landing the other tab's claim between our status read and our claim. With
+    two real requests the winner's guarded UPDATE commits at once (autocommit), so the
+    loser's UPDATE matches no row and gets the same 409.
     """
     ws_id = team["workspace_id"]
     run_id = _failed_run(db_conn, ws_id, team["admin"])

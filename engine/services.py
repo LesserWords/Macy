@@ -4145,7 +4145,9 @@ def _refuse_unsafe_rerun(
     runs = db.list_runs(
         c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
     )
-    if runs and str(runs[0]["id"]) != str(run_id):
+    # A newer queued or running run is left to the claim, which answers 409.
+    latest = next((r for r in runs if r["status"] not in ("queued", "running")), None)
+    if latest is not None and str(latest["id"]) != str(run_id):
         msg = "Only the campaign's latest run can be re-run; start a new run instead"
         raise ValueError(msg)
     if any(
