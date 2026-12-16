@@ -238,8 +238,9 @@ def test_apply_findings_takes_review_and_quality_refs(db_conn: psycopg.Connectio
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({"kind": "revise_brief"}, "Unknown draft AI action"),
-        ({"kind": "regenerate_brief"}, "Unknown draft AI action"),
+        ({"kind": "revise_brief"}, "build_brief_ai_action"),
+        ({"kind": "regenerate_brief"}, "build_brief_ai_action"),
+        ({"kind": "rewrite_everything"}, "Unknown draft AI action"),
         ({"kind": "apply_findings"}, "Choose one or more findings"),
         (
             {"kind": "apply_findings", "findings": [{"source": "quality", "index": 5}]},
@@ -298,9 +299,9 @@ def test_preview_estimate_from_ledger(db_conn: psycopg.Connection[Any]) -> None:
 
     out = _preview(db_conn, bed, kind="improve")
 
-    body = out["input"]["draft"]["body_md"]
+    draft_json = json.dumps(out["input"]["draft"], ensure_ascii=False)
     tokens_in = math.ceil(len(out["prompt_text"]) / 4)
-    tokens_out = math.ceil(Decimal(math.ceil(len(body) / 4)) * Decimal("1.1"))
+    tokens_out = math.ceil(Decimal(math.ceil(len(draft_json) / 4)) * Decimal("1.1"))
     est = out["estimate"]
     assert (est["status"], est["calls"], est["vendor"], est["model"]) == (
         "estimated",
@@ -405,6 +406,21 @@ def _login(client: TestClient, email: str) -> dict[str, str]:
     return {"X-CSRF-Token": resp.cookies["macy_csrf"]}
 
 
+def _side_effect_counts(conn: psycopg.Connection[Any], ws_id: uuid.UUID) -> tuple[int, ...]:
+    """Rows a preview must never add: spend, events and draft revisions."""
+    with conn.cursor() as cur:
+        counts = []
+        for table in ("usage_ledger", "events", "drafts"):
+            cur.execute(
+                f"SELECT count(*) FROM {table} WHERE workspace_id = %s",  # noqa: S608 - fixed names
+                (ws_id,),
+            )
+            row = cur.fetchone()
+            assert row is not None
+            counts.append(int(row[0]))
+    return tuple(counts)
+
+
 def test_viewer_preview_only(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -422,9 +438,11 @@ def test_viewer_preview_only(
     }
     monkeypatch.setenv("APP_ENV", "development")
 
+    before = _side_effect_counts(db_conn, bed["workspace_id"])
     with TestClient(create_api_app()) as client:
         hdrs = _login(client, bed["viewer"]["email"])
         preview = client.post(url, headers=hdrs, json=body)
+        after_preview = _side_effect_counts(db_conn, bed["workspace_id"])
         accept = client.patch(
             f"/api/v1/drafts/{draft_id}",
             headers=hdrs,
@@ -437,6 +455,7 @@ def test_viewer_preview_only(
         )
 
     assert preview.status_code == 200
+    assert after_preview == before
     out = preview.json()
     assert out["input"]["passage"] == {"text": "intro", "occurrence": 0}
     assert out["prompt_text"].endswith(json.dumps(out["input"], ensure_ascii=False))

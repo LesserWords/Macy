@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import psycopg
+import pytest
+
 from engine import services
 
 # service -> (ACTION_ROLES entry, owning capability or None for core)
@@ -19,3 +24,13 @@ def test_new_services_have_role_and_capability() -> None:
     for service, (roles, capability) in PLACEMENT.items():
         assert services.ACTION_ROLES.get(service) == roles, service
         assert services.ACTION_CAPABILITY.get(service) == capability, service
+
+
+def test_draft_action_rejects_brief_kind(db_conn: psycopg.Connection[Any]) -> None:
+    """A brief kind sent to the draft service names the brief service (ADR-042)."""
+    from tests.test_m18_06_ai_actions import _bed, _preview
+
+    bed = _bed(db_conn)
+    for kind in ("regenerate_brief", "revise_brief"):
+        with pytest.raises(ValueError, match="build_brief_ai_action"):
+            _preview(db_conn, bed, kind=kind)
