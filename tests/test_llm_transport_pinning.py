@@ -308,3 +308,69 @@ def test_pinning_fails_loudly_if_httpcore2_changes(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(httpx2, "HTTPTransport", lambda: SimpleNamespace(_pool=object()))
     with pytest.raises(RuntimeError, match="cannot pin"):
         _adapter("http://localhost:11434/v1")
+
+
+def test_hung_hosts_do_not_starve_other_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One workspace's dead DNS name must not refuse every other workspace's calls."""
+    from engine import safe_http
+
+    monkeypatch.setattr(safe_http, "LOOKUP_TIMEOUT_SECONDS", 0.2, raising=False)
+    release = threading.Event()
+    calls: Counter[str] = Counter()
+
+    def getaddrinfo(host: Any, port: Any, *_args: Any, **_kwargs: Any) -> list[Any]:
+        calls[str(host)] += 1
+        if str(host).startswith("dead"):
+            release.wait(5)
+            raise socket.gaierror(socket.EAI_NONAME, "not found")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", port or 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    try:
+        for i in range(6):
+            assert safe_http.lookup_host(f"dead{i}.test") == ()
+        workers = [
+            threading.Thread(target=safe_http.lookup_host, args=("dead0.test",)) for _ in range(3)
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        live = safe_http.lookup_host("ok.test")
+    finally:
+        release.set()
+
+    assert live == ("10.0.0.7",)
+    assert calls["dead0.test"] == 1  # one pending lookup per host
+
+
+def test_failed_lookup_is_cached_briefly(monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine import safe_http
+
+    calls: Counter[str] = Counter()
+
+    def getaddrinfo(host: Any, *_args: Any, **_kwargs: Any) -> list[Any]:
+        calls[str(host)] += 1
+        raise socket.gaierror(socket.EAI_NONAME, "not found")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    assert safe_http.lookup_host("nx.test") == ()
+    assert safe_http.lookup_host("nx.test") == ()
+    assert calls["nx.test"] == 1
+
+
+@pytest.mark.parametrize(
+    "ip",
+    [
+        "100.100.100.200",  # Alibaba Cloud metadata
+        "192.0.0.192",  # Oracle Cloud metadata
+        "fd20:ce::254",  # GCP IPv6 metadata (ULA)
+        "64:ff9b::a9fe:a9fe",  # NAT64 169.254.169.254
+        "2002:a9fe:a9fe::1",  # 6to4 169.254.169.254
+    ],
+)
+def test_other_metadata_forms_are_never_local_or_allowed(ip: str) -> None:
+    from engine import safe_http
+
+    assert safe_http.is_forbidden_llm_ip(ip) is True
+    assert safe_http.is_local_ip(ip) is False
