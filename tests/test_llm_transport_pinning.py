@@ -1,0 +1,245 @@
+"""LLM transport pinned to checked addresses; bounded, cached host lookup (#151, ADR-016/031)."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import socket
+import threading
+import time
+from collections import Counter
+from collections.abc import Callable, Iterator
+from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+import pytest
+from pydantic import SecretStr
+
+_REAL_GETADDRINFO = socket.getaddrinfo
+_PUBLIC = "198.51.100.7"  # TEST-NET-2: not local, no host behind it
+_COMPLETION = {
+    "id": "c1",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "m",
+    "choices": [
+        {
+            "index": 0,
+            "message": {"role": "assistant", "content": "ok"},
+            "finish_reason": "stop",
+        }
+    ],
+}
+
+
+class _Server:
+    """Local LLM stand-in that records the Host header of every request."""
+
+    def __init__(self, redirect_to: str | None = None) -> None:
+        self.hosts: list[str] = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                outer.hosts.append(self.headers.get("Host", ""))
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                if redirect_to is not None:
+                    self.send_response(302)
+                    self.send_header("Location", redirect_to)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                body = json.dumps(_COMPLETION).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args: Any) -> None:
+                return
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+@pytest.fixture
+def server() -> Iterator[_Server]:
+    srv = _Server()
+    yield srv
+    srv.close()
+
+
+def _fake_dns(monkeypatch: pytest.MonkeyPatch, answers: dict[str, list[list[str]]]) -> Counter[str]:
+    """Each lookup of a name takes the next answer (the last one repeats); IPs pass through."""
+    calls: Counter[str] = Counter()
+
+    def getaddrinfo(host: Any, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        try:
+            ipaddress.ip_address(str(host))
+        except ValueError:
+            pass
+        else:
+            return _REAL_GETADDRINFO(host, port, *args, **kwargs)
+        name = str(host)
+        if name not in answers:
+            raise socket.gaierror(socket.EAI_NONAME, "not found")
+        seq = answers[name]
+        ips = seq[min(calls[name], len(seq) - 1)]
+        calls[name] += 1
+        return [
+            (
+                socket.AF_INET6 if ":" in ip else socket.AF_INET,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                (ip, port or 0),
+            )
+            for ip in ips
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    return calls
+
+
+def _adapter(base_url: str, **extra: Any) -> Any:
+    from engine.integrations.openai_compat import UniversalOpenAILLM
+
+    return UniversalOpenAILLM(
+        settings=UniversalOpenAILLM.Settings(
+            base_url=base_url, api_key=SecretStr("sk-own"), timeout_seconds=1.0, **extra
+        )
+    )
+
+
+def _run(call: Callable[[], Any]) -> BaseException | None:
+    try:
+        call()
+    except Exception as exc:  # noqa: BLE001 — the test asserts on the error chain
+        return exc
+    return None
+
+
+def _chain(exc: BaseException | None) -> str:
+    parts: list[str] = []
+    while exc is not None:
+        parts.append(str(exc))
+        exc = exc.__cause__ or exc.__context__
+    return " | ".join(parts)
+
+
+def test_call_connects_to_the_checked_address_after_dns_changes(
+    monkeypatch: pytest.MonkeyPatch, server: _Server
+) -> None:
+    calls = _fake_dns(monkeypatch, {"llm.test": [["127.0.0.1"], [_PUBLIC]]})
+    adapter = _adapter(f"http://llm.test:{server.port}/v1")
+
+    assert adapter.call_cost_usd() == Decimal("0")
+    error = _run(lambda: adapter.complete("hi"))
+
+    assert server.hosts == [f"llm.test:{server.port}"], _chain(error)
+    assert error is None
+    assert calls["llm.test"] == 1
+
+
+def test_rebinding_after_the_cache_expires_is_refused(
+    monkeypatch: pytest.MonkeyPatch, server: _Server
+) -> None:
+    from engine import safe_http
+
+    monkeypatch.setattr(safe_http, "LOOKUP_CACHE_SECONDS", 0.0, raising=False)
+    _fake_dns(monkeypatch, {"llm.test": [["127.0.0.1"], [_PUBLIC]]})
+    adapter = _adapter(f"http://llm.test:{server.port}/v1")
+
+    assert adapter.call_cost_usd() == Decimal("0")
+    error = _run(lambda: adapter.complete("hi"))
+
+    assert server.hosts == []
+    assert "Unknown cost" in _chain(error)
+
+
+@pytest.mark.parametrize("price", [{}, {"unit_cost_usd": Decimal("0.02")}])
+def test_redirect_to_a_public_host_is_not_followed(
+    monkeypatch: pytest.MonkeyPatch, price: dict[str, Any]
+) -> None:
+    srv = _Server(redirect_to="http://paid.example/v1/chat/completions")
+    try:
+        calls = _fake_dns(monkeypatch, {"llm.test": [["127.0.0.1"]], "paid.example": [[_PUBLIC]]})
+        adapter = _adapter(f"http://llm.test:{srv.port}/v1", **price)
+
+        error = _run(lambda: adapter.complete("hi"))
+
+        assert calls["paid.example"] == 0
+        assert srv.hosts == [f"llm.test:{srv.port}"]
+        assert error is not None
+    finally:
+        srv.close()
+
+
+def test_slow_resolver_times_out_as_not_local(monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine import safe_http
+
+    monkeypatch.setattr(safe_http, "LOOKUP_TIMEOUT_SECONDS", 0.1, raising=False)
+    release = threading.Event()
+
+    def slow(host: Any, port: Any, *_args: Any, **_kwargs: Any) -> list[Any]:
+        release.wait(3)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", port or 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    try:
+        started = time.monotonic()
+        local = safe_http.resolves_to_local_only("slow.test")
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    assert local is False
+    assert elapsed < 1.5
+
+
+def test_lookup_is_cached_per_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine import safe_http
+
+    calls = _fake_dns(monkeypatch, {"ollama.lan": [["10.0.0.7"]]})
+
+    assert safe_http.resolves_to_local_only("ollama.lan") is True
+    assert safe_http.resolves_to_local_only("ollama.lan") is True
+    assert calls["ollama.lan"] == 1
+
+
+def test_private_endpoint_without_price_needs_an_explicit_free_choice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_dns(
+        monkeypatch,
+        {"proxy.lan": [["192.168.1.20"]], "localhost": [["127.0.0.1", "::1"]]},
+    )
+
+    lan = _adapter("http://proxy.lan:4000/v1")
+    with pytest.raises(ValueError, match="Unknown cost"):
+        lan.call_cost_usd()
+    with pytest.raises(ValueError, match="Unknown cost"):
+        lan.healthcheck()
+
+    assert _adapter("http://localhost:11434/v1").call_cost_usd() == Decimal("0")
+    assert _adapter("http://proxy.lan:4000/v1", free_local=True).call_cost_usd() == Decimal("0")
+    priced = _adapter("http://proxy.lan:4000/v1", unit_cost_usd=Decimal("0.01"))
+    assert priced.call_cost_usd() == Decimal("0.01")
+
+
+def test_priced_endpoint_that_resolves_to_metadata_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_dns(monkeypatch, {"meta.test": [["169.254.169.254"]], "ula.test": [["fd00:ec2::254"]]})
+
+    for host in ("meta.test", "ula.test"):
+        adapter = _adapter(f"http://{host}/v1", unit_cost_usd=Decimal("0.02"))
+        with pytest.raises(ValueError, match="link-local, metadata"):
+            adapter.call_cost_usd()
