@@ -493,3 +493,20 @@ def test_safe_request_timeout_never_outlives_the_deadline(monkeypatch: pytest.Mo
         deadline=time.monotonic() + 2.0,
     )
     assert seen["timeout"] <= 2.0
+
+
+def test_safe_request_past_the_deadline_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine.safe_http import DeadlineExceeded
+
+    sent: list[Any] = []
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_a, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))],
+    )
+    monkeypatch.setattr("engine.safe_http._execute_request", lambda req, **_k: sent.append(req))
+    with pytest.raises(DeadlineExceeded):
+        safe_request(
+            "GET", "https://blog.example.com/x", is_production=True, deadline=time.monotonic() - 1
+        )
+    assert sent == []
