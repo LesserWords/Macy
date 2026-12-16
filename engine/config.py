@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -257,7 +258,13 @@ def _format_search_dirs(base_dir: Path | str | None) -> list[Path]:
     return [root / "formats" for root in get_packs_roots()]
 
 
+_PACK_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
 def _resolve_pack_dir(search_dirs: list[Path], slug: str) -> Path:
+    if not _PACK_SLUG.fullmatch(slug):
+        msg = f"Invalid pack slug {slug[:64]!r}: use letters, digits, '.', '_' or '-' only"
+        raise PackValidationError("pack_dir", "slug", msg)
     for parent in search_dirs:
         candidate = parent / slug
         if candidate.is_dir():
@@ -276,6 +283,24 @@ def list_available_industry_packs(base_dir: Path | str | None = None) -> list[st
             if entry.is_dir() and (entry / "profile.yaml").is_file():
                 slugs.add(entry.name)
     return sorted(slugs)
+
+
+def list_available_format_packs(base_dir: Path | str | None = None) -> list[str]:
+    """Discover format pack slugs across search layers."""
+    slugs: set[str] = set()
+    for parent in _format_search_dirs(base_dir):
+        if parent.is_dir():
+            slugs.update(e.name for e in parent.iterdir() if (e / "format.yaml").is_file())
+    return sorted(slugs)
+
+
+def require_format_slug(format_slug: str) -> str:
+    """Return `format_slug` if it names a known format pack, else raise ValueError."""
+    known = list_available_format_packs()
+    if format_slug not in known:
+        msg = f"Unknown format_slug {format_slug[:64]!r}; known formats: {', '.join(known)}"
+        raise ValueError(msg)
+    return format_slug
 
 
 def _safe_load_yaml(file_path: Path, filename_for_error: str) -> dict[str, Any]:

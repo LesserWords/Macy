@@ -7676,6 +7676,7 @@ def check_draft_stateless(  # noqa: PLR0913
     from engine.production import schema as schema_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_slug(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -7722,6 +7723,7 @@ def import_external_draft(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Import an external .md/.pdf or Markdown draft and evaluate compliance (M5-07)."""
+    config.require_format_slug(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -8352,6 +8354,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
     from engine.production import rewrite as rewrite_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_slug(format_slug)
     source_draft = _load_draft_model(file_path=file_path, markdown_text=markdown_text)
     source_urls = _extract_source_url_map(file_path=file_path, markdown_text=markdown_text)
     fixture_path = (
@@ -8545,6 +8548,7 @@ def adapt_draft_for_workspace(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Adapt a pass-by-value draft to a target workspace and stage it at Gate 2 (ADR-034)."""
+    config.require_format_slug(format_slug)
     params: dict[str, Any] = {
         "workspace_id": workspace_id,
         "user_id": user_id,
