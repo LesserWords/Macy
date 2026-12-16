@@ -46,7 +46,7 @@ def _endpoint_suffix(provider: KeywordProviderPort) -> str:
     field = settings_cls.model_fields.get("base_url") if settings_cls is not None else None
     if not isinstance(base_url, str) or field is None or base_url == field.default:
         return ""
-    return "@" + hashlib.sha256(base_url.encode("utf-8")).hexdigest()[:12]
+    return "@" + hashlib.sha256(base_url.encode("utf-8")).hexdigest()[:32]
 
 
 def provider_name_for(provider: KeywordProviderPort) -> str:
@@ -115,6 +115,13 @@ def _resolve_provider(
     return DataForSEOKeywordProvider()
 
 
+def _cache_name(provider: KeywordProviderPort | None, provider_name: str | None) -> str:
+    """Key the cache (shared by all workspaces) by the provider that makes the data."""
+    if provider_name is not None:
+        return provider_name
+    return "dataforseo" if provider is None else provider_name_for(provider)
+
+
 def keywords_for(  # noqa: PLR0913
     opportunity: Opportunity | dict[str, Any] | list[str] | str,
     *,
@@ -124,13 +131,14 @@ def keywords_for(  # noqa: PLR0913
     locale: str = "pt-BR",
     market: str = "br",
     provider: KeywordProviderPort | None = None,
-    provider_name: str = "dataforseo",
+    provider_name: str | None = None,
     max_age_days: int = 30,
 ) -> list[KeywordData]:
     """Retrieve search metrics for an opportunity, checking 30-day cache first (F11 AC1-AC4)."""
     raw_terms = extract_seed_terms(opportunity)
     if not raw_terms:
         return []
+    provider_name = _cache_name(provider, provider_name)
 
     norm_map = {term: normalize_keyword(term) for term in raw_terms}
     unique_norms = list(dict.fromkeys(norm_map.values()))

@@ -26,5 +26,10 @@
   - **Green:** `20261215000003_dataforseo_task_price.sql`; `except (*llm.STOP_RUN_ERRORS, psycopg.Error)`; cached plugin-name map.
   - **Verify:** `uv run pytest tests/test_keyword_defects.py`.
 
-- [x] **6. Quality gate and review**
+- [x] **6. Review rounds (security review, `macy-code-reviewer`)**
+  - **Red:** custom endpoint cache key, phrase bounds, failed-task ledger, foreign run, monthly cap, placeholder cache; then links in phrases, price floor, soft failures, 32-char hash, derived key, full dataforseo purge.
+  - **Green:** endpoint hash in `provider_name_for`, `_clean_phrase`, `_send_task`, `task_cost_usd`, `cacheable`, migration `DELETE`.
+  - **Verify:** `uv run pytest tests/test_keyword_defects.py` (CI has the database).
+
+- [x] **7. Quality gate and review**
   - **Verify:** `sh scripts/check.sh`; `macy-code-reviewer` verdict in the PR body.

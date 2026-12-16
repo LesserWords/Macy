@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from engine.safe_http import SafeResponse
 
 MAX_KEYWORDS_PER_TASK = 1000
+DEFAULT_TASK_PRICE = Decimal("0.09")
 
 DATAFORSEO_LOCALE_MAP: dict[tuple[str, str], tuple[int, str]] = {
     ("pt-BR", "br"): (2076, "pt"),
@@ -62,7 +63,7 @@ class DataForSEOKeywordProvider:
             description="DataForSEO live search volume endpoint URL",
         )
         unit_cost_usd: Decimal = Field(
-            default=Decimal("0.09"),
+            default=DEFAULT_TASK_PRICE,
             gt=Decimal("0"),
             description="Price in USD of one live task of up to 1000 keywords (ADR-016, ADR-049)",
         )
@@ -72,6 +73,15 @@ class DataForSEOKeywordProvider:
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or self.Settings()
+
+    @property
+    def task_cost_usd(self) -> Decimal:
+        """Price booked for one task. At the default endpoint the operator's key pays, so a
+        workspace cannot book less than the vendor price (it would bypass the ADR-016 caps)."""
+        default = self.Settings.model_fields["base_url"].default
+        if self.settings.base_url == default:
+            return max(self.settings.unit_cost_usd, DEFAULT_TASK_PRICE)
+        return self.settings.unit_cost_usd
 
     def _raw_credentials(self) -> tuple[str, str]:
         login = self.settings.api_login or os.environ.get("DATAFORSEO_LOGIN", "")
@@ -112,7 +122,7 @@ class DataForSEOKeywordProvider:
         for start in range(0, len(terms), MAX_KEYWORDS_PER_TASK):
             chunk = terms[start : start + MAX_KEYWORDS_PER_TASK]
             if conn is not None and workspace_id is not None:
-                _enforce_budget_guards(conn, workspace_id, run_id, self.settings.unit_cost_usd)
+                _enforce_budget_guards(conn, workspace_id, run_id, self.task_cost_usd)
             body = [
                 {"keywords": chunk, "location_code": location_code, "language_code": language_code}
             ]
@@ -172,7 +182,7 @@ class DataForSEOKeywordProvider:
             vendor="dataforseo",
             model="google_ads_search_volume",
             units=Decimal(units),
-            cost_usd=self.settings.unit_cost_usd,
+            cost_usd=self.task_cost_usd,
             latency_ms=int((time.perf_counter() - started) * 1000),
         )
 
@@ -271,11 +281,18 @@ def _parse_dataforseo_response(response_text: str, requested_terms: list[str]) -
     try:
         payload = json.loads(response_text)
     except json.JSONDecodeError:
-        return [_item_to_keyword_data(t, None) for t in requested_terms]
+        return [_uncacheable(_item_to_keyword_data(t, None)) for t in requested_terms]
 
     tasks = payload.get("tasks", []) if isinstance(payload, dict) else []
     results_by_keyword = _extract_results_by_keyword(tasks)
-    return [
+    rows = [
         _item_to_keyword_data(term, results_by_keyword.get(term.strip().lower()))
         for term in requested_terms
     ]
+    failed = any(isinstance(t, dict) and t.get("status_code") not in (None, 20000) for t in tasks)
+    return [_uncacheable(r) for r in rows] if failed else rows
+
+
+def _uncacheable(row: KeywordData) -> KeywordData:
+    """A task that failed must not be cached for 30 days as "no data"."""
+    return row.model_copy(update={"cacheable": False})

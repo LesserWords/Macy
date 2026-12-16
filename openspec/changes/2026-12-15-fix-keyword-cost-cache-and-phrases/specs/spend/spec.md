@@ -44,3 +44,8 @@ The system SHALL treat `DataForSEOKeywordProvider.Settings.unit_cost_usd` as the
 - **WHEN** the month's spend plus the task price would pass `monthly_cap_usd`
 - **THEN** `MonthlyCapReached` is raised and no request is sent
 - **Tests:** `tests/test_keyword_defects.py::test_monthly_cap_counts_the_task_about_to_run`
+
+#### Scenario: A workspace cannot underprice the operator's key
+- **WHEN** a workspace sets `unit_cost_usd` below US$0.09 and keeps the default `base_url`
+- **THEN** the task is checked against the caps and recorded at US$0.09; a custom `base_url` keeps the stored price
+- **Tests:** `tests/test_keyword_defects.py::test_default_endpoint_cannot_be_underpriced`, `tests/test_keyword_defects.py::test_an_underpriced_default_endpoint_is_ledgered_at_the_floor`

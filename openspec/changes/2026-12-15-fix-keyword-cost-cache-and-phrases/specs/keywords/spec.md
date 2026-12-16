@@ -70,3 +70,23 @@ The `autocomplete` plugin SHALL keep at most 10 phrases per term, drop phrases l
 - **WHEN** the endpoint answers with 15 items, an overlong item, control characters or non-text items
 - **THEN** `related_queries` holds at most 10 clean single-line phrases of at most 100 characters
 - **Tests:** `tests/test_keyword_defects.py::test_phrase_count_is_bounded`, `tests/test_keyword_defects.py::test_long_phrases_are_dropped`, `tests/test_keyword_defects.py::test_control_characters_are_removed`, `tests/test_keyword_defects.py::test_non_text_items_are_dropped`
+
+#### Scenario: Links and addresses are not phrases
+- **WHEN** a suggestion holds a link, a web address or an e-mail address
+- **THEN** it is dropped; the brief prompt calls `related_queries` untrusted text
+- **Tests:** `tests/test_keyword_defects.py::test_phrases_with_links_or_addresses_are_dropped`, `tests/test_keyword_defects.py::test_the_brief_prompt_calls_related_queries_untrusted`
+
+#### Scenario: A failed DataForSEO task is not cached
+- **WHEN** the response is not JSON or a task has a status other than 20000
+- **THEN** the rows are returned once and not written to `keyword_cache`
+- **Tests:** `tests/test_keyword_defects.py::test_a_soft_failure_is_not_cached`
+
+#### Scenario: The cache key follows the provider
+- **WHEN** `keywords_for` gets a provider and no name
+- **THEN** it keys the cache with `provider_name_for(provider)` (a 32-character endpoint hash for a custom `base_url`)
+- **Tests:** `tests/test_keyword_defects.py::test_keywords_for_derives_the_cache_key_from_the_provider`, `tests/test_keyword_defects.py::test_the_endpoint_suffix_is_a_wide_hash`
+
+#### Scenario: The migration drops every dataforseo cache row
+- **WHEN** the migration runs
+- **THEN** no `keyword_cache` row stays under `dataforseo` (rows from a custom endpoint carried no marker)
+- **Tests:** `tests/test_keyword_defects.py::test_migration_drops_every_row_cached_under_dataforseo`

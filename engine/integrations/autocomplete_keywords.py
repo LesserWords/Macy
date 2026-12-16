@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from typing import Any
 from urllib.parse import urlencode
@@ -44,6 +45,7 @@ def _infer_intent(term: str, suggestions: list[str]) -> str:
 
 
 MAX_PHRASES = 10
+_LINK_OR_ADDRESS = re.compile(r"://|@|www\.|https?:|\.[a-z]{2,}/", re.IGNORECASE)
 MAX_PHRASE_CHARS = 100
 
 
@@ -53,7 +55,9 @@ def _clean_phrase(item: object) -> str | None:
         return None
     flat = "".join(" " if unicodedata.category(ch).startswith("C") else ch for ch in item)
     phrase = " ".join(flat.split())
-    return phrase if phrase and len(phrase) <= MAX_PHRASE_CHARS else None
+    if not phrase or len(phrase) > MAX_PHRASE_CHARS or _LINK_OR_ADDRESS.search(phrase):
+        return None
+    return phrase
 
 
 def _parse_autocomplete_payload(response_text: str) -> list[str]:

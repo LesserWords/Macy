@@ -16,10 +16,10 @@ WHERE plugin = 'dataforseo'
   END = 0.0005;
 
 -- Before the fix, autocomplete estimates were cached under 'dataforseo' and were served as DataForSEO data.
--- DataForSEO rows with no data (volume 0) were estimates too: they are bought once more (US$ 0.09 a task).
+-- A custom endpoint could also write rows that look real under the same key, and the rows carry no
+-- endpoint marker. Drop them all: each term is bought once more (US$ 0.09 a task of up to 1000 terms).
 DELETE FROM keyword_cache
-WHERE provider = 'dataforseo'
-  AND data ->> 'is_estimate' = 'true';
+WHERE provider = 'dataforseo';
 
 -- migrate:down
 -- Data fix; nothing to undo.
