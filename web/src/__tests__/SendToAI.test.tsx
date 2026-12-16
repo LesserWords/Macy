@@ -1,21 +1,29 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { SendToAI, type AiPreview, type SendToAIProps } from "../components/SendToAI";
 import { lineDiff } from "../lib/diff";
 
 const PREVIEW: AiPreview = {
   prompt_text: "Rewrite the draft.\n\nInput:\n{}",
-  base_body_sha256: "abc",
+  base_body_sha256: "",
   estimate: { status: "estimated", cost_usd: "0.040000", calls: 14 },
   budget: { monthly_cap_usd: "20.00", monthly_spend_usd: "8.00", monthly_remaining_usd: "12.00" },
 };
 const DRAFT = { title: "Guide", meta_description: "Short.", body_md: "# Guide\n\nOld line.\n\nKept line." };
+async function sha(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+beforeAll(async () => {
+  PREVIEW.base_body_sha256 = await sha(DRAFT.body_md);
+});
 
 function renderDialog(extra: Partial<SendToAIProps> = {}, preview: AiPreview = PREVIEW) {
   const props = {
     draft: DRAFT,
     findings: [{ source: "quality" as const, index: 0 }],
+    claims: [] as string[],
     dirty: false,
     onPreview: vi.fn().mockResolvedValue(preview),
     onAccept: vi.fn(),
@@ -80,9 +88,53 @@ describe("Send to AI (M18-06 S3b)", () => {
   });
 
   it("says when the cost is unknown or not tracked", async () => {
-    const unknown = renderDialog({}, { ...PREVIEW, estimate: { status: "unknown", cost_usd: null, calls: 0 } });
-    await openPreview(unknown.dialog);
-    expect(within(unknown.dialog).getByText(/no earlier calls/i)).toBeInTheDocument();
+    for (const [status, text] of [
+      ["unknown", /no earlier calls/i],
+      ["not_tracked", /not tracked/i],
+    ] as const) {
+      const { dialog } = renderDialog({}, { ...PREVIEW, estimate: { status, cost_usd: null, calls: 0 } });
+      await openPreview(dialog);
+      expect(within(dialog).getByText(text)).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it("uses singular and plural words for the finding and call counts", async () => {
+    const { dialog } = renderDialog();
+    fireEvent.change(within(dialog).getByLabelText("What should the AI do?"), { target: { value: "apply_findings" } });
+    expect(within(dialog).getByText("1 finding goes with the prompt.")).toBeInTheDocument();
+    await openPreview(dialog);
+    expect(within(dialog).getByText(/from 14 earlier calls/)).toBeInTheDocument();
+    cleanup();
+    const one = renderDialog({}, { ...PREVIEW, estimate: { ...PREVIEW.estimate, calls: 1 } });
+    await openPreview(one.dialog);
+    expect(within(one.dialog).getByText(/from 1 earlier call\)/)).toBeInTheDocument();
+  });
+
+  it("needs instructions for a change request and findings for Apply findings", () => {
+    const { dialog } = renderDialog({ findings: [] });
+    const button = within(dialog).getByRole("button", { name: "Preview prompt" });
+    fireEvent.change(within(dialog).getByLabelText("What should the AI do?"), { target: { value: "change_request" } });
+    expect(button).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Your instructions (optional)"), { target: { value: "x" } });
+    expect(button).toBeEnabled();
+    fireEvent.change(within(dialog).getByLabelText("What should the AI do?"), { target: { value: "apply_findings" } });
+    expect(button).toBeDisabled();
+  });
+
+  it("sends at most 50 findings", async () => {
+    const many = Array.from({ length: 60 }, (_, index) => ({ source: "quality" as const, index }));
+    const { props, dialog } = renderDialog({ findings: many });
+    fireEvent.change(within(dialog).getByLabelText("What should the AI do?"), { target: { value: "apply_findings" } });
+    await openPreview(dialog);
+    expect(vi.mocked(props.onPreview).mock.calls[0][0].findings).toHaveLength(50);
+  });
+
+  it("forgets the preview when the action or instructions change", async () => {
+    const { dialog } = renderDialog();
+    await openPreview(dialog);
+    fireEvent.change(within(dialog).getByLabelText("Your instructions (optional)"), { target: { value: "more" } });
+    expect(within(dialog).queryByLabelText("Prompt")).toBeNull();
   });
 
   it("copies the prompt", async () => {
@@ -92,7 +144,15 @@ describe("Send to AI (M18-06 S3b)", () => {
     await openPreview(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy prompt" }));
     expect(writeText).toHaveBeenCalledWith(PREVIEW.prompt_text);
-    expect(await within(dialog).findByText("Copied")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("Copied");
+  });
+
+  it("selects the prompt for a manual copy when the clipboard is missing", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+    const { dialog } = renderDialog();
+    await openPreview(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy prompt" }));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(/Ctrl\+C/);
   });
 
   it("shows a diff of the pasted answer and accepts the changed body", async () => {
@@ -101,10 +161,51 @@ describe("Send to AI (M18-06 S3b)", () => {
     const answer = JSON.stringify({ ...DRAFT, body_md: "# Guide\n\nNew line.\n\nKept line." });
     fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "```json\n" + answer + "\n```" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
-    expect(within(dialog).getByText("Old line.").closest("del")).not.toBeNull();
-    expect(within(dialog).getByText("New line.").closest("ins")).not.toBeNull();
+    // Not colour alone: a visible mark and a word for screen readers.
+    expect(within(dialog).getByText("Old line.").closest("del")).toHaveTextContent("− Removed: Old line.");
+    expect(within(dialog).getByText("New line.").closest("ins")).toHaveTextContent("+ Added: New line.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
     expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nNew line.\n\nKept line." });
+  });
+
+  it("lists the sourced claims the answer removes", () => {
+    const { dialog } = renderDialog({ claims: ["Old line.", "Kept line."] });
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# Guide\n\nKept line." } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    const removed = within(dialog).getByRole("list", { name: "Sourced claims the answer removes" });
+    expect(within(removed).getByText("Old line.")).toBeInTheDocument();
+    expect(within(removed).queryByText("Kept line.")).toBeNull();
+  });
+
+  it("drops a blank title or description from the answer", () => {
+    const { props, dialog } = renderDialog();
+    const answer = JSON.stringify({ title: "", meta_description: " ", body_md: "# Guide\n\nNew." });
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: answer } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nNew." });
+  });
+
+  it("blocks Accept when the saved body changed since the preview", async () => {
+    const { props, dialog } = renderDialog({}, { ...PREVIEW, base_body_sha256: "0".repeat(64) });
+    await openPreview(dialog);
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# New" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The draft changed after the preview");
+    expect(props.onAccept).not.toHaveBeenCalled();
+  });
+
+  it("closes only after the save worked", async () => {
+    const onAccept = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const { dialog } = renderDialog({ onAccept });
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# New" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("dialog", { name: "Send to AI" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Send to AI" })).toBeNull());
   });
 
   it("takes a plain Markdown answer as the new body", () => {
@@ -130,6 +231,7 @@ describe("Send to AI (M18-06 S3b)", () => {
     fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# New" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
     expect(within(dialog).getByRole("button", { name: "Accept changes" })).toBeDisabled();
+    expect(within(dialog).getByText("Viewers can read drafts but not change them.")).toBeVisible();
   });
 
   it("asks to save unsaved edits before previewing", () => {
@@ -139,10 +241,10 @@ describe("Send to AI (M18-06 S3b)", () => {
     expect(props.onPreview).not.toHaveBeenCalled();
   });
 
-  it("keeps the dialog open when the preview fails", async () => {
-    const { dialog } = renderDialog({ onPreview: vi.fn().mockRejectedValue(new Error("x")) });
+  it("shows a failed preview inside the dialog and stays open", async () => {
+    const { dialog } = renderDialog({ onPreview: vi.fn().mockRejectedValue(new Error("Monthly limit reached")) });
     fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Preview prompt" })).toBeEnabled());
-    expect(screen.getByRole("dialog", { name: "Send to AI" })).toBeInTheDocument();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Monthly limit reached");
+    expect(within(dialog).getByRole("button", { name: "Preview prompt" })).toBeEnabled();
   });
 });

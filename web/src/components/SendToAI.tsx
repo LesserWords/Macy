@@ -22,12 +22,15 @@ export interface AiActionInput {
 export interface SendToAIProps {
   draft: Record<AiField, string>;
   findings: FindingRef[];
+  /** Texts of the sourced claims; the diff lists the ones the answer removes. */
+  claims: string[];
   /** Unsaved edits in the Studio: the AI would read an older text, so save first. */
   dirty: boolean;
   /** Set when this member may preview and copy but not accept. */
   readOnlyReason?: string;
   onPreview: (action: AiActionInput) => Promise<AiPreview>;
-  onAccept: (changes: Partial<Record<AiField, string>>) => void;
+  /** Resolves `false` when the save failed, so the dialog stays open. */
+  onAccept: (changes: Partial<Record<AiField, string>>) => void | boolean | Promise<boolean>;
 }
 
 const KINDS: AiKind[] = ["apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"];
@@ -50,7 +53,7 @@ function parseAnswer(text: string, draft: Record<AiField, string>): Partial<Reco
 }
 
 /** Send to AI dialog (M18-06 S3b, ADR-047): prompt preview, copy, paste back, diff, accept. */
-export function SendToAI({ draft, findings, dirty, readOnlyReason, onPreview, onAccept }: SendToAIProps) {
+export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReason, onPreview, onAccept }: SendToAIProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
   const dialog = useRef<HTMLDialogElement>(null);

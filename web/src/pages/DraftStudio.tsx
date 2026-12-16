@@ -550,6 +550,7 @@ export function DraftStudio({
             <SendToAI
               draft={{ title: d.title, meta_description: d.meta_description, body_md: d.body_md }}
               findings={findingRefs}
+              claims={data.claims.map((c) => c.text)}
               dirty={Object.keys(changes).length > 0}
               readOnlyReason={readOnlyReason}
               onPreview={onAiPreview}
