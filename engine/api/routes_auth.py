@@ -273,7 +273,7 @@ def setup(payload: SetupRequest, response: Response) -> dict[str, Any]:
     settings: dict[str, Any] = {}
     if payload.llm_base_url.strip():
         settings["base_url"] = payload.llm_base_url.strip()
-    if payload.free_local:
+    if payload.free_local and payload.preset_name == "local_ollama":
         settings["free_local"] = True
     if settings:
         llm["settings"] = settings

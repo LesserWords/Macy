@@ -19,3 +19,8 @@ While the database has zero workspaces, Studio SHALL show a 3-step wizard (Accou
 - **WHEN** a person picks `local_ollama` and enters a non-loopback address (or none) and ticks **Free on a private (LAN) address**
 - **THEN** setup stores `free_local = true` in the `llm` settings and Connected apps **Test** is OK; the box is hidden for a loopback address and `free_local` is stored as `false` when it is not sent
 - **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_stores_free_local_only_when_sent`, `tests/e2e/test_j_pocket_onboarding.py::test_j_pocket_wizard_free_local_makes_docker_host_test_ok`, `web/src/__tests__/OnboardingWizard.test.tsx`
+
+#### Scenario: Other presets ignore free_local
+- **WHEN** setup posts `free_local = true` with a preset other than `local_ollama` (for example `pro_cloud`)
+- **THEN** setup succeeds and `free_local` is not stored in the `llm` settings
+- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_ignores_free_local_outside_local_ollama`
