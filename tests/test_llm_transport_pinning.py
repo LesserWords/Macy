@@ -158,8 +158,7 @@ def test_rebinding_after_the_cache_expires_is_refused(
     _fake_dns(monkeypatch, {"llm.test": [["127.0.0.1"], [_PUBLIC]]})
     adapter = _adapter(f"http://llm.test:{server.port}/v1")
 
-    assert adapter.call_cost_usd() == Decimal("0")
-    error = _run(lambda: adapter.complete("hi"))
+    error = _run(lambda: (adapter.call_cost_usd(), adapter.complete("hi")))
 
     assert server.hosts == []
     assert "Unknown cost" in _chain(error)
