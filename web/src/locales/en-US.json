@@ -96,6 +96,56 @@
     "gate": "The draft gets a quality check and waits for your approval like any other draft.",
     "submit": "Import"
   },
+  "ai": {
+    "open": "Send to AI",
+    "target": "Where should the AI run?",
+    "targets": {
+      "chat": "Open chat: copy the prompt, paste the answer back",
+      "integrated": "Integrated AI app (not available yet)",
+      "local": "Local AI app (not available yet)"
+    },
+    "action": "What should the AI do?",
+    "kinds": {
+      "apply_findings": "Apply the findings",
+      "change_request": "Make a change I describe",
+      "improve": "Improve the draft",
+      "simplify": "Simplify the language",
+      "seo_optimize": "Improve for search",
+      "adapt_brand": "Adapt to the brand"
+    },
+    "findingsUsed_one": "{{count}} finding goes with the prompt.",
+    "findingsUsed_other": "{{count}} findings go with the prompt.",
+    "needInstructions": "Describe the change first.",
+    "noFindings": "This draft has no findings to apply.",
+    "instructions": "Your instructions (optional)",
+    "instructionsChange": "What should change?",
+    "unsaved": "You have unsaved edits. Save them first so the AI reads your version.",
+    "preview": "Preview prompt",
+    "prompt": "Prompt",
+    "chatFree": "In your own chat app this costs nothing in Macy.",
+    "estimate": {
+      "estimated_one": "If run inside Macy: about {{cost}} (from {{count}} earlier call).",
+      "estimated_other": "If run inside Macy: about {{cost}} (from {{count}} earlier calls).",
+      "unknown": "If run inside Macy: no earlier calls to estimate from.",
+      "not_tracked": "If run inside Macy: the cost is not tracked for your AI app."
+    },
+    "budgetLeft": "{{amount}} left this month.",
+    "copy": "Copy prompt",
+    "copied": "Copied",
+    "copyManual": "The prompt is selected. Press Ctrl+C to copy it.",
+    "pasteBack": "Paste the AI's answer",
+    "pasteHint": "Paste the whole answer: JSON with body_md, or plain Markdown for the body.",
+    "showChanges": "Show changes",
+    "changes": "Changes",
+    "added": "Added:",
+    "removed": "Removed:",
+    "removedClaims": "Sourced claims the answer removes",
+    "noChanges": "The answer matches the saved draft.",
+    "stale": "The draft changed after the preview. Preview the prompt again so the AI reads the saved text.",
+    "acceptNote": "Accepting saves the changes as an edit. The draft goes back to draft and needs a new check; you still decide at review.",
+    "accept": "Accept changes",
+    "discard": "Discard"
+  },
   "studio": {
     "queueTitle": "Drafts to review",
     "queueEmpty": "No drafts are waiting. New drafts show here after the quality check.",

@@ -40,7 +40,7 @@ Audit of `origin/dev` at `5fc95fa` (2026-12-15).
 | 15 | Write a draft from a brief | — (pipeline `write` stage) | `macy_generate_draft` | `write --brief-id` | — | Brief panel › **Write draft** with cost preview | S9 |
 | 16 | Gate 2 decline and note | `decide {decision, note}` | `macy_decide_draft` | `decide-draft --decision decline --note` | — (Approve only) | **Decline** with note | S6 |
 | 17 | Ask AI to fix findings | `POST /drafts/{id}/fix` | — | — | ◐ (applies the result, no diff, drops manual edits, 2-revision cap) | Send to AI › fix → proposal diff → **Accept** | S3–S4 |
-| 18 | Free-form change request (whole draft or one passage) | — | — | — | — | Send to AI › **Change request**, optionally scoped to a selected passage | S3 |
+| 18 | Free-form change request (whole draft or one passage) | — | — | — | — | Send to AI › **Change request**, optionally scoped to a selected passage | S3 (whole draft); passage picker: #200 |
 | 19 | Rewrite modes `improve`, `simplify`, `seo_optimize` | — (`engine/production/rewrite.py` only) | — | — | — | Send to AI › mode | S3 |
 | 20 | Adapt to brand voice | — | `macy_adapt_draft` | `adapt-draft` | — | Send to AI › **Adapt to brand**; Import › adapt | S3, S14 |
 | 21 | Import an external draft | — | `macy_import_draft` | `import-draft` | — | Drafts › **Import draft** (paste or `.md`, brief optional, format) | S14 |

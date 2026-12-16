@@ -6,6 +6,7 @@ import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
+import { SendToAI, type AiActionInput, type AiField, type AiPreview, type FindingRef } from "../components/SendToAI";
 
 type EditableField = "title" | "meta_description" | "body_md";
 type PublishMode = "draft" | "live" | undefined;
@@ -57,6 +58,9 @@ interface DraftStudioProps {
   onDecline?: (note: string) => void;
   onPreviewVerify?: () => Promise<VerifyPreview>;
   onVerify?: () => Promise<VerifyResult>;
+  /** Send to AI: preview the prompt (no spend), and save an accepted answer as an edit. */
+  onAiPreview?: (action: AiActionInput) => Promise<AiPreview>;
+  onAiAccept?: (changes: Partial<Record<AiField, string>>) => Promise<boolean>;
   /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
   readOnlyReason?: string;
 }
@@ -152,6 +156,8 @@ export function DraftStudio({
   onDecline,
   onPreviewVerify,
   onVerify,
+  onAiPreview,
+  onAiAccept,
   readOnlyReason,
 }: DraftStudioProps) {
   const { t, i18n } = useTranslation();
@@ -163,6 +169,10 @@ export function DraftStudio({
     meta_description: d.meta_description,
     body_md: d.body_md,
   });
+  // An accepted AI edit changes the saved text without a new status or revision: follow it.
+  useEffect(() => {
+    setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
+  }, [d.title, d.meta_description, d.body_md]);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("facts");
@@ -189,6 +199,14 @@ export function DraftStudio({
   const score = data.checklist.score;
   const mark = draftMark(d.status);
   const findings = studioFindings(data);
+  const findingRefs: FindingRef[] = [
+    ...data.checklist.findings.map((_, index) => ({ source: "quality" as const, index })),
+    ...(data.review?.findings ?? []).flatMap((r, index) =>
+      data.checklist.findings.some((q) => q.criterion === r.criterion && q.detail === r.detail)
+        ? []
+        : [{ source: "review" as const, index }],
+    ),
+  ];
   const found = (anchor: Anchor) => locateAnchor(d.body_md, anchor, d.title) !== null;
   const open = (e: MouseEvent<HTMLAnchorElement>, tabId: InspectorTab, target: string) => {
     e.preventDefault();
@@ -532,6 +550,17 @@ export function DraftStudio({
           >
             {t("studio.publish")}
           </button>
+          {onAiPreview && onAiAccept && (
+            <SendToAI
+              draft={{ title: d.title, meta_description: d.meta_description, body_md: d.body_md }}
+              findings={findingRefs}
+              claims={data.claims.filter((c) => c.document_url).map((c) => c.text)}
+              dirty={Object.keys(changes).length > 0}
+              readOnlyReason={readOnlyReason}
+              onPreview={onAiPreview}
+              onAccept={onAiAccept}
+            />
+          )}
           <button type="button" onClick={() => withTransition(() => setEditing(!editing))} className="btn">
             {editing ? <BookOpen size={14} /> : <Pencil size={14} />}
             {editing ? t("studio.doneEditing") : t("studio.edit")}
