@@ -159,6 +159,7 @@ _.do_POST = test_webhooks.MockWebhookHandler.do_POST
 _.log_message = test_webhooks.MockWebhookHandler.log_message
 _.pytestmark = test_live_e2e_j0_j4.pytestmark
 _.pytest_configure = conftest.pytest_configure  # pytest hook (H2-01)
+_._fresh_llm_plugin_cache = conftest._fresh_llm_plugin_cache  # autouse fixture (#162)
 
 # M6-02 HTMLParser hooks and Pydantic contract fields
 from engine.audit import page_checks

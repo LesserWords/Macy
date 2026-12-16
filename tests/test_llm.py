@@ -85,7 +85,7 @@ def test_structured_call_json_mode_fallback() -> None:
 
     call_count = 0
 
-    class FailThenSucceedLLM:
+    class FailThenSucceedLLM(FakeLLM):
         def healthcheck(self) -> None:
             pass
 
@@ -360,7 +360,7 @@ def test_structured_call_openrouter_json_fallback_with_db(db_conn: psycopg.Conne
 def test_structured_call_fake_adapter_exhausted_retries_raises() -> None:
     from engine.llm import structured_call
 
-    class AlwaysFailsLLM:
+    class AlwaysFailsLLM(FakeLLM):
         def healthcheck(self) -> None:
             pass
 
