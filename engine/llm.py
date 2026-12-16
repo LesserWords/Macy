@@ -155,6 +155,10 @@ class UnknownLLMCost(ValueError):
     """A provider that reports its cost sent none; the row is kept and the run must stop."""
 
 
+class UnmeteredLLMCall(ValueError):
+    """A priced LLM call without a connection and workspace to cap and record it (ADR-016)."""
+
+
 # Errors that must reach the run: per-item handlers re-raise them instead of recording a
 # failed item (ADR-016).
 STOP_RUN_ERRORS = (UnknownLLMCost, budget.BudgetCapReached, budget.MonthlyCapReached)

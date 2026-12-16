@@ -94,8 +94,12 @@ def score_record_with_prompt(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     keyword_data: Any | None = None,
     model: str | None = None,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
 ) -> Opportunity:
     """Evaluate record with LLM scoring prompt and compute weighted total in code (F09 AC1)."""
+    del conn, workspace_id, run_id  # red stub (#171): accepted, not yet used
     prompt_text, prompt_ver = get_score_prompt_and_version()
     input_payload = _prepare_score_input(record, brand_profile, industry_pack)
 

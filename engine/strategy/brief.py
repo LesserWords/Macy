@@ -236,8 +236,12 @@ def synthesize_brief_with_prompt(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     model: str | None = None,
     image_briefs: bool = True,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
 ) -> EditorialBrief:
     """Pure editorial brief synthesis helper evaluated against prompts/brief.md and contracts."""
+    del conn, workspace_id, run_id  # red stub (#171): accepted, not yet used
     validated_brand = (
         brand_profile
         if isinstance(brand_profile, BrandProfile)
