@@ -323,9 +323,31 @@ def test_j_studio_views_have_no_serious_axe_violations(studio: tuple[str, dict[s
     assert found == []
 
 
+PASSAGE = "Organize o catalogo e treine a equipe de balcao."
+
+
 def _seed_many_findings(db_url: str, ws_id: uuid.UUID) -> None:
-    """Enough checklist findings that the notes panel is taller than a 900 px screen."""
-    findings = [
+    """Enough checklist findings that the notes panel is taller than a 900 px screen.
+
+    The first two quote the text (M18-06 S2): one passage is in the draft, one was edited away.
+    """
+    quoted = [
+        {
+            "criterion": "generic_section",
+            "severity": "major",
+            "detail": "Say which catalogue and which training.",
+            "responsible_module": "write",
+            "quote": PASSAGE,
+        },
+        {
+            "criterion": "voice_drift",
+            "severity": "minor",
+            "detail": "Off brand voice.",
+            "responsible_module": "write",
+            "quote": "A sentence the editor removed.",
+        },
+    ]
+    findings = quoted + [
         {
             "criterion": f"clarity_and_structure_{n}",
             "severity": "minor",
@@ -355,7 +377,14 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         _nav(wide, "^Drafts$")
         wide.get_by_role("button", name=re.compile("Varejo Optico")).click()
         panel = wide.get_by_role("complementary", name="Notes")
-        panel.get_by_role("tab", name="Quality Checklist").click()
+        panel.get_by_role("tab", name="Findings").click()
+        expect(panel.get_by_text("Not found in the text")).to_have_count(1)
+        panel.get_by_role("button", name="Show in text").click()
+        passage = wide.get_by_role("article").locator("mark.anchor-active")
+        expect(passage).to_contain_text(PASSAGE)
+        expect(passage).to_be_in_viewport()
+        wide.get_by_role("article").get_by_role("link", name="Open finding A").click()
+        expect(panel.locator("li[aria-current=true]")).to_contain_text("Say which catalogue")
         assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
         # Before the page scrolls the panel starts below the sticky bar; once it scrolls, it pins.
         wide.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")

@@ -99,6 +99,7 @@
     "checkAgain": "Check again",
     "needsCheck": "Your edit needs a new quality check before approval.",
     "tabs": {
+      "findings": "Findings",
       "facts": "Fact Check",
       "quality": "Quality Checklist"
     },
@@ -113,7 +114,13 @@
       "audience_relevance": "Fits the audience",
       "brand_voice_alignment": "Sounds like your brand",
       "editorial_review": "Editorial review",
-      "overall_quality": "Overall quality"
+      "overall_quality": "Overall quality",
+      "invented_experience": "Invented experience",
+      "unsupported_claim": "Claim with no source",
+      "generic_section": "Generic section",
+      "serp_gap": "Topic other pages cover",
+      "voice_drift": "Off brand voice",
+      "structure_repeat": "Same structure as a recent draft"
     },
     "askAiFix": "Ask AI to Fix",
     "fixRewrites": "AI writes a new version from the brief. It does not keep your manual edits.",
@@ -557,6 +564,16 @@
     "pro_cloud": {
       "label": "Pro Cloud",
       "description": "Cloud APIs: OpenRouter, TinyFish Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
+    }
+  },
+  "anchors": {
+    "showInText": "Show in text",
+    "notFound": "Not found in the text",
+    "openFinding": "Open finding {{label}}",
+    "severity": {
+      "critical": "Critical",
+      "major": "Major",
+      "minor": "Minor"
     }
   }
 }
