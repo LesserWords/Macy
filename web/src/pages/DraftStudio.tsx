@@ -6,7 +6,16 @@ import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
-import { SendToAI, type AiActionInput, type AiField, type AiPreview, type FindingRef } from "../components/SendToAI";
+import {
+  SendToAI,
+  type AiAcceptMeta,
+  type AiActionInput,
+  type AiField,
+  type AiPreview,
+  type AiRunInput,
+  type AiRunResult,
+  type FindingRef,
+} from "../components/SendToAI";
 
 type EditableField = "title" | "meta_description" | "body_md";
 type PublishMode = "draft" | "live" | undefined;
@@ -26,7 +35,7 @@ export interface StudioDraft {
     findings: StudioFinding[];
   };
   review?: { verdict: string; human_input_notes: string[]; findings?: StudioFinding[] } | null;
-  can_ask_ai_fix: boolean;
+  can_ask_ai_fix?: boolean;
   publication: Record<string, unknown> | null;
   has_publisher: boolean;
   /** US$ strings: the run that wrote the draft, and later costs tagged to this draft. */
@@ -49,7 +58,7 @@ interface DraftStudioProps {
   onSave: (changes: Partial<Record<EditableField, string>>) => void;
   /** `true` runs only the free deterministic checks (Quick check). */
   onCheck: (deterministicOnly: boolean) => void;
-  onFix: (criteria: string[]) => void;
+  onFix?: (criteria: string[]) => void;
   onApprove: () => void;
   onPublish: (mode: PublishMode) => void;
   /** Drafts still waiting for review after this one. */
@@ -60,7 +69,8 @@ interface DraftStudioProps {
   onVerify?: () => Promise<VerifyResult>;
   /** Send to AI: preview the prompt (no spend), and save an accepted answer as an edit. */
   onAiPreview?: (action: AiActionInput) => Promise<AiPreview>;
-  onAiAccept?: (changes: Partial<Record<AiField, string>>) => Promise<boolean>;
+  onAiAccept?: (changes: Partial<Record<AiField, string>>, meta?: AiAcceptMeta) => Promise<boolean>;
+  onAiRun?: (action: AiRunInput) => Promise<AiRunResult>;
   /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
   readOnlyReason?: string;
 }
@@ -423,7 +433,7 @@ export function DraftStudio({
                     />
                   )}
                   {f.fixable && (
-                    <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn">
+                    <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix?.([f.criterion])} className="btn">
                       {t("studio.askAiFix")}
                     </button>
                   )}
@@ -435,7 +445,7 @@ export function DraftStudio({
             <button
               type="button"
               disabled={!data.can_ask_ai_fix}
-              onClick={() => onFix(data.checklist.findings.map((f) => f.criterion))}
+              onClick={() => onFix?.(data.checklist.findings.map((f) => f.criterion))}
               className="btn btn-primary w-full justify-center"
             >
               {t("studio.askAiFixAll")}

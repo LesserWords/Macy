@@ -183,6 +183,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "produce_and_evaluate_draft",
             "publish_draft",
             "rerun_stage",
+            "run_ai_action",
             "retry_publication",
             "revise_brief",
             "revise_draft",
@@ -5296,16 +5297,24 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
     return updated
 
 
+class DraftChanged(Exception):  # noqa: N818 - reads as the conflict it reports
+    """The saved body is not the one an AI action read: Accept would overwrite an edit."""
+
+
 @_authorized
-def edit_draft(
+def edit_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
     workspace_id: uuid.UUID,
     draft_id: uuid.UUID,
     user_id: uuid.UUID,
     changes: dict[str, Any],
+    expected_body_sha256: str | None = None,
+    ai_action: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Save a human edit; the draft returns to 'draft' and needs a new quality check (M15-03)."""
+    if expected_body_sha256 is not None or ai_action is not None:
+        raise NotImplementedError
     params = {
         "workspace_id": workspace_id,
         "draft_id": draft_id,
@@ -5547,6 +5556,25 @@ def build_ai_action(  # noqa: PLR0913
         return _execute_build_ai_action(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_build_ai_action(managed_conn, params)
+
+
+@_authorized
+def run_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    target: str,
+    instructions: str | None = None,
+    passage: Mapping[str, Any] | None = None,
+    findings: Sequence[Mapping[str, Any]] | None = None,
+    confirm_unknown_cost: bool = False,
+    llm_adapter: LLMPort | None = None,
+) -> dict[str, Any]:
+    """Run a draft AI action on the server and return a proposal; the draft is unchanged."""
+    raise NotImplementedError
 
 
 def get_draft(

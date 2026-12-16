@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { ApiError } from "../lib/api";
-import { SendToAI, type AiPreview, type SendToAIProps } from "../components/SendToAI";
+import { SendToAI, type AiPreview, type AiRunResult, type SendToAIProps } from "../components/SendToAI";
 import { lineDiff } from "../lib/diff";
 
 const PREVIEW: AiPreview = {
@@ -166,7 +166,12 @@ describe("Send to AI (M18-06 S3b)", () => {
     expect(within(dialog).getByText("Old line.").closest("del")).toHaveTextContent("− Removed: Old line.");
     expect(within(dialog).getByText("New line.").closest("ins")).toHaveTextContent("+ Added: New line.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
-    await waitFor(() => expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nNew line.\n\nKept line." }));
+    await waitFor(() =>
+      expect(props.onAccept).toHaveBeenCalledWith(
+        { body_md: "# Guide\n\nNew line.\n\nKept line." },
+        { base_body_sha256: PREVIEW.base_body_sha256, ai_action: { kind: "improve", target: "chat" } },
+      ),
+    );
   });
 
   it("lists the sourced claims the answer removes", () => {
@@ -184,7 +189,7 @@ describe("Send to AI (M18-06 S3b)", () => {
     fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: answer } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
-    expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nNew." });
+    expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nNew." }, { ai_action: { kind: "improve", target: "chat" } });
   });
 
   it("blocks Accept when the saved body changed since the preview", async () => {
@@ -214,7 +219,7 @@ describe("Send to AI (M18-06 S3b)", () => {
     fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# Guide\n\nOnly line." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
-    expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nOnly line." });
+    expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nOnly line." }, { ai_action: { kind: "improve", target: "chat" } });
   });
 
   it("does not offer Accept when the answer equals the saved draft", () => {
@@ -293,5 +298,106 @@ describe("Send to AI (M18-06 S3b)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Monthly limit reached");
     expect(within(dialog).getByRole("button", { name: "Preview prompt" })).toBeEnabled();
+  });
+});
+
+const RUN: AiRunResult = {
+  proposal: { ...DRAFT, body_md: "# Guide\n\nRun line.\n\nKept line." },
+  base_body_sha256: "",
+};
+
+describe("Send to AI, integrated target (M18-06 S4)", () => {
+  beforeAll(() => {
+    RUN.base_body_sha256 = PREVIEW.base_body_sha256;
+  });
+
+  it("runs the integrated AI and accepts the proposal with the body hash it read", async () => {
+    const onRun = vi.fn().mockResolvedValue(RUN);
+    const { props, dialog } = renderDialog({ onRun });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Integrated/ }));
+    expect(within(dialog).queryByLabelText("Paste the AI's answer")).toBeNull();
+    await openPreview(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run now" }));
+    await waitFor(() =>
+      expect(onRun).toHaveBeenCalledWith({
+        kind: "improve",
+        instructions: undefined,
+        findings: [],
+        target: "integrated",
+        confirm_unknown_cost: false,
+      }),
+    );
+    expect((await within(dialog).findByText("Run line.")).closest("ins")).not.toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    await waitFor(() =>
+      expect(props.onAccept).toHaveBeenCalledWith(
+        { body_md: RUN.proposal.body_md },
+        { base_body_sha256: RUN.base_body_sha256, ai_action: { kind: "improve", target: "integrated" } },
+      ),
+    );
+  });
+
+  it("needs Send without an estimate when the cost is unknown or not tracked", async () => {
+    const onRun = vi.fn().mockResolvedValue(RUN);
+    const { dialog } = renderDialog({ onRun }, { ...PREVIEW, estimate: { status: "not_tracked", cost_usd: null, calls: 0 } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Integrated/ }));
+    await openPreview(dialog);
+    const run = within(dialog).getByRole("button", { name: "Run now" });
+    expect(run).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Send without an estimate" }));
+    fireEvent.click(run);
+    await waitFor(() => expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ confirm_unknown_cost: true })));
+  });
+
+  it("keeps the integrated target off for a viewer, with the reason", () => {
+    const reason = "Viewers can read drafts but not change them.";
+    const { dialog } = renderDialog({ onRun: vi.fn(), readOnlyReason: reason });
+    const radio = within(dialog).getByRole("radio", { name: /Integrated/ });
+    expect(radio).toBeDisabled();
+    expect(radio.closest("label")).toHaveAttribute("title", reason);
+  });
+
+  it("says plainly when another editor saved after the run, and allows another run", async () => {
+    const onRun = vi.fn().mockResolvedValue(RUN);
+    const onAccept = vi.fn().mockRejectedValue(new ApiError(409, "DRAFT_CHANGED", "raw", ""));
+    const { dialog } = renderDialog({ onRun, onAccept });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Integrated/ }));
+    await openPreview(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run now" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Accept changes" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Someone saved this draft after the AI read it");
+    expect(within(dialog).getByRole("button", { name: "Run now" })).toBeEnabled();
+  });
+
+  it("shows a refused run inside the dialog", async () => {
+    const onRun = vi.fn().mockRejectedValue(new ApiError(402, "BUDGET_CAP_EXCEEDED", "raw", ""));
+    const { dialog } = renderDialog({ onRun });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Integrated/ }));
+    await openPreview(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run now" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("You reached your spending limit.");
+  });
+
+  it("opens on Apply findings with the findings Ask AI to Fix chose", async () => {
+    const onPreview = vi.fn().mockResolvedValue(PREVIEW);
+    render(
+      <SendToAI
+        draft={DRAFT}
+        findings={[
+          { source: "quality", index: 0 },
+          { source: "review", index: 1 },
+        ]}
+        claims={[]}
+        dirty={false}
+        onPreview={onPreview}
+        onAccept={vi.fn()}
+        request={{ findings: [{ source: "review", index: 1 }], seq: 1 }}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Send to AI" });
+    expect(within(dialog).getByLabelText("What should the AI do?")).toHaveValue("apply_findings");
+    expect(within(dialog).getByText("1 finding goes with the prompt.")).toBeInTheDocument();
+    await openPreview(dialog);
+    expect(onPreview).toHaveBeenCalledWith({ kind: "apply_findings", instructions: undefined, findings: [{ source: "review", index: 1 }] });
   });
 });

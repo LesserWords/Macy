@@ -56,8 +56,11 @@ def check_monthly_budget(
     workspace_id: uuid.UUID,
     monthly_cap_usd: Decimal,
     reference_date: datetime | None = None,
+    estimated_cost: Decimal = Decimal(0),
 ) -> Decimal:
     """Verify that current monthly spend does not exceed the campaign monthly cap."""
+    if estimated_cost:
+        raise NotImplementedError
     current_spend = db.get_monthly_spend(
         conn, workspace_id=workspace_id, reference_date=reference_date
     )

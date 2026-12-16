@@ -23,7 +23,6 @@ const DRAFT: StudioDraft = {
     checks: { language_match: { passed: true } },
     findings: [{ criterion: "clarity_and_structure", severity: "minor", detail: "Tighten the intro." }],
   },
-  can_ask_ai_fix: true,
   publication: null,
   has_publisher: true,
 };
@@ -47,7 +46,7 @@ function screenWidth(wide: boolean) {
 
 function renderStudio() {
   render(
-    <DraftStudio data={DRAFT} error={null} onSave={vi.fn()} onCheck={vi.fn()} onFix={vi.fn()} onApprove={vi.fn()} onPublish={vi.fn()} />,
+    <DraftStudio data={DRAFT} error={null} onSave={vi.fn()} onCheck={vi.fn()} onApprove={vi.fn()} onPublish={vi.fn()} />,
   );
 }
 
@@ -139,7 +138,6 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
         error={null}
         onSave={vi.fn()}
         onCheck={vi.fn()}
-        onFix={vi.fn()}
         onApprove={vi.fn()}
         onPublish={vi.fn()}
       />,
@@ -199,7 +197,6 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
         error={null}
         onSave={vi.fn()}
         onCheck={vi.fn()}
-        onFix={vi.fn()}
         onApprove={vi.fn()}
         onPublish={vi.fn()}
       />,
@@ -219,7 +216,6 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
         error={null}
         onSave={vi.fn()}
         onCheck={vi.fn()}
-        onFix={vi.fn()}
         onApprove={vi.fn()}
         onPublish={vi.fn()}
       />,

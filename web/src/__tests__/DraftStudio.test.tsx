@@ -24,13 +24,24 @@ const DRAFT: StudioDraft = {
     checks: { language_match: { passed: true }, word_count: { passed: false } },
     findings: [{ criterion: "clarity_and_structure", severity: "minor", detail: "Tighten the intro." }],
   },
-  can_ask_ai_fix: true,
   publication: null,
   has_publisher: true,
 };
 
 function renderStudio(overrides: Partial<StudioDraft> = {}, error: ApiError | null = null) {
-  const handlers = { onSave: vi.fn(), onCheck: vi.fn(), onFix: vi.fn(), onApprove: vi.fn(), onPublish: vi.fn() };
+  const handlers = {
+    onSave: vi.fn(),
+    onCheck: vi.fn(),
+    onApprove: vi.fn(),
+    onPublish: vi.fn(),
+    onAiPreview: vi.fn().mockResolvedValue({
+      prompt_text: "P",
+      base_body_sha256: "",
+      estimate: { status: "unknown", cost_usd: null, calls: 0 },
+      budget: { monthly_cap_usd: "20.00", monthly_spend_usd: "0.00", monthly_remaining_usd: "20.00" },
+    }),
+    onAiAccept: vi.fn().mockResolvedValue(true),
+  };
   render(<DraftStudio data={{ ...DRAFT, ...overrides }} error={error} {...handlers} />);
   return handlers;
 }
@@ -72,7 +83,7 @@ describe("DraftStudio", () => {
   });
 
   it("renders Fact Check source badges, Quality Checklist, Findings with Ask AI to Fix, and Publish confirm", () => {
-    const { onFix, onPublish } = renderStudio({ draft: { ...DRAFT.draft, status: "approved" } });
+    const { onPublish } = renderStudio({ draft: { ...DRAFT.draft, status: "approved" } });
 
     fireEvent.click(screen.getByRole("tab", { name: "Fact Check" }));
     expect(screen.getByText("Verified source")).toBeInTheDocument();
@@ -85,7 +96,10 @@ describe("DraftStudio", () => {
     expect(screen.getByText("Clear structure")).toBeInTheDocument();
     expect(screen.getByText("Tighten the intro.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ask AI to Fix" }));
-    expect(onFix).toHaveBeenCalledWith(["clarity_and_structure"]);
+    const ai = screen.getByRole("dialog", { name: "Send to AI" });
+    expect(within(ai).getByLabelText("What should the AI do?")).toHaveValue("apply_findings");
+    expect(within(ai).getByText("1 finding goes with the prompt.")).toBeInTheDocument();
+    fireEvent.click(within(ai).getByRole("button", { name: "Discard" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     const dialog = screen.getByRole("dialog");
@@ -105,10 +119,11 @@ describe("DraftStudio", () => {
     expect(onPublish).toHaveBeenCalledWith("live");
   });
 
-  it("disables Ask AI to Fix after the last AI revision and Publish before approval", () => {
-    const { onApprove } = renderStudio({ can_ask_ai_fix: false });
+  it("keeps Ask AI to Fix on any revision and disables Publish before approval", () => {
+    const { onApprove } = renderStudio({ draft: { ...DRAFT.draft, revision: 2 } });
     fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
-    expect(screen.getByRole("button", { name: "Ask AI to Fix" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask AI to Fix" })).toBeEnabled();
+    expect(screen.queryByText(/AI rewrites/)).toBeNull();
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(onApprove).toHaveBeenCalled();

@@ -20,6 +20,17 @@ export interface AiActionInput {
   findings: FindingRef[];
 }
 
+export type AiRunInput = AiActionInput & { target: "integrated"; confirm_unknown_cost: boolean };
+export interface AiRunResult {
+  proposal: Record<AiField, string>;
+  base_body_sha256: string;
+}
+/** Sent with an accepted edit: the hash of the body the AI read, and the action (ADR-047). */
+export interface AiAcceptMeta {
+  base_body_sha256?: string;
+  ai_action: { kind: AiKind; target: "integrated" | "chat" };
+}
+
 export interface SendToAIProps {
   draft: Record<AiField, string>;
   findings: FindingRef[];
@@ -31,7 +42,11 @@ export interface SendToAIProps {
   readOnlyReason?: string;
   onPreview: (action: AiActionInput) => Promise<AiPreview>;
   /** Resolves `false` or rejects (with the reason) when the save failed, so the dialog stays open. */
-  onAccept: (changes: Partial<Record<AiField, string>>) => void | boolean | Promise<boolean>;
+  onAccept: (changes: Partial<Record<AiField, string>>, meta?: AiAcceptMeta) => void | boolean | Promise<boolean>;
+  /** Runs the action on the integrated AI app; unset leaves only the open chat. */
+  onRun?: (action: AiRunInput) => Promise<AiRunResult>;
+  /** Opens the dialog on Apply findings with these findings (Ask AI to Fix); `seq` reopens it. */
+  request?: { findings: FindingRef[]; seq: number };
 }
 
 const KINDS: AiKind[] = ["apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"];

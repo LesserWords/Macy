@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -136,10 +137,50 @@ def test_edit_refuses_final_older_or_empty(db_conn: psycopg.Connection[Any], sta
     assert row["payload"]["title"] == draft["payload"]["title"]
 
 
+def test_edit_refuses_stale_body(db_conn: psycopg.Connection[Any]) -> None:
+    """With expected_body_sha256, an edit over a body saved meanwhile is a conflict."""
+    bed = _bed(db_conn, "stale")
+    ws_id, draft_id = bed["workspace_id"], bed["draft"]["id"]
+    editor = bed["editor"]["user_id"]
+    read = str(bed["draft"]["payload"]["body_md"])
+    read_sha = hashlib.sha256(read.encode("utf-8")).hexdigest()
+    services.edit_draft(
+        db_conn,
+        workspace_id=ws_id,
+        draft_id=draft_id,
+        user_id=bed["creator_id"],
+        changes={"body_md": "# Outro editor\n\nSalvou primeiro."},
+    )
+
+    with pytest.raises(services.DraftChanged):
+        services.edit_draft(
+            db_conn,
+            workspace_id=ws_id,
+            draft_id=draft_id,
+            user_id=editor,
+            changes={"body_md": "# Proposta"},
+            expected_body_sha256=read_sha,
+        )
+
+    row = db.get_draft(db_conn, workspace_id=ws_id, draft_id=draft_id)
+    assert row is not None
+    assert row["payload"]["body_md"] == "# Outro editor\n\nSalvou primeiro."
+    now_sha = hashlib.sha256(row["payload"]["body_md"].encode("utf-8")).hexdigest()
+    out = services.edit_draft(
+        db_conn,
+        workspace_id=ws_id,
+        draft_id=draft_id,
+        user_id=editor,
+        changes={"body_md": "# Proposta"},
+        expected_body_sha256=now_sha,
+    )
+    assert out["payload"]["body_md"] == "# Proposta"
+
+
 def test_draft_studio_routes_roundtrip(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Editor reads, edits, checks, fixes, and publishes through the draft routes."""
+    """Editor reads, edits, checks, and publishes through the draft routes; `/fix` is gone."""
     from engine.api.app import create_api_app
 
     bed = _bed(db_conn, "routes")
@@ -156,7 +197,7 @@ def test_draft_studio_routes_roundtrip(
         assert body["claims"][0]["text"]
         assert body["checklist"]["findings"][0]["criterion"] == "clarity_and_structure"
         assert body["checklist"]["checks"]["language_match"]["passed"] is True
-        assert body["can_ask_ai_fix"] is True
+        assert "can_ask_ai_fix" not in body
         assert "review" in body
 
         patch_body = {"workspace_id": ws_id, "title": "Título novo"}
@@ -179,18 +220,8 @@ def test_draft_studio_routes_roundtrip(
         assert ev.call_args.kwargs["draft_id"] == draft_id
 
         fix_body = {**ws, "criteria": ["clarity_and_structure"]}
-        with patch("engine.services.revise_draft", return_value={"id": "new"}) as rev:
-            fixed = client.post(f"/api/v1/drafts/{draft_id}/fix", headers=hdrs, json=fix_body)
-        assert fixed.status_code == 200
-        assert rev.call_args.kwargs["brief_id"] == bed["draft"]["brief_id"]
-        assert [f["criterion"] for f in rev.call_args.kwargs["findings"]] == [
-            "clarity_and_structure"
-        ]
-        bad_fix = {**ws, "criteria": ["unknown"]}
-        assert (
-            client.post(f"/api/v1/drafts/{draft_id}/fix", headers=hdrs, json=bad_fix).status_code
-            == 400
-        )
+        gone = client.post(f"/api/v1/drafts/{draft_id}/fix", headers=hdrs, json=fix_body)
+        assert gone.status_code == 404
 
         with patch("engine.services.publish_draft", return_value={"status": "published"}) as pub:
             published = client.post(f"/api/v1/drafts/{draft_id}/publish", headers=hdrs, json=ws)
@@ -216,9 +247,9 @@ def test_viewer_cannot_change_draft(
             client.patch(f"/api/v1/drafts/{draft_id}", headers=hdrs, json={**ws, "title": "X"}),
             client.post(f"/api/v1/drafts/{draft_id}/check", headers=hdrs, json=ws),
             client.post(
-                f"/api/v1/drafts/{draft_id}/fix",
+                f"/api/v1/drafts/{draft_id}/ai-actions",
                 headers=hdrs,
-                json={**ws, "criteria": ["clarity_and_structure"]},
+                json={**ws, "kind": "improve", "target": "integrated"},
             ),
             client.post(f"/api/v1/drafts/{draft_id}/publish", headers=hdrs, json=ws),
         ]
@@ -233,22 +264,23 @@ def test_viewer_cannot_change_draft(
 def test_budget_cap_is_plain_language(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A budget stop on fix returns 402 BUDGET_CAP_EXCEEDED with a hint and no trace."""
+    """A budget stop on an AI action returns 402 BUDGET_CAP_EXCEEDED with a hint and no trace."""
     from engine.api.app import create_api_app
 
     bed = _bed(db_conn, "budget")
     ws_id, draft_id = str(bed["workspace_id"]), bed["draft"]["id"]
     monkeypatch.setenv("APP_ENV", "development")
-    cap = budget.BudgetCapReached(uuid.uuid4(), Decimal("1.00"), Decimal("2.00"))
+    cap = budget.MonthlyCapReached(uuid.uuid4(), Decimal("1.00"), Decimal("2.00"))
 
     with TestClient(create_api_app()) as client:
         hdrs = _login(client, bed["editor"]["email"])
-        with patch("engine.services.revise_draft", side_effect=cap):
+        with patch("engine.services.run_ai_action", side_effect=cap) as run:
             resp = client.post(
-                f"/api/v1/drafts/{draft_id}/fix",
+                f"/api/v1/drafts/{draft_id}/ai-actions",
                 headers=hdrs,
-                json={"workspace_id": ws_id, "criteria": ["clarity_and_structure"]},
+                json={"workspace_id": ws_id, "kind": "improve", "target": "integrated"},
             )
+    assert run.call_args.kwargs["draft_id"] == draft_id
     assert resp.status_code == 402
     payload = resp.json()
     assert payload["code"] == "BUDGET_CAP_EXCEEDED"

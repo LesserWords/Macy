@@ -259,12 +259,30 @@ class WorkspaceRequest(BaseModel):
     workspace_id: uuid.UUID
 
 
+AiActionKind = Literal[
+    "apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"
+]
+
+
+class AiActionMeta(BaseModel):
+    """The Send to AI action an accepted edit came from, as the client reports it (ADR-047)."""
+
+    kind: AiActionKind
+    target: Literal["integrated", "local", "chat"]
+
+
 class DraftEditRequest(WorkspaceRequest):
-    """Inline Draft Studio edit; omitted fields stay unchanged."""
+    """Inline Draft Studio edit; omitted fields stay unchanged.
+
+    `base_body_sha256` is the hash of the body an AI action read: the edit is refused when
+    the saved body changed since, so Accept never overwrites another editor.
+    """
 
     title: str | None = Field(default=None, max_length=300)
     meta_description: str | None = Field(default=None, max_length=500)
     body_md: str | None = Field(default=None, max_length=200_000)
+    base_body_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    ai_action: AiActionMeta | None = None
 
 
 class CheckRequest(WorkspaceRequest):
@@ -296,12 +314,17 @@ class AiActionFindingRef(BaseModel):
 class AiActionRequest(WorkspaceRequest):
     """Send to AI action on the saved draft (ADR-047); brief kinds have their own route."""
 
-    kind: Literal[
-        "apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"
-    ]
+    kind: AiActionKind
     instructions: str | None = Field(default=None, max_length=4_000)
     passage: AiActionPassage | None = None
     findings: list[AiActionFindingRef] = Field(default_factory=list, max_length=50)
+
+
+class AiActionRunRequest(AiActionRequest):
+    """Run on the server; `local` comes with `llm_local` (S5), chat runs in the member's app."""
+
+    target: Literal["integrated"]
+    confirm_unknown_cost: bool = False
 
 
 class DraftFixRequest(WorkspaceRequest):
@@ -364,12 +387,16 @@ def edit_draft(
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
     """Save inline edits; the draft must pass the quality check again."""
-    changes = payload.model_dump(exclude={"workspace_id"}, exclude_none=True)
+    changes = payload.model_dump(
+        exclude={"workspace_id", "base_body_sha256", "ai_action"}, exclude_none=True
+    )
     draft = services.edit_draft(
         workspace_id=payload.workspace_id,
         draft_id=draft_id,
         user_id=user["user_id"],
         changes=changes,
+        expected_body_sha256=payload.base_body_sha256,
+        ai_action=payload.ai_action.model_dump() if payload.ai_action else None,
     )
     return {"draft": _draft_view(draft)}
 
@@ -415,6 +442,26 @@ def preview_ai_action(
         instructions=payload.instructions,
         passage=payload.passage.model_dump() if payload.passage else None,
         findings=[ref.model_dump() for ref in payload.findings],
+    )
+
+
+@router.post("/drafts/{draft_id}/ai-actions", dependencies=[Depends(require_csrf)])
+def run_ai_action(
+    draft_id: uuid.UUID,
+    payload: AiActionRunRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Run a Send to AI action and return the proposal; the draft changes only on Accept."""
+    return services.run_ai_action(
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        kind=payload.kind,
+        target=payload.target,
+        instructions=payload.instructions,
+        passage=payload.passage.model_dump() if payload.passage else None,
+        findings=[ref.model_dump() for ref in payload.findings],
+        confirm_unknown_cost=payload.confirm_unknown_cost,
     )
 
 

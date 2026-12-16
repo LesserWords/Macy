@@ -100,6 +100,36 @@ def test_monthly_budget_guard_f17_ac3(db_conn: psycopg.Connection[Any]) -> None:
     assert exc_info.value.current_spend == Decimal("50.000000")
 
 
+def test_monthly_budget_projects_estimated_cost(db_conn: psycopg.Connection[Any]) -> None:
+    """Spend plus `estimated_cost` at or over the cap is refused; under it passes (M18-06)."""
+    ws_id, _user_id, _camp_id = _setup_test_workspace(db_conn, monthly_cap=Decimal("50.00"))
+    db.record_usage(
+        db_conn,
+        workspace_id=ws_id,
+        stage="write",
+        kind="llm",
+        vendor="openrouter",
+        cost_usd=Decimal("49.960000"),
+    )
+
+    spend = budget.check_monthly_budget(
+        db_conn,
+        workspace_id=ws_id,
+        monthly_cap_usd=Decimal("50.00"),
+        estimated_cost=Decimal("0.030000"),
+    )
+    assert spend == Decimal("49.960000")
+    for estimate in ("0.040000", "0.045000"):
+        with pytest.raises(budget.MonthlyCapReached) as exc_info:
+            budget.check_monthly_budget(
+                db_conn,
+                workspace_id=ws_id,
+                monthly_cap_usd=Decimal("50.00"),
+                estimated_cost=Decimal(estimate),
+            )
+        assert exc_info.value.current_spend == Decimal("49.960000") + Decimal(estimate)
+
+
 def _create_capped_run(
     conn: psycopg.Connection[Any],
     ws_id: uuid.UUID,
