@@ -86,6 +86,16 @@
       "invite_failed": "This invite link did not work with that Google account. Use the invited email, or ask for a new link."
     }
   },
+  "importDraft": {
+    "open": "Import draft",
+    "viewer": "Viewers cannot import drafts.",
+    "body": "Draft in Markdown",
+    "format": "Format",
+    "adapt": "Adapt to this workspace's brand",
+    "adaptCost": "Adapting rewrites the draft: it uses your AI app and counts toward the monthly limit.",
+    "gate": "The draft gets a quality check and waits for your approval like any other draft.",
+    "submit": "Import"
+  },
   "studio": {
     "queueTitle": "Drafts to review",
     "queueEmpty": "No drafts are waiting. New drafts show here after the quality check.",
@@ -97,6 +107,7 @@
     },
     "save": "Save changes",
     "quickCheck": "Quick check (free)",
+    "quickCheckOnly": "Quick check only — no AI review",
     "fullCheck": "Full check",
     "needsCheck": "Your edit needs a new quality check before approval.",
     "tabs": {
@@ -461,6 +472,7 @@
       "site_url": "Site URL",
       "timeout_seconds": "Time limit (seconds)",
       "ttl_seconds": "Cache time (seconds)",
+      "free_local": "Free on a private (LAN) address — a LAN proxy to a paid API is then not counted",
       "unit_cost_usd": "Cost per request (US$)",
       "user_agent": "Browser identity (user agent)",
       "views_multiplier": "Views multiplier"
@@ -537,6 +549,7 @@
     "features": "Features",
     "preset": "Quick setup",
     "baseUrl": "Local AI address",
+    "baseUrlHint": "A Docker or LAN address (such as host.docker.internal) runs free only after an admin ticks “Free on a private (LAN) address” in Connected apps. localhost is always free.",
     "apiKey": "AI API key (optional)",
     "apiKeyHint": "Leave empty to start without paid AI. You can add it later in Connected apps.",
     "site": "Your website (optional)",

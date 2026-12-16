@@ -9,6 +9,7 @@ import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
 import { pathToRoute, routeToPath } from "./lib/routes";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
+import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft, type VerifyPreview, type VerifyResult } from "./pages/DraftStudio";
 import { Home } from "./pages/Home";
@@ -63,6 +64,7 @@ export function App() {
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [google, setGoogle] = useState(false);
   const [mcpUrl, setMcpUrl] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditReport | null>(null);
@@ -344,6 +346,20 @@ export function App() {
     }
   }
 
+  async function importDraft(workspaceId: string, draft: DraftImport) {
+    setImportError(null);
+    try {
+      const res = await apiFetch<{ draft_id: string }>("/api/v1/drafts/import", {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: workspaceId, ...draft }),
+      });
+      await loadWorkspace(workspaceId);
+      await openDraft(workspaceId, res.draft_id);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   function studioActions(workspaceId: string, draftId: string) {
     const run = (path: string, method: string, extra: Record<string, unknown> = {}) => async () => {
       setStudioError(null);
@@ -421,8 +437,8 @@ export function App() {
         void run(`/api/v1/admin/members/${userId}/role`, "PUT", { role }),
       onRemoveMember: (userId: string) => void run(`/api/v1/admin/members/${userId}${q}`, "DELETE"),
       onSaveCampaign: (payload: Record<string, unknown>) => void run("/api/v1/admin/campaign", "PUT", payload),
-      onEstimateCampaign: async ({ articles_per_week, candidate_themes_count, research_depth }: EstimateQuery) => {
-        const params = `articles_per_week=${articles_per_week}&candidate_themes_count=${candidate_themes_count}&research_depth=${research_depth}`;
+      onEstimateCampaign: async (query: EstimateQuery) => {
+        const params = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
         return apiFetch<Estimate>(`/api/v1/campaign/estimate${q}&${params}`);
       },
       onSaveSource: (payload: Record<string, unknown>) => void run("/api/v1/admin/sources", "POST", payload),
@@ -721,6 +737,11 @@ export function App() {
             items={drafts}
             onOpen={(id) => void openDraft(ws.workspace_id, id)}
             onNavigate={editorial ? (next) => withTransition(() => setTab(next)) : undefined}
+            importer={{
+              canImport: role !== "viewer",
+              onImport: (draft) => importDraft(ws.workspace_id, draft),
+              error: importError,
+            }}
           />
         )
       ) : shown === "ideas" ? (

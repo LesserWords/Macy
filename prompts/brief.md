@@ -34,3 +34,4 @@ Produce JSON matching `EditorialBrief`:
 - `outline`: Ordered list of H2 section concepts covering problem, evidence, operational takeaway, FAQ, and CTA.
 - `required_facts`: Non-empty list of `{ "fact": "...", "source_id": "<valid-document-uuid>" }`.
 - `cta_goal`: Concrete reader conversion objective aligned with funnel stage and CTA rules.
+- `image_ideas`: Only when the input has `image_plan`; otherwise `[]`. Give `image_plan.min`–`image_plan.max` items `{ "section": "<outline item>", "purpose": "hero"|"inline"|"diagram"|"social", "idea": "<what the image shows>" }`, with exactly one `hero` when `image_plan.require_hero` is true.

@@ -20,6 +20,7 @@ export interface EstimateQuery {
   articles_per_week: number;
   candidate_themes_count: number;
   research_depth: Depth;
+  image_briefs: boolean;
 }
 
 export interface Estimate {
@@ -98,7 +99,7 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
   const base = JSON.stringify(campaign);
   const [form, setForm] = useState<CampaignForm>(() => ({ ...saved, ...readDraft(draftKey, base) }));
   const set = <K extends keyof CampaignForm>(key: K, value: CampaignForm[K]) => setForm((f) => ({ ...f, [key]: value }));
-  const { days, time, perWeek, monthlyCap, runCap, strategy, themes, depth } = form;
+  const { days, time, perWeek, monthlyCap, runCap, strategy, themes, depth, imageBriefs } = form;
   const sortDays = (f: CampaignForm) => JSON.stringify({ ...f, days: [...f.days].sort() });
   const dirty = sortDays(form) !== sortDays(saved);
   const formJson = JSON.stringify(form);
@@ -114,13 +115,18 @@ export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSetti
       return;
     }
     let current = true;
-    onEstimate({ articles_per_week: perWeek, candidate_themes_count: themes, research_depth: depth })
+    onEstimate({
+      articles_per_week: perWeek,
+      candidate_themes_count: themes,
+      research_depth: depth,
+      image_briefs: imageBriefs,
+    })
       .then((res) => current && setEstimate({ usd: Number(res.estimate_usd), tracked: res.cost_tracked }))
       .catch(() => current && setEstimate(null));
     return () => {
       current = false;
     };
-  }, [perWeek, themes, depth]);
+  }, [perWeek, themes, depth, imageBriefs]);
   const custom = parsed === null && days.length === 0;
   // A disabled Save always says why (M18-04 Y5).
   const saveBlocked =

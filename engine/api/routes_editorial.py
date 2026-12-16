@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from engine import capabilities, services
 from engine.api.deps import get_current_user, require_csrf
@@ -24,7 +24,7 @@ class DecisionRequest(BaseModel):
 
     workspace_id: uuid.UUID
     decision: str
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class BriefOptions(BaseModel):
@@ -409,3 +409,41 @@ def publish_draft(
     return services.publish_draft(
         workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"]
     )
+
+
+class DraftImportRequest(BaseModel):
+    """External Markdown draft; `adapt` rewrites it for this workspace's brand first (ADR-034)."""
+
+    workspace_id: uuid.UUID
+    body_md: str = Field(min_length=1, max_length=200_000)
+    brief_id: uuid.UUID | None = None
+    format: Literal["blog-short", "blog", "blog-long"] = "blog"
+    primary_keyword: str | None = Field(default=None, max_length=200)
+    deterministic_only: bool = True
+    adapt: bool = False
+
+    @model_validator(mode="after")
+    def _adapt_starts_its_own_brief(self) -> DraftImportRequest:
+        if self.adapt and self.brief_id is not None:
+            msg = "An adapted draft gets its own brief: leave brief_id empty"
+            raise ValueError(msg)
+        return self
+
+
+@router.post("/drafts/import", status_code=201, dependencies=[Depends(require_csrf)])
+def import_draft(
+    payload: DraftImportRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Import a Markdown draft at Gate 2; the server reads no files and never approves it."""
+    common: dict[str, Any] = {
+        "workspace_id": payload.workspace_id,
+        "user_id": user["user_id"],
+        "markdown_text": payload.body_md,
+        "format_slug": payload.format,
+        "primary_keyword": payload.primary_keyword,
+        "deterministic_only": payload.deterministic_only,
+    }
+    if payload.adapt:
+        return services.adapt_draft_for_workspace(**common)
+    return services.import_external_draft(brief_id=payload.brief_id, **common)

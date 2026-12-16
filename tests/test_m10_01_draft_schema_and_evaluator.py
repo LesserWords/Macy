@@ -173,6 +173,7 @@ def test_execute_import_external_draft_passes_offline_to_evaluate() -> None:
         patch.object(db, "create_next_draft_revision", return_value=draft_row),
         patch("engine.production.writer.validate_draft_claim_provenance", return_value=[]),
         patch.object(services, "_execute_evaluate_draft", _fake_eval),
+        patch.object(services, "_execute_preflight_mcp_spend"),
     ):
         services._execute_import_external_draft(
             MagicMock(),

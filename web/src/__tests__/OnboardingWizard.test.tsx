@@ -48,6 +48,21 @@ describe("Onboarding Wizard", () => {
     });
   });
 
+  it("explains free_local under the local AI address (#151)", () => {
+    render(<OnboardingWizard capabilities={capabilities} presets={presets} busy={false} error={null} onFinish={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@acme.example" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "WizardPass!2026" } });
+    fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "Acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.queryByLabelText("Local AI address")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Quick setup"), { target: { value: "local_ollama" } });
+    const address = screen.getByLabelText("Local AI address");
+    const hint = document.getElementById(address.getAttribute("aria-describedby") ?? "");
+    expect(hint).toHaveTextContent("host.docker.internal");
+    expect(hint).toHaveTextContent("Free on a private (LAN) address");
+  });
+
   it("goes back without losing answers", () => {
     render(<OnboardingWizard capabilities={capabilities} presets={presets} busy={false} error={null} onFinish={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@acme.example" } });

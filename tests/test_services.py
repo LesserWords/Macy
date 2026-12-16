@@ -736,22 +736,24 @@ def test_estimate_monthly_cost_literals_and_properties() -> None:
     from hypothesis import given
     from hypothesis import strategies as st
 
-    assert services.estimate_monthly_cost(1) == Decimal("16.00")
-    assert services.estimate_monthly_cost(2) == Decimal("22.00")
-    assert services.estimate_monthly_cost(5) == Decimal("40.00")
-    assert services.estimate_monthly_cost(10) == Decimal("70.00")
-    assert services.estimate_monthly_cost(20) == Decimal("130.00")
+    assert services.estimate_monthly_cost(1, image_briefs=False) == Decimal("16.00")
+    assert services.estimate_monthly_cost(2, image_briefs=False) == Decimal("22.00")
+    assert services.estimate_monthly_cost(5, image_briefs=False) == Decimal("40.00")
+    assert services.estimate_monthly_cost(10, image_briefs=False) == Decimal("70.00")
+    assert services.estimate_monthly_cost(20, image_briefs=False) == Decimal("130.00")
 
     with pytest.raises(ValueError, match="articles_per_week"):
-        services.estimate_monthly_cost(0)
+        services.estimate_monthly_cost(0, image_briefs=False)
     with pytest.raises(ValueError, match="articles_per_week"):
-        services.estimate_monthly_cost(21)
+        services.estimate_monthly_cost(21, image_briefs=False)
     with pytest.raises(ValueError, match="articles_per_week"):
-        services.estimate_monthly_cost(True)
+        services.estimate_monthly_cost(True, image_briefs=False)
 
     @given(st.integers(min_value=1, max_value=19))
     def check_linear_step(v: int) -> None:
-        diff = services.estimate_monthly_cost(v + 1) - services.estimate_monthly_cost(v)
+        diff = services.estimate_monthly_cost(
+            v + 1, image_briefs=False
+        ) - services.estimate_monthly_cost(v, image_briefs=False)
         assert diff == Decimal("6.00")
 
     check_linear_step()

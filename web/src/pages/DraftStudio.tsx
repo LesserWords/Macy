@@ -449,6 +449,7 @@ export function DraftStudio({
           <span className={`count text-headline ${score === null ? "text-on-surface-muted" : SCORE_TEXT[scoreMark(score)]}`}>
             {score === null ? "–" : Math.round(score)}
           </span>
+          {d.status === "pass" && score === null && <span className="chip mark-query">{t("studio.quickCheckOnly")}</span>}
         </Stat>
         <Stat label={t("studio.facts")}>
           <span className="count text-headline">{t("studio.factsOf", { sourced, total: data.claims.length })}</span>

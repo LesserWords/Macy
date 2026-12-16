@@ -132,6 +132,7 @@ def test_local_hosts_are_classified_on_resolved_address(monkeypatch: pytest.Monk
     monkeypatch.setattr(socket, "getaddrinfo", _fake_dns({"meta.example": ["169.254.169.254"]}))
     assert resolves_to_local_only("meta.example") is False
 
+    safe_http._lookup_cache.clear()  # a new DNS answer, not the cached one (#151)
     monkeypatch.setattr(socket, "getaddrinfo", _fake_dns({"host.docker.internal": ["8.8.8.8"]}))
     assert resolves_to_local_only("host.docker.internal") is False
 
@@ -183,7 +184,7 @@ def test_local_endpoint_records_zero_cost(
 ) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", _fake_dns(_DNS))
     ws_id = _workspace(db_conn)
-    adapter, _ = _compat("http://host.docker.internal:11434/v1")
+    adapter, _ = _compat("http://host.docker.internal:11434/v1", free_local=True)
 
     adapter.healthcheck()
     _call(db_conn, ws_id, adapter)
@@ -439,9 +440,8 @@ def _transport_llm(
 
     class _MockTransportOpenAI(OpenAI):
         def __init__(self, **kwargs: Any) -> None:
-            super().__init__(
-                http_client=httpx.Client(transport=httpx.MockTransport(handler)), **kwargs
-            )
+            kwargs["http_client"] = httpx.Client(transport=httpx.MockTransport(handler))
+            super().__init__(**kwargs)
 
     monkeypatch.setattr(openai_compat, "OpenAI", _MockTransportOpenAI)
     adapter = openai_compat.UniversalOpenAILLM(
@@ -685,9 +685,8 @@ def _openrouter_transport(
 
     class _MockTransportOpenAI(OpenAI):
         def __init__(self, **kwargs: Any) -> None:
-            super().__init__(
-                http_client=httpx.Client(transport=httpx.MockTransport(handler)), **kwargs
-            )
+            kwargs["http_client"] = httpx.Client(transport=httpx.MockTransport(handler))
+            super().__init__(**kwargs)
 
     monkeypatch.setattr(openrouter, "OpenAI", _MockTransportOpenAI)
     adapter = openrouter.OpenRouterLLM(

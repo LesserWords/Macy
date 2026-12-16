@@ -91,6 +91,16 @@ describe("DraftStudio Gate 2 (M18-06 S6)", () => {
     expect(screen.getByRole("link", { name: /Published/ })).toHaveAttribute("href", "https://blog.example.com/retail");
   });
 
+  it("flags a draft that only had the quick check", () => {
+    renderStudio({ checklist: { ...DRAFT.checklist, score: null } });
+    expect(screen.getByText("Quick check only — no AI review")).toBeInTheDocument();
+  });
+
+  it("does not flag a scored draft", () => {
+    renderStudio();
+    expect(screen.queryByText("Quick check only — no AI review")).toBeNull();
+  });
+
   it("shows the decline note on a declined draft", () => {
     renderStudio({ draft: { ...DRAFT.draft, status: "declined", decision_note: "angle is off-brand" } as StudioDraft["draft"] });
     expect(screen.getByText("angle is off-brand")).toBeInTheDocument();

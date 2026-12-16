@@ -3,11 +3,13 @@
 import math
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 
 class ScoringWeights(BaseModel):
@@ -167,6 +169,15 @@ class CampaignConfig(BaseModel):
             msg = f"cta_intensity_limits expects TOFU/MOFU/BOFU set to low/medium/high, got {bad}"
             raise ValueError(msg)
         return value
+
+
+def image_briefs_enabled(campaign_config: CampaignConfig | Mapping[str, Any] | None) -> bool:
+    """Return the campaign `image_briefs` switch (default true, M18-06 S7)."""
+    if isinstance(campaign_config, CampaignConfig):
+        return campaign_config.image_briefs
+    return (
+        not isinstance(campaign_config, Mapping) or campaign_config.get("image_briefs") is not False
+    )
 
 
 class BrandProfile(BaseModel):
@@ -341,6 +352,47 @@ class RequiredFact(BaseModel):
         return _validate_document_uuid(value)
 
 
+ImagePurpose = Literal["hero", "inline", "diagram", "social"]
+IMAGE_MARKER_RE = re.compile(r"<!--\s*macy:image\s+(\S+?)\s*-->")
+MARKED_IMAGE_PURPOSES = ("inline", "diagram")
+IMAGE_SLOT_ID_RE = re.compile(r"^[a-z0-9-]{1,32}$")
+
+
+class ImageIdea(BaseModel):
+    """Brief-level image suggestion for one outline section (M18-06 S7, ADR-048)."""
+
+    section: str
+    purpose: ImagePurpose
+    idea: str
+
+
+class ImageSlot(BaseModel):
+    """Draft image placeholder (M18-06 S7, ADR-048).
+
+    The anchor is derived, not stored: an inline or diagram slot sits at the
+    `<!-- macy:image <id> -->` marker in body_md, the hero at the top, and a
+    social slot has no marker. `id` and `aspect_ratio` stay plain strings so one
+    bad model value fails a non-critical check, not the whole draft. The delivered image
+    URL is left out of the model schema and set only by `update_image_slot` (ADR-048 §6).
+    """
+
+    id: str
+    purpose: ImagePurpose
+    prompt: str
+    alt_text: str = ""
+    aspect_ratio: str = "16:9"
+    style_notes: str = ""
+    asset_url: SkipJsonSchema[str | None] = None
+
+
+class ImageSlotLimits(BaseModel):
+    """Format-pack bounds for the number of image slots in a draft."""
+
+    min: int = Field(ge=0)
+    max: int = Field(ge=0)
+    require_hero: bool = True
+
+
 class EditorialBrief(BaseModel):
     """Editorial brief approved for writing."""
 
@@ -357,6 +409,7 @@ class EditorialBrief(BaseModel):
     outline: list[str] = Field(default_factory=list)
     required_facts: list[RequiredFact] = Field(default_factory=list)
     cta_goal: str
+    image_ideas: list[ImageIdea] = Field(default_factory=list)
 
     @field_validator("funnel_stage", mode="before")
     @classmethod
@@ -454,6 +507,7 @@ class ContentDraft(BaseModel):
     faq: list[FAQItem] = Field(default_factory=list)
     cta: DraftCTA = Field(default_factory=DraftCTA)
     claims: list[DraftClaim] = Field(default_factory=list)
+    image_slots: list[ImageSlot] = Field(default_factory=list)
 
 
 class Finding(BaseModel):

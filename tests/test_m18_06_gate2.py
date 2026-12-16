@@ -35,10 +35,18 @@ def _creator_email(conn: psycopg.Connection[Any], bed: dict[str, Any]) -> str:
 
 
 def make_evaluable(conn: psycopg.Connection[Any], draft_id: uuid.UUID) -> None:
-    """The shared review bed stores `cta` as a string; the evaluator needs a DraftCTA object."""
+    """The shared review bed stores `cta` as a string and a short body; give both a valid shape."""
+    body = "# Varejo Optico: como capturar o avanco em lentes digitais\n\n" + "\n\n".join(
+        f"## Secao {i}\n\n" + "Redes de oticas que padronizam o atendimento ampliam a margem. " * 14
+        for i in range(1, 9)
+    )
     conn.execute(
-        "UPDATE drafts SET payload = jsonb_set(payload, '{cta}', %s::jsonb) WHERE id = %s",
-        ('{"headline": "Solicite nosso checklist operacional gratuito."}', draft_id),
+        """
+        UPDATE drafts SET payload = jsonb_set(jsonb_set(payload, '{cta}', %s::jsonb),
+                                              '{body_md}', to_jsonb(%s::text))
+        WHERE id = %s
+        """,
+        ('{"headline": "Solicite nosso checklist operacional gratuito."}', body, draft_id),
     )
     conn.commit()
 
@@ -119,8 +127,33 @@ def test_quick_check_makes_no_llm_call(db_conn: psycopg.Connection[Any]) -> None
         llm_adapter=_NoLLM(),
         deterministic_only=True,
     )
-    assert out["report"].verdict in {"PASS", "REVISION", "REJECT"}
+    assert out["report"].verdict == "PASS"
+    assert out["draft"]["status"] == "pass"
+    stored = db.get_quality_report(db_conn, workspace_id=ws_id, draft_id=draft_id)
+    assert stored is not None
+    assert (stored["evaluator_model"], stored["prompt_version"]) == (
+        "deterministic",
+        "deterministic:v1",
+    )
+    assert db.get_review_report(db_conn, workspace_id=ws_id, draft_id=draft_id) is None
     assert _ledger_rows(db_conn, ws_id) == before
+
+
+def test_viewer_cannot_decline(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bed = _bed(db_conn, "gate2-viewer-decline")
+    ws_id, draft_id = str(bed["workspace_id"]), bed["draft"]["id"]
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, bed["viewer"]["email"])
+        body = {"workspace_id": ws_id, "decision": "decline", "note": "no"}
+        resp = client.post(f"/api/v1/drafts/{draft_id}/decide", headers=hdrs, json=body)
+        too_long = {**body, "note": "x" * 2001}
+        long_resp = client.post(f"/api/v1/drafts/{draft_id}/decide", headers=hdrs, json=too_long)
+    assert resp.status_code == 403
+    assert long_resp.status_code == 422
+    row = db.get_draft(db_conn, workspace_id=bed["workspace_id"], draft_id=draft_id)
+    assert row is not None and row["status"] == "pass"
 
 
 def test_verify_claims_preview_then_run(

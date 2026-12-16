@@ -12,6 +12,7 @@ _: Any = None
 
 # Pydantic contract attributes and validators
 _.validate_total = contracts.ScoringWeights.validate_total
+_._adapt_starts_its_own_brief = routes_editorial.DraftImportRequest._adapt_starts_its_own_brief
 _.goal = contracts.CampaignConfig.goal
 _.cta_intensity_limits = contracts.CampaignConfig.cta_intensity_limits
 _.pillars = contracts.CampaignConfig.pillars
@@ -158,6 +159,8 @@ _.do_POST = test_webhooks.MockWebhookHandler.do_POST
 _.log_message = test_webhooks.MockWebhookHandler.log_message
 _.pytestmark = test_live_e2e_j0_j4.pytestmark
 _.pytest_configure = conftest.pytest_configure  # pytest hook (H2-01)
+_._fresh_host_lookups = conftest._fresh_host_lookups  # autouse fixture (#151)
+_._network_backend  # httpcore2 pool attribute set by openai_compat (#151)
 _._fresh_llm_plugin_cache = conftest._fresh_llm_plugin_cache  # autouse fixture (#162)
 
 # M6-02 HTMLParser hooks and Pydantic contract fields
@@ -262,3 +265,5 @@ _.import_brand_yaml = routes_admin.import_brand_yaml
 _.list_sources = routes_admin.list_sources
 _.save_source = routes_admin.save_source
 _.set_source_enabled = routes_admin.set_source_enabled
+_.style_notes = contracts.ImageSlot.style_notes  # S8 export and Studio read it
+_.asset_url = contracts.ImageSlot.asset_url  # S8 update_image_slot sets it
