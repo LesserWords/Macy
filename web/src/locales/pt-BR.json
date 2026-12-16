@@ -85,6 +85,16 @@
       "invite_failed": "Este link de convite não funcionou com essa conta Google. Use o e-mail convidado ou peça um novo link."
     }
   },
+  "importDraft": {
+    "open": "Importar rascunho",
+    "viewer": "Leitores não podem importar rascunhos.",
+    "body": "Rascunho em Markdown",
+    "format": "Formato",
+    "adapt": "Adaptar à marca deste espaço",
+    "adaptCost": "Adaptar reescreve o rascunho: usa seu app de IA e conta no limite mensal.",
+    "gate": "O rascunho passa pela verificação de qualidade e espera sua aprovação como qualquer outro.",
+    "submit": "Importar"
+  },
   "studio": {
     "queueTitle": "Rascunhos para revisar",
     "queueEmpty": "Nenhum rascunho aguardando. Novos rascunhos aparecem aqui após a verificação de qualidade.",

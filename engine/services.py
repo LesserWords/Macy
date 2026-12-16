@@ -7821,6 +7821,11 @@ def _execute_import_external_draft(
     draft_model: ContentDraft = params["draft_model"]
     brief_id: uuid.UUID | None = params.get("brief_id")
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    if not params.get("deterministic_only", True) and not params.get("offline"):
+        # The LLM judge is paid: refuse at the monthly cap before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal("0")
+        )
 
     if brief_id is None:
         resolved_brief_id, resolved_run_id = _ensure_external_brief(
@@ -7876,6 +7881,7 @@ def _execute_import_external_draft(
     report_obj = eval_res["report"]
     return {
         "draft_id": draft_id,
+        "title": draft_model.title,
         "brief_id": resolved_brief_id,
         "run_id": resolved_run_id,
         "revision": next_revision,
@@ -8684,6 +8690,11 @@ def _execute_adapt_draft_for_workspace(
     workspace_id: uuid.UUID = params["workspace_id"]
     user_id: uuid.UUID = params["user_id"]
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    if not params.get("offline"):
+        # The rewrite is paid: refuse at the monthly cap before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal("0")
+        )
 
     ws_row = db.get_workspace(conn, workspace_id=workspace_id) or {}
     ws_cfg = ws_row.get("config") or {}

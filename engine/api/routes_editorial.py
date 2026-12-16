@@ -342,3 +342,34 @@ def publish_draft(
     return services.publish_draft(
         workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"]
     )
+
+
+class DraftImportRequest(BaseModel):
+    """External Markdown draft; `adapt` rewrites it for this workspace's brand first (ADR-034)."""
+
+    workspace_id: uuid.UUID
+    body_md: str = Field(min_length=1, max_length=200_000)
+    brief_id: uuid.UUID | None = None
+    format: str = Field(default="blog", max_length=64)
+    primary_keyword: str | None = Field(default=None, max_length=200)
+    deterministic_only: bool = True
+    adapt: bool = False
+
+
+@router.post("/drafts/import", status_code=201, dependencies=[Depends(require_csrf)])
+def import_draft(
+    payload: DraftImportRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Import a Markdown draft at Gate 2; the server reads no files and never approves it."""
+    common: dict[str, Any] = {
+        "workspace_id": payload.workspace_id,
+        "user_id": user["user_id"],
+        "markdown_text": payload.body_md,
+        "format_slug": payload.format,
+        "primary_keyword": payload.primary_keyword,
+        "deterministic_only": payload.deterministic_only,
+    }
+    if payload.adapt:
+        return services.adapt_draft_for_workspace(**common)
+    return services.import_external_draft(brief_id=payload.brief_id, **common)
