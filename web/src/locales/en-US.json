@@ -383,6 +383,18 @@
       "completed": "Completed",
       "failed": "Failed",
       "cancelled": "Cancelled"
+    },
+    "options": "Run options",
+    "themes": "Ideas to find",
+    "depth": "Research depth",
+    "windowDays": "Days to look back",
+    "campaignDefault": "Campaign default",
+    "runWithOptions": "Run with options",
+    "actions": "Actions",
+    "rerun": "Re-run {{stage}}",
+    "stages": {
+      "research": "research",
+      "score": "scoring"
     }
   },
   "apps": {
