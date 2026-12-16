@@ -36,9 +36,11 @@ function wrap(styles: Style[], children: ReactNode, key: string): ReactNode {
 /**
  * One run of text, cut where marks start or end. A mark that crosses bold, a link or a paragraph is
  * drawn as several pieces; only the first holds its `id` (and takes focus), the last holds its label.
+ * Inside link text the label goes after the link: a label is a link itself, and links do not nest.
  */
 function renderSegment(seg: Segment, marks: Placed[], key: string): ReactNode {
   const end = seg.start + seg.text.length;
+  const inLink = seg.styles.some((s) => s.tag === "a");
   const inside = marks.flatMap((m) => [m.start, m.end]).filter((x) => x > seg.start && x < end);
   const cuts = [...new Set([seg.start, ...inside, end])].sort((a, b) => a - b);
   const pieces = cuts.slice(0, -1).map((a, i) => {
@@ -50,18 +52,20 @@ function renderSegment(seg: Segment, marks: Placed[], key: string): ReactNode {
       (inner, m) => (
         <mark id={a === m.start ? m.id : undefined} tabIndex={a === m.start ? -1 : undefined} className={m.className}>
           {inner}
-          {b === m.end && <sup>{m.label}</sup>}
+          {b === m.end && !inLink && <sup>{m.label}</sup>}
         </mark>
       ),
       text,
     );
     return <Fragment key={`${key}p${i}`}>{node}</Fragment>;
   });
-  return wrap(seg.styles, pieces, key);
+  if (!inLink) return wrap(seg.styles, pieces, key);
+  const labels = marks.filter((m) => m.end > seg.start && m.end <= end).map((m) => <sup key={`${key}l${m.id}`}>{m.label}</sup>);
+  return [wrap(seg.styles, pieces, key), ...labels];
 }
 
 function renderBlock(block: Block, marks: Placed[], key: string): ReactNode {
-  if (block.kind === "marker") return <span key={key} id={`marker-${block.id}`} hidden />;
+  if (block.kind === "marker") return null; // S8 draws image slots here
   const items = block.items.map((item, j) => item.map((seg, s) => renderSegment(seg, marks, `${key}-${j}-${s}`)));
   switch (block.kind) {
     case "h2":
@@ -87,7 +91,7 @@ function renderBlock(block: Block, marks: Placed[], key: string): ReactNode {
 /**
  * ponytail: a small Markdown subset rendered as React elements (never raw HTML), enough for drafts:
  * headings, paragraphs, lists, quotes, code blocks, emphasis, inline code and safe links.
- * Tables and images render as text; image markers render as an empty placeholder. Add them when drafts use them.
+ * Tables and images render as text; image markers render as nothing. Add them when drafts use them.
  */
 export function Markdown({ source, title, marks = [] }: MarkdownProps) {
   const doc = parseDocument(source, title);

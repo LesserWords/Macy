@@ -17,7 +17,7 @@
 
 | Option | Complexity | Token cost | Fit |
 |---|---|---|---|
-| **A. One anchor union: `quote` (text match) for claims and findings, `marker` (`<!-- macy:image id -->`) for image slots, `document` for whole-draft checks** (chosen) | Low | Small: one `quote` per finding (measured in the S2 live eval) | Works on current data; one resolver for Studio |
+| **A. One anchor union: `quote` (text match) for claims and findings, `marker` (`<!-- macy:image id -->`) for image slots, `document` for whole-draft checks** (chosen) | Low | Small, not measured: one short `quote` per finding | Works on current data; one resolver for Studio |
 | B. Character offsets in every finding and claim | Medium | Low | Break on every edit; LLMs count offsets badly |
 | C. Block IDs in `body_md` for every paragraph | High | +5–10 % on each call | Stable, but every write and rewrite must keep the IDs; diffs get noisy |
 | D. Image slots as a separate stage after Gate 2 | Medium | One more call per draft | Slots miss the reviewer, and placement is guessed later |
@@ -52,7 +52,7 @@ flowchart LR
 
 - **Easier:**
   - one model for findings, claims and images;
-  - few anchor tokens: findings gain one `quote` each (the reviewer no longer repeats it in `detail`); the S2 live eval checks the cost;
+  - few anchor tokens: findings gain one short `quote` each and the reviewer no longer repeats it in `detail` (not measured; the evals record no token counts);
   - image work starts at Gate 2, with prompts ready to copy.
 - **Harder:**
   - quotes drift after edits;

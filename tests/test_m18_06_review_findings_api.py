@@ -10,6 +10,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import db, passwords, services
+from engine.contracts import Finding
 from engine.integrations.fakes import FakeLLM
 from tests.test_evaluator import _seed_draft_bundle
 
@@ -114,9 +115,17 @@ def test_revision_tells_the_writer_which_passage(db_conn: psycopg.Connection[Any
                 "detail": "No evidence backs this testimonial.",
                 "responsible_module": "write",
                 "quote": QUOTE,
-            }
+            },
+            Finding(
+                criterion="voice_drift",
+                severity="minor",
+                detail="Off brand voice.",
+                responsible_module="write",
+                quote=RUBRIC_QUOTE,
+            ),
+            {"criterion": "word_count", "severity": "major", "detail": "Too short."},
         ],
         llm_adapter=llm,
     )
     sent = _extract_input_json(llm.write_prompts[-1])["findings"]
-    assert sent[0].get("quote") == QUOTE
+    assert [f.get("quote") for f in sent] == [QUOTE, RUBRIC_QUOTE, None]

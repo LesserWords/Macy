@@ -15,3 +15,17 @@ describe("Markdown passage marks (M18-06 S2)", () => {
     expect(paragraphs.length).toBeGreaterThan(1);
   });
 });
+
+describe("Markdown passage marks inside links", () => {
+  it("puts the label after a link the passage ends in, never inside it", () => {
+    const { container } = render(
+      <Markdown
+        source={"Read [the full report](https://x.example/r) today."}
+        marks={[{ id: "passage-1", anchor: { kind: "quote", text: "Read the full report" }, className: "cite", label: <a href="#finding-1">A</a> }]}
+      />,
+    );
+    expect(container.querySelector("a a")).toBeNull();
+    expect(screen.getByRole("link", { name: "the full report" })).toHaveAttribute("href", "https://x.example/r");
+    expect(screen.getByRole("link", { name: "A" }).closest("a[href^='https']")).toBeNull();
+  });
+});
