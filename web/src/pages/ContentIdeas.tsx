@@ -170,9 +170,12 @@ export function ContentIdeas({ items, onDecide, onBulkDecide, onRejectRest, read
     });
   // Hides the cards at once; shows them again if the call resolves false.
   const hideUntilFailed = (ids: string[], call: () => void | boolean | Promise<void | boolean>) => {
+    const wasSelected = ids.filter((id) => selected.includes(id));
     hide(ids);
     void Promise.resolve(call()).then((ok) => {
-      if (ok === false) setDecided((prev) => prev.filter((id) => !ids.includes(id)));
+      if (ok !== false) return;
+      setDecided((prev) => prev.filter((id) => !ids.includes(id)));
+      setSelected((prev) => [...prev, ...wasSelected.filter((id) => !prev.includes(id))]);
     });
   };
   const decide = (id: string, decision: Decision, extra?: DecisionExtra) =>

@@ -509,7 +509,8 @@ export function App() {
       ok = false;
       setIdeasError(err instanceof Error ? err.message : String(err));
     }
-    await loadWorkspace(workspaceId);
+    // A reload that fails (network down) must not hide the failed decision.
+    await loadWorkspace(workspaceId).catch(() => undefined);
     return ok;
   }
   async function decideIdeas(ids: string[], decision: "approved" | "rejected", extra?: DecisionExtra) {
@@ -673,6 +674,7 @@ export function App() {
       onSelectTab={(next) => {
         if (next === "connect_ai") return setConnectOpen(true);
         setConnectOpen(false);
+        setIdeasError(null);
         withTransition(() => setTab(next));
         setInviteLink(null);
         setHookSecret(null);
@@ -773,39 +775,39 @@ export function App() {
       ) : (
         <>
         {ideasAlert}
-        <Home
-          pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}
-          pendingDraftsCount={home?.status.gate2_awaiting_count ?? 0}
-          monthlySpentUsd={Number(home?.status.monthly_spent_usd ?? 0)}
-          monthlyCapUsd={Number(home?.status.monthly_cap_usd ?? 25)}
-          onNavigate={(next) => withTransition(() => setTab(next))}
-          ideas={ideas}
-          drafts={drafts}
-          showIdeas={home ? editorial : true}
-          onDecideIdea={(id, decision) => decideIdea(id, decision)}
-          onOpenDraft={(id) => ws && void openDraft(ws.workspace_id, id)}
-          canStartRun={editorial && role !== "viewer"}
-          onStartRun={() => ws && void startRun(ws.workspace_id)}
-          readiness={{
-            sources: sources.length,
-            brand: brand !== null,
-            appsVerified: verifiedCount(apps.items, appResults),
-            appsTotal: apps.items.length,
-            // The API sends money as a decimal string.
-            runCapUsd: campaign?.run_cap_usd != null ? Number(campaign.run_cap_usd) : null,
-            published: publications.total,
-          }}
-          onOpenSettings={
-            role === "admin"
-              ? (next) =>
-                  withTransition(() => {
-                    setPanel(next);
-                    setTab("settings");
-                  })
-              : undefined
-          }
-        />
-        </>
+          <Home
+            pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}
+            pendingDraftsCount={home?.status.gate2_awaiting_count ?? 0}
+            monthlySpentUsd={Number(home?.status.monthly_spent_usd ?? 0)}
+            monthlyCapUsd={Number(home?.status.monthly_cap_usd ?? 25)}
+            onNavigate={(next) => withTransition(() => setTab(next))}
+            ideas={ideas}
+            drafts={drafts}
+            showIdeas={home ? editorial : true}
+            onDecideIdea={(id, decision) => decideIdea(id, decision)}
+            onOpenDraft={(id) => ws && void openDraft(ws.workspace_id, id)}
+            canStartRun={editorial && role !== "viewer"}
+            onStartRun={() => ws && void startRun(ws.workspace_id)}
+            readiness={{
+              sources: sources.length,
+              brand: brand !== null,
+              appsVerified: verifiedCount(apps.items, appResults),
+              appsTotal: apps.items.length,
+              // The API sends money as a decimal string.
+              runCapUsd: campaign?.run_cap_usd != null ? Number(campaign.run_cap_usd) : null,
+              published: publications.total,
+            }}
+            onOpenSettings={
+              role === "admin"
+                ? (next) =>
+                    withTransition(() => {
+                      setPanel(next);
+                      setTab("settings");
+                    })
+                : undefined
+            }
+          />
+      </>
       )}
     </AppShell>
   );
