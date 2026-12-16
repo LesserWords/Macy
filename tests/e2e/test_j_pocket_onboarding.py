@@ -140,7 +140,7 @@ def test_j_pocket_private_llm_host_needs_free_local(tmp_path: Path) -> None:
 
         page.goto(f"{base_url}/configuracoes/apps", wait_until="networkidle")
         page.get_by_label("Service type").select_option("llm")
-        page.get_by_label("App", exact=True).select_option("ollama")
+        page.get_by_label(re.compile(r"^App\b")).select_option("ollama")
         page.get_by_label("Service address (URL)").fill("http://10.255.0.1:11434/v1")
         page.get_by_role("button", name="Save app").click()
 
