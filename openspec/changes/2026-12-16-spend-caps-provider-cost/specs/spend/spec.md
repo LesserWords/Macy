@@ -31,7 +31,7 @@ The system SHALL check the run and monthly caps before each provider-cost struct
 - **Tests:** `tests/test_spend_caps.py::test_missing_cost_estimate_scales_with_tokens`
 
 ### Requirement: The Jev call is in the ledger before any escalation
-The system SHALL write the Jev row as soon as Jev answers, so the cap checks of the claim escalations that follow see its cost. A Jev request that timed out, lost its connection after it was sent, or got a 5xx reply SHALL be recorded at the ceiling estimate, because the provider may have done and billed the work. A 4xx reply or a connection that never opened writes no row.
+The system SHALL write the Jev row as soon as Jev answers, so the cap checks of the claim escalations that follow see its cost. A Jev request that timed out, lost its connection or got a cut-short or too large reply after it was sent, or got a 5xx reply SHALL be recorded at the ceiling estimate, because the provider may have done and billed the work. A 4xx reply or a refused connection writes no row.
 
 #### Scenario: Jev reply takes spend to the cap
 - **WHEN** the Jev reply takes the monthly spend to the cap and every claim needs an escalation

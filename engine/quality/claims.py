@@ -9,6 +9,7 @@ import urllib.error
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
+from http.client import HTTPException
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -202,7 +203,7 @@ def _jev_may_be_billed(exc: Exception) -> bool:
     """True when the request may have reached the provider (timeout or a broken connection)."""
     if isinstance(exc, urllib.error.URLError):  # no connection, unless it timed out
         return isinstance(exc.reason, TimeoutError)
-    return isinstance(exc, OSError)
+    return isinstance(exc, OSError | HTTPException | safe_http.ResponseTooLargeError)
 
 
 def _jev_request_estimate(payload: dict[str, Any]) -> Decimal:
