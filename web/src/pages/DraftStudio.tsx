@@ -1,7 +1,7 @@
 import { CircleAlert, CircleCheck, Pencil, BookOpen } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { findingAnchor, resolveAnchor } from "../lib/anchors";
+import { findingAnchor } from "../lib/anchors";
 import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
@@ -56,7 +56,7 @@ function studioFindings(data: StudioDraft) {
   );
   return [...quality, ...review].map((f, i) => {
     const anchor = findingAnchor(f);
-    return { ...f, n: i + 1, label: letter(i), anchor, found: resolveAnchor(data.draft.body_md, anchor) !== null, fixable: i < quality.length };
+    return { ...f, n: i + 1, label: letter(i), anchor, fixable: i < quality.length };
   });
 }
 
@@ -96,6 +96,18 @@ function useModal(ref: RefObject<HTMLDialogElement | null>, open: boolean) {
   }, [ref, open]);
 }
 
+/** **Show in text** when the passage is marked in the article, else **Not found in the text**. */
+function PassageLink({ found, onShow }: { found: boolean; onShow: () => void }) {
+  const { t } = useTranslation();
+  return found ? (
+    <button type="button" onClick={onShow} className="btn">
+      {t("anchors.showInText")}
+    </button>
+  ) : (
+    <span className="text-meta text-query">{t("anchors.notFound")}</span>
+  );
+}
+
 function Stat({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline gap-2">
@@ -128,7 +140,12 @@ export function DraftStudio({
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
   const [cited, setCited] = useState<number | null>(null);
-  const [active, setActive] = useState<{ n: number; to: "passage" | "finding" } | null>(null);
+  const [active, setActive] = useState<number | null>(null);
+  // One-shot scroll request: the id of a panel item or a passage mark; cleared once it scrolled.
+  const [jump, setJump] = useState<string | null>(null);
+  // Passage marks the article really drew: a quote that spans inline markup or a paragraph is not marked.
+  const [placed, setPlaced] = useState<ReadonlySet<string>>(new Set());
+  const article = useRef<HTMLDivElement>(null);
   const [drawer, setDrawer] = useState(false);
   const wide = useWide();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -143,8 +160,13 @@ export function DraftStudio({
   const citations = data.claims.map((c, i) => ({ n: i + 1, text: c.text, sourced: Boolean(c.document_url) }));
   const findings = studioFindings(data);
   const marks = findings.flatMap((f) =>
-    f.anchor.kind === "quote" && f.found ? [{ n: f.n, label: f.label, text: f.anchor.text, active: active?.n === f.n }] : [],
+    f.anchor.kind === "quote" ? [{ n: f.n, label: f.label, text: f.anchor.text, active: active === f.n }] : [],
   );
+  const showPassage = (id: string) => {
+    setEditing(false);
+    setJump(id);
+    if (!wide && drawer) closeDrawer();
+  };
 
   const showDrawer = drawer && !wide;
   const closeDrawer = () => {
@@ -157,18 +179,18 @@ export function DraftStudio({
   useModal(drawerRef, showDrawer);
 
   useEffect(() => {
-    if (cited === null) return;
-    const el = document.getElementById(`claim-${cited}`);
-    el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-    el?.focus();
-  }, [cited, tab, showDrawer]);
+    const el = jump ? document.getElementById(jump) : null;
+    if (!el) return; // not drawn yet: runs again after the tab, drawer or reading view renders
+    el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    if (!el.id.startsWith("passage-")) el.focus();
+    setJump(null);
+  }, [jump, tab, showDrawer, editing]);
 
-  useEffect(() => {
-    if (!active) return;
-    const el = document.getElementById(`${active.to}-${active.n}`);
-    el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-    if (active.to === "finding") el?.focus();
-  }, [active, tab, showDrawer]);
+  useLayoutEffect(() => {
+    if (editing || !article.current) return;
+    const ids = new Set([...article.current.querySelectorAll("mark[id]")].map((m) => m.id));
+    setPlaced((prev) => (prev.size === ids.size && [...ids].every((id) => prev.has(id)) ? prev : ids));
+  });
 
   const notes = (
     <>
@@ -210,6 +232,9 @@ export function DraftStudio({
               ) : (
                 <span className="chip mark-strike mt-1">{t("studio.noSource")}</span>
               )}
+              <div className="mt-2">
+                <PassageLink found={placed.has(`passage-c${i + 1}`)} onShow={() => showPassage(`passage-c${i + 1}`)} />
+              </div>
             </li>
           ))}
         </ul>
@@ -238,8 +263,8 @@ export function DraftStudio({
                 key={f.n}
                 id={`finding-${f.n}`}
                 tabIndex={-1}
-                aria-current={active?.n === f.n ? "true" : undefined}
-                className={`card mark-query outline-offset-4 ${active?.n === f.n ? "bg-query-soft" : ""}`}
+                aria-current={active === f.n ? "true" : undefined}
+                className={`card mark-query outline-offset-4 ${active === f.n ? "bg-query-soft" : ""}`}
               >
                 <p className="flex items-baseline gap-2 font-semibold">
                   <span className="text-on-surface-muted">{f.label}.</span>
@@ -248,21 +273,15 @@ export function DraftStudio({
                 </p>
                 <p className="text-on-surface-muted">{f.detail}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {f.anchor.kind === "quote" &&
-                    (f.found ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActive({ n: f.n, to: "passage" });
-                          if (!wide && drawer) closeDrawer();
-                        }}
-                        className="btn"
-                      >
-                        {t("anchors.showInText")}
-                      </button>
-                    ) : (
-                      <span className="text-meta text-query">{t("anchors.notFound")}</span>
-                    ))}
+                  {f.anchor.kind === "quote" && (
+                    <PassageLink
+                      found={placed.has(`passage-${f.n}`)}
+                      onShow={() => {
+                        setActive(f.n);
+                        showPassage(`passage-${f.n}`);
+                      }}
+                    />
+                  )}
                   {f.fixable && (
                     <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn">
                       {t("studio.askAiFix")}
@@ -398,7 +417,7 @@ export function DraftStudio({
                 {d.title}
               </h1>
               {d.meta_description && <p className="mt-2 max-w-[68ch] text-on-surface-muted">{d.meta_description}</p>}
-              <div className="reading prose-reader mt-6 text-on-surface">
+              <div ref={article} className="reading prose-reader mt-6 text-on-surface">
                 <Markdown
                   source={d.body_md}
                   title={d.title}
@@ -408,6 +427,7 @@ export function DraftStudio({
                   onCite={(n, link) => {
                     setTab("facts");
                     setCited(n);
+                    setJump(`claim-${n}`);
                     if (wide) return;
                     opener.current = link;
                     setDrawer(true);
@@ -416,7 +436,8 @@ export function DraftStudio({
                   findingLabel={(label) => t("anchors.openFinding", { label })}
                   onFinding={(n, link) => {
                     setTab("findings");
-                    setActive({ n, to: "finding" });
+                    setActive(n);
+                    setJump(`finding-${n}`);
                     if (wide) return;
                     opener.current = link;
                     setDrawer(true);

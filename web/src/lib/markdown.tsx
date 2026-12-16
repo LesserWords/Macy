@@ -89,7 +89,7 @@ export function Markdown(props: MarkdownProps) {
     const hit = best.claim;
     return [
       before,
-      <mark key={`${key}m`} className={hit.sourced ? "cite" : "cite cite-missing"}>
+      <mark key={`${key}m`} id={`passage-c${hit.n}`} className={hit.sourced ? "cite" : "cite cite-missing"}>
         {inner}
         <sup>
           {hit.sourced ? (

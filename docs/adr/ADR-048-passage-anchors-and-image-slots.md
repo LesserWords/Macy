@@ -67,6 +67,6 @@ flowchart LR
 
 ## Action items
 
-- [ ] `M18-06` S2 — anchors, `Finding.quote`, review findings in Studio.
+- [x] `M18-06` S2 — anchors, `Finding.quote`, review findings in Studio.
 - [ ] `M18-06` S7 — image-slot contract, prompts, pack limits, checks.
 - [ ] `M18-06` S8 — Studio slots, exports, MCP and CLI asset setting.

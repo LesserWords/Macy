@@ -125,16 +125,13 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     screenWidth(true);
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
-    const body = "# Retail growth guide\n\nOur customers love it. The market grew 8% in Q3.";
+    const body = "# Retail growth guide\n\nOur customers love it. The market grew 8% in Q3.\n\nSales **doubled** last year. Stores keep more stock.";
+    const quoted = (criterion: string, quote: string) => ({ criterion, severity: "major", detail: `About: ${quote}`, responsible_module: "write", quote });
     const findings = [
-      {
-        criterion: "invented_experience",
-        severity: "critical",
-        detail: "No evidence backs this testimonial.",
-        responsible_module: "write",
-        quote: "Our customers love it.",
-      },
+      quoted("invented_experience", "Our customers love it."),
+      quoted("generic_section", "Stores keep more stock."),
       { criterion: "voice_drift", severity: "minor", detail: '"A sentence the editor removed." is off voice', responsible_module: "write" },
+      quoted("unsupported_claim", "Sales **doubled** last year."),
     ];
     render(
       <DraftStudio
@@ -149,17 +146,38 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     );
     const panel = screen.getByRole("complementary", { name: "Notes" });
     fireEvent.click(within(panel).getByRole("tab", { name: "Findings" }));
-    expect(within(panel).getByText("Not found in the text")).toBeInTheDocument();
+    const item = (detail: RegExp) => within(panel).getByText(detail).closest("li") as HTMLElement;
     expect(within(panel).getByText("Tighten the intro.")).toBeInTheDocument();
+    // The removed sentence, and a quote the text shows with emphasis, have no passage to scroll to.
+    for (const lost of [/A sentence the editor removed/, /Sales \*\*doubled\*\*/]) {
+      expect(within(item(lost)).getByText("Not found in the text")).toBeInTheDocument();
+      expect(within(item(lost)).queryByRole("button", { name: "Show in text" })).toBeNull();
+    }
 
-    fireEvent.click(within(panel).getByRole("button", { name: "Show in text" }));
+    fireEvent.click(within(item(/About: Our customers/)).getByRole("button", { name: "Show in text" }));
     const passage = within(screen.getByRole("article")).getByText("Our customers love it.");
     expect(passage).toHaveClass("anchor-active");
-    expect(scroll).toHaveBeenCalled();
+    expect(scroll).toHaveBeenCalledTimes(1);
 
     fireEvent.click(within(panel).getByRole("tab", { name: "Fact Check" }));
-    fireEvent.click(screen.getByRole("link", { name: "Open finding B" }));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("link", { name: "Open finding C" }));
     expect(within(panel).getByRole("tab", { name: "Findings" })).toHaveAttribute("aria-selected", "true");
-    expect(within(panel).getByText("No evidence backs this testimonial.").closest("li")).toHaveAttribute("aria-current", "true");
+    expect(item(/About: Stores keep/)).toHaveAttribute("aria-current", "true");
+    expect(item(/About: Stores keep/)).toHaveFocus();
+    expect(item(/About: Our customers/)).not.toHaveAttribute("aria-current");
+    expect(passage).not.toHaveClass("anchor-active");
+  });
+
+  it("scrolls from a fact to its passage, and says when a fact is not in the text (M18-06 S2)", () => {
+    screenWidth(true);
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    renderStudio();
+    const panel = screen.getByRole("complementary", { name: "Notes" });
+    const unsourced = within(panel).getByText("Digital lenses raise ticket size.").closest("li") as HTMLElement;
+    expect(within(unsourced).getByText("Not found in the text")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Show in text" }));
+    expect(scroll.mock.contexts[0]).toBe(within(screen.getByRole("article")).getByText("The market grew 8% in Q3."));
   });
 });
