@@ -1,12 +1,15 @@
 import { CircleAlert, CircleCheck, Pencil, BookOpen } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { findingAnchor, locateAnchor, type Anchor } from "../lib/anchors";
 import type { ApiError } from "../lib/api";
-import { Markdown, readingMinutes } from "../lib/markdown";
+import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
 
 type EditableField = "title" | "meta_description" | "body_md";
+
+export type StudioFinding = { criterion: string; severity: string; detail: string; responsible_module?: string; quote?: string | null };
 
 export interface StudioDraft {
   draft: { id: string; revision: number; status: string; slug: string; decision_note?: string | null } & Record<
@@ -18,9 +21,9 @@ export interface StudioDraft {
     verdict: string | null;
     score: number | null;
     checks: Record<string, { passed: boolean }>;
-    findings: Array<{ criterion: string; severity: string; detail: string }>;
+    findings: StudioFinding[];
   };
-  review?: { verdict: string; human_input_notes: string[] } | null;
+  review?: { verdict: string; human_input_notes: string[]; findings?: StudioFinding[] } | null;
   can_ask_ai_fix: boolean;
   publication: Record<string, unknown> | null;
   has_publisher: boolean;
@@ -57,12 +60,26 @@ interface DraftStudioProps {
   readOnlyReason?: string;
 }
 
-type InspectorTab = "facts" | "quality";
+type InspectorTab = "findings" | "facts" | "quality";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
 const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND"];
 const humanize = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const SCORE_TEXT = { sourced: "text-sourced", query: "text-query", strike: "text-strike", work: "text-primary" };
 const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body text-on-surface";
+// Findings are lettered (A … Z, AA, AB, …) so they never read as the numbered sources.
+const letter = (i: number): string => (i >= 26 ? letter(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + (i % 26));
+
+/** Quality findings, then review findings the quality report does not already hold. */
+function studioFindings(data: StudioDraft) {
+  const quality = data.checklist.findings;
+  const review = (data.review?.findings ?? []).filter(
+    (r) => !quality.some((q) => q.criterion === r.criterion && q.detail === r.detail),
+  );
+  return [...quality, ...review].map((f, i) => {
+    const anchor = findingAnchor(f);
+    return { ...f, n: i + 1, label: letter(i), anchor, fixable: i < quality.length };
+  });
+}
 
 function ErrorBanner({ error }: { error: ApiError }) {
   const { t } = useTranslation();
@@ -98,6 +115,18 @@ function useModal(ref: RefObject<HTMLDialogElement | null>, open: boolean) {
     if (typeof el.showModal === "function") el.showModal();
     else el.setAttribute("open", "");
   }, [ref, open]);
+}
+
+/** **Show in text** when the passage is in the text (`locateAnchor`), else **Not found in the text**. */
+function PassageLink({ found, onShow }: { found: boolean; onShow: () => void }) {
+  const { t } = useTranslation();
+  return found ? (
+    <button type="button" onClick={onShow} className="btn">
+      {t("anchors.showInText")}
+    </button>
+  ) : (
+    <span className="text-meta text-query">{t("anchors.notFound")}</span>
+  );
 }
 
 function Stat({ label, children }: { label: string; children: ReactNode }) {
@@ -138,6 +167,9 @@ export function DraftStudio({
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
   const [cited, setCited] = useState<number | null>(null);
+  const [active, setActive] = useState<number | null>(null);
+  // One-shot scroll request: the id of a panel item or a passage mark; cleared once it scrolled.
+  const [jump, setJump] = useState<string | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [declineNote, setDeclineNote] = useState("");
@@ -154,7 +186,59 @@ export function DraftStudio({
   const sourced = data.claims.filter((c) => c.document_url).length;
   const score = data.checklist.score;
   const mark = draftMark(d.status);
-  const citations = data.claims.map((c, i) => ({ n: i + 1, text: c.text, sourced: Boolean(c.document_url) }));
+  const findings = studioFindings(data);
+  const found = (anchor: Anchor) => locateAnchor(d.body_md, anchor, d.title) !== null;
+  const open = (e: MouseEvent<HTMLAnchorElement>, tabId: InspectorTab, target: string) => {
+    e.preventDefault();
+    setTab(tabId);
+    setJump(target);
+    if (wide) return;
+    opener.current = e.currentTarget;
+    setDrawer(true);
+  };
+  const marks: PassageMark[] = [
+    ...data.claims.map((c, i) => ({
+      id: `passage-c${i + 1}`,
+      anchor: { kind: "quote" as const, text: c.text },
+      className: c.document_url ? "cite" : "cite cite-missing",
+      label: c.document_url ? (
+        <a
+          href={`#claim-${i + 1}`}
+          aria-label={t("studio.sourceN", { n: i + 1 })}
+          onClick={(e) => {
+            setCited(i + 1);
+            open(e, "facts", `claim-${i + 1}`);
+          }}
+        >
+          {i + 1}
+        </a>
+      ) : (
+        <span aria-label={t("studio.noSource")}>?</span>
+      ),
+    })),
+    ...findings.map((f) => ({
+      id: `passage-${f.n}`,
+      anchor: f.anchor,
+      className: `cite cite-finding${active === f.n ? " anchor-active" : ""}`,
+      label: (
+        <a
+          href={`#finding-${f.n}`}
+          aria-label={t("anchors.openFinding", { label: f.label })}
+          onClick={(e) => {
+            setActive(f.n);
+            open(e, "findings", `finding-${f.n}`);
+          }}
+        >
+          {f.label}
+        </a>
+      ),
+    })),
+  ];
+  const showPassage = (id: string) => {
+    setEditing(false);
+    setJump(id);
+    if (!wide && drawer) closeDrawer();
+  };
 
   const showDrawer = drawer && !wide;
   const closeDrawer = () => {
@@ -177,16 +261,17 @@ export function DraftStudio({
   useModal(drawerRef, showDrawer);
 
   useEffect(() => {
-    if (cited === null) return;
-    const el = document.getElementById(`claim-${cited}`);
-    el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-    el?.focus();
-  }, [cited, tab, showDrawer]);
+    const el = jump ? document.getElementById(jump) : null;
+    if (!el) return; // not drawn yet: runs again after the tab, drawer or reading view renders
+    el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    el.focus();
+    setJump(null);
+  }, [jump, tab, showDrawer, editing]);
 
   const notes = (
     <>
       <div role="tablist" className="mb-3 flex gap-1 rounded-md bg-surface-sunk p-1">
-        {(["facts", "quality"] as InspectorTab[]).map((id) => (
+        {(["findings", "facts", "quality"] as InspectorTab[]).map((id) => (
           <button
             key={id}
             type="button"
@@ -267,34 +352,65 @@ export function DraftStudio({
                   {t(`studio.verdicts.${verdicts[c.text]}`, { defaultValue: verdicts[c.text] })}
                 </span>
               )}
+              <div className="mt-2">
+                <PassageLink found={found({ kind: "quote", text: c.text })} onShow={() => showPassage(`passage-c${i + 1}`)} />
+              </div>
             </li>
           ))}
         </ul>
       )}
 
       {tab === "quality" && (
+        <ul className="space-y-1.5 text-sm">
+          {Object.entries(data.checklist.checks).map(([name, check]) => (
+            <li key={name} className="flex items-center gap-2">
+              {check.passed ? (
+                <CircleCheck aria-hidden size={16} className="shrink-0 text-sourced" />
+              ) : (
+                <CircleAlert aria-hidden size={16} className="shrink-0 text-query" />
+              )}
+              <span>{t(`studio.checks.${name}`, { defaultValue: humanize(name) })}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {tab === "findings" && (
         <div className="space-y-3 text-sm">
-          <ul className="space-y-1.5">
-            {Object.entries(data.checklist.checks).map(([name, check]) => (
-              <li key={name} className="flex items-center gap-2">
-                {check.passed ? (
-                  <CircleCheck aria-hidden size={16} className="shrink-0 text-sourced" />
-                ) : (
-                  <CircleAlert aria-hidden size={16} className="shrink-0 text-query" />
-                )}
-                <span>{t(`studio.checks.${name}`, { defaultValue: humanize(name) })}</span>
+          <ul className="space-y-3">
+            {findings.map((f) => (
+              <li
+                key={f.n}
+                id={`finding-${f.n}`}
+                tabIndex={-1}
+                aria-current={active === f.n ? "true" : undefined}
+                className={`card mark-query outline-offset-4 ${active === f.n ? "bg-query-soft" : ""}`}
+              >
+                <p className="flex items-baseline gap-2 font-semibold">
+                  <span className="text-on-surface-muted">{f.label}.</span>
+                  {t(`studio.criteria.${f.criterion}`, { defaultValue: humanize(f.criterion) })}
+                  <span className="chip ml-auto">{t(`anchors.severity.${f.severity}`, { defaultValue: f.severity })}</span>
+                </p>
+                <p className="text-on-surface-muted">{f.detail}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {f.anchor.kind === "quote" && (
+                    <PassageLink
+                      found={found(f.anchor)}
+                      onShow={() => {
+                        setActive(f.n);
+                        showPassage(`passage-${f.n}`);
+                      }}
+                    />
+                  )}
+                  {f.fixable && (
+                    <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn">
+                      {t("studio.askAiFix")}
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
-          {data.checklist.findings.map((f) => (
-            <div key={f.criterion} className="card mark-query">
-              <p className="font-semibold">{t(`studio.criteria.${f.criterion}`, { defaultValue: humanize(f.criterion) })}</p>
-              <p className="text-on-surface-muted">{f.detail}</p>
-              <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn mt-2">
-                {t("studio.askAiFix")}
-              </button>
-            </div>
-          ))}
           {data.checklist.findings.length > 1 && (
             <button
               type="button"
@@ -371,7 +487,7 @@ export function DraftStudio({
               }}
               className="btn"
             >
-              {t("studio.notesCount", { count: data.claims.length + data.checklist.findings.length })}
+              {t("studio.notesCount", { count: data.claims.length + findings.length })}
             </button>
           )}
           {d.status === "draft" && (
@@ -458,20 +574,7 @@ export function DraftStudio({
               </h1>
               {d.meta_description && <p className="mt-2 max-w-[68ch] text-on-surface-muted">{d.meta_description}</p>}
               <div className="reading prose-reader mt-6 text-on-surface">
-                <Markdown
-                  source={d.body_md}
-                  title={d.title}
-                  citations={citations}
-                  sourceLabel={(n) => t("studio.sourceN", { n })}
-                  noSourceLabel={t("studio.noSource")}
-                  onCite={(n, link) => {
-                    setTab("facts");
-                    setCited(n);
-                    if (wide) return;
-                    opener.current = link;
-                    setDrawer(true);
-                  }}
-                />
+                <Markdown source={d.body_md} title={d.title} marks={marks} />
               </div>
             </>
           )}

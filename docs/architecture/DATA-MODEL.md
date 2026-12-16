@@ -32,7 +32,7 @@
                                   │         └─< opportunities ─< briefs ─< drafts ─┬─ quality_reports (1:1)
                                   │                                                └─< publications
                                   └─< usage_ledger ─ llm_payloads (1:1, purgeable)
- keyword_cache (global, no customer data)
+ keyword_cache (shared by all workspaces; `provider` is the plugin name, plus `@<hash of base_url>` for a custom endpoint)
 ```
 
 ## 3. DDL
@@ -328,7 +328,7 @@ CREATE TABLE publications (
   FOREIGN KEY (workspace_id, draft_id) REFERENCES drafts (workspace_id, id)
 );
 
-CREATE TABLE keyword_cache (                            -- global: market data, no customer data
+CREATE TABLE keyword_cache (                            -- shared by all workspaces; provider = plugin name (+ @hash for a custom base_url)
   provider     text NOT NULL,
   locale       text NOT NULL,
   market       text NOT NULL,
