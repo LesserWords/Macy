@@ -141,7 +141,7 @@ def test_verify_claims_preview_then_run(
 
     assert preview.status_code == 200
     body = preview.json()
-    assert body["claims_count"] == len(bed["draft"]["payload"]["claims"])
+    assert body["claims_count"] == 2  # the seeded draft has two claim rows
     assert body["estimate_usd"] == "0.030000"
     assert body["cost_tracked"] is True
     assert _ledger_rows(db_conn, ws_id) == before
