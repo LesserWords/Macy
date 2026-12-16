@@ -309,6 +309,26 @@ def _resolve_llm_adapter(
     return OpenRouterLLM()
 
 
+def metered_adapter(
+    conn: psycopg.Connection[Any] | None,
+    workspace_id: uuid.UUID | None,
+    plugin: LLMPort | None,
+    run_id: uuid.UUID | None = None,
+) -> LLMPort:
+    """Resolve the adapter; refuse a priced one that no cap check or ledger row covers (ADR-016)."""
+    adapter = _resolve_llm_adapter(conn, workspace_id, plugin)
+    if conn is not None and workspace_id is not None:
+        run = run_id and db.get_run(conn, workspace_id=workspace_id, run_id=run_id)
+        if run_id is not None and not run:
+            msg = f"Run {run_id} is not in workspace {workspace_id}"
+            raise UnmeteredLLMCall(msg)
+        return adapter
+    if getattr(adapter, "reports_real_cost", False) is True or _unit_cost(adapter) > 0:
+        msg = f"Priced LLM call without a connection and workspace: {type(adapter).__name__}"
+        raise UnmeteredLLMCall(msg)
+    return adapter
+
+
 def _resolve_non_openrouter_model(adapter: LLMPort, stage: str, explicit_model: str | None) -> str:
     """Resolve model name for non-OpenRouter LLM adapters including stage overrides."""
     if explicit_model:

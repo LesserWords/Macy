@@ -9,7 +9,7 @@
 - [x] **2. Red**
   - `tests/test_spend_caps.py` fails for both helpers.
 
-- [ ] **3. Green**
+- [x] **3. Green**
   - `engine/llm.py`, `engine/strategy/score.py`, `engine/strategy/brief.py`, `evals/test_regression.py`.
   - **Verify:** `uv run pytest tests/test_spend_caps.py tests/test_scoring.py tests/test_brief.py evals/test_regression.py`.
 

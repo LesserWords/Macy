@@ -98,8 +98,10 @@ def score_record_with_prompt(  # noqa: PLR0913
     workspace_id: uuid.UUID | None = None,
     run_id: uuid.UUID | None = None,
 ) -> Opportunity:
-    """Evaluate record with LLM scoring prompt and compute weighted total in code (F09 AC1)."""
-    del conn, workspace_id, run_id  # red stub (#171): accepted, not yet used
+    """Evaluate record with LLM scoring prompt and compute weighted total in code (F09 AC1).
+
+    A priced adapter needs `conn` and `workspace_id`, so the call is capped and recorded.
+    """
     prompt_text, prompt_ver = get_score_prompt_and_version()
     input_payload = _prepare_score_input(record, brand_profile, industry_pack)
 
@@ -108,7 +110,10 @@ def score_record_with_prompt(  # noqa: PLR0913
         model_cls=Opportunity,
         prompt=prompt_text,
         input=input_payload,
-        plugin=llm_adapter,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        conn=conn,
+        plugin=llm.metered_adapter(conn, workspace_id, llm_adapter, run_id),
         prompt_version=prompt_ver,
         model=model,
     )
