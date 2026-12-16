@@ -159,7 +159,7 @@ def test_check_all_treats_a_misconfigured_search_app_as_not_connected(
     team: dict[str, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A broken news search app gives per-row errors, not a failed request."""
+    """A broken search or feed app gives per-row results, not a failed request."""
     from engine import pipeline
     from engine.integrations.registry import IntegrationMisconfigured
 
@@ -168,9 +168,7 @@ def test_check_all_treats_a_misconfigured_search_app_as_not_connected(
         source_id = _add_source(client, _login(client, team["admin_email"]), str(ws), "site_search")
 
     def resolve(_conn: Any, **kw: Any) -> Any:
-        if kw["port"] == "news_search":
-            raise IntegrationMisconfigured("api_key missing")
-        return kw["fallback_factory"]()
+        raise IntegrationMisconfigured("api_key missing")
 
     monkeypatch.setattr(pipeline, "_resolve_port_adapter", resolve)
     rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
