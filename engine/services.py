@@ -1959,8 +1959,9 @@ def estimate_campaign_cost(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Rough monthly estimate at fixed rates for the Campaign form; no LLM call (M18-06 S11).
 
-    `cost_tracked` is false unless the workspace `llm` app reports real costs (OpenRouter):
-    other apps record US$ 0, so the monthly cap cannot see their spend (design §8).
+    `cost_tracked` is false unless the `llm` app runs would use reports the real cost of
+    each call (OpenRouter), so the monthly cap may not count the spend (design §8). With no
+    app, runs fall back to OpenRouter like `llm._resolve_llm_adapter`.
     """
     estimate = estimate_monthly_cost(
         articles_per_week,
@@ -1973,9 +1974,10 @@ def estimate_campaign_cost(  # noqa: PLR0913
     else:
         llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
     del user_id
-    tracked = llm is not None and bool(
-        getattr(get_plugin("llm", llm["plugin"]), "reports_real_cost", False)
-    )
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    plugin_cls = get_plugin("llm", llm["plugin"]) if llm else OpenRouterLLM
+    tracked = bool(getattr(plugin_cls, "reports_real_cost", False))
     return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
 
 

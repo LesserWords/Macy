@@ -148,9 +148,16 @@ class CampaignConfig(BaseModel):
     image_briefs: bool = True
     max_per_source: int | None = Field(default=None, ge=1, le=30)
 
-    @field_validator("cta_intensity_limits")
+    @field_validator("cta_intensity_limits", mode="before")
     @staticmethod
-    def validate_cta_intensity_limits(value: dict[str, str]) -> dict[str, str]:
+    def validate_cta_intensity_limits(value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        # Older configs may hold any case ({"tofu": "Low"}); quality checks always normalised it.
+        value = {
+            str(stage).strip().upper(): level.strip().lower() if isinstance(level, str) else level
+            for stage, level in value.items()
+        }
         bad = {
             stage: level
             for stage, level in value.items()

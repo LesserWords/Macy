@@ -43,10 +43,11 @@ def test_estimate_route_matches_service(
         )
         assert resp.status_code == 200, resp.text
         # 3 x (6.00 + 1.50) + 10.00 x (20 / 10) x 1.80 = 58.50
+        # No llm app: runs fall back to OpenRouter, which reports real costs.
         assert resp.json() == {
             "estimate_usd": "58.50",
             "basis": "fixed_rates",
-            "cost_tracked": False,
+            "cost_tracked": True,
         }
         assert resp.json()["estimate_usd"] == str(
             services.estimate_monthly_cost(3, candidate_themes_count=20, research_depth="deep")

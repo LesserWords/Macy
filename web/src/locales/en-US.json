@@ -277,7 +277,7 @@
       "autoWiden": "Widen the lookback window when few themes are found",
       "imageBriefs": "Suggest images in briefs",
       "estimate": "Estimated monthly cost: {{amount}} (rough guide at fixed rates)",
-      "costNotTracked": "Cost not tracked: your AI app does not report what each call costs, so the monthly cap cannot count it.",
+      "costNotTracked": "Cost not tracked: your AI app does not report the real cost of each call, so the monthly cap may not count it.",
       "overCap": "Above your monthly cap of {{cap}}. Runs stop when the cap is reached.",
       "advanced": "Advanced",
       "maxPerSource": "Max items per source",
