@@ -1,6 +1,6 @@
 # ADR-049: Keyword Data Source — Autocomplete Now, Search Console Next, DataForSEO Only on Demand
 
-**Status:** Proposed · **Date:** 2026-12-15 · **Deciders:** Product owner (decision needed; tracked in [#129](https://github.com/LesserWords/Macy/issues/129))
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Product owner (decision needed; tracked in [#129](https://github.com/LesserWords/Macy/issues/129))
 **Related:** features `F09`, `F11`, `F12`, `F17`, `ADR-005`, `ADR-015`, `ADR-016`, `ADR-031`, `ADR-046`
 
 > **Reference:** [F11 — Keyword research](../features/F11-keyword-research.md) · [ADR-031](ADR-031-zero-key-adapters-and-guided-onboarding.md) · [ADR-016](ADR-016-spend-control.md) · [ADR-046](ADR-046-integration-inheritance.md) · [Environment and credentials](../guides/environment-and-credentials.md) · [Issue #129](https://github.com/LesserWords/Macy/issues/129)
