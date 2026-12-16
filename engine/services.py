@@ -7034,6 +7034,10 @@ def _resolve_verify_claims_inputs(
     run_id: uuid.UUID | None = params.get("run_id")
     claim_texts = [str(c).strip() for c in (params.get("claims") or ()) if str(c).strip()]
     passages = [str(p).strip() for p in (params.get("passages") or ()) if str(p).strip()]
+    # The ledger row needs a run of this workspace (ADR-016): refuse before any paid request.
+    if run_id is not None and db.get_run(conn, workspace_id=workspace_id, run_id=run_id) is None:
+        msg = f"Run {run_id} not found"
+        raise ValueError(msg)
 
     if draft_id is None:
         if not claim_texts:

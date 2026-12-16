@@ -17,6 +17,7 @@ from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, ValidationError
 
 from engine import budget, db
+from engine.integrations import registry
 from engine.integrations.openai_compat import UniversalOpenAILLM
 from engine.integrations.openrouter import OpenRouterLLM
 from engine.integrations.ports import LLMPort
@@ -135,6 +136,14 @@ _UNKNOWN_COST_USD_PER_TOKEN = Decimal("0.000150")
 _UNKNOWN_COST_FLOOR_USD = Decimal("0.010000")
 
 
+def estimate_unknown_cost(tokens: int) -> Decimal:
+    """Ceiling estimate for a paid reply without a cost, so the caps count it (ADR-016)."""
+    return max(
+        (Decimal(tokens) * _UNKNOWN_COST_USD_PER_TOKEN).quantize(Decimal("0.000001")),
+        _UNKNOWN_COST_FLOOR_USD,
+    )
+
+
 class UnknownLLMCost(ValueError):
     """A provider that reports its cost sent none; the row is kept and the run must stop."""
 
@@ -231,12 +240,7 @@ def _persist_usage_and_payload(  # noqa: PLR0913
     if cost_missing:
         # Keep tokens and generation id for reconciliation, record a ceiling estimate so the
         # caps count it, then stop the run (ADR-016).
-        final_cost = max(
-            (Decimal(in_toks + out_toks) * _UNKNOWN_COST_USD_PER_TOKEN).quantize(
-                Decimal("0.000001")
-            ),
-            _UNKNOWN_COST_FLOOR_USD,
-        )
+        final_cost = estimate_unknown_cost(in_toks + out_toks)
         response_payload = {**response_payload, "error": "usage.cost missing; cost estimated"}
     usage_id = db.record_usage(
         conn,
@@ -329,10 +333,7 @@ def _structured_call_non_openrouter[T: BaseModel](
     ctx: dict[str, Any],
 ) -> T:
     """Run a non-OpenRouter call; charge unit_cost_usd per HTTP request, also on failure."""
-    # ADR-016: the price is known (or the call refused) before the first request.
-    unit_cost = (
-        adapter.call_cost_usd() if isinstance(adapter, UniversalOpenAILLM) else Decimal("0.000000")
-    )
+    unit_cost = _unit_cost(adapter)
     calls_before = getattr(adapter, "calls_made", 0)
     request = {"prompt": prompt, "input": input_payload}
     effective_prompt = _format_non_openrouter_prompt(prompt, input_payload)
@@ -357,6 +358,30 @@ def _structured_call_non_openrouter[T: BaseModel](
     calls = getattr(adapter, "calls_made", 0) - calls_before
     _record_non_openrouter(adapter, ctx, unit_cost * calls, request, result.model_dump(mode="json"))
     return result
+
+
+def _unit_cost(adapter: LLMPort) -> Decimal:
+    """The price per request, known (or the call refused) before the first request (ADR-016).
+
+    A registered `llm` plugin other than `fake` must declare `call_cost_usd()` (as
+    `openai_compat` and `ollama` do) or `reports_real_cost`; otherwise it is refused.
+    """
+    price = getattr(type(adapter), "call_cost_usd", None)
+    if callable(price):
+        return cast(Decimal, price(adapter))
+    # ponytail: an unregistered class is an in-process double (tests); production adapters
+    # come from the registry, OpenRouterLLM or FakeLLM.
+    name = _plugin_name(adapter) or "fake"
+    if name == "fake":
+        return Decimal("0.000000")
+    msg = f"LLM plugin '{name}' declares no price (call_cost_usd or reports_real_cost) (ADR-016)"
+    raise UnknownLLMCost(msg)
+
+
+def _plugin_name(adapter: LLMPort) -> str | None:
+    """The registry name of the adapter's `llm` plugin class, if it is registered."""
+    registered = registry.discover_plugins("llm").get("llm", {})
+    return next((n for n, cls in registered.items() if type(adapter) is cls), None)
 
 
 def _check_caps(ctx: dict[str, Any], cost: Decimal) -> None:
@@ -470,6 +495,7 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
             },
         )
     adapter = cast(OpenRouterLLM, adapter)
+    vendor = _plugin_name(adapter) or "openrouter"
 
     target_model = model or adapter.settings.models_by_stage.get(
         stage, adapter.settings.default_model
@@ -492,7 +518,7 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
             workspace_id=workspace_id,
             run_id=run_id,
             stage=stage,
-            vendor="openrouter",
+            vendor=vendor,
             model=target_model,
             cost_usd=Decimal("0.000000"),
             reports_real_cost=True,

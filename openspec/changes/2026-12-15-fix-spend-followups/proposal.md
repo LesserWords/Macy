@@ -24,6 +24,7 @@ The reviews of #150 left seven spend gaps:
 - Rule (ADR-016): in a brief, a reached run cap stops priced enrichment without failing the brief. Hydration keeps the fetched text without LLM enrichment; evidence extraction stops (`evidence_cap_reached`). The brief's own priced call is checked against the cap as usual. A missing provider cost and the monthly cap stop the brief at once.
 - `structured_call` routes by `reports_real_cost`: a plugin that declares it is sent through the provider-cost path.
 - `_finish_run` sends no event when the run is no longer `running`.
+- Parent review of #156: `verify_claims` refuses a `run_id` outside the workspace; a Jev reply without `usage.cost` gets the ceiling estimate and stops; a registered `llm` plugin without a price is refused.
 - `structured_call` takes an optional `entity`; claim escalations pass the draft.
 
 ## Out of Scope

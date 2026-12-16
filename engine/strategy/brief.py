@@ -1018,6 +1018,7 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
     brief_payload = editorial_brief.model_dump(mode="json")
     brief_payload["research_depth"] = profile.depth
     brief_payload["hydration_fallback"] = hydration_fallback
+    # Set when the run cap stopped any enrichment: hydration's LLM step or evidence facts.
     brief_payload["evidence_cap_reached"] = cap_state["capped"]
 
     brief_row = db.create_next_brief_version(
