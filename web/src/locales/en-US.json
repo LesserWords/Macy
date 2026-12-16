@@ -96,6 +96,46 @@
     "gate": "The draft gets a quality check and waits for your approval like any other draft.",
     "submit": "Import"
   },
+  "ai": {
+    "open": "Send to AI",
+    "target": "Where should the AI run?",
+    "targets": {
+      "chat": "Open chat: copy the prompt, paste the answer back",
+      "integrated": "Integrated AI app (not available yet)",
+      "local": "Local AI app (not available yet)"
+    },
+    "action": "What should the AI do?",
+    "kinds": {
+      "apply_findings": "Apply the findings",
+      "change_request": "Make a change I describe",
+      "improve": "Improve the draft",
+      "simplify": "Simplify the language",
+      "seo_optimize": "Improve for search",
+      "adapt_brand": "Adapt to the brand"
+    },
+    "findingsUsed": "{{count}} findings go with the prompt.",
+    "instructions": "Your instructions (optional)",
+    "unsaved": "You have unsaved edits. Save them first so the AI reads your version.",
+    "preview": "Preview prompt",
+    "prompt": "Prompt",
+    "chatFree": "In your own chat app this costs nothing in Macy.",
+    "estimate": {
+      "estimated": "If run inside Macy: about {{cost}} (from {{count}} earlier calls).",
+      "unknown": "If run inside Macy: no earlier calls to estimate from.",
+      "not_tracked": "If run inside Macy: the cost is not tracked for your AI app."
+    },
+    "budgetLeft": "{{amount}} left this month.",
+    "copy": "Copy prompt",
+    "copied": "Copied",
+    "pasteBack": "Paste the AI's answer",
+    "pasteHint": "Paste the whole answer: JSON with body_md, or plain Markdown for the body.",
+    "showChanges": "Show changes",
+    "changes": "Changes",
+    "noChanges": "The answer matches the saved draft.",
+    "acceptNote": "Accepting saves the changes as an edit. The draft goes back to draft and needs a new check; you still decide at review.",
+    "accept": "Accept changes",
+    "close": "Close"
+  },
   "studio": {
     "queueTitle": "Drafts to review",
     "queueEmpty": "No drafts are waiting. New drafts show here after the quality check.",
@@ -143,7 +183,11 @@
     "publishConfirm": "Publish \"{{title}}\" now?",
     "publishYes": "Yes, publish",
     "publishAs": "Publish as",
-    "publishModes": { "default": "Publisher default", "draft": "Draft (not public)", "live": "Live (public)" },
+    "publishModes": {
+      "default": "Publisher default",
+      "draft": "Draft (not public)",
+      "live": "Live (public)"
+    },
     "cancel": "Cancel",
     "notes": "Notes",
     "notesCount": "Notes ({{count}})",
@@ -185,7 +229,11 @@
     "reverifyAskUnknown": "Re-verify {{count}} claims? Cost unknown.",
     "reverifyAskUntracked": "Re-verify {{count}} claims? Cost not tracked.",
     "reverifyYes": "Re-verify now",
-    "verdicts": { "supported": "Supported", "refuted": "Contradicted", "unverifiable": "Can't verify" },
+    "verdicts": {
+      "supported": "Supported",
+      "refuted": "Contradicted",
+      "unverifiable": "Can't verify"
+    },
     "cost": "Cost",
     "costValue": "Run {{run}}, including {{draft}} of re-checks on this draft",
     "costHint": "The run cost covers every article the run wrote. Re-checks of this draft are part of it.",
@@ -314,7 +362,11 @@
       "research": "Research",
       "themes": "Candidate themes per run",
       "depth": "Research depth",
-      "depths": { "shallow": "Shallow", "standard": "Standard", "deep": "Deep" },
+      "depths": {
+        "shallow": "Shallow",
+        "standard": "Standard",
+        "deep": "Deep"
+      },
       "autoWiden": "Widen the lookback window when few themes are found",
       "imageBriefs": "Suggest images in briefs",
       "estimate": "Estimated monthly cost: {{amount}} (rough guide at fixed rates)",
@@ -323,7 +375,11 @@
       "advanced": "Advanced",
       "maxPerSource": "Max items per source",
       "cta": "CTA intensity {{stage}}",
-      "intensity": { "low": "Low", "medium": "Medium", "high": "High" }
+      "intensity": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
     },
     "brand": {
       "title": "Brand Voice",

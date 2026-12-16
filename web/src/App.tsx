@@ -12,6 +12,7 @@ import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/
 import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import { DraftStudio, type StudioDraft, type VerifyPreview, type VerifyResult } from "./pages/DraftStudio";
+import type { AiActionInput, AiPreview } from "./components/SendToAI";
 import { Home } from "./pages/Home";
 import { Join, type InviteInfo } from "./pages/Join";
 import { OnboardingWizard, type OnboardingWizardProps, type SetupAnswers } from "./pages/OnboardingWizard";
@@ -394,12 +395,25 @@ export function App() {
       onDecline: (note: string) => void run("/decide", "POST", { decision: "declined", note })(),
       onPreviewVerify: () => verify<VerifyPreview>(true),
       onVerify: () => verify<VerifyResult>(false),
+      onAiPreview: async (action: AiActionInput) => {
+        setStudioError(null);
+        try {
+          return await apiFetch<AiPreview>(`/api/v1/drafts/${draftId}/ai-actions/preview`, {
+            method: "POST",
+            body: JSON.stringify({ workspace_id: workspaceId, ...action }),
+          });
+        } catch (err) {
+          if (err instanceof ApiError) setStudioError(err);
+          throw err;
+        }
+      },
       nextCount: waiting.length,
       onApproveNext: () =>
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {
           if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id);
         }),
       onSave: (changes: Record<string, string>) => void run("", "PATCH", changes)(),
+      onAiAccept: (changes: Record<string, string>) => void run("", "PATCH", changes)(),
       onCheck: (quick: boolean) => void run("/check", "POST", { deterministic_only: quick })(),
       onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
