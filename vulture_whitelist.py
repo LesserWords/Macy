@@ -90,6 +90,8 @@ _.search_volume = contracts.KeywordData.search_volume
 _.difficulty = contracts.KeywordData.difficulty
 _.cpc_usd = contracts.KeywordData.cpc_usd
 _.intent = contracts.KeywordData.intent
+_.related_queries = contracts.KeywordData.related_queries
+_.cacheable = contracts.KeywordData.cacheable
 
 # Config pack models
 _.locales = config.IndustryPack.locales
@@ -222,6 +224,8 @@ _.revoke_token = routes_mcp.revoke_token
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit
+_.readable  # io.RawIOBase hooks of the dripping test socket (M18-06 S13)
+_.readinto
 
 # M10 typed draft schema
 _.question = contracts.FAQItem.question

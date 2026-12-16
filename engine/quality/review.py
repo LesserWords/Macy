@@ -117,6 +117,7 @@ def _normalize(raw: ReviewReport, sameness: SamenessReport, *, has_serp: bool) -
             severity=REVIEW_CRITERIA[f.criterion][0],
             detail=f.detail,
             responsible_module=REVIEW_CRITERIA[f.criterion][1],
+            quote=f.quote,
         )
         for f in raw.findings
         if f.criterion in allowed

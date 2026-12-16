@@ -148,6 +148,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_draft_reviews",
             "list_drafts",
             "list_integrations",
+            "list_publications",
             "list_runs",
             "list_sources",
             "list_subscriptions",
@@ -6202,8 +6203,37 @@ def import_sitemap(  # noqa: PLR0913
     }
     if conn is not None:
         return _execute_import_sitemap(conn, params)
+    # @_authorized checked the role; fetch (up to DEADLINE_SECONDS) before holding a connection.
+    params["articles"] = _fetch_sitemap(params)
     with db.get_connection() as managed_conn:
         return _execute_import_sitemap(managed_conn, params)
+
+
+def _fetch_sitemap(params: dict[str, Any]) -> list[dict[str, Any]]:
+    sitemap_url = str(params["sitemap_url"]).strip()
+    if not sitemap_url:
+        msg = "Sitemap URL cannot be empty"
+        raise ValueError(msg)
+    return sitemap.fetch_sitemap_articles(
+        sitemap_url,
+        timeout=float(params["timeout"]),
+        is_production=params["is_production"],
+        fetch_titles=bool(params["fetch_titles"]),
+    )
+
+
+@_authorized
+def list_publications(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List the workspace's published posts, newest first (F08 AC3, M18-06 S13)."""
+    if conn is not None:
+        return db.list_publications(conn, workspace_id=workspace_id)
+    with db.get_connection() as managed_conn:
+        return db.list_publications(managed_conn, workspace_id=workspace_id)
 
 
 def _execute_import_sitemap(
@@ -6211,30 +6241,18 @@ def _execute_import_sitemap(
     params: dict[str, Any],
 ) -> dict[str, Any]:
     workspace_id: uuid.UUID = params["workspace_id"]
-    sitemap_url: str = str(params["sitemap_url"]).strip()
     user_id: uuid.UUID = params["user_id"]
-    fetch_titles: bool = bool(params["fetch_titles"])
-    timeout: float = float(params["timeout"])
-    is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
         msg = f"User {user_id} must have owner role to import sitemaps"
         raise PermissionError(msg)
 
-    if not sitemap_url:
-        msg = "Sitemap URL cannot be empty"
-        raise ValueError(msg)
-
-    articles = sitemap.fetch_sitemap_articles(
-        sitemap_url,
-        timeout=timeout,
-        is_production=is_production,
-        fetch_titles=fetch_titles,
-    )
+    articles = params["articles"] if "articles" in params else _fetch_sitemap(params)
 
     inserted_count = 0
     updated_count = 0
+    skipped_count = 0
     with conn.transaction():
         for art in articles:
             res = db.create_publication(
@@ -6248,7 +6266,9 @@ def _execute_import_sitemap(
                 destination="sitemap",
                 response=art.get("raw"),
             )
-            if res.get("is_new"):
+            if res.get("skipped"):
+                skipped_count += 1
+            elif res.get("is_new"):
                 inserted_count += 1
             else:
                 updated_count += 1
@@ -6257,6 +6277,7 @@ def _execute_import_sitemap(
         "total": len(articles),
         "inserted": inserted_count,
         "updated": updated_count,
+        "skipped": skipped_count,
     }
 
 
@@ -6477,6 +6498,8 @@ MCP_BUDGET_EXCEPTIONS: tuple[type[BaseException], ...] = (
     budget.BudgetCapReached,
     budget.MonthlyCapReached,
 )
+# Refused outbound URL (SSRF guard); the API maps it to a fixed message.
+SafeHTTPError = safe_http.SafeHTTPError
 MCP_STATE_EXCEPTIONS: tuple[type[BaseException], ...] = (IntegrationMissing,)
 
 
@@ -7967,6 +7990,7 @@ def check_draft_stateless(  # noqa: PLR0913
     from engine.production import schema as schema_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_slug(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -8013,6 +8037,7 @@ def import_external_draft(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Import an external .md/.pdf or Markdown draft and evaluate compliance (M5-07)."""
+    config.require_format_slug(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -8483,7 +8508,7 @@ def _execute_autoseed_from_url(
             },
         )
         sitemap_imported = int(sitemap_res.get("total", 0))
-    except (ValueError, RuntimeError, safe_http.SafeHTTPError):
+    except (ValueError, RuntimeError, OSError, safe_http.SafeHTTPError):
         sitemap_imported = 0
 
     return {
@@ -8643,6 +8668,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
     from engine.production import rewrite as rewrite_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_slug(format_slug)
     source_draft = _load_draft_model(file_path=file_path, markdown_text=markdown_text)
     source_urls = _extract_source_url_map(file_path=file_path, markdown_text=markdown_text)
     fixture_path = (
@@ -8836,6 +8862,7 @@ def adapt_draft_for_workspace(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Adapt a pass-by-value draft to a target workspace and stage it at Gate 2 (ADR-034)."""
+    config.require_format_slug(format_slug)
     params: dict[str, Any] = {
         "workspace_id": workspace_id,
         "user_id": user_id,
