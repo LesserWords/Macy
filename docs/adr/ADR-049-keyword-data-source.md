@@ -1,12 +1,12 @@
 # ADR-049: Keyword Data Source — Autocomplete Now, Search Console Next, DataForSEO Only on Demand
 
-**Status:** Proposed · **Date:** 2026-12-15 · **Deciders:** Product owner (decision needed; tracked in [#129](https://github.com/LesserWords/Macy/issues/129))
+**Status:** Accepted (2026-12-16) · **Date:** 2026-12-15 · **Deciders:** Product owner ([#129](https://github.com/LesserWords/Macy/issues/129))
 **Related:** features `F09`, `F11`, `F12`, `F17`, `ADR-005`, `ADR-015`, `ADR-016`, `ADR-031`, `ADR-046`
 
 > **Reference:** [F11 — Keyword research](../features/F11-keyword-research.md) · [ADR-031](ADR-031-zero-key-adapters-and-guided-onboarding.md) · [ADR-016](ADR-016-spend-control.md) · [ADR-046](ADR-046-integration-inheritance.md) · [Environment and credentials](../guides/environment-and-credentials.md) · [Issue #129](https://github.com/LesserWords/Macy/issues/129)
 
 > [!NOTE]
-> This ADR recommends. It does not change code or config. The owner accepts, edits, or rejects it. Prices come from the vendor pages on 2026-12-15, checked again on 2026-12-16 (see [Source check](#source-check-2026-12-16)), and can change.
+> This ADR records the owner's choice (2026-12-16, #129). It does not change code or config. Prices come from the vendor pages on 2026-12-15, checked again on 2026-12-16 (see [Source check](#source-check-2026-12-16)), and can change.
 
 ## Context
 The `keyword_provider` port is `dataforseo` in the owner's workspaces, with no credentials. Studio shows **Needs key** (#128). The port is optional, so runs still finish. The owner runs 6 brand workspaces (retail: optical, fashion, contact lenses, ERP software, e-commerce, kids) in pt-BR for Brazil. Each brand plans about 4 posts a week, which is about **104 briefs a month**. The LLM budget is a small fixed monthly amount in total.
@@ -64,7 +64,7 @@ Rejected: scraping Google (ToS), open-source tools (no volume data; per #129, un
 | Time to value | Today | Days of work per site | One top-up |
 | Cold-start (new brand or new topic) | Works | Fails | Works |
 
-## Decision (proposed)
+## Decision
 1. **Now: use `autocomplete` for all six workspaces.** It costs nothing, needs no setup, and covers phrasing for new topics. Set it once on the parent workspace and let children inherit `keyword_provider` (ADR-046).
 2. **Fix the four defects first** (see Action items). They are small and they hold for every provider.
 3. **Next: add a `gsc` `keyword_provider` adapter** for the sites the owner owns. It returns real impressions as the demand signal. A chain tries `gsc` first and falls back to `autocomplete` for terms the site does not rank for.
@@ -92,7 +92,7 @@ Rejected: scraping Google (ToS), open-source tools (no volume data; per #129, un
 | `gsc` `keyword_provider` adapter (reuses `engine/integrations/gsc.py` auth) | New `engine/integrations/gsc_keywords.py`, entry point `macy.keyword_provider` | New plugin, own PR |
 
 ## Action items
-- [ ] Owner — accept, change, or reject this ADR; then set the status and close #129.
+- [x] Owner accepted this ADR on 2026-12-16 (#129).
 - [x] `2026-12-15-fix-keyword-cost-cache-and-phrases` — cache key, autocomplete phrases, DataForSEO per-task price, and pre-score cache, ledger and caps (one PR, red tests first).
 - [ ] `M-TBD` — `gsc` keyword adapter and fallback chain.
 - [ ] Update [F11](../features/F11-keyword-research.md) and the [credentials guide](../guides/environment-and-credentials.md) after acceptance.
@@ -127,7 +127,7 @@ Each claim in issue #129 that states a fact or a price was read again against it
 | 23 | SERP APIs return result pages, not keyword metrics | None | Unsourced |
 | 24 | Recommendation: a US$50 top-up at about US$0.06 per 1,000 keywords lasts long | `engine/integrations/dataforseo.py` | Changed. The plugin calls the live endpoint at US$0.09 per task (`DEFAULT_TASK_PRICE`). |
 
-None of the changes alter the proposed decision. Claims 4 and 24 were already in this ADR. Claims 10–13 make option D less certain, not more attractive.
+None of the changes alter the decision. Claims 4 and 24 were already in this ADR. Claims 10–13 make option D less certain, not more attractive.
 
 ## Sources
 All links read again on 2026-12-16.

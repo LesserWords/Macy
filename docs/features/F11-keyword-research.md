@@ -1,6 +1,6 @@
 # F11 — Keyword research
 
-**Status:** Done (M3-01 AC1–AC5 delivered in PR #29) · **Milestone:** M3 · **Plan items:** M3-01 · **ADRs:** 004, 005, 015 · **OpenSpec capability:** `keywords`
+**Status:** Done (M3-01 AC1–AC5 delivered in PR #29) · **Milestone:** M3 · **Plan items:** M3-01 · **ADRs:** 004, 005, 015, 049 · **OpenSpec capability:** `keywords`
 
 ## User story
 As an owner, each approved topic comes with real search-volume and search-intent data for my market, so articles target terms people actually search for.
