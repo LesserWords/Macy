@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import socket
 import urllib.error
 from decimal import Decimal
@@ -310,6 +311,13 @@ def _jev_raises(exc: Exception) -> Any:
     [
         (_jev_raises(TimeoutError("read timed out")), TimeoutError, True),
         (_jev_raises(urllib.error.URLError(TimeoutError())), urllib.error.URLError, True),
+        (_jev_raises(ConnectionResetError()), ConnectionResetError, True),
+        (_jev_raises(http.client.IncompleteRead(b"")), http.client.IncompleteRead, True),
+        (
+            _jev_raises(safe_http.ResponseTooLargeError("too large")),
+            safe_http.ResponseTooLargeError,
+            True,
+        ),
         (_jev_status(503), RuntimeError, True),
         (_jev_status(401), RuntimeError, False),
         (
@@ -318,7 +326,16 @@ def _jev_raises(exc: Exception) -> Any:
             False,
         ),
     ],
-    ids=["timeout", "connect-timeout", "5xx", "4xx", "refused"],
+    ids=[
+        "timeout",
+        "connect-timeout",
+        "reset",
+        "incomplete-read",
+        "too-large",
+        "5xx",
+        "4xx",
+        "refused",
+    ],
 )
 def test_jev_request_that_may_be_billed_is_recorded(
     db_conn: psycopg.Connection[Any],
