@@ -84,6 +84,7 @@ def test_check_all_sources_reports_every_listed_source(
 
 
 def test_check_all_without_search_app_reports_error(
+    db_conn: psycopg.Connection[Any],
     team: dict[str, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -94,7 +95,7 @@ def test_check_all_without_search_app_reports_error(
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setattr("engine.integrations.rss.RSSFeedSource.fetch_feed", lambda *_a, **_k: [])
     with patch("engine.integrations.brave.BraveNewsSearch.search") as brave:
-        rows = services.verify_workspace_sources(workspace_id=ws, user_id=team["admin"])  # type: ignore[attr-defined]
+        rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
     brave.assert_not_called()
     mine = next(r for r in rows if r["source_id"] == source_id)
     assert (mine["status"], mine["error"]) == ("error", "No news search app is connected")

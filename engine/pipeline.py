@@ -166,7 +166,7 @@ def _instantiate_plugin(
     *,
     conn: psycopg.Connection[Any],
     workspace_id: uuid.UUID,
-    run_id: uuid.UUID,
+    run_id: uuid.UUID | None,
 ) -> Any:
     params = inspect.signature(plugin_cls.__init__).parameters
     context_kwargs = {"conn": conn, "workspace_id": workspace_id, "run_id": run_id}
@@ -178,7 +178,7 @@ def _resolve_port_adapter(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
-    run_id: uuid.UUID,
+    run_id: uuid.UUID | None,
     port: str,
     explicit: Any | None,
     offline: bool | None,

@@ -333,13 +333,24 @@ def fix_draft(
     )
 
 
+class PublishOptionsRequest(WorkspaceRequest):
+    """Publish options; unset keys keep the publisher's defaults (staging always forces draft)."""
+
+    mode: Literal["draft", "live"] | None = None
+    destination: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
 @router.post("/drafts/{draft_id}/publish", dependencies=[Depends(require_csrf)])
 def publish_draft(
     draft_id: uuid.UUID,
-    payload: WorkspaceRequest,
+    payload: PublishOptionsRequest,
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
     """Publish an approved draft through the configured publisher."""
     return services.publish_draft(
-        workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"]
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        mode=payload.mode,
+        destination=payload.destination,
     )

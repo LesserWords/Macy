@@ -113,6 +113,7 @@ class EditorialPipelineCapability:
                 "save_campaign",
                 "estimate_campaign_cost",
                 "save_source",
+                "verify_workspace_sources",
                 "set_source_enabled",
                 "import_sitemap",
             ),

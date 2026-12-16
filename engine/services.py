@@ -212,6 +212,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "set_source_enabled",
             "set_workspace_member_role",
             "test_integration",
+            "verify_workspace_sources",
         ),
         _ADMIN,
     ),
@@ -2898,11 +2899,14 @@ def _fetch_verification_records(  # noqa: PLR0913
     since_dt: datetime,
     since_date: date,
     feed_adapter: FeedSourcePort,
-    search_adapter: NewsSearchPort,
+    search_adapter: NewsSearchPort | None,
 ) -> list[ResearchRecord]:
     if fetch_mode == "feed":
         feed_url = str(src.get("feed_url") or "")
         return feed_adapter.fetch_feed(feed_url, since=since_dt)
+    if search_adapter is None:
+        msg = "No news search app is connected"
+        raise ValueError(msg)
 
     locales = src.get("locales") or ["pt-BR"]
     primary_locale = str(locales[0])
@@ -2939,7 +2943,7 @@ def _verify_single_source(
     since_dt: datetime,
     since_date: date,
     feed_adapter: FeedSourcePort,
-    search_adapter: NewsSearchPort,
+    search_adapter: NewsSearchPort | None,
 ) -> dict[str, Any]:
     name = str(src.get("name") or src.get("domain") or "")
     domain = str(src.get("domain") or "")
@@ -3024,6 +3028,68 @@ def verify_sources(  # noqa: PLR0913
         res = _verify_single_source(src, since_dt, since_date, feed_adapter, search_adapter)
         results.append(res)
     return results
+
+
+@_authorized
+def verify_workspace_sources(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    days: int = 30,
+) -> list[dict[str, Any]]:
+    """Check that each source the workspace lists returns dated records (Sources › Check all)."""
+    if conn is not None:
+        return _execute_verify_workspace_sources(
+            conn, workspace_id=workspace_id, user_id=user_id, days=days
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_verify_workspace_sources(
+            managed_conn, workspace_id=workspace_id, user_id=user_id, days=days
+        )
+
+
+def _execute_verify_workspace_sources(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    days: int,
+) -> list[dict[str, Any]]:
+    from engine import pipeline
+    from engine.integrations.fakes import FakeFeedSource, FakeNewsSearch
+    from engine.integrations.rss import RSSFeedSource
+
+    live = pipeline._is_live_mode(None)
+    # Workspace apps only: a live workspace with no search app gets None, never the env key.
+    feed_adapter, search_adapter = (
+        pipeline._resolve_port_adapter(
+            conn,
+            workspace_id=workspace_id,
+            run_id=None,
+            port=port,
+            explicit=None,
+            offline=None,
+            fallback_factory=fallback,
+            required_in_live=False,
+        )
+        for port, fallback in (
+            ("feed_source", RSSFeedSource if live else FakeFeedSource),
+            ("news_search", (lambda: None) if live else FakeNewsSearch),
+        )
+    )
+    since_dt = datetime.now(UTC) - timedelta(days=days)
+    sources = _execute_list_sources(
+        conn, workspace_id=workspace_id, user_id=user_id, include_shared=True
+    )
+    # ponytail: one source at a time; fetch in a thread pool if a long list gets slow.
+    return [
+        {
+            "source_id": str(src["id"]),
+            **_verify_single_source(src, since_dt, since_dt.date(), feed_adapter, search_adapter),
+        }
+        for src in sources
+    ]
 
 
 LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate", "review")

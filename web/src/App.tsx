@@ -20,7 +20,7 @@ import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
 import { CampaignSettings, type Campaign, type Estimate, type EstimateQuery } from "./pages/settings/CampaignSettings";
 import { ConnectedApps, verifiedCount, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
-import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
+import { SourcesSettings, type Source, type SourceCheck } from "./pages/settings/SourcesSettings";
 import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
 
 interface AuthMeResponse {
@@ -363,7 +363,7 @@ export function App() {
       onCheck: () => void run("/check", "POST")(),
       onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
-      onPublish: () => void run("/publish", "POST")(),
+      onPublish: (mode: "draft" | "live") => void run("/publish", "POST", { mode })(),
     };
   }
   const role = studioRole(ws?.role);
@@ -373,7 +373,7 @@ export function App() {
     const run = async (path: string, method: string, body?: Record<string, unknown>) => {
       setSettingsError(null);
       try {
-        const res = await apiFetch<{ invite?: { token: string }; secret?: string }>(path, {
+        const res = await apiFetch<{ invite?: { token: string }; secret?: string; items?: SourceCheck[] }>(path, {
           method,
           body: body ? JSON.stringify({ workspace_id: workspaceId, ...body }) : undefined,
         });
@@ -402,6 +402,8 @@ export function App() {
         return apiFetch<Estimate>(`/api/v1/campaign/estimate${q}&${params}`);
       },
       onSaveSource: (payload: Record<string, unknown>) => void run("/api/v1/admin/sources", "POST", payload),
+      onVerifySources: async () =>
+        (await run("/api/v1/admin/sources/verify", "POST", {}))?.items ?? null,
       onToggleSource: (id: string, enabled: boolean) =>
         void run(`/api/v1/admin/sources/${id}/enabled`, "PUT", { enabled }),
       onSaveBrand: (profile: BrandProfile) => void run("/api/v1/admin/brand", "PUT", { profile }),
@@ -496,7 +498,9 @@ export function App() {
         title: t("settings.sources.title"),
         summary: t("settings.sourcesSummary", { count: sources.length }),
         icon: Rss,
-        content: <SourcesSettings sources={sources} onSave={a.onSaveSource} onToggle={a.onToggleSource} />,
+        content: (
+          <SourcesSettings sources={sources} onSave={a.onSaveSource} onToggle={a.onToggleSource} onVerify={a.onVerifySources} />
+        ),
       },
       {
         id: "brand",
@@ -560,12 +564,12 @@ export function App() {
     return panels.filter((p): p is SettingsPanel => Boolean(p));
   }
 
-  async function runCheck<T>(path: string, url: string, set: (value: T) => void) {
+  async function runCheck<T>(path: string, url: string, options: Record<string, unknown>, set: (value: T) => void) {
     if (!ws) return;
     setAuditBusy(true);
     setAuditError(null);
     try {
-      set(await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: ws.workspace_id, url }) }));
+      set(await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: ws.workspace_id, url, ...options }) }));
     } catch (err) {
       setAuditError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -660,8 +664,8 @@ export function App() {
           crawl={crawl}
           busy={auditBusy}
           error={auditError}
-          onAudit={(url) => void runCheck<AuditReport>("/api/v1/audits/url", url, setAudit)}
-          onCrawl={(url) => void runCheck<SiteReport>("/api/v1/audits/crawl", url, setCrawl)}
+          onAudit={(url, options) => void runCheck<AuditReport>("/api/v1/audits/url", url, options, setAudit)}
+          onCrawl={(url, options) => void runCheck<SiteReport>("/api/v1/audits/crawl", url, options, setCrawl)}
         />
       ) : shown === "drafts" && ws ? (
         studio ? (

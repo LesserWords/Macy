@@ -96,9 +96,20 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 - Campaign research settings with a live monthly estimate;
 - **Run now** options and **Re-run stage**;
 - published inventory with sitemap import;
-- draft import and adaptation.
+- draft import and adaptation;
+- **Check all** on Sources, SEO **Advanced** options (external links, max pages), every brand field, and a draft or live choice when publishing.
 
 Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`).
+
+#### Scenario: Admin checks all sources
+- **WHEN** an admin chooses **Check all** on Sources, with one source switched off and no news search app connected in a live environment
+- **THEN** Studio lists one result per source: the switched-off source is not fetched, and each site-search source says no news search app is connected; the server never falls back to an environment search key
+- **Tests:** `tests/test_m18_06_misc.py::test_check_all_sources_reports_every_listed_source`, `tests/test_m18_06_misc.py::test_check_all_without_search_app_reports_error`, `web/src/__tests__/SourcesSettings.test.tsx`
+
+#### Scenario: Editor publishes live from the confirm dialog
+- **WHEN** an approver picks **Live on your site** in the Publish dialog
+- **THEN** `POST /drafts/{id}/publish` sends `mode=live` to `publish_draft`; `scheduled`, unknown modes and a destination that is not a plain name are refused with a validation error; staging still forces `draft`
+- **Tests:** `tests/test_m18_06_misc.py::test_publish_route_passes_mode_and_destination`, `web/src/__tests__/DraftStudio.test.tsx`
 
 #### Scenario: Campaign shows the monthly estimate
 - **WHEN** an admin sets 3 articles per week, 20 candidate themes and depth `deep`

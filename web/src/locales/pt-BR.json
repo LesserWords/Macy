@@ -123,6 +123,8 @@
     "publish": "Publicar",
     "publishConfirm": "Publicar \"{{title}}\" agora?",
     "publishYes": "Sim, publicar",
+    "publishAs": "Publicar como",
+    "publishModes": { "draft": "Rascunho no seu site", "live": "No ar no seu site" },
     "cancel": "Cancelar",
     "notes": "Notas",
     "notesCount": "Notas ({{count}})",
@@ -180,7 +182,10 @@
     "brokenLinks": "Links internos quebrados: {{count}}",
     "duplicateTitles": "Títulos de página repetidos: {{count}}",
     "orphanPages": "Páginas sem links para elas: {{count}}",
-    "pages": "Páginas verificadas"
+    "pages": "Páginas verificadas",
+    "advanced": "Avançado",
+    "checkExternal": "Verificar também links para outros sites",
+    "maxPages": "Máximo de páginas"
   },
   "connect": {
     "otherOrigin": "O Studio roda em {{studio}}, mas este endereço aponta para {{mcp}}. Confira MCP_PUBLIC_URL ou DOMAIN.",
@@ -295,7 +300,12 @@
       "advanced": "Avançado",
       "exportYaml": "Exportar YAML",
       "importYaml": "Importar YAML",
-      "yaml": "YAML da marca"
+      "yaml": "YAML da marca",
+      "name": "Nome da marca",
+      "persona": "Leitor-alvo",
+      "domain": "Domínio do site",
+      "claims": "Afirmações que nunca devem ser feitas (uma por linha)",
+      "ctaRules": "Regras de chamada para ação (uma por linha)"
     },
     "sources": {
       "title": "Fontes Confiáveis",
@@ -330,7 +340,17 @@
       "cancel": "Cancelar edição",
       "nameRequired": "Informe um nome.",
       "urlRequired": "Informe um endereço que comece com http:// ou https://.",
-      "requiredHint": "Campos com * são obrigatórios."
+      "requiredHint": "Campos com * são obrigatórios.",
+      "checkAll": "Verificar todas",
+      "checking": "Verificando…",
+      "checkResults": "Resultado da verificação",
+      "checkStatus": {
+        "ok_one": "{{count}} item datado encontrado",
+        "ok_other": "{{count}} itens datados encontrados",
+        "no_records": "nada recente encontrado",
+        "disabled": "desligada, não verificada",
+        "error": "falhou: {{error}}"
+      }
     },
     "features": "Recursos e equipe",
     "featuresOn": "{{count}} recursos ativos",

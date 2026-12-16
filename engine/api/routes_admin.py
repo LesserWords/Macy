@@ -294,6 +294,18 @@ def save_source(
     return {"source": source}
 
 
+@router.post("/admin/sources/verify", dependencies=_CSRF)
+def verify_sources(
+    payload: WorkspaceRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Check every listed source for recent dated items (Sources › Check all)."""
+    items = services.verify_workspace_sources(
+        workspace_id=payload.workspace_id, user_id=user["user_id"]
+    )
+    return {"items": items}
+
+
 @router.put("/admin/sources/{source_id}/enabled", dependencies=_CSRF)
 def set_source_enabled(
     source_id: uuid.UUID,

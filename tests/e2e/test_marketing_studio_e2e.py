@@ -604,6 +604,47 @@ def test_j_studio_m18_06_campaign_research(studio: tuple[str, dict[str, Any]]) -
         browser.close()
 
 
+def test_j_studio_m18_06_brand_fields_and_check_all(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S16 (#145): every brand field saves, and Sources › Check all lists each source."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["fresh"])
+        page.goto(f"{base}/configuracoes/marca")
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        page.get_by_label("Voice").fill("Plain and warm")
+        page.get_by_label("Positioning").fill("Help small shops sell online")
+        page.get_by_label("Brand name").fill("Desk Co")
+        page.get_by_label("Call-to-action rules (one per line)").fill("One CTA per post")
+        with page.expect_response(re.compile("/api/v1/admin/brand$")) as saved:
+            page.get_by_role("button", name="Save brand").click()
+        assert saved.value.ok
+        page.goto(f"{base}/configuracoes/fontes")
+        page.get_by_label("Source name").fill("Desk Search")
+        page.get_by_label("Address").fill("https://search-desk.example.com/")
+        page.get_by_label("How Macy reads it").select_option("site_search")
+        page.get_by_role("button", name="Save source").click()
+        listed = page.get_by_role("list", name="Trusted sources").get_by_role("listitem")
+        expect(listed.filter(has_text="Desk Search")).to_have_count(1)
+        with page.expect_response(re.compile("/api/v1/admin/sources/verify$")) as checked:
+            page.get_by_role("button", name="Check all").click()
+        assert checked.value.ok
+        results = page.get_by_role("list", name="Check results").get_by_role("listitem")
+        expect(results).to_have_count(listed.count())
+        expect(results.filter(has_text=re.compile("^Desk Search: "))).to_have_count(1)
+        browser.close()
+    with psycopg.connect(users["db_url"]) as conn:
+        row = conn.execute(
+            "SELECT b.payload FROM brand_profiles b JOIN memberships m "
+            "ON m.workspace_id = b.workspace_id JOIN users u ON u.id = m.user_id "
+            "WHERE u.email = %s AND b.is_current",
+            (users["fresh"],),
+        ).fetchone()
+    assert row is not None
+    assert (row[0]["brand_name"], row[0]["cta_rules"]) == ("Desk Co", ["One CTA per post"])
+
+
 def _check_connect_ai_modal(page: Page, base: str) -> None:
     _nav(page, "^SEO$")
     page.get_by_label("Page address").fill("https://example.com/keep-me")
