@@ -17,7 +17,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Dialog, Page, expect, sync_playwright
 from psycopg.types.json import Jsonb
 
 from engine import db, passwords, services
@@ -420,6 +420,74 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         browser.close()
 
 
+def _gate1_state(db_url: str, workspace_id: str) -> dict[str, Any]:
+    with psycopg.connect(db_url) as conn:
+        opps = conn.execute(
+            "SELECT id, status, decision_note FROM opportunities "
+            "WHERE workspace_id = %s AND run_id = ("
+            "  SELECT run_id FROM opportunities WHERE workspace_id = %s AND angle = 'Angle 1')",
+            (workspace_id, workspace_id),
+        ).fetchall()
+        actors = conn.execute(
+            "SELECT DISTINCT u.email FROM events e JOIN users u ON u.id = e.actor_user_id "
+            "WHERE e.workspace_id = %s AND e.type = 'topic.decided'",
+            (workspace_id,),
+        ).fetchall()
+        approved = [o for o in opps if o[1] == "approved"]
+        brief = conn.execute(
+            "SELECT payload->>'research_depth' FROM briefs WHERE workspace_id = %s "
+            "AND opportunity_id = %s",
+            (workspace_id, approved[0][0] if approved else None),
+        ).fetchone()
+    return {
+        "statuses": sorted(o[1] for o in opps),
+        "notes": [o[2] for o in approved],
+        "actors": [a[0] for a in actors],
+        "brief_depth": brief[0] if brief else None,
+    }
+
+
+def test_j_studio_m18_06_gate1_options(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S10 (#139): Gate 1 brief options and note, then Skip the rest with a count confirm."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Ideas")
+        cards = page.locator("[data-idea]")
+        expect(cards).to_have_count(3)
+        first = cards.first
+        first.get_by_text("Brief options and note").click()
+        first.get_by_label("Research depth").select_option("deep")
+        first.get_by_label("Note").fill("Lead with the numbers")
+        with page.expect_response(re.compile(r"/api/v1/ideas/[^/]+/decide$")) as decided:
+            first.get_by_role("button", name="Approve with options").click()
+        assert decided.value.ok
+        expect(cards).to_have_count(2)
+        prompts: list[str] = []
+
+        def _accept(dialog: Dialog) -> None:
+            prompts.append(dialog.message)
+            dialog.accept()
+
+        page.once("dialog", _accept)
+        with page.expect_response(re.compile("/api/v1/ideas/reject-rest$")) as skipped:
+            page.get_by_role("button", name="Skip the rest (2)").click()
+        assert skipped.value.ok
+        expect(page.get_by_text("No new ideas waiting right now.")).to_be_visible()
+        browser.close()
+    assert prompts == [
+        "Skip the 2 ideas of this run that still wait for a decision? You cannot undo this."
+    ]
+    state = _gate1_state(users["db_url"], users["workspace_id"])
+    assert state["statuses"] == ["approved", "rejected", "rejected"]
+    assert state["notes"] == ["Lead with the numbers"]
+    assert state["actors"] == [users["editor"]]
+    assert state["brief_depth"] == "deep"
+
+
 def test_ci_builds_studio_spa_before_python_tests() -> None:
     """CI `test` job builds web/dist so J-STUDIO runs against the real SPA (M15-04)."""
     ci = (ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -539,6 +607,29 @@ def test_j_studio_m18_03_ux_review_fixes(studio: tuple[str, dict[str, Any]]) -> 
         page.go_back()
         expect(page.get_by_role("checkbox", name="Monday")).to_be_checked()
         expect(page.get_by_role("status").filter(has_text="Unsaved changes")).to_be_visible()
+        browser.close()
+
+
+def test_j_studio_m18_06_campaign_research(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S11 (#140): Campaign research settings and the live monthly estimate."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, users["fresh"])
+        page.goto(f"{base}/configuracoes/campanha")
+        language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        language.select_option("en-US")
+        expect(page.locator("html")).to_have_attribute("lang", "en-US")
+        expect(page.get_by_label("Content language")).to_be_visible()
+        expect(page.get_by_label("Market")).to_be_visible()
+        page.get_by_label("Articles per week").fill("3")
+        page.get_by_label("Candidate themes per run").fill("20")
+        page.get_by_role("radio", name="Deep").check()
+        # 3 x (6.00 + 1.50) + 10.00 x (20 / 10) x 1.80, from GET /campaign/estimate
+        expect(
+            page.get_by_role("status").filter(has_text="Estimated monthly cost")
+        ).to_contain_text("Estimated monthly cost: $58.50 (rough guide at fixed rates)")
         browser.close()
 
 

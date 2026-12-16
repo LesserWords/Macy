@@ -32,8 +32,8 @@ Audit of `origin/dev` at `5fc95fa` (2026-12-15).
 | 7 | Run overrides: themes, depth, window days | `POST /runs` takes `workspace_id` only | `macy_research_topic(window_days, max_themes, research_depth)` | `run-week --themes --depth --window-days` | — | **Run now ▾ Options** popover; optional fields on `POST /runs` | S12 |
 | 8 | Re-run a stage or research record | — | — | `run-stage <id> --stage` | — | Runs row: **Re-run stage** on failed runs | S12 |
 | 9 | Gate 1 decision note | `decide {note}` | `note` | `--note` | — | Optional note on Skip | S10 |
-| 10 | Brief options on approval (depth, format, funnel) | — (approval writes a default brief) | `macy_get_editorial_brief(research_depth, format_slug, funnel_stage)` | `brief --depth --format-slug --funnel-stage` | — | **Approve ▾**: depth (campaign default), format, funnel | S10 |
-| 11 | Reject the remaining ideas | per-item `decide` | per-item | per-item | ◐ (ticked cards only) | **Reject the rest (n)** with a confirm dialog | S10 |
+| 10 | Brief options on approval (depth, format, funnel) | — (approval writes a default brief) | `macy_get_editorial_brief(research_depth, format_slug, funnel_stage)` | `brief --depth --format-slug --funnel-stage` | — | **Brief options and note** → **Approve with options**: depth (campaign default), format, funnel | S10 |
+| 11 | Reject the remaining ideas | per-item `decide` | per-item | per-item | ◐ (ticked cards only) | **Skip the rest (n)** with a confirm dialog | S10 |
 | 12 | View a brief | — | `macy_get_editorial_brief` | `brief` | — | Brief panel on approved ideas and in Draft Studio | S9 |
 | 13 | Regenerate a brief at a chosen depth | — | `force_regenerate` + `research_depth` | — (`brief` reuses the stored brief unless format or funnel differ) | — | Brief panel › **Regenerate** (depth) through Send to AI; add `brief --force` | S9 |
 | 14 | Revise a brief with notes | — (`services.revise_brief` runs only in the pipeline) | — | — | — | Brief panel › **Revise** with notes through Send to AI | S9 |

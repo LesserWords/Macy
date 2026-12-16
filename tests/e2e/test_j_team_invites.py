@@ -158,7 +158,10 @@ def _invite_join_and_approve(
     expect(nav).to_be_visible()
     nav.get_by_role("button", name=re.compile("^(Ideas|Ideias)")).click()
     expect(editor.get_by_text("Actionable checklist").first).to_be_visible()
-    editor.get_by_role("button", name=re.compile("^(Approve|Aprovar)$")).first.click()
+    # The card hides at once; wait for the decision itself before the browser closes.
+    with editor.expect_response(re.compile(r"/api/v1/ideas/[^/]+/decide$")) as decided:
+        editor.get_by_role("button", name=re.compile("^(Approve|Aprovar)$")).first.click()
+    assert decided.value.ok
     expect(editor.get_by_text(re.compile("No new ideas|Nenhuma"))).to_be_visible()
 
 

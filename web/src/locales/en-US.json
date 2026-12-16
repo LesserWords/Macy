@@ -70,6 +70,7 @@
     "skipWithNote": "Skip with note",
     "rejectRest": "Skip the rest ({{count}})",
     "rejectRestConfirm": "Skip the {{count}} ideas of this run that still wait for a decision? You cannot undo this.",
+    "rejectRestConfirm_one": "Skip {{count}} idea of this run that still waits for a decision? You cannot undo this.",
     "readOnly": "Only the campaign owner decides ideas. With Team collaboration on, admins and editors decide too."
   },
   "auth": {
@@ -274,7 +275,22 @@
         "product_led": "Product-Led"
       },
       "needDay": "Pick at least one day.",
-      "nothingToSave": "Nothing to save."
+      "nothingToSave": "Nothing to save.",
+      "locale": "Content language",
+      "market": "Market",
+      "research": "Research",
+      "themes": "Candidate themes per run",
+      "depth": "Research depth",
+      "depths": { "shallow": "Shallow", "standard": "Standard", "deep": "Deep" },
+      "autoWiden": "Widen the lookback window when few themes are found",
+      "imageBriefs": "Suggest images in briefs",
+      "estimate": "Estimated monthly cost: {{amount}} (rough guide at fixed rates)",
+      "costNotTracked": "Cost not tracked: your AI app does not report the real cost of each call, so the monthly cap may not count it.",
+      "overCap": "Above your monthly cap of {{cap}}. Runs stop when the cap is reached.",
+      "advanced": "Advanced",
+      "maxPerSource": "Max items per source",
+      "cta": "CTA intensity {{stage}}",
+      "intensity": { "low": "Low", "medium": "Medium", "high": "High" }
     },
     "brand": {
       "title": "Brand Voice",

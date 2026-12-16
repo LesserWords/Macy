@@ -83,7 +83,7 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 #### Scenario: Owner approves one idea with a deep brief and rejects the rest
 - **WHEN** the owner opens **Brief options and note** on one idea, chooses depth `deep` and **Approve with options**, then **Skip the rest** and confirms the count
 - **THEN** the approval sends `brief_options.research_depth = "deep"`, and every other listed idea awaiting a decision **in the current run** is skipped through `bulk_reject_topics(run_id=…)`, with one event per idea that names the actor; ideas of other runs are unchanged
-- **Tests:** `web/src/__tests__/ContentIdeas.test.tsx`, `tests/test_m18_06_gate1.py::test_approve_with_brief_options`, `tests/test_m18_06_gate1.py::test_reject_rest_scoped_to_run`
+- **Tests:** `web/src/__tests__/ContentIdeas.test.tsx`, `tests/test_m18_06_gate1.py::test_approve_with_brief_options`, `tests/test_m18_06_gate1.py::test_reject_rest_scoped_to_run`, `tests/test_m18_06_gate1.py::test_reject_rest_refuses_other_workspace`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_gate1_options`
 
 #### Scenario: Editor declines a draft with a note
 - **WHEN** an editor chooses **Decline** and writes "angle is off-brand"

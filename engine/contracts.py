@@ -145,7 +145,28 @@ class CampaignConfig(BaseModel):
     candidate_themes_count: int = Field(default=10, ge=5, le=30)
     research_depth: ResearchDepth = "standard"
     auto_widen_window: bool = True
+    image_briefs: bool = True
     max_per_source: int | None = Field(default=None, ge=1, le=30)
+
+    @field_validator("cta_intensity_limits", mode="before")
+    @staticmethod
+    def validate_cta_intensity_limits(value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        # Older configs may hold any case ({"tofu": "Low"}); quality checks always normalised it.
+        value = {
+            str(stage).strip().upper(): level.strip().lower() if isinstance(level, str) else level
+            for stage, level in value.items()
+        }
+        bad = {
+            stage: level
+            for stage, level in value.items()
+            if stage not in ("TOFU", "MOFU", "BOFU") or level not in ("low", "medium", "high")
+        }
+        if bad:
+            msg = f"cta_intensity_limits expects TOFU/MOFU/BOFU set to low/medium/high, got {bad}"
+            raise ValueError(msg)
+        return value
 
 
 class BrandProfile(BaseModel):
