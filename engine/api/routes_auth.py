@@ -244,6 +244,7 @@ class SetupRequest(BaseModel):
     enabled_capabilities: list[str] | None = None
     preset_name: str = "pocket_free"
     llm_base_url: str = ""
+    free_local: bool = False
     api_key: str = ""
     site_url: str = ""
 
@@ -269,8 +270,13 @@ def setup_status() -> dict[str, Any]:
 def setup(payload: SetupRequest, response: Response) -> dict[str, Any]:
     """Create the first admin and workspace on an empty database, then sign the admin in."""
     llm: dict[str, Any] = {}
+    settings: dict[str, Any] = {}
     if payload.llm_base_url.strip():
-        llm["settings"] = {"base_url": payload.llm_base_url.strip()}
+        settings["base_url"] = payload.llm_base_url.strip()
+    if payload.free_local:
+        settings["free_local"] = True
+    if settings:
+        llm["settings"] = settings
     if payload.api_key.strip():
         llm["secrets"] = {"api_key": payload.api_key.strip()}
     boot = services.bootstrap_onboarding(

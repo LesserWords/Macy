@@ -21,6 +21,7 @@ export interface SetupAnswers {
   enabled_capabilities: string[];
   preset_name: string;
   llm_base_url: string;
+  free_local: boolean;
   api_key: string;
   site_url: string;
 }
@@ -39,6 +40,15 @@ const slugify = (name: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+const isLoopback = (url: string) => {
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host === "[::1]" || /^127\./.test(host);
+  } catch {
+    return false;
+  }
+};
+
 const input = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-slate-700";
 
@@ -51,6 +61,7 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
   const [caps, setCaps] = useState(() => capabilities.filter((c) => c.default_enabled || c.always_enabled).map((c) => c.slug));
   const [preset, setPreset] = useState(presets[0]?.name ?? "pocket_free");
   const [baseUrl, setBaseUrl] = useState("");
+  const [freeLocal, setFreeLocal] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [site, setSite] = useState("");
   const chosen = presets.find((p) => p.name === preset);
@@ -69,6 +80,7 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
           enabled_capabilities: capabilities.map((c) => c.slug).filter((s) => caps.includes(s)),
           preset_name: preset,
           llm_base_url: baseUrl,
+          free_local: preset === "local_ollama" && !isLoopback(baseUrl) && freeLocal,
           api_key: apiKey,
           site_url: site,
         });
@@ -148,6 +160,12 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
               <p id="wizard-base-url-hint" className="text-xs text-slate-500">
                 {t("wizard.baseUrlHint")}
               </p>
+              {!isLoopback(baseUrl) && (
+                <label className="flex items-start gap-2 text-sm text-slate-700">
+                  <input type="checkbox" checked={freeLocal} onChange={(e) => setFreeLocal(e.target.checked)} className="mt-1" />
+                  {t("wizard.freeLocal")}
+                </label>
+              )}
             </>
           )}
           <label className={label}>
