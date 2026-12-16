@@ -322,19 +322,22 @@ def test_verify_claims_refuses_a_run_outside_the_workspace(
     assert "not found" in str(raised.value)
 
 
-@pytest.mark.parametrize("reply", ["no_cost", "bad_json"])
+@pytest.mark.parametrize("reply", ["no_cost", "bad_json", "bad_cost", "negative_cost"])
 def test_jev_reply_without_cost_is_estimated_and_stops(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, reply: str
 ) -> None:
     ws = _seed_spend_workspace(db_conn, tag=f"jev-{reply.replace('_', '-')}")
     response = MagicMock(status_code=200)
-    if reply == "no_cost":
-        response.json.return_value = {"answers": {}, "usage": {}}
-    else:
+    usage = {"no_cost": {}, "bad_cost": {"cost": "n/a"}, "negative_cost": {"cost": -1.0}}
+    if reply == "bad_json":
         response.json.side_effect = ValueError("Expecting value")
+    else:
+        response.json.return_value = {"answers": {}, "usage": usage[reply]}
     monkeypatch.setattr(safe_http, "safe_request", lambda *_a, **_k: response)
 
-    with pytest.raises(ValueError, match="usage.cost"):
+    from engine.llm import UnknownLLMCost
+
+    with pytest.raises(UnknownLLMCost, match="usage.cost"):
         services.verify_claims(
             db_conn,
             workspace_id=ws["workspace_id"],
