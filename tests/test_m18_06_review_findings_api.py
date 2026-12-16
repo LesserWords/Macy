@@ -81,3 +81,42 @@ def test_review_findings_with_quote(
     assert review[0]["quote"] == QUOTE
     rubric = [f for f in body["checklist"]["findings"] if f["criterion"] == "clarity_and_structure"]
     assert rubric[0]["quote"] == RUBRIC_QUOTE
+
+
+class _CapturingWriterLLM(FakeLLM):
+    """FakeLLM that records the writer prompts of a revision."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.write_prompts: list[str] = []
+
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        if getattr(schema, "__name__", "") == "ContentDraft":
+            self.write_prompts.append(prompt)
+        return super().complete(prompt, schema)
+
+
+def test_revision_tells_the_writer_which_passage(db_conn: psycopg.Connection[Any]) -> None:
+    """A finding's quote reaches the writer's input, so the revision fixes that passage."""
+    from tests.test_evaluator import _extract_input_json
+
+    ctx = _seed_draft_bundle(db_conn)
+    llm = _CapturingWriterLLM()
+    services.revise_draft(
+        db_conn,
+        workspace_id=ctx["workspace_id"],
+        brief_id=uuid.UUID(str(ctx["brief_row"]["id"])),
+        user_id=ctx["user_id"],
+        findings=[
+            {
+                "criterion": "invented_experience",
+                "severity": "critical",
+                "detail": "No evidence backs this testimonial.",
+                "responsible_module": "write",
+                "quote": QUOTE,
+            }
+        ],
+        llm_adapter=llm,
+    )
+    sent = _extract_input_json(llm.write_prompts[-1])["findings"]
+    assert sent[0].get("quote") == QUOTE

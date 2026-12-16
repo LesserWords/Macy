@@ -148,19 +148,25 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     fireEvent.click(within(panel).getByRole("tab", { name: "Findings" }));
     const item = (detail: RegExp) => within(panel).getByText(detail).closest("li") as HTMLElement;
     expect(within(panel).getByText("Tighten the intro.")).toBeInTheDocument();
-    // The removed sentence, and a quote the text shows with emphasis, have no passage to scroll to.
-    for (const lost of [/A sentence the editor removed/, /Sales \*\*doubled\*\*/]) {
-      expect(within(item(lost)).getByText("Not found in the text")).toBeInTheDocument();
-      expect(within(item(lost)).queryByRole("button", { name: "Show in text" })).toBeNull();
-    }
+    // The removed sentence has no passage to scroll to.
+    const lost = item(/A sentence the editor removed/);
+    expect(within(lost).getByText("Not found in the text")).toBeInTheDocument();
+    expect(within(lost).queryByRole("button", { name: "Show in text" })).toBeNull();
+
+    // A quote over emphasis is found, and its mark splits around the bold word.
+    fireEvent.click(within(item(/About: Sales/)).getByRole("button", { name: "Show in text" }));
+    const article = within(screen.getByRole("article"));
+    expect(article.getByText("doubled").closest("mark")).toHaveClass("anchor-active");
+    expect(article.getByText("Sales").closest("mark")).toHaveFocus();
 
     fireEvent.click(within(item(/About: Our customers/)).getByRole("button", { name: "Show in text" }));
-    const passage = within(screen.getByRole("article")).getByText("Our customers love it.");
+    const passage = article.getByText("Our customers love it.");
     expect(passage).toHaveClass("anchor-active");
-    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(passage).toHaveFocus();
+    expect(scroll).toHaveBeenCalledTimes(2);
 
     fireEvent.click(within(panel).getByRole("tab", { name: "Fact Check" }));
-    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("link", { name: "Open finding C" }));
     expect(within(panel).getByRole("tab", { name: "Findings" })).toHaveAttribute("aria-selected", "true");
     expect(item(/About: Stores keep/)).toHaveAttribute("aria-current", "true");
@@ -179,5 +185,48 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     expect(within(unsourced).getByText("Not found in the text")).toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: "Show in text" }));
     expect(scroll.mock.contexts[0]).toBe(within(screen.getByRole("article")).getByText("The market grew 8% in Q3."));
+  });
+
+  it("marks a finding that overlaps a fact (M18-06 S2 review)", () => {
+    screenWidth(true);
+    const body = "# Retail growth guide\n\nOur customers love it. The market grew 8% in Q3. Our customers love it.";
+    const findings = [
+      { criterion: "generic_section", severity: "major", detail: "x", responsible_module: "write", quote: "love it. The market grew" },
+    ];
+    render(
+      <DraftStudio
+        data={{ ...DRAFT, draft: { ...DRAFT.draft, body_md: body }, review: { verdict: "revision", human_input_notes: [], findings } }}
+        error={null}
+        onSave={vi.fn()}
+        onCheck={vi.fn()}
+        onFix={vi.fn()}
+        onApprove={vi.fn()}
+        onPublish={vi.fn()}
+      />,
+    );
+    const article = within(screen.getByRole("article"));
+    expect(article.getByRole("link", { name: "Source 1" })).toBeInTheDocument();
+    expect(article.getByRole("link", { name: "Open finding B" })).toBeInTheDocument();
+    expect(article.getByText("The market grew").closest("mark.cite-finding")).not.toBeNull();
+  });
+
+  it("letters findings past Z as AA, AB, … so they never read as source numbers", () => {
+    screenWidth(true);
+    const many = Array.from({ length: 28 }, (_, i) => ({ criterion: `c${i}`, severity: "minor", detail: `Finding ${i}` }));
+    render(
+      <DraftStudio
+        data={{ ...DRAFT, checklist: { ...DRAFT.checklist, findings: many } }}
+        error={null}
+        onSave={vi.fn()}
+        onCheck={vi.fn()}
+        onFix={vi.fn()}
+        onApprove={vi.fn()}
+        onPublish={vi.fn()}
+      />,
+    );
+    const panel = screen.getByRole("complementary", { name: "Notes" });
+    fireEvent.click(within(panel).getByRole("tab", { name: "Findings" }));
+    expect(within(panel).getByText("Finding 26").closest("li")).toHaveTextContent(/^AA\./);
+    expect(within(panel).getByText("Finding 27").closest("li")).toHaveTextContent(/^AB\./);
   });
 });
