@@ -696,7 +696,7 @@ export function App() {
             onNavigate={editorial ? (next) => withTransition(() => setTab(next)) : undefined}
             importer={{
               canImport: role !== "viewer",
-              onImport: (draft) => void importDraft(ws.workspace_id, draft),
+              onImport: (draft) => importDraft(ws.workspace_id, draft),
               error: importError,
             }}
           />

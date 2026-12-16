@@ -7821,13 +7821,22 @@ def _execute_import_external_draft(
     draft_model: ContentDraft = params["draft_model"]
     brief_id: uuid.UUID | None = params.get("brief_id")
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    brief_ctx: dict[str, Any] | None = None
+    if brief_id is not None:
+        brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
+        if brief_ctx is None:
+            msg = f"Brief {brief_id} not found in workspace {workspace_id}"
+            raise ValueError(msg)
     if not params.get("deterministic_only", True) and not params.get("offline"):
-        # The LLM judge is paid: refuse at the monthly cap before any write (ADR-016).
+        # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).
         _execute_preflight_mcp_spend(
-            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal("0")
+            conn,
+            workspace_id=workspace_id,
+            run_id=uuid.UUID(str(brief_ctx["run_id"])) if brief_ctx else None,
+            estimated_cost=Decimal("0"),
         )
 
-    if brief_id is None:
+    if brief_ctx is None:
         resolved_brief_id, resolved_run_id = _ensure_external_brief(
             conn,
             workspace_id=workspace_id,
@@ -7839,11 +7848,7 @@ def _execute_import_external_draft(
             sources=params.get("sources"),
         )
     else:
-        brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
-        if brief_ctx is None:
-            msg = f"Brief {brief_id} not found in workspace {workspace_id}"
-            raise ValueError(msg)
-        resolved_brief_id = brief_id
+        resolved_brief_id = uuid.UUID(str(brief_ctx["id"]))
         resolved_run_id = uuid.UUID(str(brief_ctx["run_id"]))
 
     latest = db.get_latest_draft_for_brief(
@@ -8690,18 +8695,17 @@ def _execute_adapt_draft_for_workspace(
     workspace_id: uuid.UUID = params["workspace_id"]
     user_id: uuid.UUID = params["user_id"]
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    if not params.get("offline"):
-        # The rewrite is paid: refuse at the monthly cap before any write (ADR-016).
-        _execute_preflight_mcp_spend(
-            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal("0")
-        )
-
     ws_row = db.get_workspace(conn, workspace_id=workspace_id) or {}
     ws_cfg = ws_row.get("config") or {}
     brand_row = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     if brand_row is None:
         msg = f"Workspace {workspace_id} has no active brand profile."
         raise ValueError(msg)
+    if not params.get("offline"):
+        # The rewrite is paid: refuse at the monthly cap before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal("0")
+        )
     target_brand = BrandProfile.model_validate(brand_row["payload"])
     campaign_row = (
         _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) or {}

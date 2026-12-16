@@ -12,7 +12,7 @@ const FORMATS = ["blog", "blog-short", "blog-long"];
 
 export interface ImportDraftProps {
   canImport: boolean;
-  onImport: (draft: DraftImport) => void;
+  onImport: (draft: DraftImport) => Promise<void>;
   error?: string | null;
 }
 
@@ -23,6 +23,7 @@ export function ImportDraft({ canImport, onImport, error }: ImportDraftProps) {
   const [body, setBody] = useState("");
   const [format, setFormat] = useState("blog");
   const [adapt, setAdapt] = useState(false);
+  const [pending, setPending] = useState(false);
 
   return (
     <div className="space-y-2">
@@ -45,9 +46,15 @@ export function ImportDraft({ canImport, onImport, error }: ImportDraftProps) {
         <form
           aria-label={t("importDraft.open")}
           className="lane max-w-2xl space-y-3 p-4"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            onImport({ body_md: body, format, adapt, deterministic_only: true });
+            if (pending) return;
+            setPending(true);
+            try {
+              await onImport({ body_md: body, format, adapt, deterministic_only: true });
+            } finally {
+              setPending(false);
+            }
           }}
         >
           <label className="block text-sm font-medium">
@@ -82,7 +89,7 @@ export function ImportDraft({ canImport, onImport, error }: ImportDraftProps) {
               {error}
             </p>
           )}
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={pending}>
             {t("importDraft.submit")}
           </button>
         </form>
