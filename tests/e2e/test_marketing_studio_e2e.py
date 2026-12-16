@@ -622,7 +622,7 @@ def test_j_studio_m18_06_brand_fields_and_check_all(studio: tuple[str, dict[str,
         assert saved.value.ok
         page.goto(f"{base}/configuracoes/fontes")
         page.get_by_label("Source name").fill("Desk Search")
-        page.get_by_label("Address").fill("https://search-desk.example.com/")
+        page.get_by_label("Address", exact=True).fill("https://search-desk.example.com/")
         page.get_by_label("How Macy reads it").select_option("site_search")
         page.get_by_role("button", name="Save source").click()
         listed = page.get_by_role("list", name="Trusted sources").get_by_role("listitem")
