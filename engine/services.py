@@ -5029,6 +5029,22 @@ def edit_draft(
         return _execute_edit_draft(managed_conn, params)
 
 
+def build_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    instructions: str | None = None,
+    passage: dict[str, Any] | None = None,
+    findings: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Red stub (M18-06 S3a)."""
+    del conn, workspace_id, draft_id, user_id, kind, instructions, passage, findings
+    return {}
+
+
 def get_draft(
     conn: psycopg.Connection[Any] | None = None,
     *,
