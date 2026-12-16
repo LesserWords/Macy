@@ -34,20 +34,25 @@ def _creator_email(conn: psycopg.Connection[Any], bed: dict[str, Any]) -> str:
     return str(row[0])
 
 
-def make_evaluable(conn: psycopg.Connection[Any], draft_id: uuid.UUID) -> None:
+def make_evaluable(
+    conn: psycopg.Connection[Any], draft_id: uuid.UUID, *, long_body: bool = True
+) -> None:
     """The shared review bed stores `cta` as a string and a short body; give both a valid shape."""
     body = "# Varejo Optico: como capturar o avanco em lentes digitais\n\n" + "\n\n".join(
         f"## Secao {i}\n\n" + "Redes de oticas que padronizam o atendimento ampliam a margem. " * 14
         for i in range(1, 9)
     )
+    cta = '{"headline": "Solicite nosso checklist operacional gratuito."}'
     conn.execute(
-        """
-        UPDATE drafts SET payload = jsonb_set(jsonb_set(payload, '{cta}', %s::jsonb),
-                                              '{body_md}', to_jsonb(%s::text))
-        WHERE id = %s
-        """,
-        ('{"headline": "Solicite nosso checklist operacional gratuito."}', body, draft_id),
+        "UPDATE drafts SET payload = jsonb_set(payload, '{cta}', %s::jsonb) WHERE id = %s",
+        (cta, draft_id),
     )
+    if long_body:
+        conn.execute(
+            "UPDATE drafts SET payload = jsonb_set(payload, '{body_md}', to_jsonb(%s::text))"
+            " WHERE id = %s",
+            (body, draft_id),
+        )
     conn.commit()
 
 

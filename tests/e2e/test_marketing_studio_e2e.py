@@ -126,7 +126,7 @@ def _seed_ideas(conn: psycopg.Connection[Any], ws_id: uuid.UUID, user_id: uuid.U
 def _seed(db_url: str) -> dict[str, Any]:
     with psycopg.connect(db_url) as conn:
         bed = _bed(conn, "jstudio")
-        make_evaluable(conn, bed["draft"]["id"])
+        make_evaluable(conn, bed["draft"]["id"], long_body=False)
         services.set_enabled_capabilities(
             conn,
             workspace_id=bed["workspace_id"],
