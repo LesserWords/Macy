@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import email.message
+import http.client
+import io
+import socket
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
+from starlette.testclient import TestClient
 
 from engine import db, safe_http, services, sitemap
 from tests.test_m16_01_admin_api import _client, _login, team  # noqa: F401 - pytest fixture
+from tests.test_schema_constraints import _create_user, _seed_draft_chain
 
 IMPORT = "/api/v1/admin/publications/import-sitemap"
 SITEMAP_XML = (
@@ -152,3 +160,270 @@ def test_import_sitemap_refuses_private_address(
         listed = client.get(f"/api/v1/publications?workspace_id={ws}").json()["items"]
     assert fetched == []
     assert listed == []
+
+
+# --- Review round 2: caps, nested targets, publisher rows, error mapping, real count ---
+
+PUBLIC_IP = "93.184.215.14"
+HOSTS = {
+    "blog.example.com": PUBLIC_IP,
+    "other.example.com": PUBLIC_IP,
+    "rebind.example.com": "10.0.0.5",
+}
+
+
+def _urlset(*locs: str) -> bytes:
+    rows = "".join(f"<url><loc>{loc}</loc></url>" for loc in locs)
+    return f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</urlset>'.encode()
+
+
+def _index(*locs: str) -> bytes:
+    rows = "".join(f"<sitemap><loc>{loc}</loc></sitemap>" for loc in locs)
+    return f'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</sitemapindex>'.encode()
+
+
+class _Resp:
+    def __init__(self, body: bytes) -> None:
+        self.status = 200
+        self.headers = email.message.Message()
+        self._body = io.BytesIO(body)
+
+    def read(self, n: int = -1) -> bytes:
+        return self._body.read(n)
+
+    def close(self) -> None:
+        return None
+
+
+@pytest.fixture
+def web(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, bytes], list[str]]:
+    """Public test web: pages by URL; every outbound request is recorded."""
+    pages: dict[str, bytes] = {}
+    requested: list[str] = []
+
+    def _resolve(host: str, *_: Any, **__: Any) -> list[Any]:
+        if host not in HOSTS:
+            raise socket.gaierror(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (HOSTS[host], 443))]
+
+    def _fetch(req: Any, **_: Any) -> _Resp:
+        requested.append(req.full_url)
+        if req.full_url not in pages:
+            raise urllib.error.HTTPError(
+                req.full_url, 404, "Not Found", email.message.Message(), io.BytesIO(b"")
+            )
+        return _Resp(pages[req.full_url])
+
+    monkeypatch.setattr(socket, "getaddrinfo", _resolve)
+    monkeypatch.setattr(safe_http, "_execute_request", _fetch)
+    return pages, requested
+
+
+def _import(
+    bed: dict[str, Any], monkeypatch: pytest.MonkeyPatch, url: str, *, fetch_titles: bool = False
+) -> Any:
+    from engine.api.app import create_api_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    with TestClient(create_api_app(), raise_server_exceptions=False) as client:
+        body = {"workspace_id": str(bed["workspace_id"]), "url": url, "fetch_titles": fetch_titles}
+        return client.post(IMPORT, json=body, headers=_login(client, bed["admin_email"]))
+
+
+ROOT = "https://blog.example.com/sitemap.xml"
+
+
+def test_m18_06_sitemap_nested_private_targets_are_never_fetched(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    pages, requested = web
+    pages[ROOT] = _index(
+        "https://10.0.0.5/s.xml",
+        "https://169.254.169.254/s.xml",
+        "https://[fd00:ec2::254]/s.xml",
+        "https://rebind.example.com/s.xml",
+        "https://blog.example.com/posts.xml",
+    )
+    pages["https://blog.example.com/posts.xml"] = _urlset(
+        "https://169.254.169.254/", "https://[::1]/", "https://blog.example.com/a"
+    )
+    pages["https://blog.example.com/a"] = b"<title>Post A</title>"
+    resp = _import(team, monkeypatch, ROOT, fetch_titles=True)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["total"] == 3
+    assert requested == [ROOT, "https://blog.example.com/posts.xml", "https://blog.example.com/a"]
+
+
+def test_m18_06_sitemap_same_host_redirect_to_private_address_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, *_a, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 443))],
+    )
+    handler = safe_http.SafeRedirectHandler(initial_host="blog.example.com", is_production=True)
+    req = urllib.request.Request("https://blog.example.com/sitemap.xml")  # noqa: S310
+    with pytest.raises(safe_http.BlockedIPError):
+        handler.redirect_request(
+            req, None, 302, "Found", email.message.Message(), "https://blog.example.com/x"
+        )
+
+
+def test_m18_06_sitemap_caps_children_titles_and_hosts(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    pages, requested = web
+    children = [f"https://blog.example.com/s{n}.xml" for n in range(60)]
+    pages[ROOT] = _index(*children)
+    for n, child in enumerate(children):
+        pages[child] = _urlset(*(f"https://blog.example.com/p{n}-{k}" for k in range(5)))
+    pages["https://blog.example.com/s0.xml"] = _urlset(
+        *(f"https://blog.example.com/p0-{k}" for k in range(5)), "https://other.example.com/x"
+    )
+    resp = _import(team, monkeypatch, ROOT, fetch_titles=True)
+    assert resp.status_code == 200, resp.text
+    sitemaps = [u for u in requested if u.endswith(".xml")]
+    pages_read = [u for u in requested if not u.endswith(".xml")]
+    assert len(sitemaps) == 1 + 50  # the index and at most 50 child sitemaps
+    assert len(pages_read) == 200  # at most 200 title fetches
+    assert "https://other.example.com/x" not in requested  # titles only on the sitemap's host
+
+
+def test_m18_06_sitemap_caps_urls(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    pages, _ = web
+    pages[ROOT] = _urlset(*(f"https://blog.example.com/p{n}" for n in range(5_001)))
+    resp = _import(team, monkeypatch, ROOT)
+    assert resp.status_code == 400, resp.text
+    assert "5000" in resp.json()["user_message"]
+
+
+def test_m18_06_sitemap_deadline_and_dead_children_fail_plainly(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    pages, _ = web
+    pages[ROOT] = _index(
+        "https://blog.example.com/gone-1.xml", "https://blog.example.com/gone-2.xml"
+    )
+    dead = _import(team, monkeypatch, ROOT)
+    assert dead.status_code == 502, dead.text
+    assert dead.json()["code"] == "SITEMAP_FETCH_FAILED"
+
+    pages[ROOT] = _urlset("https://blog.example.com/a")
+    monkeypatch.setattr(sitemap, "DEADLINE_SECONDS", -1.0, raising=False)
+    late = _import(team, monkeypatch, ROOT)
+    assert late.status_code == 502, late.text
+    assert late.json()["code"] == "SITEMAP_FETCH_FAILED"
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        http.client.RemoteDisconnected("closed"),
+        http.client.IncompleteRead(b""),
+        ConnectionResetError("reset"),
+    ],
+    ids=["remote_disconnected", "incomplete_read", "connection_reset"],
+)
+def test_m18_06_sitemap_network_errors_are_plain(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    exc: Exception,
+) -> None:
+    def _boom(url: str, **_: Any) -> list[dict[str, Any]]:
+        raise exc
+
+    monkeypatch.setattr(sitemap, "fetch_sitemap_articles", _boom)
+    resp = _import(team, monkeypatch, ROOT)
+    assert resp.status_code == 502
+    assert resp.json()["code"] == "SITEMAP_FETCH_FAILED"
+
+
+def test_m18_06_sitemap_import_keeps_publisher_rows(
+    team: dict[str, Any],  # noqa: F811
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    web: tuple[dict[str, bytes], list[str]],
+) -> None:
+    ws = team["workspace_id"]
+    db.create_publication(
+        db_conn,
+        workspace_id=ws,
+        url="https://blog.example.com/real",
+        title="Real title",
+        destination="wordpress",
+        response={"id": 7},
+    )
+    db_conn.commit()
+    pages, _ = web
+    pages[ROOT] = _urlset("https://blog.example.com/real", "https://blog.example.com/new")
+    resp = _import(team, monkeypatch, ROOT)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == 1
+    row = db.get_publication_by_url(db_conn, workspace_id=ws, url="https://blog.example.com/real")
+    assert row is not None
+    assert (row["destination"], row["title"], row["response"]) == (
+        "wordpress",
+        "Real title",
+        {"id": 7},
+    )
+
+
+def test_m18_06_sitemap_row_gives_way_to_a_real_publication(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    with db_conn.cursor() as cur:
+        user_id = _create_user(cur, "s13-pub")
+        ws, _doc, brief = _seed_draft_chain(cur, "s13-pub", user_id)
+        cur.execute(
+            """
+            INSERT INTO drafts (workspace_id, brief_id, revision, status, prompt_version,
+                                schema_version, payload)
+            VALUES (%s, %s, 0, 'approved', 'write_blog.md:v1', 1, '{"title": "D"}')
+            RETURNING id
+            """,
+            (ws, brief),
+        )
+        row = cur.fetchone()
+        assert row is not None
+        draft_id = row[0]
+    url = "https://blog.example.com/same"
+    db.create_publication(db_conn, workspace_id=ws, url=url, title="From sitemap")
+    published = db.upsert_draft_publication(
+        db_conn,
+        workspace_id=ws,
+        draft_id=draft_id,
+        destination="wordpress",
+        mode="live",
+        status="published",
+        title="D",
+        url=url,
+    )
+    assert published["destination"] == "wordpress"
+    rows = [p for p in db.list_publications(db_conn, workspace_id=ws) if p["url"] == url]
+    assert [(p["destination"], p["draft_id"]) for p in rows] == [("wordpress", draft_id)]
+
+
+def test_m18_06_sitemap_list_returns_the_real_total(
+    team: dict[str, Any],  # noqa: F811
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for n in range(101):
+        _publish(db_conn, team["workspace_id"], f"https://blog.example.com/t{n}")
+    db_conn.commit()
+    with _client(monkeypatch) as client:
+        _login(client, team["viewer_email"])
+        out = client.get(f"/api/v1/publications?workspace_id={team['workspace_id']}").json()
+    assert len(out["items"]) == 100
+    assert out.get("total") == 101
