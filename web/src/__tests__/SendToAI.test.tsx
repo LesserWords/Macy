@@ -165,7 +165,7 @@ describe("Send to AI (M18-06 S3b)", () => {
     expect(within(dialog).getByText("Old line.").closest("del")).toHaveTextContent("− Removed: Old line.");
     expect(within(dialog).getByText("New line.").closest("ins")).toHaveTextContent("+ Added: New line.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
-    expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nNew line.\n\nKept line." });
+    await waitFor(() => expect(props.onAccept).toHaveBeenCalledWith({ body_md: "# Guide\n\nNew line.\n\nKept line." }));
   });
 
   it("lists the sourced claims the answer removes", () => {

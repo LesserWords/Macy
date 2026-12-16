@@ -389,6 +389,7 @@ export function App() {
         throw err;
       }
     };
+    const save = (changes: Record<string, string>) => run("", "PATCH", changes)();
     const waiting = drafts.filter((d) => d.status === "pass" && d.id !== draftId);
     return {
       readOnlyReason: studioRole(ws?.role) === "viewer" ? t("studio.readOnly") : undefined,
@@ -412,8 +413,8 @@ export function App() {
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {
           if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id);
         }),
-      onSave: (changes: Record<string, string>) => void run("", "PATCH", changes)(),
-      onAiAccept: (changes: Record<string, string>) => void run("", "PATCH", changes)(),
+      onSave: (changes: Record<string, string>) => void save(changes),
+      onAiAccept: save,
       onCheck: (quick: boolean) => void run("/check", "POST", { deterministic_only: quick })(),
       onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),

@@ -113,25 +113,34 @@
       "seo_optimize": "Melhorar para busca",
       "adapt_brand": "Adaptar à marca"
     },
-    "findingsUsed": "{{count}} apontamentos vão junto com o prompt.",
+    "findingsUsed_one": "{{count}} apontamento vai junto com o prompt.",
+    "findingsUsed_other": "{{count}} apontamentos vão junto com o prompt.",
+    "needInstructions": "Descreva a mudança primeiro.",
+    "noFindings": "Este rascunho não tem apontamentos para aplicar.",
     "instructions": "Suas instruções (opcional)",
     "unsaved": "Você tem edições não salvas. Salve antes para a IA ler a sua versão.",
     "preview": "Ver o prompt",
     "prompt": "Prompt",
     "chatFree": "No seu próprio chat isso não custa nada no Macy.",
     "estimate": {
-      "estimated": "Se rodar dentro do Macy: cerca de {{cost}} (de {{count}} chamadas anteriores).",
+      "estimated_one": "Se rodar dentro do Macy: cerca de {{cost}} (de {{count}} chamada anterior).",
+      "estimated_other": "Se rodar dentro do Macy: cerca de {{cost}} (de {{count}} chamadas anteriores).",
       "unknown": "Se rodar dentro do Macy: sem chamadas anteriores para estimar.",
       "not_tracked": "Se rodar dentro do Macy: o custo não é rastreado para o seu app de IA."
     },
     "budgetLeft": "{{amount}} restantes neste mês.",
     "copy": "Copiar prompt",
     "copied": "Copiado",
+    "copyManual": "O prompt está selecionado. Aperte Ctrl+C para copiar.",
     "pasteBack": "Cole a resposta da IA",
     "pasteHint": "Cole a resposta inteira: JSON com body_md, ou Markdown simples para o texto.",
     "showChanges": "Ver mudanças",
     "changes": "Mudanças",
+    "added": "Adicionado:",
+    "removed": "Removido:",
+    "removedClaims": "Afirmações com fonte que a resposta remove",
     "noChanges": "A resposta é igual ao rascunho salvo.",
+    "stale": "O rascunho mudou depois da prévia. Veja o prompt de novo para a IA ler o texto salvo.",
     "acceptNote": "Aceitar salva as mudanças como uma edição. O rascunho volta para rascunho e precisa de nova verificação; você ainda decide na revisão.",
     "accept": "Aceitar mudanças",
     "close": "Fechar"
@@ -183,11 +192,7 @@
     "publishConfirm": "Publicar \"{{title}}\" agora?",
     "publishYes": "Sim, publicar",
     "publishAs": "Publicar como",
-    "publishModes": {
-      "default": "Padrão do publicador",
-      "draft": "Rascunho (não público)",
-      "live": "No ar (público)"
-    },
+    "publishModes": { "default": "Padrão do publicador", "draft": "Rascunho (não público)", "live": "No ar (público)" },
     "cancel": "Cancelar",
     "notes": "Notas",
     "notesCount": "Notas ({{count}})",
@@ -229,11 +234,7 @@
     "reverifyAskUnknown": "Verificar {{count}} fatos de novo? Custo desconhecido.",
     "reverifyAskUntracked": "Verificar {{count}} fatos de novo? Custo não registrado.",
     "reverifyYes": "Verificar agora",
-    "verdicts": {
-      "supported": "Confirmado",
-      "refuted": "Contradito",
-      "unverifiable": "Não verificável"
-    },
+    "verdicts": { "supported": "Confirmado", "refuted": "Contradito", "unverifiable": "Não verificável" },
     "cost": "Custo",
     "costValue": "Execução {{run}}, incluindo {{draft}} de verificações deste rascunho",
     "costHint": "O custo da execução cobre todos os artigos que ela escreveu. As verificações deste rascunho fazem parte dele.",
@@ -362,11 +363,7 @@
       "research": "Pesquisa",
       "themes": "Temas candidatos por execução",
       "depth": "Profundidade da pesquisa",
-      "depths": {
-        "shallow": "Rasa",
-        "standard": "Padrão",
-        "deep": "Profunda"
-      },
+      "depths": { "shallow": "Rasa", "standard": "Padrão", "deep": "Profunda" },
       "autoWiden": "Ampliar a janela de busca quando houver poucos temas",
       "imageBriefs": "Sugerir imagens nos briefings",
       "estimate": "Custo mensal estimado: {{amount}} (estimativa aproximada a preços fixos)",
@@ -375,11 +372,7 @@
       "advanced": "Avançado",
       "maxPerSource": "Máximo de itens por fonte",
       "cta": "Intensidade do CTA {{stage}}",
-      "intensity": {
-        "low": "Baixa",
-        "medium": "Média",
-        "high": "Alta"
-      }
+      "intensity": { "low": "Baixa", "medium": "Média", "high": "Alta" }
     },
     "brand": {
       "title": "Voz da Marca",

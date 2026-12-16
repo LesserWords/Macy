@@ -60,7 +60,7 @@ interface DraftStudioProps {
   onVerify?: () => Promise<VerifyResult>;
   /** Send to AI: preview the prompt (no spend), and save an accepted answer as an edit. */
   onAiPreview?: (action: AiActionInput) => Promise<AiPreview>;
-  onAiAccept?: (changes: Partial<Record<AiField, string>>) => void;
+  onAiAccept?: (changes: Partial<Record<AiField, string>>) => Promise<boolean>;
   /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
   readOnlyReason?: string;
 }
@@ -169,6 +169,10 @@ export function DraftStudio({
     meta_description: d.meta_description,
     body_md: d.body_md,
   });
+  // An accepted AI edit changes the saved text without a new status or revision: follow it.
+  useEffect(() => {
+    setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
+  }, [d.title, d.meta_description, d.body_md]);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("facts");

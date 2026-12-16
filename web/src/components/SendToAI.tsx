@@ -49,11 +49,20 @@ function parseAnswer(text: string, draft: Record<AiField, string>): Partial<Reco
   } catch {
     // not JSON: the whole answer is the body
   }
-  return Object.fromEntries(FIELDS.filter((f) => next[f] !== undefined && next[f] !== draft[f]).map((f) => [f, next[f]]));
+  // A blank field is dropped: the server refuses an empty title, description or body.
+  return Object.fromEntries(FIELDS.filter((f) => next[f]?.trim() && next[f] !== draft[f]).map((f) => [f, next[f]]));
 }
 
+async function sha256(text: string): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null; // insecure context: skip the check
+  const buf = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const MAX_FINDINGS = 50; // the API accepts at most 50 finding references
+
 /** Send to AI dialog (M18-06 S3b, ADR-047): prompt preview, copy, paste back, diff, accept. */
-export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReason, onPreview, onAccept }: SendToAIProps) {
+export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept }: SendToAIProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -62,9 +71,11 @@ export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReas
   const [instructions, setInstructions] = useState("");
   const [preview, setPreview] = useState<AiPreview | null>(null);
   const [pending, setPending] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const [answer, setAnswer] = useState("");
   const [changes, setChanges] = useState<Partial<Record<AiField, string>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const promptBox = useRef<HTMLTextAreaElement>(null);
 
   // Native modal: showModal() traps focus and Escape fires `cancel`. jsdom lacks it, so fall back to `open`.
   useEffect(() => {
@@ -76,24 +87,55 @@ export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReas
   const close = () => {
     if (typeof dialog.current?.close === "function") dialog.current.close();
     setOpen(false);
+    setPreview(null);
+    setAnswer("");
+    setChanges(null);
+    setError(null);
+    setCopied(null);
   };
   const runPreview = async () => {
     setPending(true);
+    setError(null);
     try {
       setPreview(
         await onPreview({
           kind,
           instructions: instructions.trim() || undefined,
-          findings: kind === "apply_findings" ? findings : [],
+          findings: kind === "apply_findings" ? findings.slice(0, MAX_FINDINGS) : [],
         }),
       );
-      setCopied(false);
-    } catch {
-      // the App shows the error banner; the dialog stays open
+      setCopied(null);
+    } catch (err) {
+      // the Studio banner sits behind the modal backdrop, so say it here too
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setPending(false);
     }
   };
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(t("ai.copied"));
+    } catch {
+      promptBox.current?.select();
+      setCopied(t("ai.copyManual"));
+    }
+  };
+  const accept = async (picked: Partial<Record<AiField, string>>) => {
+    setError(null);
+    if (preview) {
+      const now = await sha256(draft.body_md);
+      if (now !== null && now !== preview.base_body_sha256) {
+        setError(t("ai.stale"));
+        return;
+      }
+    }
+    if ((await onAccept(picked)) !== false) close();
+  };
+  const missing = kind === "change_request" && !instructions.trim() ? t("ai.needInstructions") : kind === "apply_findings" && findings.length === 0 ? t("ai.noFindings") : null;
+  const removedClaims = changes
+    ? claims.filter((c) => draft.body_md.includes(c) && !(changes.body_md ?? draft.body_md).includes(c))
+    : [];
   const estimate = (p: AiPreview) =>
     p.estimate.status === "estimated" && p.estimate.cost_usd !== null
       ? t("ai.estimate.estimated", { cost: usd.format(Number(p.estimate.cost_usd)), count: p.estimate.calls })
@@ -128,7 +170,14 @@ export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReas
           </fieldset>
           <label className="mt-3 block text-label">
             {t("ai.action")}
-            <select value={kind} onChange={(e) => setKind(e.target.value as AiKind)} className={field}>
+            <select
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value as AiKind);
+                setPreview(null);
+              }}
+              className={field}
+            >
               {KINDS.map((k) => (
                 <option key={k} value={k}>
                   {t(`ai.kinds.${k}`)}
@@ -136,13 +185,19 @@ export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReas
               ))}
             </select>
           </label>
-          {kind === "apply_findings" && <p className="mt-1 text-meta text-on-surface-muted">{t("ai.findingsUsed", { count: findings.length })}</p>}
+          {kind === "apply_findings" && <p className="mt-1 text-meta text-on-surface-muted">{t("ai.findingsUsed", { count: Math.min(findings.length, MAX_FINDINGS) })}</p>}
           <label className="mt-3 block text-label">
             {t("ai.instructions")}
-            <textarea rows={3} maxLength={4_000} value={instructions} onChange={(e) => setInstructions(e.target.value)} className={field} />
+            <textarea rows={3} maxLength={4_000} value={instructions} onChange={(e) => {
+                setInstructions(e.target.value);
+                setPreview(null);
+              }}
+              className={field}
+            />
           </label>
           {dirty && <p className="mt-2 text-meta text-query">{t("ai.unsaved")}</p>}
-          <button type="button" className="btn mt-3" disabled={dirty || pending} onClick={() => void runPreview()}>
+          {missing && <p className="mt-2 text-meta text-on-surface-muted">{missing}</p>}
+          <button type="button" className="btn mt-3" disabled={dirty || pending || missing !== null} onClick={() => void runPreview()}>
             {t("ai.preview")}
           </button>
 
@@ -150,21 +205,19 @@ export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReas
             <section className="mt-4 space-y-2 text-sm">
               <label className="block text-label">
                 {t("ai.prompt")}
-                <textarea readOnly rows={8} value={preview.prompt_text} className={`${field} font-mono text-sm`} />
+                <textarea ref={promptBox} readOnly rows={8} value={preview.prompt_text} className={`${field} font-mono text-sm`} />
               </label>
               <p className="text-meta text-on-surface-muted">{t("ai.chatFree")}</p>
               <p className="text-meta text-on-surface-muted">{estimate(preview)}</p>
               <p className="text-meta text-on-surface-muted">
                 {t("ai.budgetLeft", { amount: usd.format(Number(preview.budget.monthly_remaining_usd)) })}
               </p>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void navigator.clipboard?.writeText(preview.prompt_text).then(() => setCopied(true))}
-              >
+              <button type="button" className="btn" onClick={() => void copy(preview.prompt_text)}>
                 {t("ai.copy")}
               </button>
-              {copied && <span className="ml-2 text-meta text-sourced">{t("ai.copied")}</span>}
+              <span role="status" className="ml-2 text-meta text-sourced">
+                {copied}
+              </span>
             </section>
           )}
 
@@ -197,13 +250,19 @@ export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReas
                       <pre className="whitespace-pre-wrap rounded-sm bg-surface-sunk p-2 font-mono text-sm">
                         {lineDiff(draft[f], changes[f] ?? "").map((l, i) =>
                           l.op === "same" ? (
-                            <div key={i}>{l.line}</div>
+                            <span key={i} className="block">
+                              {l.line}
+                            </span>
                           ) : l.op === "add" ? (
                             <ins key={i} className="block bg-sourced-soft no-underline">
+                              <span aria-hidden>+ </span>
+                              <span className="sr-only">{t("ai.added")} </span>
                               {l.line}
                             </ins>
                           ) : (
                             <del key={i} className="block bg-query-soft">
+                              <span aria-hidden>− </span>
+                              <span className="sr-only">{t("ai.removed")} </span>
                               {l.line}
                             </del>
                           ),
@@ -211,22 +270,34 @@ export function SendToAI({ draft, findings, claims: _claims, dirty, readOnlyReas
                       </pre>
                     </div>
                   ))}
+                  {removedClaims.length > 0 && (
+                    <div>
+                      <p className="text-label font-semibold">{t("ai.removedClaims")}</p>
+                      <ul aria-label={t("ai.removedClaims")} className="list-disc pl-5">
+                        {removedClaims.map((c) => (
+                          <li key={c}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <p className="text-meta text-on-surface-muted">{t("ai.acceptNote")}</p>
                   <button
                     type="button"
                     className="btn btn-primary"
                     disabled={readOnlyReason !== undefined}
-                    title={readOnlyReason}
-                    onClick={() => {
-                      onAccept(changes);
-                      close();
-                    }}
+                    onClick={() => void accept(changes)}
                   >
                     {t("ai.accept")}
                   </button>
+                  {readOnlyReason && <p className="text-meta text-on-surface-muted">{readOnlyReason}</p>}
                 </>
               )}
             </section>
+          )}
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-query">
+              {error}
+            </p>
           )}
           <div className="mt-4 flex justify-end">
             <button type="button" className="btn" onClick={close}>

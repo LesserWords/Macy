@@ -113,25 +113,34 @@
       "seo_optimize": "Improve for search",
       "adapt_brand": "Adapt to the brand"
     },
-    "findingsUsed": "{{count}} findings go with the prompt.",
+    "findingsUsed_one": "{{count}} finding goes with the prompt.",
+    "findingsUsed_other": "{{count}} findings go with the prompt.",
+    "needInstructions": "Describe the change first.",
+    "noFindings": "This draft has no findings to apply.",
     "instructions": "Your instructions (optional)",
     "unsaved": "You have unsaved edits. Save them first so the AI reads your version.",
     "preview": "Preview prompt",
     "prompt": "Prompt",
     "chatFree": "In your own chat app this costs nothing in Macy.",
     "estimate": {
-      "estimated": "If run inside Macy: about {{cost}} (from {{count}} earlier calls).",
+      "estimated_one": "If run inside Macy: about {{cost}} (from {{count}} earlier call).",
+      "estimated_other": "If run inside Macy: about {{cost}} (from {{count}} earlier calls).",
       "unknown": "If run inside Macy: no earlier calls to estimate from.",
       "not_tracked": "If run inside Macy: the cost is not tracked for your AI app."
     },
     "budgetLeft": "{{amount}} left this month.",
     "copy": "Copy prompt",
     "copied": "Copied",
+    "copyManual": "The prompt is selected. Press Ctrl+C to copy it.",
     "pasteBack": "Paste the AI's answer",
     "pasteHint": "Paste the whole answer: JSON with body_md, or plain Markdown for the body.",
     "showChanges": "Show changes",
     "changes": "Changes",
+    "added": "Added:",
+    "removed": "Removed:",
+    "removedClaims": "Sourced claims the answer removes",
     "noChanges": "The answer matches the saved draft.",
+    "stale": "The draft changed after the preview. Preview the prompt again so the AI reads the saved text.",
     "acceptNote": "Accepting saves the changes as an edit. The draft goes back to draft and needs a new check; you still decide at review.",
     "accept": "Accept changes",
     "close": "Close"
@@ -183,11 +192,7 @@
     "publishConfirm": "Publish \"{{title}}\" now?",
     "publishYes": "Yes, publish",
     "publishAs": "Publish as",
-    "publishModes": {
-      "default": "Publisher default",
-      "draft": "Draft (not public)",
-      "live": "Live (public)"
-    },
+    "publishModes": { "default": "Publisher default", "draft": "Draft (not public)", "live": "Live (public)" },
     "cancel": "Cancel",
     "notes": "Notes",
     "notesCount": "Notes ({{count}})",
@@ -229,11 +234,7 @@
     "reverifyAskUnknown": "Re-verify {{count}} claims? Cost unknown.",
     "reverifyAskUntracked": "Re-verify {{count}} claims? Cost not tracked.",
     "reverifyYes": "Re-verify now",
-    "verdicts": {
-      "supported": "Supported",
-      "refuted": "Contradicted",
-      "unverifiable": "Can't verify"
-    },
+    "verdicts": { "supported": "Supported", "refuted": "Contradicted", "unverifiable": "Can't verify" },
     "cost": "Cost",
     "costValue": "Run {{run}}, including {{draft}} of re-checks on this draft",
     "costHint": "The run cost covers every article the run wrote. Re-checks of this draft are part of it.",
@@ -362,11 +363,7 @@
       "research": "Research",
       "themes": "Candidate themes per run",
       "depth": "Research depth",
-      "depths": {
-        "shallow": "Shallow",
-        "standard": "Standard",
-        "deep": "Deep"
-      },
+      "depths": { "shallow": "Shallow", "standard": "Standard", "deep": "Deep" },
       "autoWiden": "Widen the lookback window when few themes are found",
       "imageBriefs": "Suggest images in briefs",
       "estimate": "Estimated monthly cost: {{amount}} (rough guide at fixed rates)",
@@ -375,11 +372,7 @@
       "advanced": "Advanced",
       "maxPerSource": "Max items per source",
       "cta": "CTA intensity {{stage}}",
-      "intensity": {
-        "low": "Low",
-        "medium": "Medium",
-        "high": "High"
-      }
+      "intensity": { "low": "Low", "medium": "Medium", "high": "High" }
     },
     "brand": {
       "title": "Brand Voice",
