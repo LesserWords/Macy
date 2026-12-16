@@ -69,6 +69,10 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
                 "locales": ["en-US"],
             },
         ),
+        ("POST", "/api/v1/admin/sources/verify"): (
+            "/api/v1/admin/sources/verify",
+            {"workspace_id": ws_id},
+        ),
         ("PUT", "/api/v1/admin/sources/{source_id}/enabled"): (
             f"/api/v1/admin/sources/{uuid.uuid4()}/enabled",
             {"workspace_id": ws_id, "enabled": False},

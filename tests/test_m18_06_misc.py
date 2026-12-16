@@ -1,0 +1,100 @@
+"""M18-06 S16 Red->Green tests: publish mode, Check all sources (#145)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+from unittest.mock import patch
+
+import psycopg
+import pytest
+
+from engine import services
+from tests import test_m15_03_draft_studio_api as studio_api
+from tests.test_m16_01_admin_api import _client, _login, team  # noqa: F401 - pytest fixture
+
+
+def test_publish_route_passes_mode_and_destination(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The publish dialog's mode and destination reach the publish service; bad values are 422."""
+    bed = studio_api._bed(db_conn, "pubmode")
+    url = f"/api/v1/drafts/{bed['draft']['id']}/publish"
+    ws = {"workspace_id": str(bed["workspace_id"])}
+    with _client(monkeypatch) as client:
+        hdrs = studio_api._login(client, bed["editor"]["email"])
+        with patch("engine.services.publish_draft", return_value={"status": "published"}) as pub:
+            live = client.post(url, headers=hdrs, json=ws | {"mode": "live", "destination": "blog"})
+            default = client.post(url, headers=hdrs, json=ws)
+        assert (live.status_code, default.status_code) == (200, 200)
+        assert [c.kwargs.get("mode") for c in pub.call_args_list] == ["live", None]
+        assert [c.kwargs.get("destination") for c in pub.call_args_list] == ["blog", None]
+        for bad in ({"mode": "scheduled"}, {"mode": "now"}, {"destination": "../etc"}):
+            with patch("engine.services.publish_draft") as pub:
+                resp = client.post(url, headers=hdrs, json=ws | bad)
+            assert resp.status_code == 422, bad
+            pub.assert_not_called()
+
+
+def _add_source(client: Any, hdrs: dict[str, str], ws: str, mode: str) -> str:
+    domain = f"{mode.replace('_', '-')}-{uuid.uuid4().hex[:6]}.example.com"
+    resp = client.post(
+        "/api/v1/admin/sources",
+        json={
+            "workspace_id": ws,
+            "name": f"Check {mode}",
+            "domain": domain,
+            "url": f"https://{domain}/",
+            "fetch_mode": "site_search",
+            "tier": 2,
+            "role": "news",
+            "locales": ["en-US"],
+            "topics": ["retail"],
+        },
+        headers=hdrs,
+    )
+    assert resp.status_code == 201, resp.text
+    return str(resp.json()["source"]["id"])
+
+
+def test_check_all_sources_reports_every_listed_source(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sources › Check all returns one row per listed source; a switched-off one is not fetched."""
+    ws = str(team["workspace_id"])
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+        on = _add_source(client, hdrs, ws, "site_search")
+        off = _add_source(client, hdrs, ws, "site_search")
+        client.put(
+            f"/api/v1/admin/sources/{off}/enabled",
+            json={"workspace_id": ws, "enabled": False},
+            headers=hdrs,
+        )
+        listed = {s["id"] for s in client.get(f"/api/v1/sources?workspace_id={ws}").json()["items"]}
+        resp = client.post("/api/v1/admin/sources/verify", json={"workspace_id": ws}, headers=hdrs)
+
+    assert resp.status_code == 200, resp.text
+    rows = {r["source_id"]: r for r in resp.json()["items"]}
+    assert set(rows) == listed
+    assert rows[off]["status"] == "disabled"
+    assert rows[on]["status"] in ("ok", "no_records")
+    assert rows[on]["error"] is None
+
+
+def test_check_all_without_search_app_reports_error(
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Live mode with no news search app: site-search rows say so; no env key is used."""
+    ws = team["workspace_id"]
+    with _client(monkeypatch) as client:
+        source_id = _add_source(client, _login(client, team["admin_email"]), str(ws), "site_search")
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setattr("engine.integrations.rss.RSSFeedSource.fetch_feed", lambda *_a, **_k: [])
+    with patch("engine.integrations.brave.BraveNewsSearch.search") as brave:
+        rows = services.verify_workspace_sources(workspace_id=ws, user_id=team["admin"])  # type: ignore[attr-defined]
+    brave.assert_not_called()
+    mine = next(r for r in rows if r["source_id"] == source_id)
+    assert (mine["status"], mine["error"]) == ("error", "No news search app is connected")
