@@ -10,6 +10,16 @@ The system SHALL check the run and monthly caps before each provider-cost LLM re
 - **THEN** `MonthlyCapReached` is raised and the third request is not sent
 - **Tests:** `tests/test_spend_caps.py::test_provider_cost_requests_stop_at_the_monthly_cap`
 
+#### Scenario: JSON fallback after billed failed attempts
+- **WHEN** the billed failed attempts of a structured call reach the monthly cap
+- **THEN** `MonthlyCapReached` is raised and the JSON fallback request is not sent
+- **Tests:** `tests/test_spend_caps.py::test_json_fallback_is_not_sent_past_the_monthly_cap`
+
+#### Scenario: Capped call on a finished run
+- **WHEN** a later stage calls the LLM with the `run_id` of a completed run that is at its run cap
+- **THEN** `BudgetCapReached` is raised and the run stays `completed` with no `budget.cap_reached` event
+- **Tests:** `tests/test_spend_caps.py::test_capped_call_on_a_finished_run_keeps_its_status`
+
 #### Scenario: Missing cost estimate scales with tokens
 - **WHEN** a provider-cost reply for 1,000 tokens has no `usage.cost`
 - **THEN** the row is recorded at US$ 0.15 and the call raises `UnknownLLMCost`

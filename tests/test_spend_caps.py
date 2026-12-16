@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -153,3 +154,67 @@ def test_missing_cost_estimate_scales_with_tokens(
     rows = db.list_usage(db_conn, workspace_id=ws_id)
     # 1,000 tokens at the US$ 150 per million ceiling, above the US$ 0.01 floor.
     assert [Decimal(str(r["cost_usd"])) for r in rows] == [Decimal("0.150000")]
+
+
+def test_capped_call_on_a_finished_run_keeps_its_status(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ws = _seed_spend_workspace(db_conn, tag="donecap", run_cap=Decimal("0.01"))
+    ws_id, run_id = ws["workspace_id"], ws["run_id"]
+    db.update_run_status(
+        db_conn, workspace_id=ws_id, run_id=run_id, expected_status=None, new_status="completed"
+    )
+    db.record_usage(
+        db_conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        stage="write",
+        kind="llm",
+        vendor="openrouter",
+        model="m",
+        units=Decimal(1),
+        cost_usd=Decimal("0.01"),
+    )
+    # A later stage (writer, evaluate) still uses the finished discovery run.
+    with pytest.raises(budget.BudgetCapReached):
+        _call(_openrouter("0.001"), db_conn, workspace_id=ws_id, run_id=run_id)
+    run = db.get_run(db_conn, workspace_id=ws_id, run_id=run_id)
+    assert run is not None
+    assert run["status"] == "completed"
+    kinds = [e["event_type"] for e in db.list_events(db_conn, workspace_id=ws_id)]
+    assert "budget.cap_reached" not in kinds
+
+
+class _SchemaRejected(Exception):
+    """Instructor gave up on the schema; its failed attempts were billed."""
+
+    def __init__(self, completion: Any) -> None:
+        super().__init__("schema rejected")
+        self.failed_attempts = [SimpleNamespace(completion=completion, exception=ValueError())]
+
+
+def test_json_fallback_is_not_sent_past_the_monthly_cap(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ws = _seed_spend_workspace(
+        db_conn, tag="fbcap", monthly_cap=Decimal("1.00"), run_cap=Decimal("1.00")
+    )
+    db.record_usage(
+        db_conn,
+        workspace_id=ws["workspace_id"],
+        run_id=None,
+        stage="score",
+        kind="llm",
+        vendor="openrouter",
+        model="m",
+        units=Decimal(1),
+        cost_usd=Decimal("0.995"),
+    )
+    adapter = _openrouter("0.01")
+    adapter.instructor_client.chat.completions.create_with_completion.side_effect = _SchemaRejected(
+        _openrouter_completion("0.01")
+    )
+    # The billed failed attempts reach the cap, so the JSON fallback is not sent.
+    with pytest.raises(budget.MonthlyCapReached):
+        _call(adapter, db_conn, workspace_id=ws["workspace_id"])
+    assert adapter.client.chat.completions.create.call_count == 0
