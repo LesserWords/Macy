@@ -1043,9 +1043,14 @@ def test_cap_reached_mid_research_leaves_the_run_blocked(
     db_conn: psycopg.Connection[Any],
 ) -> None:
     from engine import pipeline
-    from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+    from tests.test_pipeline import (
+        _make_pipeline_run,
+        _seed_test_feed_source,
+        _setup_test_workspace_and_campaign,
+    )
 
     ws_id, user_id, camp_id = _setup_test_workspace_and_campaign(db_conn)
+    _seed_test_feed_source(db_conn, workspace_id=ws_id)  # research must reach an LLM call
     run_id = _make_pipeline_run(db_conn, workspace_id=ws_id, campaign_id=camp_id, user_id=user_id)
     with db_conn.cursor() as cur:
         cur.execute("UPDATE runs SET run_cap_usd = 0.01 WHERE id = %s", (run_id,))
