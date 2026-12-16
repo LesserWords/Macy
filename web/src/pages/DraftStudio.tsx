@@ -9,7 +9,10 @@ import { draftMark, scoreMark } from "../lib/status";
 type EditableField = "title" | "meta_description" | "body_md";
 
 export interface StudioDraft {
-  draft: { id: string; revision: number; status: string; slug: string } & Record<EditableField, string>;
+  draft: { id: string; revision: number; status: string; slug: string; decision_note?: string | null } & Record<
+    EditableField,
+    string
+  >;
   claims: Array<{ idx: number; text: string; document_title: string | null; document_url: string | null }>;
   checklist: {
     verdict: string | null;
@@ -21,19 +24,37 @@ export interface StudioDraft {
   can_ask_ai_fix: boolean;
   publication: Record<string, unknown> | null;
   has_publisher: boolean;
+  /** US$ strings: the run that wrote the draft, and later costs tagged to this draft. */
+  cost?: { run_usd: string; draft_usd: string };
+}
+
+export interface VerifyPreview {
+  claims_count: number;
+  estimate_usd: string | null;
+  cost_tracked: boolean;
+}
+
+export interface VerifyResult {
+  results: Array<{ claim: string; verdict: string }>;
 }
 
 interface DraftStudioProps {
   data: StudioDraft;
   error: ApiError | null;
   onSave: (changes: Partial<Record<EditableField, string>>) => void;
-  onCheck: () => void;
+  /** `true` runs only the free deterministic checks (Quick check). */
+  onCheck: (deterministicOnly: boolean) => void;
   onFix: (criteria: string[]) => void;
   onApprove: () => void;
   onPublish: () => void;
   /** Drafts still waiting for review after this one. */
   nextCount?: number;
   onApproveNext?: () => void;
+  onDecline?: (note: string) => void;
+  onPreviewVerify?: () => Promise<VerifyPreview>;
+  onVerify?: () => Promise<VerifyResult>;
+  /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
+  readOnlyReason?: string;
 }
 
 type InspectorTab = "facts" | "quality";
@@ -98,8 +119,14 @@ export function DraftStudio({
   onPublish,
   nextCount = 0,
   onApproveNext,
+  onDecline,
+  onPreviewVerify,
+  onVerify,
+  readOnlyReason,
 }: DraftStudioProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
+  const blocked = { disabled: readOnlyReason !== undefined, title: readOnlyReason };
   const d = data.draft;
   const [fields, setFields] = useState<Record<EditableField, string>>({
     title: d.title,
@@ -112,7 +139,12 @@ export function DraftStudio({
   const [confirming, setConfirming] = useState(false);
   const [cited, setCited] = useState<number | null>(null);
   const [drawer, setDrawer] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [declineNote, setDeclineNote] = useState("");
+  const [verifyAsk, setVerifyAsk] = useState<VerifyPreview | null>(null);
+  const [verdicts, setVerdicts] = useState<Record<string, string>>({});
   const wide = useWide();
+  const declineDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const notesButton = useRef<HTMLButtonElement>(null);
@@ -132,6 +164,16 @@ export function DraftStudio({
     (opener.current ?? notesButton.current)?.focus();
   };
   useModal(dialog, confirming);
+  useModal(declineDialog, declining);
+  const pub = data.publication;
+  const pubUrl = typeof pub?.url === "string" ? pub.url : null;
+  const pubDate = typeof pub?.published_at === "string" ? new Date(pub.published_at) : null;
+  const verifyPrompt = (p: VerifyPreview) =>
+    !p.cost_tracked
+      ? t("studio.reverifyAskUntracked", { count: p.claims_count })
+      : p.estimate_usd === null
+        ? t("studio.reverifyAskUnknown", { count: p.claims_count })
+        : t("studio.reverifyAsk", { count: p.claims_count, cost: usd.format(Number(p.estimate_usd)) });
   useModal(drawerRef, showDrawer);
 
   useEffect(() => {
@@ -158,6 +200,36 @@ export function DraftStudio({
         ))}
       </div>
 
+      {tab === "facts" && onPreviewVerify && onVerify && (
+        <div className="mb-3 space-y-2 text-sm">
+          {verifyAsk ? (
+            <div className="card">
+              <p>{verifyPrompt(verifyAsk)}</p>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  {...blocked}
+                  onClick={() => {
+                    setVerifyAsk(null);
+                    void onVerify().then((r) => setVerdicts(Object.fromEntries(r.results.map((v) => [v.claim, v.verdict]))));
+                  }}
+                >
+                  {t("studio.reverifyYes")}
+                </button>
+                <button type="button" className="btn" onClick={() => setVerifyAsk(null)}>
+                  {t("studio.cancel")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="btn" {...blocked} onClick={() => void onPreviewVerify().then(setVerifyAsk)}>
+              {t("studio.reverify")}
+            </button>
+          )}
+        </div>
+      )}
+
       {tab === "facts" && (
         <ul className="space-y-3 text-sm">
           {data.claims.map((c, i) => (
@@ -180,6 +252,11 @@ export function DraftStudio({
                 </p>
               ) : (
                 <span className="chip mark-strike mt-1">{t("studio.noSource")}</span>
+              )}
+              {verdicts[c.text] && (
+                <span className={`chip mt-1 ${verdicts[c.text] === "supported" ? "mark-sourced" : "mark-query"}`}>
+                  {t(`studio.verdicts.${verdicts[c.text]}`, { defaultValue: verdicts[c.text] })}
+                </span>
               )}
             </li>
           ))}
@@ -252,6 +329,27 @@ export function DraftStudio({
           <span className="count text-headline">{t("studio.factsOf", { sourced, total: data.claims.length })}</span>
         </Stat>
         <span className="text-meta text-on-surface-muted">{t("studio.readTime", { count: readingMinutes(d.body_md) })}</span>
+        {data.cost && (
+          <Stat label={t("studio.cost")}>
+            <span className="text-meta">
+              {t("studio.costValue", {
+                run: usd.format(Number(data.cost.run_usd)),
+                draft: usd.format(Number(data.cost.draft_usd)),
+              })}
+            </span>
+          </Stat>
+        )}
+        {pubUrl && (
+          <a href={pubUrl} target="_blank" rel="noreferrer" className="text-meta text-primary underline">
+            {pubDate ? t("studio.publishedOn", { date: pubDate.toLocaleDateString(i18n.language) }) : t("studio.status.published")}
+          </a>
+        )}
+        {d.status === "declined" && d.decision_note && (
+          <p className="text-meta text-on-surface-muted">
+            <span className="font-semibold">{t("studio.declineNoteLabel")}: </span>
+            <span>{d.decision_note}</span>
+          </p>
+        )}
         {(saved || d.status === "draft") && <p className="text-meta text-query">{t("studio.needsCheck")}</p>}
         <div className="ml-auto flex flex-wrap gap-2">
           {!wide && (
@@ -268,17 +366,32 @@ export function DraftStudio({
             </button>
           )}
           {d.status === "draft" && (
-            <button type="button" onClick={onCheck} className="btn">
-              {t("studio.checkAgain")}
+            <>
+              <button type="button" onClick={() => onCheck(true)} className="btn" {...blocked}>
+                {t("studio.quickCheck")}
+              </button>
+              <button type="button" onClick={() => onCheck(false)} className="btn" {...blocked}>
+                {t("studio.fullCheck")}
+              </button>
+            </>
+          )}
+          {d.status === "pass" && onDecline && (
+            <button type="button" onClick={() => setDeclining(true)} className="btn" {...blocked}>
+              {t("studio.decline")}
             </button>
           )}
           {d.status === "pass" && (
-            <button type="button" onClick={onApprove} className={`btn ${nextCount > 0 && onApproveNext ? "" : "btn-primary"}`}>
+            <button
+              type="button"
+              onClick={onApprove}
+              className={`btn ${nextCount > 0 && onApproveNext ? "" : "btn-primary"}`}
+              {...blocked}
+            >
               {t("studio.approve")}
             </button>
           )}
           {d.status === "pass" && nextCount > 0 && onApproveNext && (
-            <button type="button" onClick={onApproveNext} className="btn btn-primary">
+            <button type="button" onClick={onApproveNext} className="btn btn-primary" {...blocked}>
               {t("studio.approveNext", { count: nextCount })}
             </button>
           )}
@@ -388,6 +501,41 @@ export function DraftStudio({
             </div>
             {notes}
           </section>
+        </dialog>
+      )}
+
+      {declining && onDecline && (
+        <dialog
+          ref={declineDialog}
+          aria-labelledby="decline-title"
+          onCancel={(e) => {
+            e.preventDefault();
+            setDeclining(false);
+          }}
+          className="m-auto w-full max-w-sm rounded-lg bg-surface p-5 text-on-surface shadow-[0_12px_32px_rgb(24_33_43/0.14)] backdrop:bg-on-surface/40"
+        >
+          <p id="decline-title" className="font-semibold">
+            {t("studio.declineTitle")}
+          </p>
+          <label className="mt-3 block text-label">
+            {t("studio.declineNote")}
+            <textarea rows={3} value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} className={field} />
+          </label>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" onClick={() => setDeclining(false)} className="btn">
+              {t("studio.cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDeclining(false);
+                onDecline(declineNote.trim());
+              }}
+              className="btn btn-primary"
+            >
+              {t("studio.declineYes")}
+            </button>
+          </div>
         </dialog>
       )}
 

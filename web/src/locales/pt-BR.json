@@ -96,7 +96,8 @@
       "body_md": "Texto do artigo"
     },
     "save": "Salvar alterações",
-    "checkAgain": "Verificar de novo",
+    "quickCheck": "Verificação rápida (grátis)",
+    "fullCheck": "Verificação completa",
     "needsCheck": "Sua edição precisa de uma nova verificação de qualidade antes da aprovação.",
     "tabs": {
       "facts": "Checagem de fatos",
@@ -153,7 +154,22 @@
     "askAiFixAll": "Pedir à IA para corrigir tudo",
     "sourceN": "Fonte {{n}}",
     "readTime": "{{count}} min de leitura",
-    "goToIdeas": "Ir para Ideias"
+    "goToIdeas": "Ir para Ideias",
+    "decline": "Recusar",
+    "declineTitle": "Recusar este rascunho?",
+    "declineNote": "Nota (opcional)",
+    "declineYes": "Recusar rascunho",
+    "declineNoteLabel": "Nota da recusa",
+    "reverify": "Verificar fatos de novo",
+    "reverifyAsk": "Verificar {{count}} fatos de novo por cerca de {{cost}}?",
+    "reverifyAskUnknown": "Verificar {{count}} fatos de novo? Custo desconhecido.",
+    "reverifyAskUntracked": "Verificar {{count}} fatos de novo? Custo não registrado.",
+    "reverifyYes": "Verificar agora",
+    "verdicts": { "supported": "Confirmado", "refuted": "Contradito", "unverifiable": "Não verificável" },
+    "cost": "Custo",
+    "costValue": "Execução {{run}} · este rascunho {{draft}}",
+    "publishedOn": "Publicado em {{date}}",
+    "readOnly": "Leitores veem os rascunhos, mas não os alteram."
   },
   "seo": {
     "title": "Saúde do site e SEO",

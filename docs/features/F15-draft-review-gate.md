@@ -1,6 +1,6 @@
 # F15 — Draft review and approval (gate 2)
 
-**Status:** Done (M4-04 AC1–AC5 & M13-01 `team-collab` delegable approval delivered) · **Milestone:** M4, M13 · **Plan items:** M4-04, M13-01 · **ADRs:** 013, 014, 029, 037 · **OpenSpec capability:** `approvals`
+**Status:** Done (M4-04 AC1–AC5 & M13-01 `team-collab` delegable approval delivered) · **Milestone:** M4, M13 · **Plan items:** M4-04, M13-01, M18-06 · **ADRs:** 013, 014, 029, 037 · **OpenSpec capability:** `approvals`
 
 > **Reference:** [ADR-013](../adr/ADR-013-auth-and-approver.md) · [ADR-014](../adr/ADR-014-admin-ui-and-services.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../plans/M13.md)
 
@@ -23,6 +23,8 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 - **AC6 (`M13-01`, `ADR-037`)** WHEN a workspace enables `team-collab`, THEN any workspace `admin` or `editor` can approve/decline Gate 2 drafts and trigger publishing, while `viewer` callers are refused.
 - **AC7 (`M15-03`)** WHEN an `admin` or `editor` edits the title, meta description, or body of the latest revision, THEN the status returns to `draft`, a `draft.edited` event names the changed fields, and the draft needs a new passing quality check before Gate 2.
 - **AC8 (`M18-02`)** WHEN the owner opens a reviewed draft, THEN the Quality Checklist lists the reviewer's human-input notes: what only the owner can add, such as a real case, a quote or the company's own figures.
+- **AC9 (`M18-06` S6, #135)** WHEN an approver chooses **Decline** in Draft Studio and writes a note, THEN `POST /drafts/{id}/decide {decision: "declined", note}` declines the draft, stores the note in `decision_note`, and `GET /drafts/{id}` returns it. WHEN an editor chooses **Quick check (free)**, THEN `POST /drafts/{id}/check {deterministic_only: true}` runs only the deterministic checks and makes no LLM call; **Full check** runs the paid rubric as before.
+- **AC10 (`M18-06` S6, #135)** WHEN a member chooses **Re-verify claims**, THEN `POST /drafts/{id}/verify-claims {preview: true}` (`services.preview_verify_claims`, any member, `editorial-pipeline`) returns the claim count and a rough cost with no LLM call: the average paid `verify_claims` cost per draft over 90 days of `usage_ledger`, or `null` (cost unknown) with no history, and `cost_tracked`. Without `preview`, an editor runs `services.verify_claims` for the draft and Studio shows each claim's verdict. `GET /drafts/{id}` returns `cost: {run_usd, draft_usd}` (the run that wrote the draft, and the costs tagged to this draft) and `publication`; the sticky bar shows both.
 
 ## Data
 `drafts.status`, `decided_by`, `decided_at`, `decision_note`, `events` (`draft.awaiting_approval`, `draft.decided`, `draft.edited`)
@@ -33,6 +35,8 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 - `services.list_draft_reviews(workspace_id, user_id, include_decided=...)`
 - `services.get_draft_review_bundle(workspace_id, draft_id, user_id)`
 - `services.decide_draft(workspace_id, draft_id, decision, user_id, note=...)`
+- `services.preview_verify_claims(workspace_id, draft_id, user_id)` and `services.verify_claims(workspace_id, user_id, draft_id=...)`
+- REST: `POST /api/v1/drafts/{id}/check {deterministic_only}`, `POST /api/v1/drafts/{id}/verify-claims {preview}`
 
 ## Tests
 | Seam | Test | E2E |
@@ -40,6 +44,7 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 | services / DB | Approver rule (`F15 AC5`), guarded race (`tests/test_draft_review.py`), declined-story exclusion (`F15 AC4`), tenant scoping (`tests/test_tenant_scoping.py`) | — |
 | UI (`pt-BR` / `en-US`) | Review bundle, Markdown preview, claim provenance, findings, history, cost, approve (`F15 AC1–AC3`) | **J5**, **J6** (`tests/test_journey_j5_j6_j7_draft_review.py`) |
 | UI (`pt-BR` / `en-US`) | Decline with note & future topic exclusion (`F15 AC4`) | **J7** (`tests/test_journey_j5_j6_j7_draft_review.py`) |
+| API / UI | Decline note, Quick check, Re-verify preview, cost and publication (`F15 AC9–AC10`): `tests/test_m18_06_gate2.py`, `web/src/__tests__/DraftStudioGate2.test.tsx` | **J-STUDIO** Quick check (`tests/e2e/test_marketing_studio_e2e.py`) |
 
 ## Dependencies
 F14

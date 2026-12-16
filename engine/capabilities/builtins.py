@@ -108,6 +108,7 @@ class EditorialPipelineCapability:
                 "write_draft",
                 "produce_and_evaluate_draft",
                 "verify_claims",
+                "preview_verify_claims",
                 "run_now",
                 "execute_run_pipeline",
                 "save_campaign",

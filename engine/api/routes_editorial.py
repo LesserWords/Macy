@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -14,6 +15,8 @@ from engine.api.deps import get_current_user, require_csrf
 from engine.contracts import ResearchDepth
 
 router = APIRouter(prefix="/api/v1", tags=["editorial"])
+
+_MICRO_USD = Decimal("0.000001")
 
 
 class DecisionRequest(BaseModel):
@@ -232,6 +235,18 @@ class DraftEditRequest(WorkspaceRequest):
     body_md: str | None = Field(default=None, max_length=200_000)
 
 
+class CheckRequest(WorkspaceRequest):
+    """Quality check; `deterministic_only` skips the paid LLM rubric (Quick check)."""
+
+    deterministic_only: bool = False
+
+
+class VerifyClaimsRequest(WorkspaceRequest):
+    """Re-verify claims; `preview` returns the claim count and rough cost without running."""
+
+    preview: bool = False
+
+
 class DraftFixRequest(WorkspaceRequest):
     """Checklist criteria to hand to the AI rewrite."""
 
@@ -244,6 +259,7 @@ def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:
         "id": draft["id"],
         "revision": draft["revision"],
         "status": draft["status"],
+        "decision_note": draft.get("decision_note"),
         **{key: payload.get(key, "") for key in ("title", "meta_description", "slug", "body_md")},
     }
 
@@ -277,6 +293,10 @@ def get_draft_studio(
         "can_ask_ai_fix": bundle["draft"]["revision"] < 2,  # noqa: PLR2004 - F13 AC3 cap
         "publication": bundle["publication"],
         "has_publisher": bundle["has_publisher"],
+        "cost": {
+            "run_usd": str(bundle["total_run_cost_usd"].quantize(_MICRO_USD)),
+            "draft_usd": str(bundle["draft_cost_usd"].quantize(_MICRO_USD)),
+        },
     }
 
 
@@ -300,13 +320,27 @@ def edit_draft(
 @router.post("/drafts/{draft_id}/check", dependencies=[Depends(require_csrf)])
 def check_draft(
     draft_id: uuid.UUID,
-    payload: WorkspaceRequest,
+    payload: CheckRequest,
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
-    """Run the quality check on an edited draft."""
+    """Run the quality check on an edited draft; Quick check runs only the free checks."""
     return services.evaluate_draft(
-        workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"]
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        deterministic_only=payload.deterministic_only,
     )
+
+
+@router.post("/drafts/{draft_id}/verify-claims", dependencies=[Depends(require_csrf)])
+def verify_draft_claims(
+    draft_id: uuid.UUID,
+    payload: VerifyClaimsRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Re-verify the draft's claims against their sources, or preview the count and cost."""
+    action = services.preview_verify_claims if payload.preview else services.verify_claims
+    return action(workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"])
 
 
 @router.post("/drafts/{draft_id}/fix", dependencies=[Depends(require_csrf)])

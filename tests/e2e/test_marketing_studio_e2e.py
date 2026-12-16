@@ -222,6 +222,14 @@ def _nav(page: Page, label: str) -> None:
     page.get_by_role("navigation").get_by_role("button", name=re.compile(label)).click()
 
 
+def _quick_check(page: Page) -> None:
+    """M18-06 S6: the free Quick check runs only the deterministic checks and leaves `draft`."""
+    full = page.get_by_role("button", name=re.compile("^(Full check|Verificação completa)$"))
+    expect(full).to_be_visible()
+    page.get_by_role("button", name=re.compile("Quick check|Verificação rápida")).click()
+    expect(full).to_be_hidden()
+
+
 def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]) -> None:
     base, users = studio
     page_errors: list[str] = []
@@ -240,7 +248,7 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
         title = page.get_by_label(re.compile("^(Title|Título)"))
         title.fill("Varejo: guia de lentes digitais")
         page.get_by_role("button", name=re.compile("Save changes|Salvar")).click()
-        expect(page.get_by_role("button", name=re.compile("Check again|Verificar"))).to_be_visible()
+        _quick_check(page)
         page.get_by_role("tab", name=re.compile("Fact Check|Checagem")).click()
         expect(page.get_by_text(re.compile("Verified source|Fonte verificada"))).to_be_visible()
 
