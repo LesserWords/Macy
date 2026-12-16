@@ -29,3 +29,12 @@ describe("Markdown passage marks inside links", () => {
     expect(screen.getByRole("link", { name: "A" }).closest("a[href^='https']")).toBeNull();
   });
 });
+
+describe("Markdown reading view keeps every character", () => {
+  it("renders an unmatched underscore, backtick or star as text", () => {
+    render(<Markdown source={"_private fields are hidden.\n\n`npm i\n\n*Note to self"} />);
+    for (const text of ["_private fields are hidden.", "`npm i", "*Note to self"]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+  });
+});

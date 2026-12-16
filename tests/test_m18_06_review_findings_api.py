@@ -129,3 +129,15 @@ def test_revision_tells_the_writer_which_passage(db_conn: psycopg.Connection[Any
     )
     sent = _extract_input_json(llm.write_prompts[-1])["findings"]
     assert [f.get("quote") for f in sent] == [QUOTE, RUBRIC_QUOTE, None]
+
+
+def test_writer_quote_is_trimmed_and_capped() -> None:
+    """A quote reaches the writer stripped and at most 500 characters; a blank one is dropped."""
+    from engine.production.writer import _normalize_finding_entry
+
+    base = {"criterion": "voice_drift", "detail": "Off voice."}
+    assert _normalize_finding_entry({**base, "quote": "  Our customers love it \n"}).get(
+        "quote"
+    ) == ("Our customers love it")
+    assert "quote" not in _normalize_finding_entry({**base, "quote": "   "})
+    assert len(_normalize_finding_entry({**base, "quote": "x" * 900}).get("quote", "")) == 500

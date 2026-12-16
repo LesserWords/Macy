@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { documentText, findingAnchor, locateAnchor, resolveAnchor } from "../lib/anchors";
+import { plainInline } from "../lib/mdparse";
 
 const BODY = "# Guide\n\nOur customers love it.\nPrices rose 8%.\n\n<!-- macy:image chart-1 -->\n\nOur customers love it.";
 
@@ -67,5 +68,31 @@ describe("anchors on the text the reader sees (M18-06 S2 review)", () => {
   it("folds curly quotes, dashes and Unicode forms on both sides", () => {
     const body = "Ele disse “ótimo” — e saiu.";
     expect(resolveAnchor(body, { kind: "quote", text: 'Ele disse "o\u0301timo" - e saiu.' })).toEqual({ start: 0, end: body.length });
+  });
+});
+
+describe("reader text keeps unmatched Markdown characters (M18-06 S2 re-review)", () => {
+  it("styles only matched emphasis, code and links", () => {
+    for (const line of ["_private fields are hidden.", "`npm i", "*Note to self", "use my_var_name here", "snake_case_name"]) {
+      expect(documentText(line)).toBe(line);
+    }
+    expect(plainInline("**bold")).toBe("**bold");
+    expect(plainInline("a _real_ word and **strong** text")).toBe("a real word and strong text");
+  });
+
+  it("reads backslash escapes as the literal character", () => {
+    expect(documentText(String.raw`5 \* 3 and \_x\_ stay`)).toBe("5 * 3 and _x_ stay");
+  });
+
+  it("keeps quote offsets when stripped markup leaves a combining mark", () => {
+    const body = "cafe**\u0301** au lait. Fim da frase.";
+    const hit = locateAnchor(body, { kind: "quote", text: "Fim da frase." });
+    expect(hit && documentText(body).slice(hit.start, hit.end)).toBe("Fim da frase.");
+  });
+
+  it("returns marker ranges in the raw body", () => {
+    const body = "Cafe\u0301 com leite.\n\n<!-- macy:image hero-1 -->";
+    const hit = locateAnchor(body, { kind: "marker", id: "hero-1" });
+    expect(hit && body.slice(hit.start, hit.end)).toBe("<!-- macy:image hero-1 -->");
   });
 });
