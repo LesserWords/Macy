@@ -7832,6 +7832,22 @@ def _ensure_external_brief(  # noqa: PLR0913
         decided_by=user_id,
         decided_at=datetime.now(UTC),
     )
+    # Importing a draft without a brief is the member's Gate 1 decision (ADR-034).
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="topic.decided",
+        entity_type="opportunity",
+        entity_id=uuid.UUID(str(opp["id"])),
+        payload={
+            "opportunity_id": str(opp["id"]),
+            "run_id": str(run_id),
+            "decision": "approved",
+            "source": "external-import",
+            "brief_queued": False,
+        },
+        actor_user_id=user_id,
+    )
     brand = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     if brand is None:
         msg = f"Workspace {workspace_id} has no active brand profile."
@@ -8709,11 +8725,10 @@ def _reingest_adaptation_sources(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
-    user_id: uuid.UUID,
+    run_id: uuid.UUID,
     source_urls: Mapping[str, str],
     sources: Sequence[dict[str, Any]] | None,
-) -> tuple[uuid.UUID, list[dict[str, Any]], dict[str, str]]:
-    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
     doc_specs = list(sources or [])
     for idx, (_doc_id, url) in enumerate(source_urls.items(), start=1):
         if not any(str(d.get("url") or "").rstrip("/") == url.rstrip("/") for d in doc_specs):
@@ -8732,7 +8747,7 @@ def _reingest_adaptation_sources(
         mapped = url_to_target_id.get(raw_url.rstrip("/"))
         if mapped:
             rebind_map[old_id] = mapped
-    return run_id, doc_specs, rebind_map
+    return doc_specs, rebind_map
 
 
 def _execute_adapt_draft_for_workspace(
@@ -8773,13 +8788,8 @@ def _execute_adapt_draft_for_workspace(
         file_path=params.get("file_path"),
         markdown_text=params.get("markdown_text"),
     )
-    run_id, doc_specs, rebind_map = _reingest_adaptation_sources(
-        conn,
-        workspace_id=workspace_id,
-        user_id=user_id,
-        source_urls=source_urls,
-        sources=params.get("sources"),
-    )
+    # The rewrite records its spend against this run; source documents wait until it succeeds.
+    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
     offline = bool(params.get("offline", False))
     llm_adapter: Any = None
     if offline:
@@ -8797,6 +8807,13 @@ def _execute_adapt_draft_for_workspace(
         workspace_id=workspace_id,
         run_id=run_id,
         conn=conn,
+    )
+    doc_specs, rebind_map = _reingest_adaptation_sources(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        source_urls=source_urls,
+        sources=params.get("sources"),
     )
     rebound_claims = _rebind_claims_for_target(adapted_raw.claims, rebind_map)
     rebound_draft = adapted_raw.model_copy(update={"claims": rebound_claims})

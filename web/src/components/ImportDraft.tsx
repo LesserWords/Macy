@@ -65,12 +65,12 @@ export function ImportDraft({ canImport, onImport, error }: ImportDraftProps) {
               rows={10}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+              className="mt-1 w-full rounded-md border border-rule px-3 py-2 font-mono text-sm"
             />
           </label>
           <label className="block text-sm font-medium">
             {t("importDraft.format")}
-            <select value={format} onChange={(e) => setFormat(e.target.value)} className="ml-2 rounded-lg border border-slate-200 px-2 py-1">
+            <select value={format} onChange={(e) => setFormat(e.target.value)} className="ml-2 rounded-md border border-rule px-2 py-1">
               {FORMATS.map((f) => (
                 <option key={f} value={f}>
                   {f}
