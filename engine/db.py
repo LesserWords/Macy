@@ -3399,6 +3399,7 @@ def create_publication(  # noqa: PLR0913
             SET title = EXCLUDED.title,
                 published_at = COALESCE(EXCLUDED.published_at, publications.published_at),
                 response = COALESCE(EXCLUDED.response, publications.response)
+            WHERE publications.destination = EXCLUDED.destination
             RETURNING id, workspace_id, draft_id, destination, mode, status,
                       external_id, url, title, published_at, error, response, created_at,
                       (xmax = 0) AS is_new
@@ -3417,10 +3418,8 @@ def create_publication(  # noqa: PLR0913
             },
         )
         row = cur.fetchone()
-        if row is None:  # pragma: no cover
-            msg = "Failed to insert publication"
-            raise RuntimeError(msg)
-        return dict(row)
+        # None: a row from another destination (a real publisher) owns this URL; keep it.
+        return {"is_new": False, "skipped": True} if row is None else dict(row)
 
 
 def upsert_draft_publication(  # noqa: PLR0913
@@ -3438,8 +3437,20 @@ def upsert_draft_publication(  # noqa: PLR0913
     error: str | None = None,
     response: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Upsert a draft publication idempotently by (workspace_id, draft_id, destination) (F16)."""
+    """Upsert a draft publication idempotently by (workspace_id, draft_id, destination) (F16).
+
+    A row imported from a sitemap for the same URL gives way to the real publication.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
+        if url is not None:
+            cur.execute(
+                """
+                DELETE FROM publications
+                WHERE workspace_id = %(workspace_id)s AND url = %(url)s
+                  AND destination = 'sitemap' AND draft_id IS NULL
+                """,
+                {"workspace_id": workspace_id, "url": url},
+            )
         cur.execute(
             """
             INSERT INTO publications (
@@ -3592,7 +3603,8 @@ def list_publications(
         cur.execute(
             """
             SELECT id, workspace_id, draft_id, destination, mode, status,
-                   external_id, url, title, published_at, error, response, created_at
+                   external_id, url, title, published_at, error, response, created_at,
+                   count(*) OVER () AS total
             FROM publications
             WHERE workspace_id = %(workspace_id)s
             ORDER BY published_at DESC NULLS LAST, created_at DESC

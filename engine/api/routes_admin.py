@@ -5,7 +5,7 @@ Routes add no role checks: each calls one service from `services.ACTION_ROLES` (
 
 from __future__ import annotations
 
-import urllib.error
+import http.client
 import uuid
 from typing import Any
 
@@ -524,7 +524,10 @@ def list_publications(
 ) -> dict[str, Any]:
     """List the posts already published, so ideas skip them (F08 AC3)."""
     rows = services.list_publications(workspace_id=workspace_id, user_id=user["user_id"])
-    return {"items": [{key: row[key] for key in _PUBLICATION_FIELDS} for row in rows]}
+    return {
+        "items": [{key: row[key] for key in _PUBLICATION_FIELDS} for row in rows],
+        "total": rows[0]["total"] if rows else 0,
+    }
 
 
 @router.post("/admin/publications/import-sitemap", dependencies=_CSRF)
@@ -541,7 +544,10 @@ def import_sitemap(
             fetch_titles=payload.fetch_titles,
             is_production=True,
         )
-    except (RuntimeError, urllib.error.URLError, TimeoutError) as exc:
+    except PermissionError:
+        raise
+    # OSError covers URLError, timeouts and dropped connections.
+    except (RuntimeError, OSError, http.client.HTTPException) as exc:
         raise PlainAPIError(
             status_code=502,
             code="SITEMAP_FETCH_FAILED",

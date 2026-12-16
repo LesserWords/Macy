@@ -83,7 +83,7 @@ def test_import_sitemap_route_admin_only(
     with _client(monkeypatch) as client:
         resp = client.post(IMPORT, json=body, headers=_login(client, team["admin_email"]))
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"total": 2, "inserted": 2, "updated": 0}
+    assert resp.json() == {"total": 2, "inserted": 2, "updated": 0, "skipped": 0}
     assert [(c["url"], c["is_production"], c["fetch_titles"]) for c in fetch_spy] == [
         ("https://blog.example.com/sitemap.xml", True, True)
     ]

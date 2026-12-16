@@ -6217,6 +6217,7 @@ def _execute_import_sitemap(
 
     inserted_count = 0
     updated_count = 0
+    skipped_count = 0
     with conn.transaction():
         for art in articles:
             res = db.create_publication(
@@ -6230,7 +6231,9 @@ def _execute_import_sitemap(
                 destination="sitemap",
                 response=art.get("raw"),
             )
-            if res.get("is_new"):
+            if res.get("skipped"):
+                skipped_count += 1
+            elif res.get("is_new"):
                 inserted_count += 1
             else:
                 updated_count += 1
@@ -6239,6 +6242,7 @@ def _execute_import_sitemap(
         "total": len(articles),
         "inserted": inserted_count,
         "updated": updated_count,
+        "skipped": skipped_count,
     }
 
 

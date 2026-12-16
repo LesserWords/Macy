@@ -85,7 +85,7 @@ export function App() {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
-  const [publications, setPublications] = useState<Publication[]>([]);
+  const [publications, setPublications] = useState<{ items: Publication[]; total: number }>({ items: [], total: 0 });
   const [lastImport, setLastImport] = useState<SitemapImport | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [apps, setApps] = useState<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>({
@@ -107,7 +107,11 @@ export function App() {
     const q = `workspace_id=${workspaceId}`;
     setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
     setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
-    setPublications(editorial ? (await apiFetch<{ items: Publication[] }>(`/api/v1/publications?${q}`)).items : []);
+    setPublications(
+      editorial
+        ? await apiFetch<{ items: Publication[]; total: number }>(`/api/v1/publications?${q}`)
+        : { items: [], total: 0 },
+    );
     setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
     setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
   };
@@ -484,9 +488,9 @@ export function App() {
       editorial && {
         id: "posts",
         title: t("posts.title"),
-        summary: t("settings.postsSummary", { count: publications.length }),
+        summary: t("settings.postsSummary", { count: publications.total }),
         icon: Newspaper,
-        content: <PublishedPosts items={publications} lastImport={lastImport} onImport={a.onImportSitemap} />,
+        content: <PublishedPosts items={publications.items} lastImport={lastImport} onImport={a.onImportSitemap} />,
       },
       {
         id: "brand",
@@ -702,7 +706,7 @@ export function App() {
             appsTotal: apps.items.length,
             // The API sends money as a decimal string.
             runCapUsd: campaign?.run_cap_usd != null ? Number(campaign.run_cap_usd) : null,
-            published: publications.length,
+            published: publications.total,
           }}
           onOpenSettings={
             role === "admin"

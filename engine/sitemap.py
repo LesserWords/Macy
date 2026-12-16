@@ -6,6 +6,7 @@ import html
 import logging
 import os
 import re
+import time
 import urllib.parse
 import xml.etree.ElementTree as std_ET
 from datetime import UTC, datetime
@@ -17,6 +18,12 @@ import defusedxml.ElementTree as ET
 from engine import config, safe_http
 
 logger = logging.getLogger(__name__)
+
+# One import stays bounded however big or hostile the sitemap is (M18-06 S13 review).
+MAX_CHILD_SITEMAPS = 50
+MAX_URLS = 5_000
+MAX_TITLE_FETCHES = 200
+DEADLINE_SECONDS = 120.0
 
 
 def slug_to_title(url: str) -> str:
@@ -147,27 +154,37 @@ def _parse_sitemapindex(root: std_ET.Element) -> list[str]:
     return sub_urls
 
 
-def _expand_sitemapindex(  # noqa: PLR0913
+def _expand_sitemapindex(
     sub_sitemaps: list[str],
     *,
     timeout: float,
     is_production: bool | None,
-    fetch_titles: bool,
     max_depth: int,
+    deadline: float,
 ) -> list[dict[str, Any]]:
     aggregated: list[dict[str, Any]] = []
-    for sub_url in sub_sitemaps:
+    read = 0
+    for sub_url in sub_sitemaps[:MAX_CHILD_SITEMAPS]:
         try:
-            entries = fetch_sitemap_articles(
-                sub_url,
-                timeout=timeout,
-                is_production=is_production,
-                fetch_titles=fetch_titles,
-                max_depth=max_depth - 1,
+            aggregated.extend(
+                _collect_entries(
+                    sub_url,
+                    timeout=timeout,
+                    is_production=is_production,
+                    max_depth=max_depth - 1,
+                    deadline=deadline,
+                )
             )
-            aggregated.extend(entries)
+            read += 1
+        except TimeoutError:
+            raise
         except Exception as exc:  # noqa: BLE001
             logger.warning("Failed to expand sub-sitemap %s: %s", sub_url, exc)
+        if len(aggregated) > MAX_URLS:
+            break
+    if sub_sitemaps and read == 0:
+        msg = "None of the child sitemaps could be read"
+        raise RuntimeError(msg)
     return aggregated
 
 
@@ -202,6 +219,35 @@ def _resolve_article_title(
     return fallback
 
 
+def _collect_entries(
+    url_or_path: str,
+    *,
+    timeout: float,
+    is_production: bool | None,
+    max_depth: int,
+    deadline: float,
+) -> list[dict[str, Any]]:
+    """Raw `{loc, lastmod}` entries of a sitemap, expanding index files."""
+    if time.monotonic() > deadline:
+        msg = "Sitemap import passed its time limit"
+        raise TimeoutError(msg)
+    raw_content = _load_content(url_or_path, timeout=timeout, is_production=is_production)
+    try:
+        root = ET.fromstring(raw_content)
+    except ET.ParseError as err:
+        msg = f"Invalid sitemap XML at {url_or_path}: {err}"
+        raise ValueError(msg) from err
+    if root.tag.lower().endswith("sitemapindex") and max_depth > 0:
+        return _expand_sitemapindex(
+            _parse_sitemapindex(root),
+            timeout=timeout,
+            is_production=is_production,
+            max_depth=max_depth,
+            deadline=deadline,
+        )
+    return _parse_urlset(root)
+
+
 def fetch_sitemap_articles(  # noqa: PLR0913
     sitemap_url_or_path: str,
     *,
@@ -212,42 +258,46 @@ def fetch_sitemap_articles(  # noqa: PLR0913
 ) -> list[dict[str, Any]]:
     """Fetch, parse sitemap (expanding index files), and extract article metadata (F08 AC3).
 
+    Bounded: `MAX_CHILD_SITEMAPS`, `MAX_URLS`, `DEADLINE_SECONDS`, and at most
+    `MAX_TITLE_FETCHES` page titles, read only from the sitemap's own host.
+
     Returns list of article dicts:
         url: article URL
         title: article title (extracted from HTML if fetch_titles=True, else slug)
         published_at: UTC datetime if lastmod present, else None
         raw: metadata dict
     """
-    raw_content = _load_content(sitemap_url_or_path, timeout=timeout, is_production=is_production)
-    try:
-        root = ET.fromstring(raw_content)
-    except ET.ParseError as err:
-        msg = f"Invalid sitemap XML at {sitemap_url_or_path}: {err}"
-        raise ValueError(msg) from err
-
-    tag = root.tag.lower()
-    if tag.endswith("sitemapindex") and max_depth > 0:
-        sub_sitemaps = _parse_sitemapindex(root)
-        return _expand_sitemapindex(
-            sub_sitemaps,
-            timeout=timeout,
-            is_production=is_production,
-            fetch_titles=fetch_titles,
-            max_depth=max_depth,
+    deadline = time.monotonic() + DEADLINE_SECONDS
+    entries = _collect_entries(
+        sitemap_url_or_path,
+        timeout=timeout,
+        is_production=is_production,
+        max_depth=max_depth,
+        deadline=deadline,
+    )
+    if len(entries) > MAX_URLS:
+        msg = f"The sitemap lists more than {MAX_URLS} posts; import its child sitemaps one by one"
+        raise ValueError(msg)
+    host = urllib.parse.urlsplit(sitemap_url_or_path).hostname
+    titles_left = MAX_TITLE_FETCHES if fetch_titles else 0
+    articles: list[dict[str, Any]] = []
+    for entry in entries:
+        loc = entry["loc"]
+        fetch = (
+            titles_left > 0
+            and host is not None
+            and urllib.parse.urlsplit(loc).hostname == host
+            and time.monotonic() < deadline
         )
-
-    url_entries = _parse_urlset(root)
-    return [
-        {
-            "url": entry["loc"],
-            "title": _resolve_article_title(
-                entry["loc"],
-                timeout=timeout,
-                is_production=is_production,
-                fetch_titles=fetch_titles,
-            ),
-            "published_at": parse_iso_datetime(entry["lastmod"]),
-            "raw": {"lastmod": entry["lastmod"]},
-        }
-        for entry in url_entries
-    ]
+        titles_left -= int(fetch)
+        articles.append(
+            {
+                "url": loc,
+                "title": _resolve_article_title(
+                    loc, timeout=timeout, is_production=is_production, fetch_titles=fetch
+                ),
+                "published_at": parse_iso_datetime(entry["lastmod"]),
+                "raw": {"lastmod": entry["lastmod"]},
+            }
+        )
+    return articles
