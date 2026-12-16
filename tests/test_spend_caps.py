@@ -421,13 +421,17 @@ _WITH_PROMPT = [
 
 
 @pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
-def test_with_prompt_helper_refuses_a_priced_call_without_a_ledger(call: Any, stage: str) -> None:
+def test_with_prompt_helper_refuses_a_priced_call_without_a_ledger(
+    db_conn: psycopg.Connection[Any], call: Any, stage: str
+) -> None:
     from engine.llm import UnmeteredLLMCall
 
     del stage  # only the ledger tests below check it
     adapter = _PricedFakeLLM()
     with pytest.raises(UnmeteredLLMCall):
         call(adapter)
+    with pytest.raises(UnmeteredLLMCall):  # a connection without a workspace
+        call(adapter, conn=db_conn)
     with pytest.raises(UnmeteredLLMCall):  # the default (provider-cost) adapter too
         call(None)
     assert adapter.sent == 0
@@ -493,3 +497,15 @@ def test_with_prompt_helper_writes_one_ledger_row(
         (r["stage"], r["run_id"], r["vendor"], r["prompt_version"], Decimal(str(r["cost_usd"])))
         for r in rows
     ] == [(stage, ws["run_id"], "custom", _prompt_version(stage), Decimal("0.02"))]
+
+
+@pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
+def test_with_prompt_helper_records_a_call_without_a_run(
+    db_conn: psycopg.Connection[Any], call: Any, stage: str
+) -> None:
+    ws = _seed_spend_workspace(db_conn, tag=f"wn{stage}")
+    call(_PricedFakeLLM(), conn=db_conn, workspace_id=ws["workspace_id"])
+    rows = db.list_usage(db_conn, workspace_id=ws["workspace_id"])
+    assert [(r["stage"], r["run_id"], Decimal(str(r["cost_usd"]))) for r in rows] == [
+        (stage, None, Decimal("0.02"))
+    ]
