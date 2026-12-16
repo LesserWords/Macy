@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine import capabilities, services
 from engine.api.deps import get_current_user, require_csrf
@@ -399,15 +399,26 @@ def fix_draft(
     )
 
 
+class PublishOptionsRequest(WorkspaceRequest):
+    """Publish option; unset keeps the publisher's default (staging always forces draft)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["draft", "live"] | None = None
+
+
 @router.post("/drafts/{draft_id}/publish", dependencies=[Depends(require_csrf)])
 def publish_draft(
     draft_id: uuid.UUID,
-    payload: WorkspaceRequest,
+    payload: PublishOptionsRequest,
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
     """Publish an approved draft through the configured publisher."""
     return services.publish_draft(
-        workspace_id=payload.workspace_id, draft_id=draft_id, user_id=user["user_id"]
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        mode=payload.mode,
     )
 
 

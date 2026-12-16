@@ -91,7 +91,18 @@ describe("DraftStudio", () => {
     const dialog = screen.getByRole("dialog");
     expect(onPublish).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Yes, publish" }));
-    expect(onPublish).toHaveBeenCalled();
+    expect(onPublish).toHaveBeenCalledWith(undefined);
+  });
+
+  it("keeps the publisher default unless the editor picks draft or live (M18-06 S16)", () => {
+    const { onPublish } = renderStudio({ draft: { ...DRAFT.draft, status: "approved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("radio", { name: "Publisher default" })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: "Draft (not public)" })).not.toBeChecked();
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Live (public)" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Yes, publish" }));
+    expect(onPublish).toHaveBeenCalledWith("live");
   });
 
   it("disables Ask AI to Fix after the last AI revision and Publish before approval", () => {

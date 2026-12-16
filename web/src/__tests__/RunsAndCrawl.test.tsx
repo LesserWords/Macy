@@ -84,7 +84,7 @@ describe("Site crawl mode", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Whole site (up to 20 pages)" }));
     fireEvent.change(screen.getByLabelText("Page address"), { target: { value: "https://example.com/" } });
     fireEvent.click(screen.getByRole("button", { name: "Check site" }));
-    expect(onCrawl).toHaveBeenCalledWith("https://example.com/");
+    expect(onCrawl).toHaveBeenCalledWith("https://example.com/", { max_pages: 20 });
 
     rerender(<SeoHealth {...props} crawl={SITE} />);
     expect(screen.getByLabelText("Grade")).toHaveTextContent("B");

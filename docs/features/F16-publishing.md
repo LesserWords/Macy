@@ -21,6 +21,7 @@ As an owner, approved articles are published through the destination I configure
 - **AC4** WHEN `http_webhook` publishes, THEN the request is signed (Standard Webhooks). The response must validate as `PublishedContent`; otherwise the status is `failed`, with the error stored and retry possible.
 - **AC5** WHEN publishing succeeds, THEN `article.published` is emitted with the URL.
 - **AC6** WHEN `markdown_export` runs, THEN a file with front-matter (title, meta, slug, locale) and the body is written.
+- **AC7 (`M18-06` S16, #145)** WHEN an approver publishes from Studio, THEN the confirm dialog offers **Publisher default** (preselected), **Draft (not public)** or **Live (public)**, and `POST /api/v1/drafts/{id}/publish` passes `mode` (`draft` or `live`, left unset for the default) to `publish_draft` (the destination is always the configured publisher; the route refuses any other field). Staging still forces `draft`. WHEN a published article changes mode (draft to live or back), THEN a `publication.mode_changed` event records the old mode, the new mode and the actor.
 
 ## Data
 `publications`

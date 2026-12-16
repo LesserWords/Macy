@@ -101,9 +101,20 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 - Campaign research settings with a live monthly estimate;
 - **Run now** options and **Re-run stage**;
 - published inventory with sitemap import;
-- draft import and adaptation.
+- draft import and adaptation;
+- **Check all** on Sources, SEO **Advanced** options (external links, max pages), every brand field, and a draft or live choice when publishing.
 
 Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`).
+
+#### Scenario: Admin checks all sources
+- **WHEN** an admin chooses **Check all** on Sources, with one source switched off and no news search app connected in a live environment
+- **THEN** Studio lists one result per source: the switched-off source is not fetched, and each site-search source says no news search app is connected; the server never falls back to an environment search key, refuses at the monthly cap before every paid search call (and when the workspace has no cap), and marks sources it has no time left for as timed out
+- **Tests:** `tests/test_m18_06_misc.py::test_check_all_sources_reports_every_listed_source`, `tests/test_m18_06_misc.py::test_check_all_without_search_app_reports_error`, `tests/test_m18_06_misc.py::test_check_all_checks_the_cap_before_each_paid_search`, `tests/test_m18_06_misc.py::test_check_all_refuses_paid_search_without_a_monthly_cap`, `web/src/__tests__/SourcesSettings.test.tsx`
+
+#### Scenario: Editor publishes live from the confirm dialog
+- **WHEN** an approver picks **Live (public)** in the Publish dialog
+- **THEN** `POST /drafts/{id}/publish` sends `mode=live` to `publish_draft`; `scheduled`, unknown modes and any `destination` field are refused with a validation error; staging still forces `draft`; a viewer or an unapproved draft is refused; changing a published article's mode records `publication.mode_changed` with the actor
+- **Tests:** `tests/test_m18_06_misc.py::test_publish_route_passes_mode_only`, `tests/test_m18_06_misc.py::test_publish_draft_then_live_records_who_took_it_public`, `tests/test_m18_06_misc.py::test_publish_route_refuses_unapproved_and_staging_forces_draft`, `tests/test_m18_06_misc.py::test_publish_route_refuses_a_viewer`, `web/src/__tests__/DraftStudio.test.tsx`
 
 #### Scenario: Campaign shows the monthly estimate
 - **WHEN** an admin sets 3 articles per week, 20 candidate themes and depth `deep`

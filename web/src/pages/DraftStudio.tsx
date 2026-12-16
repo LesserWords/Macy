@@ -8,6 +8,7 @@ import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
 
 type EditableField = "title" | "meta_description" | "body_md";
+type PublishMode = "draft" | "live" | undefined;
 
 export type StudioFinding = { criterion: string; severity: string; detail: string; responsible_module?: string; quote?: string | null };
 
@@ -49,7 +50,7 @@ interface DraftStudioProps {
   onCheck: (deterministicOnly: boolean) => void;
   onFix: (criteria: string[]) => void;
   onApprove: () => void;
-  onPublish: () => void;
+  onPublish: (mode: PublishMode) => void;
   /** Drafts still waiting for review after this one. */
   nextCount?: number;
   onApproveNext?: () => void;
@@ -166,6 +167,7 @@ export function DraftStudio({
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
+  const [publishMode, setPublishMode] = useState<PublishMode>(undefined);
   const [cited, setCited] = useState<number | null>(null);
   const [active, setActive] = useState<number | null>(null);
   // One-shot scroll request: the id of a panel item or a passage mark; cleared once it scrolled.
@@ -663,6 +665,21 @@ export function DraftStudio({
           className="m-auto max-w-sm rounded-lg bg-surface p-5 text-on-surface shadow-[0_12px_32px_rgb(24_33_43/0.14)] backdrop:bg-on-surface/40"
         >
           <p id="publish-confirm">{t("studio.publishConfirm", { title: d.title })}</p>
+          <fieldset className="mt-3 space-y-1 text-sm">
+            <legend className="text-label font-semibold">{t("studio.publishAs")}</legend>
+            {([undefined, "draft", "live"] as const).map((mode) => (
+              <label key={mode ?? "default"} className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="publish-mode"
+                  checked={publishMode === mode}
+                  onChange={() => setPublishMode(mode)}
+                  className="accent-[var(--color-primary)]"
+                />
+                {t(`studio.publishModes.${mode ?? "default"}`)}
+              </label>
+            ))}
+          </fieldset>
           <div className="mt-4 flex justify-end gap-2">
             <button type="button" onClick={() => setConfirming(false)} className="btn">
               {t("studio.cancel")}
@@ -671,7 +688,7 @@ export function DraftStudio({
               type="button"
               onClick={() => {
                 setConfirming(false);
-                onPublish();
+                onPublish(publishMode);
               }}
               className="btn btn-primary"
             >

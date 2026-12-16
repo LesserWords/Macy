@@ -142,6 +142,8 @@
     "publish": "Publish",
     "publishConfirm": "Publish \"{{title}}\" now?",
     "publishYes": "Yes, publish",
+    "publishAs": "Publish as",
+    "publishModes": { "default": "Publisher default", "draft": "Draft (not public)", "live": "Live (public)" },
     "cancel": "Cancel",
     "notes": "Notes",
     "notesCount": "Notes ({{count}})",
@@ -215,7 +217,10 @@
     "brokenLinks": "Broken internal links: {{count}}",
     "duplicateTitles": "Repeated page titles: {{count}}",
     "orphanPages": "Pages with no links to them: {{count}}",
-    "pages": "Pages checked"
+    "pages": "Pages checked",
+    "advanced": "Advanced",
+    "checkExternal": "Also check links to other sites",
+    "maxPages": "Max pages"
   },
   "connect": {
     "otherOrigin": "Studio runs at {{studio}}, but this address points to {{mcp}}. Check MCP_PUBLIC_URL or DOMAIN.",
@@ -330,7 +335,12 @@
       "advanced": "Advanced",
       "exportYaml": "Export YAML",
       "importYaml": "Import YAML",
-      "yaml": "Brand YAML"
+      "yaml": "Brand YAML",
+      "name": "Brand name",
+      "persona": "Target reader",
+      "domain": "Website domain",
+      "claims": "Claims never to make (one per line)",
+      "ctaRules": "Call-to-action rules (one per line)"
     },
     "sources": {
       "title": "Trusted Sources",
@@ -365,7 +375,17 @@
       "cancel": "Cancel edit",
       "nameRequired": "Enter a name.",
       "urlRequired": "Enter an address that starts with http:// or https://.",
-      "requiredHint": "Fields with * are required."
+      "requiredHint": "Fields with * are required.",
+      "checkAll": "Check all",
+      "checking": "Checking…",
+      "checkResults": "Check results",
+      "checkStatus": {
+        "ok_one": "{{count}} dated item found",
+        "ok_other": "{{count}} dated items found",
+        "no_records": "nothing recent found",
+        "disabled": "switched off, not checked",
+        "error": "failed: {{error}}"
+      }
     },
     "features": "Features and team",
     "featuresOn": "{{count}} features on",

@@ -76,3 +76,24 @@ describe("Trusted Sources settings", () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ source_id: "s-1", name: "Example Daily" }));
   });
 });
+
+describe("Check all sources (M18-06 S16)", () => {
+  it("checks every source and shows a result per source", async () => {
+    const onVerify = vi.fn().mockResolvedValue([
+      { source_id: "s-1", name: "Example News", status: "ok", dated_records_count: 3, error: null },
+      { source_id: "s-2", name: "Old Blog", status: "no_records", dated_records_count: 0, error: null },
+      { source_id: "s-3", name: "Paused", status: "disabled", dated_records_count: 0, error: null },
+      { source_id: "s-4", name: "Search Only", status: "error", dated_records_count: 0, error: "No news search app is connected" },
+    ]);
+    render(<SourcesSettings sources={sources} onSave={vi.fn()} onToggle={vi.fn()} onVerify={onVerify} />);
+    fireEvent.click(screen.getByRole("button", { name: "Check all" }));
+    expect(onVerify).toHaveBeenCalledTimes(1);
+    const results = await screen.findByRole("list", { name: "Check results" });
+    expect(within(results).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Example News: 3 dated items found",
+      "Old Blog: nothing recent found",
+      "Paused: switched off, not checked",
+      "Search Only: failed: No news search app is connected",
+    ]);
+  });
+});

@@ -22,6 +22,7 @@ As an owner, I manage the list of trusted sources (add, edit, disable) with thei
 - **AC5** WHEN the seed runs, THEN all 18 sources from PRD §5.8 exist with the specified tier, role, locale and fetch mode.
 - **AC6** WHEN the seed verification runs over the last 30 days, THEN each source either returns at least one dated record or is reclassified or disabled, with a note recorded.
 - **AC7** WHEN two sources share a domain within a workspace, or as shared pack sources, THEN the second is rejected (`NULLS NOT DISTINCT`).
+- **AC8 (`M18-06` S16, #145)** WHEN an admin chooses **Check all** on Sources, THEN each listed source is checked over the last 30 days with the workspace's own feed and news search apps and gets a status (`ok`, `no_records`, `disabled`, `error`). A switched-off source is not fetched; with no news search app, site-search sources report an error and no environment key is used.
 
 ## Data
 `sources`
@@ -29,6 +30,7 @@ As an owner, I manage the list of trusted sources (add, edit, disable) with thei
 ## Interfaces
 - `services.save_source()`
 - `services.list_sources()`
+- `services.verify_workspace_sources()` and `POST /api/v1/admin/sources/verify` (admin)
 - `cli.py seed-sources`
 - `cli.py verify-sources`
 

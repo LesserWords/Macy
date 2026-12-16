@@ -15,10 +15,19 @@ export interface Source {
   enabled: boolean;
 }
 
+export interface SourceCheck {
+  source_id: string;
+  name: string;
+  status: "ok" | "no_records" | "disabled" | "error";
+  dated_records_count: number;
+  error: string | null;
+}
+
 interface SourcesSettingsProps {
   sources: Source[];
   onSave: (payload: Record<string, unknown>) => void;
   onToggle: (sourceId: string, enabled: boolean) => void;
+  onVerify?: () => Promise<SourceCheck[] | null>;
 }
 
 const ROLES = ["news", "company", "data", "management"];
@@ -35,12 +44,14 @@ function hostOf(url: string): string {
 // The asterisk is CSS only, so labels keep their plain accessible names.
 const requiredMark = "after:ml-0.5 after:text-strike after:content-['*']";
 
-export function SourcesSettings({ sources, onSave, onToggle }: SourcesSettingsProps) {
+export function SourcesSettings({ sources, onSave, onToggle, onVerify }: SourcesSettingsProps) {
   const { t, i18n } = useTranslation();
   const blank = { name: "", url: "", fetch_mode: "feed", feed_url: "", tier: 1, role: "news", locales: i18n.language };
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState(blank);
   const [errors, setErrors] = useState<{ name?: string; url?: string }>({});
+  const [checks, setChecks] = useState<SourceCheck[] | null>(null);
+  const [checking, setChecking] = useState(false);
   // Errors sit next to their field and are its accessible description (M18-04 Y6).
   const fieldError = (key: "name" | "url") =>
     errors[key] ? { "aria-invalid": true, "aria-describedby": `source-${key}-error` } : {};
@@ -94,6 +105,31 @@ export function SourcesSettings({ sources, onSave, onToggle }: SourcesSettingsPr
           </li>
         ))}
       </ul>
+      {onVerify && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            disabled={checking}
+            onClick={async () => {
+              setChecking(true);
+              setChecks(await onVerify());
+              setChecking(false);
+            }}
+            className="btn"
+          >
+            {checking ? t("settings.sources.checking") : t("settings.sources.checkAll")}
+          </button>
+          {checks && (
+            <ul aria-label={t("settings.sources.checkResults")} className="space-y-1" aria-live="polite">
+              {checks.map((c) => (
+                <li key={c.source_id} className={c.status === "ok" ? "text-sourced" : c.status === "disabled" ? "text-slate-500" : "text-strike"}>
+                  {c.name}: {t(`settings.sources.checkStatus.${c.status}`, { count: c.dated_records_count, error: c.error })}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="flex flex-col">
           <span className={requiredMark}>{t("settings.sources.name")}</span>
