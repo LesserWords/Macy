@@ -19,7 +19,7 @@ import { Runs, type RunItem } from "./pages/Runs";
 import { SeoHealth, type AuditReport, type SiteReport } from "./pages/SeoHealth";
 import { Settings, type SettingsProps } from "./pages/Settings";
 import { BrandSettings, type BrandProfile } from "./pages/settings/BrandSettings";
-import { CampaignSettings, type Campaign } from "./pages/settings/CampaignSettings";
+import { CampaignSettings, type Campaign, type Estimate, type EstimateQuery } from "./pages/settings/CampaignSettings";
 import { ConnectedApps, verifiedCount, type ConnectedAppsProps } from "./pages/settings/ConnectedApps";
 import { SourcesSettings, type Source } from "./pages/settings/SourcesSettings";
 import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
@@ -413,6 +413,10 @@ export function App() {
         void run(`/api/v1/admin/members/${userId}/role`, "PUT", { role }),
       onRemoveMember: (userId: string) => void run(`/api/v1/admin/members/${userId}${q}`, "DELETE"),
       onSaveCampaign: (payload: Record<string, unknown>) => void run("/api/v1/admin/campaign", "PUT", payload),
+      onEstimateCampaign: async ({ articles_per_week, candidate_themes_count, research_depth }: EstimateQuery) => {
+        const params = `articles_per_week=${articles_per_week}&candidate_themes_count=${candidate_themes_count}&research_depth=${research_depth}`;
+        return apiFetch<Estimate>(`/api/v1/campaign/estimate${q}&${params}`);
+      },
       onSaveSource: (payload: Record<string, unknown>) => void run("/api/v1/admin/sources", "POST", payload),
       onToggleSource: (id: string, enabled: boolean) =>
         void run(`/api/v1/admin/sources/${id}/enabled`, "PUT", { enabled }),
@@ -501,7 +505,7 @@ export function App() {
         title: t("settings.campaign.title"),
         summary: campaign ? t("settings.campaignSummary", { count: campaign.articles_per_week }) : "",
         icon: Megaphone,
-        content: <CampaignSettings key={`campaign-${JSON.stringify(campaign)}`} campaign={campaign} onSave={a.onSaveCampaign} />,
+        content: <CampaignSettings key={`campaign-${JSON.stringify(campaign)}`} campaign={campaign} onSave={a.onSaveCampaign} onEstimate={a.onEstimateCampaign} />,
       },
       editorial && {
         id: "sources",
