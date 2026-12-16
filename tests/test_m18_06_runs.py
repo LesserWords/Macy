@@ -31,15 +31,22 @@ def _statuses(conn: psycopg.Connection[Any], ws_id: uuid.UUID) -> list[str]:
     return [str(r["status"]) for r in db.list_runs(conn, workspace_id=ws_id)]
 
 
-def _failed_run(conn: psycopg.Connection[Any], ws_id: uuid.UUID, user_id: uuid.UUID) -> uuid.UUID:
-    camp_id = _campaign(conn, ws_id, user_id)
+def _failed_run(
+    conn: psycopg.Connection[Any],
+    ws_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    campaign_id: uuid.UUID | None = None,
+    status: str = "failed",
+) -> uuid.UUID:
+    camp_id = campaign_id or _campaign(conn, ws_id, user_id)
     now = datetime.now(UTC)
     run_id = db.create_run(
         conn,
         workspace_id=ws_id,
         campaign_id=camp_id,
         trigger="manual",
-        status="failed",
+        status=status,
         window_start=now - timedelta(days=7),
         window_end=now,
         run_cap_usd=Decimal("5.00"),
@@ -231,7 +238,12 @@ def test_rerun_stage_refuses_while_campaign_has_active_run(
 def test_rerun_stage_claims_run_once(
     db_conn: psycopg.Connection[Any], team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A second click (another tab) that read the run as failed loses the claim."""
+    """A second click (another tab) that read the run as failed loses the claim.
+
+    Simulated in one transaction: the other tab's claim lands between the status read and
+    our claim. With two real requests the loser waits on the row lock of the winner's
+    transaction, then sees the new status and gets the same 409.
+    """
     ws_id = team["workspace_id"]
     run_id = _failed_run(db_conn, ws_id, team["admin"])
     real_check = budget.check_run_budget
@@ -339,3 +351,188 @@ def test_rerun_stage_respects_caps(
     assert status == 402, out
     assert out["code"] == "BUDGET_CAP_EXCEEDED"
     assert _statuses(db_conn, ws_id) == ["blocked" if run_scoped else "failed"]
+
+
+def _block(conn: psycopg.Connection[Any], ws_id: uuid.UUID, run_id: uuid.UUID, reason: str) -> None:
+    assert db.update_run_status(
+        conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        expected_status=None,
+        new_status="blocked",
+        stage="score",
+        blocked_reason=reason,
+    )
+    conn.commit()
+
+
+def _rerun(
+    monkeypatch: pytest.MonkeyPatch, team: dict[str, Any], run_id: uuid.UUID
+) -> tuple[int, dict[str, Any]]:
+    with _client(monkeypatch) as client:
+        return _post(
+            client,
+            team["editor_email"],
+            f"/api/v1/runs/{run_id}/rerun",
+            {"workspace_id": str(team["workspace_id"]), "stage": "score"},
+        )
+
+
+def _idea_run(conn: psycopg.Connection[Any], team: dict[str, Any]) -> tuple[uuid.UUID, Any]:
+    """A run with one verified research record and its scored idea."""
+    ws_id = team["workspace_id"]
+    run_id = _failed_run(conn, ws_id, team["admin"])
+    tag = uuid.uuid4().hex[:8]
+    doc = db.upsert_document(
+        conn,
+        workspace_id=ws_id,
+        url=f"https://s12-{tag}.example.com/story",
+        canonical_url=f"https://s12-{tag}.example.com/story",
+        title=f"S12 story {tag}",
+        published_at=datetime.now(UTC) - timedelta(days=1),
+        date_status="verified",
+        fetch_status="ok",
+        extracted_text="S12 story text.",
+    )
+    rec = db.upsert_research_record(
+        conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        document_id=doc["id"],
+        status="verified",
+        schema_version=1,
+        payload={"headline": f"S12 {tag}", "summary": "S12.", "facts": [], "entities": []},
+    )
+    opp = db.upsert_opportunity(
+        conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        record_id=rec["id"],
+        scores={"novelty": {"score": 6.0, "evidence": "S12"}},
+        total=Decimal("60.00"),
+        funnel_stage="tofu",
+        confidence="medium",
+        angle=f"S12 angle {tag}",
+        status="scored",
+    )
+    conn.commit()
+    return run_id, opp
+
+
+def test_rerun_stage_keeps_gate1_decisions(
+    db_conn: psycopg.Connection[Any], team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A later cap block must not let Re-run scoring undo a human Gate 1 decision."""
+    ws_id = team["workspace_id"]
+    run_id, idea = _idea_run(db_conn, team)
+    approved = idea["id"]
+    db_conn.execute(
+        "UPDATE opportunities SET status = 'approved', decided_by = %s, decided_at = now() "
+        "WHERE id = %s",
+        (team["editor"], approved),
+    )
+    _block(db_conn, ws_id, run_id, "cap_reached")
+
+    status, out = _rerun(monkeypatch, team, run_id)
+
+    assert status == 400, out
+    assert out["code"] == "INVALID_REQUEST"
+    opp = db.get_opportunity(db_conn, workspace_id=ws_id, opportunity_id=approved)
+    assert opp is not None
+    assert (opp["status"], opp["decided_by"]) == ("approved", team["editor"])
+    assert _statuses(db_conn, ws_id) == ["blocked"]
+
+
+def test_rescoring_keeps_decided_opportunities(
+    db_conn: psycopg.Connection[Any], team: dict[str, Any]
+) -> None:
+    """Defence in depth: scoring a decided idea again leaves the decision alone."""
+    ws_id = team["workspace_id"]
+    run_id, opp = _idea_run(db_conn, team)
+    db_conn.execute(
+        "UPDATE opportunities SET status = 'rejected', decided_by = %s, decided_at = now(), "
+        "decision_note = 'off-brand' WHERE id = %s",
+        (team["editor"], opp["id"]),
+    )
+    again = db.upsert_opportunity(
+        db_conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        record_id=opp["record_id"],
+        scores={"rescored": 1},
+        total=Decimal("1.00"),
+        funnel_stage="tofu",
+        confidence="low",
+        angle="Rescored angle",
+        status="scored",
+    )
+    assert again["id"] == opp["id"]
+    assert (again["status"], again["decided_by"], again["decision_note"]) == (
+        "rejected",
+        team["editor"],
+        "off-brand",
+    )
+
+
+def test_rerun_stage_refuses_older_run(
+    db_conn: psycopg.Connection[Any], team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Re-running an older run would revive ideas a newer run already expired."""
+    ws_id = team["workspace_id"]
+    old = _failed_run(db_conn, ws_id, team["admin"])
+    old_row = db.get_run(db_conn, workspace_id=ws_id, run_id=old)
+    assert old_row is not None
+    _failed_run(
+        db_conn, ws_id, team["admin"], campaign_id=old_row["campaign_id"], status="completed"
+    )
+
+    status, out = _rerun(monkeypatch, team, old)
+
+    assert status == 400, out
+    assert sorted(_statuses(db_conn, ws_id)) == ["completed", "failed"]
+    assert _events(db_conn, old, "run.stage_rerun") == 0
+
+
+@pytest.mark.parametrize(
+    ("cost", "outcome"), [("5.00", (402, "blocked")), ("1.00", (200, "completed"))]
+)
+def test_rerun_capped_run_resumes_only_below_cap(
+    db_conn: psycopg.Connection[Any],
+    team: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    cost: str,
+    outcome: tuple[int, str],
+) -> None:
+    """Same rule as resuming a capped run: spend must be strictly below the run cap."""
+    ws_id = team["workspace_id"]
+    run_id = _failed_run(db_conn, ws_id, team["admin"])
+    db.record_usage(
+        db_conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        stage="research",
+        kind="llm",
+        vendor="openrouter",
+        cost_usd=Decimal(cost),
+    )
+    _block(db_conn, ws_id, run_id, "cap_reached")
+
+    status, out = _rerun(monkeypatch, team, run_id)
+
+    assert status == outcome[0], out
+    assert _statuses(db_conn, ws_id) == [outcome[1]]
+    assert _events(db_conn, run_id, "run.discovery_summary") == 0
+
+
+def test_rerun_run_blocked_on_missing_integration(
+    db_conn: psycopg.Connection[Any], team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws_id = team["workspace_id"]
+    run_id = _failed_run(db_conn, ws_id, team["admin"])
+    _block(db_conn, ws_id, run_id, "integration_missing")
+
+    status, out = _rerun(monkeypatch, team, run_id)
+
+    assert status == 200, out
+    assert out["run"]["status"] == "completed"
+    assert _events(db_conn, run_id, "run.stage_rerun") == 1
