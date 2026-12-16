@@ -541,6 +541,8 @@ class KeywordData(BaseModel):
     intent: str = "informational"
     is_estimate: bool = False
     related_queries: list[str] = Field(default_factory=list)
+    # False for a placeholder made after a failed lookup: returned once, never cached.
+    cacheable: bool = Field(default=True, exclude=True)
 
 
 AuditCategory = Literal[

@@ -30,6 +30,16 @@ The system SHALL store and read the 30-day `keyword_cache` under the plugin name
 - **THEN** every `keyword_cache` row with `provider = dataforseo` and `is_estimate = true` is deleted, and real rows and rows of other providers stay
 - **Tests:** `tests/test_keyword_defects.py::test_migration_drops_estimates_cached_under_dataforseo`
 
+#### Scenario: A custom endpoint gets its own cache key
+- **WHEN** a workspace sets a `base_url` other than the plugin default
+- **THEN** the cache key is the plugin name plus a hash of that URL, so its results never reach another workspace's brief
+- **Tests:** `tests/test_keyword_defects.py::test_custom_endpoint_gets_its_own_cache_key`, `tests/test_keyword_defects.py::test_custom_autocomplete_endpoint_does_not_feed_other_workspaces`
+
+#### Scenario: A failed lookup is not cached
+- **WHEN** an `autocomplete` request fails for one term of a batch
+- **THEN** the placeholder estimate is returned once and no cache row is written for it
+- **Tests:** `tests/test_keyword_defects.py::test_a_failed_autocomplete_lookup_is_not_cached`
+
 ### Requirement: KeywordData carries provider phrases
 `KeywordData` SHALL have `related_queries` (list of strings, default empty). The brief prompt input SHALL include it, and `prompts/brief.md` SHALL tell the LLM to prefer its wording.
 
@@ -52,3 +62,11 @@ The system SHALL provide an `autocomplete` plugin implementing `KeywordProviderP
 - **WHEN** `autocomplete` looks up terms for `pt-BR`/`BR` without paid keyword volume metrics
 - **THEN** it returns `KeywordData` rows with `is_estimate=True` and the suggested phrases in `related_queries`, while caching results for 30 days
 - **Tests:** `tests/test_keyword_defects.py::test_autocomplete_returns_the_suggested_phrases`
+
+### Requirement: Autocomplete phrases are bounded and sanitised
+The `autocomplete` plugin SHALL keep at most 10 phrases per term, drop phrases longer than 100 characters, replace control and newline characters with spaces, and drop items that are not text. The endpoint can be set per workspace, and the phrases reach the brief prompt.
+
+#### Scenario: Bounds and clean text
+- **WHEN** the endpoint answers with 15 items, an overlong item, control characters or non-text items
+- **THEN** `related_queries` holds at most 10 clean single-line phrases of at most 100 characters
+- **Tests:** `tests/test_keyword_defects.py::test_phrase_count_is_bounded`, `tests/test_keyword_defects.py::test_long_phrases_are_dropped`, `tests/test_keyword_defects.py::test_control_characters_are_removed`, `tests/test_keyword_defects.py::test_non_text_items_are_dropped`

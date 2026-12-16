@@ -8,6 +8,7 @@ Provides:
 
 from __future__ import annotations
 
+import hashlib
 import unicodedata
 from functools import cache
 from typing import TYPE_CHECKING, Any
@@ -38,11 +39,26 @@ def _plugin_names() -> dict[type[Any], str]:
     return {plugin_cls: name for name, plugin_cls in plugins.items()}
 
 
+def _endpoint_suffix(provider: KeywordProviderPort) -> str:
+    """Return a hash of a non-default `base_url`: the cache is shared by every workspace."""
+    base_url = getattr(getattr(provider, "settings", None), "base_url", None)
+    settings_cls = getattr(type(provider), "Settings", None)
+    field = settings_cls.model_fields.get("base_url") if settings_cls is not None else None
+    if not isinstance(base_url, str) or field is None or base_url == field.default:
+        return ""
+    return "@" + hashlib.sha256(base_url.encode("utf-8")).hexdigest()[:12]
+
+
 def provider_name_for(provider: KeywordProviderPort) -> str:
-    """Name a provider for the cache key: its plugin name, else its lowercased class name."""
+    """Name a provider for the cache key: plugin name (or lowercased class name) + endpoint hash.
+
+    A workspace admin can point a plugin at any host. Results from a custom endpoint get their
+    own key, so they never reach another workspace's brief through the shared `keyword_cache`.
+    """
     if isinstance(provider, FakeKeywordProvider):
         return "fake"
-    return _plugin_names().get(type(provider), type(provider).__name__.lower())
+    name = _plugin_names().get(type(provider), type(provider).__name__.lower())
+    return name + _endpoint_suffix(provider)
 
 
 def normalize_keyword(term: str) -> str:
@@ -149,7 +165,8 @@ def keywords_for(  # noqa: PLR0913
             kw_norm = normalize_keyword(kw_item.keyword)
             kw_dict = kw_item.model_dump()
             cached_data[kw_norm] = kw_dict
-            to_upsert.append({"keyword_norm": kw_norm, "data": kw_dict})
+            if kw_item.cacheable:
+                to_upsert.append({"keyword_norm": kw_norm, "data": kw_dict})
 
         if conn is not None and to_upsert:
             db.upsert_keyword_cache(

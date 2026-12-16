@@ -29,3 +29,18 @@ The system SHALL treat `DataForSEOKeywordProvider.Settings.unit_cost_usd` as the
 - **WHEN** the migration `dataforseo_task_price` runs on `keyword_provider` rows of `dataforseo` that hold the old default `0.0005` (any decimal spelling)
 - **THEN** their `unit_cost_usd` becomes `0.09`; a price the owner set to another value, and other plugins, stay as they are
 - **Tests:** `tests/test_keyword_defects.py::test_migration_reprices_stored_per_keyword_prices`
+
+#### Scenario: A task that was sent and failed is still recorded
+- **WHEN** a task fails with HTTP 500, a timeout or a connection error after it was sent
+- **THEN** `usage_ledger` holds one row at the task price; a request refused before it was sent (`UnsafeURLError`) leaves no row
+- **Tests:** `tests/test_keyword_defects.py::test_a_task_sent_and_failed_is_still_ledgered`
+
+#### Scenario: A run of another workspace is refused
+- **WHEN** `lookup` gets a `run_id` that is not in the `workspace_id`
+- **THEN** it raises before any request and records nothing
+- **Tests:** `tests/test_keyword_defects.py::test_a_run_of_another_workspace_is_refused_before_the_request`
+
+#### Scenario: The monthly cap counts the task about to run
+- **WHEN** the month's spend plus the task price would pass `monthly_cap_usd`
+- **THEN** `MonthlyCapReached` is raised and no request is sent
+- **Tests:** `tests/test_keyword_defects.py::test_monthly_cap_counts_the_task_about_to_run`

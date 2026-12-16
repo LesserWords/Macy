@@ -7,6 +7,7 @@ import json
 import os
 import time
 from decimal import Decimal
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -14,12 +15,15 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from engine import budget, db
 from engine.contracts import KeywordData
 from engine.integrations.registry import UnsupportedLocale
-from engine.safe_http import safe_request, validate_safe_url
+from engine.safe_http import UnsafeURLError, safe_request, validate_safe_url
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Callable
 
     import psycopg
+
+    from engine.safe_http import SafeResponse
 
 MAX_KEYWORDS_PER_TASK = 1000
 
@@ -109,36 +113,82 @@ class DataForSEOKeywordProvider:
             chunk = terms[start : start + MAX_KEYWORDS_PER_TASK]
             if conn is not None and workspace_id is not None:
                 _enforce_budget_guards(conn, workspace_id, run_id, self.settings.unit_cost_usd)
-            request_body = [
+            body = [
                 {"keywords": chunk, "location_code": location_code, "language_code": language_code}
             ]
-            start_time = time.perf_counter()
+            ledger = (
+                partial(self._record_task, conn, workspace_id, run_id, stage, len(chunk))
+                if conn is not None and workspace_id is not None
+                else None
+            )
+            resp = self._send_task(auth_header, body, ledger)
+            if resp.status_code >= 400:
+                msg = f"DataForSEO API request failed with HTTP {resp.status_code}"
+                raise ValueError(msg)
+            results.extend(_parse_dataforseo_response(resp.text, chunk))
+        return results
+
+    def _send_task(
+        self,
+        auth_header: str,
+        body: list[dict[str, Any]],
+        ledger: Callable[[float], None] | None,
+    ) -> SafeResponse:
+        """POST one task and ledger it, also when it fails after it was sent (ADR-016)."""
+        started = time.perf_counter()
+        try:
             resp = safe_request(
                 "POST",
                 self.settings.base_url,
                 headers={"Authorization": auth_header, "Content-Type": "application/json"},
-                json_data=request_body,
+                json_data=body,
                 timeout=self.settings.timeout_seconds,
             )
-            latency_ms = int((time.perf_counter() - start_time) * 1000)
-            if resp.status_code >= 400:
-                msg = f"DataForSEO API request failed with HTTP {resp.status_code}"
-                raise ValueError(msg)
-            if conn is not None and workspace_id is not None:
-                db.record_usage(
-                    conn,
-                    workspace_id=workspace_id,
-                    run_id=run_id,
-                    stage=stage or "keywords",
-                    kind="api",
-                    vendor="dataforseo",
-                    model="google_ads_search_volume",
-                    units=Decimal(len(chunk)),
-                    cost_usd=self.settings.unit_cost_usd,
-                    latency_ms=latency_ms,
-                )
-            results.extend(_parse_dataforseo_response(resp.text, chunk))
-        return results
+        except UnsafeURLError:
+            raise  # refused before any request left Macy: nothing to bill
+        except Exception:
+            if ledger is not None:
+                ledger(started)  # sent, outcome unknown: count it
+            raise
+        if ledger is not None:
+            ledger(started)
+        return resp
+
+    def _record_task(  # noqa: PLR0913
+        self,
+        conn: psycopg.Connection[Any],
+        workspace_id: uuid.UUID,
+        run_id: uuid.UUID | None,
+        stage: str | None,
+        units: int,
+        started: float,
+    ) -> None:
+        db.record_usage(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            stage=stage or "keywords",
+            kind="api",
+            vendor="dataforseo",
+            model="google_ads_search_volume",
+            units=Decimal(units),
+            cost_usd=self.settings.unit_cost_usd,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+
+
+def _check_monthly(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    monthly_cap_usd: Decimal,
+    task_cost: Decimal,
+) -> None:
+    """Refuse a task that would pass the monthly cap, not only one after the cap is passed."""
+    spent = budget.check_monthly_budget(
+        conn, workspace_id=workspace_id, monthly_cap_usd=monthly_cap_usd
+    )
+    if spent + task_cost > monthly_cap_usd:
+        raise budget.MonthlyCapReached(workspace_id, monthly_cap_usd, spent + task_cost)
 
 
 def _enforce_budget_guards(
@@ -149,36 +199,29 @@ def _enforce_budget_guards(
 ) -> None:
     if run_id is not None:
         run_row = db.get_run(conn, workspace_id=workspace_id, run_id=run_id)
-        if run_row is not None:
-            run_cap = Decimal(str(run_row["run_cap_usd"]))
-            budget.check_run_budget(
-                conn,
-                workspace_id=workspace_id,
-                run_id=run_id,
-                run_cap_usd=run_cap,
-                estimated_cost=total_cost,
+        if run_row is None:
+            msg = f"Run {run_id} not found in workspace {workspace_id}"
+            raise ValueError(msg)
+        budget.check_run_budget(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
+            estimated_cost=total_cost,
+        )
+        campaign = db.get_campaign(
+            conn, workspace_id=workspace_id, campaign_id=run_row["campaign_id"]
+        )
+        if campaign is not None and "monthly_cap_usd" in campaign:
+            _check_monthly(
+                conn, workspace_id, Decimal(str(campaign["monthly_cap_usd"])), total_cost
             )
-            campaign = db.get_campaign(
-                conn,
-                workspace_id=workspace_id,
-                campaign_id=run_row["campaign_id"],
-            )
-            if campaign is not None and "monthly_cap_usd" in campaign:
-                budget.check_monthly_budget(
-                    conn,
-                    workspace_id=workspace_id,
-                    monthly_cap_usd=Decimal(str(campaign["monthly_cap_usd"])),
-                )
     else:
         campaigns = db.list_campaigns(conn, workspace_id=workspace_id)
-        if campaigns:
-            camp = campaigns[0]
-            if "monthly_cap_usd" in camp:
-                budget.check_monthly_budget(
-                    conn,
-                    workspace_id=workspace_id,
-                    monthly_cap_usd=Decimal(str(camp["monthly_cap_usd"])),
-                )
+        if campaigns and "monthly_cap_usd" in campaigns[0]:
+            _check_monthly(
+                conn, workspace_id, Decimal(str(campaigns[0]["monthly_cap_usd"])), total_cost
+            )
 
 
 def _extract_results_by_keyword(tasks: list[Any]) -> dict[str, dict[str, Any]]:

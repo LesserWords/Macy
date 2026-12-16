@@ -21,6 +21,8 @@ Four defects in the keyword path hold for every provider the owner may choose:
 - `KeywordData.related_queries` (default `[]`) holds provider phrases. `autocomplete` fills it. `prompts/brief.md` tells the LLM to prefer them.
 - Migration `20261215000003_dataforseo_task_price.sql` moves `keyword_provider` rows of `dataforseo` that still hold the saved old default (`unit_cost_usd` `0.0005`) to `0.09`, and deletes `keyword_cache` rows that autocomplete wrote under `dataforseo` (`is_estimate = true`). Without it, existing workspaces would record US$ 0.0005 per task, about 180 times too low.
 - A database error in pre-score is no longer swallowed (the brief already lets `psycopg` errors through).
+- **Cache key and phrases (security review of #164):** `keyword_cache` is shared by all workspaces and a workspace admin can set any `base_url`. A custom endpoint now gets its own cache key (plugin name plus a hash of the URL). `autocomplete` keeps at most 10 phrases of at most 100 characters, strips control characters and drops non-text items. A failed lookup's placeholder is not cached.
+- DataForSEO records a task that was sent and failed (HTTP error, timeout), refuses a run outside the workspace, and counts the task about to run in the monthly cap.
 - A trend score is flagged `is_estimate` when the keyword row is an estimate, not only when the volume is `0`.
 
 ## Prompt change (invariant 10)

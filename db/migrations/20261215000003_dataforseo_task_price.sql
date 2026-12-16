@@ -16,6 +16,7 @@ WHERE plugin = 'dataforseo'
   END = 0.0005;
 
 -- Before the fix, autocomplete estimates were cached under 'dataforseo' and were served as DataForSEO data.
+-- DataForSEO rows with no data (volume 0) were estimates too: they are bought once more (US$ 0.09 a task).
 DELETE FROM keyword_cache
 WHERE provider = 'dataforseo'
   AND data ->> 'is_estimate' = 'true';
