@@ -28,15 +28,16 @@ from engine.production import writer
 from tests.test_writer import _seed_workspace_and_brief
 
 
-class _RecordingEvalLLM:
+class _RecordingEvalLLM(FakeLLM):
     """Captures exact system prompt and user input passed by quality.evaluate."""
 
-    class Settings:
-        model_name = "recording-eval-v1"
-        models_by_stage = {"evaluate": "openai/gpt-eval-test"}
-
     def __init__(self, reports: list[dict[str, Any]] | None = None) -> None:
-        self.settings = self.Settings()
+        super().__init__(
+            FakeLLM.Settings(
+                model_name="recording-eval-v1",
+                models_by_stage={"evaluate": "openai/gpt-eval-test"},
+            )
+        )
         self.calls: list[str] = []
         self._reports = list(reports or [])
 

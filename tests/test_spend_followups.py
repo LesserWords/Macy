@@ -353,9 +353,8 @@ def test_jev_reply_without_cost_is_estimated_and_stops(
 
 
 def test_registered_llm_plugin_without_a_price_is_refused(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
 ) -> None:
-    from engine.integrations import registry
     from engine.llm import UnknownLLMCost, structured_call
     from tests.test_llm_cost_and_key_scope import _workspace
 
@@ -371,9 +370,6 @@ def test_registered_llm_plugin_without_a_price_is_refused(
             type(self).calls += 1
             return {"topic": "Lentes", "score": 90}
 
-    monkeypatch.setattr(
-        registry, "discover_plugins", lambda port=None: {"llm": {"thirdparty": _ThirdPartyLLM}}
-    )
     with pytest.raises(UnknownLLMCost):
         structured_call(
             stage="score",
