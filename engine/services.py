@@ -3082,7 +3082,10 @@ def _execute_verify_workspace_sources(
         )
 
     # Workspace apps only: a live workspace with no search app gets None, never the env key.
-    feed_adapter = resolve("feed_source", RSSFeedSource if live else FakeFeedSource)
+    try:
+        feed_adapter = resolve("feed_source", RSSFeedSource if live else FakeFeedSource)
+    except ValueError:  # a misconfigured app falls back to the plain feed reader
+        feed_adapter = RSSFeedSource() if live else FakeFeedSource()
     try:
         search_adapter = resolve("news_search", (lambda: None) if live else FakeNewsSearch)
     except ValueError:  # a misconfigured app counts as not connected
@@ -3091,31 +3094,80 @@ def _execute_verify_workspace_sources(
     sources = _execute_list_sources(
         conn, workspace_id=workspace_id, user_id=user_id, include_shared=True
     )
-    if search_adapter is not None and any(
-        s.get("enabled", True) and s.get("fetch_mode") != "feed" for s in sources
-    ):
-        # Site search is paid: refuse at the monthly cap before any call (ADR-016).
-        unit = getattr(getattr(search_adapter, "settings", None), "unit_cost_usd", Decimal(0))
-        count = sum(1 for s in sources if s.get("enabled", True) and s.get("fetch_mode") != "feed")
+    if search_adapter is not None and any(_is_search_source(s) for s in sources):
+        # Already at the monthly cap: refuse the whole check (402) before any call (ADR-016).
         _execute_preflight_mcp_spend(
-            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal(unit) * count
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal(0)
         )
     deadline = time.monotonic() + CHECK_ALL_SECONDS
     rows: list[dict[str, Any]] = []
     for src in sources:
-        if time.monotonic() >= deadline and src.get("enabled", True):
-            row = {
-                **_verify_single_source(
-                    {**src, "enabled": False}, since_dt, since_dt.date(), feed_adapter, None
-                )
-            }
-            row.update(status="error", enabled=True, error="Timed out; check again")
-        else:
-            row = _verify_single_source(
-                src, since_dt, since_dt.date(), feed_adapter, search_adapter
-            )
+        row = _check_one_source(
+            conn,
+            src,
+            workspace_id=workspace_id,
+            expired=time.monotonic() >= deadline,
+            since_dt=since_dt,
+            adapters=(feed_adapter, search_adapter),
+        )
         rows.append({"source_id": str(src["id"]), **row})
     return rows
+
+
+def _is_search_source(src: dict[str, Any]) -> bool:
+    return bool(src.get("enabled", True)) and src.get("fetch_mode") != "feed"
+
+
+def _failed_source_row(src: dict[str, Any], message: str) -> dict[str, Any]:
+    return {
+        "name": str(src.get("name") or src.get("domain") or ""),
+        "domain": str(src.get("domain") or ""),
+        "fetch_mode": str(src.get("fetch_mode") or "site_search"),
+        "enabled": True,
+        "records_found": 0,
+        "dated_records_count": 0,
+        "dated_pct": 0.0,
+        "status": "error",
+        "error": message,
+        "notes": src.get("notes"),
+    }
+
+
+def _paid_search_refusal(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, adapter: Any
+) -> str | None:
+    """Why the next paid search call must not run, or None. Checked before every call."""
+    unit = Decimal(str(getattr(getattr(adapter, "settings", None), "unit_cost_usd", 0)))
+    if unit <= 0:
+        return None
+    if _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) is None:
+        return "Set a monthly budget cap before checking search sources"
+    try:
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=unit
+        )
+    except budget.MonthlyCapReached:
+        return "Monthly budget cap reached"
+    return None
+
+
+def _check_one_source(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    src: dict[str, Any],
+    *,
+    workspace_id: uuid.UUID,
+    expired: bool,
+    since_dt: datetime,
+    adapters: tuple[Any, Any],
+) -> dict[str, Any]:
+    feed_adapter, search_adapter = adapters
+    if expired and src.get("enabled", True):
+        return _failed_source_row(src, "Timed out; check again")
+    if _is_search_source(src) and search_adapter is not None:
+        refusal = _paid_search_refusal(conn, workspace_id, search_adapter)
+        if refusal:
+            return _failed_source_row(src, refusal)
+    return _verify_single_source(src, since_dt, since_dt.date(), feed_adapter, search_adapter)
 
 
 LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate", "review")
@@ -6010,6 +6062,26 @@ def _record_successful_publication(
             response=published.raw,
         )
         db.mark_draft_published(conn, workspace_id=workspace_id, draft_id=draft_id)
+        if (
+            existing_pub is not None
+            and existing_pub.get("status") == "published"
+            and existing_pub.get("mode") != meta["mode"]
+        ):
+            # Taking a published article live (or back) is a decision; keep who made it.
+            events.emit(
+                conn,
+                workspace_id=workspace_id,
+                event_type="publication.mode_changed",
+                entity_type="draft",
+                entity_id=draft_id,
+                payload={
+                    "draft_id": str(draft_id),
+                    "destination": destination,
+                    "from_mode": existing_pub.get("mode"),
+                    "to_mode": meta["mode"],
+                },
+                actor_user_id=meta["user_id"],
+            )
         if existing_pub is None or existing_pub.get("status") != "published":
             events.emit(
                 conn,

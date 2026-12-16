@@ -7,7 +7,7 @@ import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from engine import capabilities, services
 from engine.api.deps import get_current_user, require_csrf
@@ -366,10 +366,11 @@ def fix_draft(
 
 
 class PublishOptionsRequest(WorkspaceRequest):
-    """Publish options; unset keys keep the publisher's defaults (staging always forces draft)."""
+    """Publish option; unset keeps the publisher's default (staging always forces draft)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     mode: Literal["draft", "live"] | None = None
-    destination: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 
 @router.post("/drafts/{draft_id}/publish", dependencies=[Depends(require_csrf)])
@@ -384,5 +385,4 @@ def publish_draft(
         draft_id=draft_id,
         user_id=user["user_id"],
         mode=payload.mode,
-        destination=payload.destination,
     )
