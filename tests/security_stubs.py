@@ -38,6 +38,18 @@ ALLOWLIST: dict[str, str] = {
     "tests/test_draft_review.py::test_decide_draft_managed_conn_and_non_approver_refused_f15_ac5": (
         "Forces the low role viewer to reach the denial branch; grants no access."
     ),
+    "tests/test_format_slug_validation.py::test_import_external_draft_refuses_bad_format_slug": (  # noqa: E501
+        "Unit test on a fake connection; roles are covered by test_h1_02_rbac_action_policy."
+    ),
+    "tests/test_format_slug_validation.py::test_adapt_draft_for_workspace_refuses_bad_format_slug": (  # noqa: E501
+        "Unit test on a fake connection; roles are covered by test_h1_02_rbac_action_policy."
+    ),
+    "tests/test_format_slug_validation.py::test_known_format_slug_still_reaches_import": (  # noqa: E501
+        "Unit test on a fake connection; roles are covered by test_h1_02_rbac_action_policy."
+    ),
+    "tests/test_format_slug_validation.py::test_stateless_mcp_tools_refuse_bad_format_slug": (  # noqa: E501
+        "Unit test on a fake connection; roles are covered by test_h1_02_rbac_action_policy."
+    ),
     "tests/test_inventory.py::test_import_sitemap_permissions_and_validation": (
         "Forces the low role viewer to reach the denial branch; grants no access."
     ),
