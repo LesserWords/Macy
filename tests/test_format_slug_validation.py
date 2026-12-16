@@ -134,3 +134,27 @@ def test_load_format_pack_refuses_path_outside_packs_dir(tmp_path: Path, slug: s
     )
     err = _raised(lambda: config.load_format_pack(slug, base_dir=tmp_path / "formats"))
     assert isinstance(err, config.PackValidationError)
+
+
+def test_load_format_pack_refuses_symlink_resolving_outside_packs_dir(tmp_path: Path) -> None:
+    formats = tmp_path / "formats"
+    formats.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "format.yaml").write_text(
+        "name: X\nslug: x\nmin_words: 1\nmax_words: 2\nstructure: []\n", encoding="utf-8"
+    )
+    try:
+        (formats / "evil").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks not permitted on this host")
+    err = _raised(lambda: config.load_format_pack("evil", base_dir=formats))
+    assert isinstance(err, config.PackValidationError)
+
+
+@pytest.mark.parametrize("slug", ["Blog", "blog_x", "a.b"])
+def test_pack_slug_is_lowercase_letters_digits_and_hyphens_only(tmp_path: Path, slug: str) -> None:
+    (tmp_path / slug).mkdir()
+    err = _raised(lambda: config.load_format_pack(slug, base_dir=tmp_path))
+    assert isinstance(err, config.PackValidationError)
+    assert err.field == "slug"
