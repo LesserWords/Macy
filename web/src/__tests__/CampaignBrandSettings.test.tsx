@@ -112,3 +112,67 @@ describe("Brand Voice", () => {
     expect(onImportYaml).toHaveBeenCalledWith("voice: Calm\n");
   });
 });
+
+describe("Campaign research settings and monthly estimate (M18-06 S11)", () => {
+  const saved = {
+    id: "c-2",
+    name: "Main",
+    locale: "en-US",
+    market: "US",
+    articles_per_week: 2,
+    schedule_cron: "0 9 * * 1",
+    monthly_cap_usd: 25,
+    run_cap_usd: 5,
+    config: { scoring_weights: STRATEGY_PRESETS.growth_seo },
+  };
+
+  it("shows the estimate for 3 articles, 20 themes and deep research", async () => {
+    sessionStorage.clear();
+    const onEstimate = vi.fn().mockResolvedValue("58.50");
+    render(<CampaignSettings campaign={saved} onSave={vi.fn()} onEstimate={onEstimate} />);
+    fireEvent.change(screen.getByLabelText("Articles per week"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Candidate themes per run"), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Deep" }));
+    expect(await screen.findByText("Estimated monthly cost: $58.50")).toBeInTheDocument();
+    expect(onEstimate).toHaveBeenLastCalledWith({
+      articles_per_week: 3,
+      candidate_themes_count: 20,
+      research_depth: "deep",
+    });
+  });
+
+  it("saves locale, market, research and advanced keys", () => {
+    sessionStorage.clear();
+    const onSave = vi.fn();
+    render(<CampaignSettings campaign={saved} onSave={onSave} onEstimate={vi.fn().mockResolvedValue("1.00")} />);
+    fireEvent.change(screen.getByLabelText("Content language"), { target: { value: "pt-BR" } });
+    fireEvent.change(screen.getByLabelText("Market"), { target: { value: "br" } });
+    fireEvent.change(screen.getByLabelText("Candidate themes per run"), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Shallow" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Widen the lookback window when few themes are found" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Suggest images in briefs" }));
+    fireEvent.click(screen.getByText("Advanced"));
+    fireEvent.change(screen.getByLabelText("Max items per source"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText("Pillars (comma-separated)"), { target: { value: "pricing, onboarding" } });
+    fireEvent.change(screen.getByLabelText("Goal"), { target: { value: "conversion" } });
+    fireEvent.change(screen.getByLabelText("CTA intensity BOFU"), { target: { value: "medium" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        locale: "pt-BR",
+        market: "BR",
+        config: expect.objectContaining({
+          scoring_weights: STRATEGY_PRESETS.growth_seo,
+          candidate_themes_count: 12,
+          research_depth: "shallow",
+          auto_widen_window: false,
+          image_briefs: false,
+          max_per_source: 4,
+          pillars: ["pricing", "onboarding"],
+          goal: "conversion",
+          cta_intensity_limits: { TOFU: "low", MOFU: "medium", BOFU: "medium" },
+        }),
+      }),
+    );
+  });
+});
