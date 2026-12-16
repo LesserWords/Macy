@@ -9,7 +9,7 @@
 - [x] **2. Red**
   - `tests/test_spend_caps.py` fails on each gap.
 
-- [ ] **3. Green**
+- [x] **3. Green**
   - `engine/llm.py`; test doubles that ran free become `FakeLLM` subclasses.
   - **Verify:** `uv run pytest tests/test_spend_caps.py tests/test_spend_followups.py tests/test_llm_cost_and_key_scope.py tests/test_llm.py`.
 

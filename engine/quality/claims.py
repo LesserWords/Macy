@@ -223,7 +223,7 @@ def _post_jev_decisions(
         },
         timeout=30.0,
     )
-    if resp.status_code >= 400:
+    if resp.status_code >= 400:  # not recorded: the provider charges answered requests only
         msg = f"Jev decisions API returned HTTP {resp.status_code}"
         raise RuntimeError(msg)
 
