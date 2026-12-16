@@ -572,6 +572,7 @@ def _hydrate_primary_if_needed(  # noqa: PLR0913
     offline: bool,
     adapters: BriefAdapters,
     profile: ResearchDepthProfile,
+    cap_state: dict[str, bool],
 ) -> tuple[dict[str, Any], bool]:
     doc_meta = opp_ctx.get("document_meta")
     meta = doc_meta if isinstance(doc_meta, dict) else {}
@@ -584,14 +585,19 @@ def _hydrate_primary_if_needed(  # noqa: PLR0913
         return opp_ctx, bool(meta.get("hydration_fallback"))
 
     resolved_llm = adapters.llm_adapter or (FakeLLM() if offline else None)
-    hy_res = research.hydrate_primary_document(
-        conn,
-        workspace_id=ws_id,
-        document_id=uuid.UUID(str(opp_ctx["primary_document_id"])),
-        run_id=uuid.UUID(str(opp_ctx["run_id"])),
-        extractor_adapter=ext_port,
-        llm_adapter=resolved_llm,
-    )
+    try:
+        hy_res = research.hydrate_primary_document(
+            conn,
+            workspace_id=ws_id,
+            document_id=uuid.UUID(str(opp_ctx["primary_document_id"])),
+            run_id=uuid.UUID(str(opp_ctx["run_id"])),
+            extractor_adapter=ext_port,
+            llm_adapter=resolved_llm,
+        )
+    except budget.BudgetCapReached:  # ADR-016: the run cap stops enrichment, not the brief
+        cap_state["capped"] = True
+        # The fetched text is already stored; only the LLM enrichment was skipped.
+        hy_res = {"hydrated": True, "hydration_fallback": False}
     refreshed = (
         db.get_opportunity_context(conn, workspace_id=ws_id, opportunity_id=opportunity_id)
         if hy_res.get("hydrated")
@@ -937,6 +943,7 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
     profile = _resolve_brief_depth_profile(
         conn, opp_ctx=opp_ctx, explicit_depth=spec.research_depth
     )
+    cap_state: dict[str, bool] = {"capped": False}
     opp_ctx, hydration_fallback = _hydrate_primary_if_needed(
         conn,
         opp_ctx=opp_ctx,
@@ -944,8 +951,8 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
         offline=spec.offline,
         adapters=spec.adapters,
         profile=profile,
+        cap_state=cap_state,
     )
-    cap_state: dict[str, bool] = {"capped": False}
     evidence_docs = _gather_evidence_documents(
         conn,
         opp_ctx,
@@ -1014,6 +1021,7 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
     brief_payload = editorial_brief.model_dump(mode="json")
     brief_payload["research_depth"] = profile.depth
     brief_payload["hydration_fallback"] = hydration_fallback
+    # Set when the run cap stopped any enrichment: hydration's LLM step or evidence facts.
     brief_payload["evidence_cap_reached"] = cap_state["capped"]
 
     brief_row = db.create_next_brief_version(

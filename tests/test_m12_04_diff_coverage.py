@@ -329,6 +329,7 @@ def test_brief_depth_profile_from_snapshot_and_hydration_without_extractor() -> 
             offline=False,
             adapters=MagicMock(),
             profile=resolve_research_profile("deep"),
+            cap_state={"capped": False},
         )
     assert ctx is snippet_ctx
     assert fallback is True

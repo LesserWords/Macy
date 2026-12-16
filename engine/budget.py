@@ -43,6 +43,13 @@ class MonthlyCapReached(Exception):
         )
 
 
+def primary_campaign(campaigns: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The campaign whose monthly cap stands for the workspace: first active, else first."""
+    if not campaigns:
+        return None
+    return next((c for c in campaigns if c.get("status") == "active"), campaigns[0])
+
+
 def check_monthly_budget(
     conn: psycopg.Connection[Any],
     *,
