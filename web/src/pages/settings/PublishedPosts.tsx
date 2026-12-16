@@ -12,6 +12,7 @@ export interface SitemapImport {
   total: number;
   inserted: number;
   updated: number;
+  skipped: number;
 }
 
 interface PublishedPostsProps {
@@ -57,7 +58,12 @@ export function PublishedPosts({ items, lastImport, onImport }: PublishedPostsPr
         </button>
       </form>
       <p role="status" className="text-meta font-semibold text-sourced">
-        {lastImport && t("posts.result", { count: lastImport.total, inserted: lastImport.inserted, updated: lastImport.updated })}
+        {lastImport && t("posts.result", {
+            count: lastImport.total,
+            inserted: lastImport.inserted,
+            updated: lastImport.updated,
+            skipped: lastImport.skipped,
+          })}
       </p>
       {items.length === 0 ? (
         <p className="text-slate-500">{t("posts.empty")}</p>

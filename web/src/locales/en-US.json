@@ -453,7 +453,7 @@
     "sitemap": "Sitemap address",
     "fetchTitles": "Read each page title (slower)",
     "import": "Import sitemap",
-    "result": "{{count}} posts read: {{inserted}} new, {{updated}} updated.",
+    "result": "{{count}} posts read: {{inserted}} new, {{updated}} updated, {{skipped}} kept as already published by Macy.",
     "list": "Published posts",
     "empty": "No published posts yet."
   },

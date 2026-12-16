@@ -58,6 +58,10 @@ class ResponseTooLargeError(SafeHTTPError):
     """Raised when the response size exceeds the configured cap."""
 
 
+class DeadlineExceeded(TimeoutError):
+    """The caller's total time budget ran out (unlike a socket timeout on one request)."""
+
+
 class CrossHostRedirectError(SafeHTTPError):
     """Raised when an HTTP redirect targets a different domain/host."""
 
@@ -262,7 +266,11 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
             )
 
         validate_safe_url(full_new_url, is_production=self.is_production)
-        return super().redirect_request(req, fp, code, msg, headers, full_new_url)
+        new_req = super().redirect_request(req, fp, code, msg, headers, full_new_url)
+        if new_req is not None and fp is not None:
+            # urllib then calls fp.read() with no size; a closed response reads b"".
+            fp.close()
+        return new_req
 
 
 def _check_content_length(response: Any, max_bytes: int) -> None:
@@ -277,17 +285,27 @@ def _check_content_length(response: Any, max_bytes: int) -> None:
             pass
 
 
+def _chunk_reader(response: Any) -> Any:
+    """read1 returns after one socket read, so a slow-drip server meets the deadline check.
+
+    An HTTPError wraps the real response in `fp`; anything else (tests, wrappers) uses read.
+    """
+    for candidate in (response, getattr(response, "fp", None)):
+        if isinstance(candidate, http.client.HTTPResponse):
+            return candidate.read1
+    return response.read
+
+
 def _read_body_with_cap(response: Any, max_bytes: int, deadline: float | None = None) -> bytes:
     """Read response body in chunks enforcing max_bytes and an optional monotonic deadline."""
     _check_content_length(response, max_bytes)
     chunks: list[bytes] = []
     total_read = 0
     chunk_size = 64 * 1024
-    # read1 returns after one socket read, so a slow-drip server meets the deadline check.
-    read = response.read1 if isinstance(response, http.client.HTTPResponse) else response.read
+    read = _chunk_reader(response)
     while True:
         if deadline is not None and time.monotonic() > deadline:
-            raise TimeoutError("Response passed its time limit")
+            raise DeadlineExceeded("Response passed its time limit")
         chunk = read(chunk_size)
         if not chunk:
             break
@@ -330,6 +348,11 @@ def safe_request(  # noqa: PLR0913
     """Perform a safe outbound HTTP request with SSRF guards and size limits."""
     prod = _is_production_environment(is_production)
     validate_safe_url(url, is_production=prod)
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise DeadlineExceeded("Request passed its time limit")
+        timeout = min(timeout, remaining)
 
     req_headers = dict(headers or {})
     req_body = data

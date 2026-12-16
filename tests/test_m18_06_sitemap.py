@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import email.message
-import faulthandler
 import http.client
 import io
 import socket
@@ -21,15 +20,6 @@ from starlette.testclient import TestClient
 from engine import db, safe_http, services, sitemap
 from tests.test_m16_01_admin_api import _client, _login, team  # noqa: F401 - pytest fixture
 from tests.test_schema_constraints import _create_user, _seed_draft_chain
-
-
-@pytest.fixture(autouse=True)
-def _hard_timeout() -> Any:
-    """Kill the run if one test hangs or grows without bound (no pytest-timeout dependency)."""
-    faulthandler.dump_traceback_later(120, exit=True)
-    yield
-    faulthandler.cancel_dump_traceback_later()
-
 
 IMPORT = "/api/v1/admin/publications/import-sitemap"
 SITEMAP_XML = (

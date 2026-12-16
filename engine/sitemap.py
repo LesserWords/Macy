@@ -198,8 +198,8 @@ def _expand_sitemapindex(
                 )
             )
             read += 1
-        except TimeoutError:
-            raise
+        except safe_http.DeadlineExceeded:
+            raise  # the import's total budget; a socket timeout only skips this child
         except Exception as exc:  # noqa: BLE001
             logger.warning("Failed to expand sub-sitemap %s: %s", sub_url, exc)
         if len(aggregated) > MAX_URLS:
@@ -258,7 +258,7 @@ def _collect_entries(
     deadline = budget["deadline"]
     if time.monotonic() > deadline:
         msg = "Sitemap import passed its time limit"
-        raise TimeoutError(msg)
+        raise safe_http.DeadlineExceeded(msg)
     raw_content = _load_content(
         url_or_path, timeout=timeout, is_production=is_production, deadline=deadline
     )

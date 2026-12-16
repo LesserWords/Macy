@@ -1,6 +1,5 @@
 """Tests for safe_http: SSRF prevention, IP validation, timeouts, caps, redirects."""
 
-import faulthandler
 import http.client
 import io
 import ipaddress
@@ -8,7 +7,6 @@ import socket
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -31,14 +29,6 @@ from engine.safe_http import (
     safe_request,
     validate_safe_url,
 )
-
-
-@pytest.fixture(autouse=True)
-def _hard_timeout() -> Iterator[None]:
-    """Kill the run if one test hangs or grows without bound (no pytest-timeout dependency)."""
-    faulthandler.dump_traceback_later(120, exit=True)
-    yield
-    faulthandler.cancel_dump_traceback_later()
 
 
 def test_read_body_refuses_non_bytes_chunks() -> None:

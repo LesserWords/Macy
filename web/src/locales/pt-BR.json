@@ -453,7 +453,7 @@
     "sitemap": "Endereço do sitemap",
     "fetchTitles": "Ler o título de cada página (mais lento)",
     "import": "Importar sitemap",
-    "result": "{{count}} posts lidos: {{inserted}} novos, {{updated}} atualizados.",
+    "result": "{{count}} posts lidos: {{inserted}} novos, {{updated}} atualizados, {{skipped}} mantidos como já publicados pela Macy.",
     "list": "Posts publicados",
     "empty": "Nenhum post publicado ainda."
   },

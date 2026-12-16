@@ -221,7 +221,6 @@ _.revoke_token = routes_mcp.revoke_token
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit
-_._hard_timeout  # autouse faulthandler timeout fixture (M18-06 S13)
 _.readable  # io.RawIOBase hooks of the dripping test socket (M18-06 S13)
 _.readinto
 
