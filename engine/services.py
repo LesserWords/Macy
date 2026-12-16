@@ -4130,6 +4130,38 @@ def run_stage(
         return _exec(managed_conn)
 
 
+def _refuse_unsafe_rerun(
+    c: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    run_row: dict[str, Any],
+) -> None:
+    """Refuse a re-run that could undo Gate 1 decisions or spend past the run cap."""
+    status = run_row.get("status")
+    if status not in ("failed", "blocked"):
+        msg = "Only a failed or blocked run can be re-run"
+        raise ValueError(msg)
+    runs = db.list_runs(
+        c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
+    )
+    if runs and str(runs[0]["id"]) != str(run_id):
+        msg = "Only the campaign's latest run can be re-run; start a new run instead"
+        raise ValueError(msg)
+    if any(
+        o["status"] != "scored"
+        for o in db.list_opportunities(c, workspace_id=workspace_id, run_id=run_id)
+    ):
+        msg = "This run has ideas already decided at Gate 1; start a new run instead"
+        raise ValueError(msg)
+    if status == "blocked" and run_row.get("blocked_reason") == "cap_reached":
+        # Same rule as budget.resume_run_budget: resume only strictly below the cap.
+        run_cap = Decimal(str(run_row["run_cap_usd"]))
+        spent = db.get_run_total_cost(c, workspace_id=workspace_id, run_id=run_id)
+        if spent >= run_cap:
+            raise budget.BudgetCapReached(run_id, run_cap, spent)
+
+
 RERUN_STAGES = ("research", "score")
 
 
@@ -4152,9 +4184,7 @@ def rerun_stage(
         if run_row is None:
             msg = f"Run {run_id} not found"
             raise ValueError(msg)
-        if run_row.get("status") not in ("failed", "blocked"):
-            msg = "Only a failed or blocked run can be re-run"
-            raise ValueError(msg)
+        _refuse_unsafe_rerun(c, workspace_id=workspace_id, run_id=run_id, run_row=run_row)
         campaign = db.get_campaign(
             c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
         )

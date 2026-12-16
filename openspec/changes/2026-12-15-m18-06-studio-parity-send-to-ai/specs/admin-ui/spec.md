@@ -130,6 +130,16 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 - **THEN** the run is claimed once (a second click, or another active run in the campaign, gets `409`), the monthly and run caps are checked first, `score` scores the run's research again without collecting it, and `research` collects and then scores
 - **Tests:** `tests/test_m18_06_runs.py::test_rerun_stage_resumes_failed_run`, `tests/test_m18_06_runs.py::test_rerun_stage_claims_run_once`, `tests/test_m18_06_runs.py::test_rerun_stage_refuses_while_campaign_has_active_run`, `tests/test_m18_06_runs.py::test_rerun_stage_respects_caps`
 
+#### Scenario: Re-run never undoes a Gate 1 decision
+- **WHEN** a run with an approved or rejected idea is later blocked (for example on the run cap during a brief) and an `editor` re-runs `score`, or re-runs a run that is not the campaign's latest
+- **THEN** the call fails with a validation error and changes nothing; scoring a decided idea again keeps its status, `decided_by`, `decided_at` and note (`ADR-013`)
+- **Tests:** `tests/test_m18_06_runs.py::test_rerun_stage_keeps_gate1_decisions`, `tests/test_m18_06_runs.py::test_rescoring_keeps_decided_opportunities`, `tests/test_m18_06_runs.py::test_rerun_stage_refuses_older_run`
+
+#### Scenario: Re-run a blocked run
+- **WHEN** an `editor` re-runs a run blocked on `cap_reached`, or on `integration_missing`
+- **THEN** a capped run resumes only while its spend is strictly below the run cap (at the cap the call fails with `BUDGET_CAP_EXCEEDED` and the run stays blocked), and a run blocked on a missing integration runs again
+- **Tests:** `tests/test_m18_06_runs.py::test_rerun_capped_run_resumes_only_below_cap`, `tests/test_m18_06_runs.py::test_rerun_run_blocked_on_missing_integration`
+
 ### Requirement: Draft Studio routes after Send to AI
 `engine/api` SHALL serve `GET`/`PATCH /api/v1/drafts/{id}` and `POST /api/v1/drafts/{id}/check`, `/publish`, each calling one `engine.services` function. `POST /drafts/{id}/fix` is removed; AI corrections use `/ai-actions` (`ADR-036`, `M17-01`, `ADR-047`).
 

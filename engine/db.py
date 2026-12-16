@@ -2725,6 +2725,7 @@ def upsert_opportunity(  # noqa: PLR0913
                 decided_at = EXCLUDED.decided_at,
                 decision_note = EXCLUDED.decision_note
             WHERE opportunities.workspace_id = %(workspace_id)s
+              AND opportunities.status = 'scored'
             RETURNING workspace_id, id, run_id, record_id, scores, total,
                       rank, funnel_stage, confidence, angle, status,
                       decided_by, decided_at, decision_note, created_at
@@ -2746,6 +2747,18 @@ def upsert_opportunity(  # noqa: PLR0913
             },
         )
         row = cur.fetchone()
+        if row is None:  # a decided idea keeps its Gate 1 decision (ADR-013)
+            cur.execute(
+                """
+                SELECT workspace_id, id, run_id, record_id, scores, total,
+                       rank, funnel_stage, confidence, angle, status,
+                       decided_by, decided_at, decision_note, created_at
+                FROM opportunities
+                WHERE workspace_id = %s AND run_id = %s AND record_id = %s
+                """,
+                (workspace_id, run_id, record_id),
+            )
+            row = cur.fetchone()
         if row is None:
             msg = f"Failed to upsert opportunity for record {record_id}"
             raise RuntimeError(msg)
