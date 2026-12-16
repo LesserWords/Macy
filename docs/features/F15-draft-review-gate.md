@@ -22,7 +22,8 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 - **AC5** WHEN a non-approver tries to decide, THEN it is refused.
 - **AC6 (`M13-01`, `ADR-037`)** WHEN a workspace enables `team-collab`, THEN any workspace `admin` or `editor` can approve/decline Gate 2 drafts and trigger publishing, while `viewer` callers are refused.
 - **AC7 (`M15-03`)** WHEN an `admin` or `editor` edits the title, meta description, or body of the latest revision, THEN the status returns to `draft`, a `draft.edited` event names the changed fields, and the draft needs a new passing quality check before Gate 2.
-- **AC8 (`M18-02`)** WHEN the owner opens a reviewed draft, THEN the Quality Checklist lists the reviewer's human-input notes: what only the owner can add, such as a real case, a quote or the company's own figures.
+- **AC8 (`M18-02`)** WHEN the owner opens a reviewed draft, THEN the **Findings** tab lists the reviewer's human-input notes: what only the owner can add, such as a real case, a quote or the company's own figures.
+- **AC9 (`M18-06` S2, `ADR-048`)** WHEN a member opens a draft in **Draft Studio**, THEN `GET /api/v1/drafts/{id}` returns the review findings with severity, route (`responsible_module`) and `quote`, and the **Findings** tab lists quality and review findings. **Show in text** scrolls to the quoted passage and highlights it; the lettered marker in the text opens its finding. A finding whose quote is no longer in the text stays listed and says **Not found in the text**.
 
 ## Data
 `drafts.status`, `decided_by`, `decided_at`, `decision_note`, `events` (`draft.awaiting_approval`, `draft.decided`, `draft.edited`)

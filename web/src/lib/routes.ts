@@ -22,6 +22,7 @@ const PANEL_PATH: Record<string, string> = {
   sources: "fontes",
   brand: "marca",
   apps: "apps",
+  posts: "publicados",
   hooks: "webhooks",
   features: "recursos",
 };

@@ -26,7 +26,7 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 #### Scenario: Edited passage is not found
 - **WHEN** a member edits the quoted sentence away and saves
 - **THEN** the finding stays in the panel, says **Not found in the text**, and has no scroll link
-- **Tests:** `web/src/__tests__/anchors.test.ts`
+- **Tests:** `web/src/__tests__/anchors.test.ts`, `web/src/__tests__/DraftStudioLayout.test.tsx`
 
 ### Requirement: Send to AI shows target, prompt and cost before sending
 `web/` SHALL offer one Send to AI dialog for every promptable action. The dialog SHALL let the member choose the target (`integrated`, `local`, `chat`), SHALL show the full prompt, the estimated cost in US$ with its basis or **unknown**, and the remaining monthly budget, and SHALL disable each target with a reason when it is not configured or not allowed for the member's role. Prompts SHALL use the campaign content locale; dialog text SHALL use the UI locale (`M18-06`, `ADR-047`).
@@ -108,7 +108,7 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 #### Scenario: Admin imports the published sitemap
 - **WHEN** an admin imports `https://blog.example.com/sitemap.xml`
 - **THEN** Published posts shows the inserted, updated and total counts, and those URLs no longer come back as Gate 1 ideas
-- **Tests:** `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`
+- **Tests:** `tests/test_m18_06_sitemap.py::test_import_sitemap_route_admin_only`, `tests/test_m18_06_sitemap.py::test_list_publications_is_workspace_scoped`, `tests/test_inventory.py::test_already_covered_check_ac4`, `web/src/__tests__/PublishedPosts.test.tsx`
 
 #### Scenario: Private sitemap address refused
 - **WHEN** an admin imports `http://169.254.169.254/sitemap.xml` or `http://10.0.0.5/sitemap.xml`

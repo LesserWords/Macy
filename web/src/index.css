@@ -301,6 +301,15 @@
   .cite-missing sup {
     color: var(--color-strike);
   }
+  .cite-finding {
+    text-decoration: underline wavy 1px var(--color-query);
+  }
+  .cite-finding > sup a {
+    color: var(--color-query);
+  }
+  .anchor-active {
+    background: var(--color-query-soft);
+  }
 }
 
 /* The one orchestrated load moment: Desk lanes settle in once, left to right. */

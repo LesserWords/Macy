@@ -305,7 +305,7 @@ def get_draft_studio(
             "checks": report.get("checks") or {},
             "findings": report.get("findings") or [],
         },
-        "review": review and {k: review[k] for k in ("verdict", "human_input_notes")},
+        "review": review and {k: review[k] for k in ("verdict", "human_input_notes", "findings")},
         "can_ask_ai_fix": bundle["draft"]["revision"] < 2,  # noqa: PLR2004 - F13 AC3 cap
         "publication": bundle["publication"],
         "has_publisher": bundle["has_publisher"],

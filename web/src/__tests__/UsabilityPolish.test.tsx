@@ -209,7 +209,7 @@ describe("A3 Reading-first Draft Studio", () => {
   it("asks AI to fix all findings at once", () => {
     const h = handlers();
     render(<DraftStudio data={DRAFT} error={null} {...h} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
     fireEvent.click(screen.getByRole("button", { name: "Ask AI to fix all" }));
     expect(h.onFix).toHaveBeenCalledWith(["clarity_and_structure", "brand_voice_alignment"]);
   });

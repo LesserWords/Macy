@@ -99,6 +99,7 @@
     "checkAgain": "Check again",
     "needsCheck": "Your edit needs a new quality check before approval.",
     "tabs": {
+      "findings": "Findings",
       "facts": "Fact Check",
       "quality": "Quality Checklist"
     },
@@ -113,7 +114,13 @@
       "audience_relevance": "Fits the audience",
       "brand_voice_alignment": "Sounds like your brand",
       "editorial_review": "Editorial review",
-      "overall_quality": "Overall quality"
+      "overall_quality": "Overall quality",
+      "invented_experience": "Invented experience",
+      "unsupported_claim": "Claim with no source",
+      "generic_section": "Generic section",
+      "serp_gap": "Topic other pages cover",
+      "voice_drift": "Off brand voice",
+      "structure_repeat": "Same structure as a recent draft"
     },
     "askAiFix": "Ask AI to Fix",
     "fixRewrites": "AI writes a new version from the brief. It does not keep your manual edits.",
@@ -337,6 +344,7 @@
     "campaignSummary": "{{count}} articles a week",
     "sourcesSummary": "{{count}} sources",
     "appsSummary": "{{ok}} of {{count}} verified",
+    "postsSummary": "{{count}} published posts",
     "hooksSummary": "{{count}} notification endpoints",
     "brandSet": "Brand voice set",
     "brandUnset": "No brand voice yet",
@@ -458,6 +466,16 @@
     "stopShort": "Stop",
     "replaceConfirm": "Delete this workspace's own keys for: {{apps}}? They cannot be recovered."
   },
+  "posts": {
+    "title": "Published posts",
+    "help": "Macy skips ideas about posts you already published. Import your blog's sitemap to list them.",
+    "sitemap": "Sitemap address",
+    "fetchTitles": "Read each page title (slower)",
+    "import": "Import sitemap",
+    "result": "{{count}} posts read: {{inserted}} new, {{updated}} updated, {{skipped}} kept as already published by Macy.",
+    "list": "Published posts",
+    "empty": "No published posts yet."
+  },
   "hooks": {
     "title": "Webhooks",
     "url": "Address that receives events",
@@ -534,6 +552,8 @@
       "sourcesDone": "{{count}} trusted sources",
       "brand": "Set your brand voice",
       "brandDone": "Brand voice set",
+      "posts": "Import your published posts",
+      "postsDone": "{{count}} published posts",
       "done": "Done",
       "todo": "Not done",
       "runCap": "Limit: US$ {{cap}} per run",
@@ -556,6 +576,16 @@
     "pro_cloud": {
       "label": "Pro Cloud",
       "description": "Cloud APIs: OpenRouter, TinyFish Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
+    }
+  },
+  "anchors": {
+    "showInText": "Show in text",
+    "notFound": "Not found in the text",
+    "openFinding": "Open finding {{label}}",
+    "severity": {
+      "critical": "Critical",
+      "major": "Major",
+      "minor": "Minor"
     }
   }
 }
