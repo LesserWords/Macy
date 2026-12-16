@@ -449,7 +449,9 @@ def test_j_studio_m18_06_gate1_options(studio: tuple[str, dict[str, Any]]) -> No
         assert skipped.value.ok
         expect(page.get_by_text("No new ideas waiting right now.")).to_be_visible()
         browser.close()
-    assert prompts and "2" in prompts[0]
+    assert prompts == [
+        "Skip the 2 ideas of this run that still wait for a decision? You cannot undo this."
+    ]
     state = _gate1_state(users["db_url"], users["workspace_id"])
     assert state["statuses"] == ["approved", "rejected", "rejected"]
     assert state["notes"] == ["Lead with the numbers"]
