@@ -362,7 +362,7 @@ export function App() {
   }
 
   function studioActions(workspaceId: string, draftId: string) {
-    const run = (path: string, method: string, extra: Record<string, unknown> = {}) => async () => {
+    const run = (path: string, method: string, extra: Record<string, unknown> = {}, rethrow = false) => async () => {
       setStudioError(null);
       try {
         await apiFetch(`/api/v1/drafts/${draftId}${path}`, {
@@ -374,6 +374,7 @@ export function App() {
         return true;
       } catch (err) {
         if (err instanceof ApiError) setStudioError(err);
+        if (rethrow) throw err;
         return false;
       }
     };
@@ -390,6 +391,8 @@ export function App() {
       }
     };
     const save = (changes: Record<string, string>) => run("", "PATCH", changes)();
+    // The dialog shows the reason itself: the page banner sits behind its backdrop.
+    const saveFromDialog = (changes: Record<string, string>) => run("", "PATCH", changes, true)();
     const waiting = drafts.filter((d) => d.status === "pass" && d.id !== draftId);
     return {
       readOnlyReason: studioRole(ws?.role) === "viewer" ? t("studio.readOnly") : undefined,
@@ -414,7 +417,7 @@ export function App() {
           if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id);
         }),
       onSave: (changes: Record<string, string>) => void save(changes),
-      onAiAccept: save,
+      onAiAccept: saveFromDialog,
       onCheck: (quick: boolean) => void run("/check", "POST", { deterministic_only: quick })(),
       onFix: (criteria: string[]) => void run("/fix", "POST", { criteria })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),

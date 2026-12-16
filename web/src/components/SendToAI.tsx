@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../lib/api";
 import { lineDiff } from "../lib/diff";
 
 export type AiKind = "apply_findings" | "change_request" | "improve" | "simplify" | "seo_optimize" | "adapt_brand";
@@ -29,7 +30,7 @@ export interface SendToAIProps {
   /** Set when this member may preview and copy but not accept. */
   readOnlyReason?: string;
   onPreview: (action: AiActionInput) => Promise<AiPreview>;
-  /** Resolves `false` when the save failed, so the dialog stays open. */
+  /** Resolves `false` or rejects (with the reason) when the save failed, so the dialog stays open. */
   onAccept: (changes: Partial<Record<AiField, string>>) => void | boolean | Promise<boolean>;
 }
 
@@ -75,6 +76,9 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   const [answer, setAnswer] = useState("");
   const [changes, setChanges] = useState<Partial<Record<AiField, string>> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Hash of the saved body the last preview read; it outlives the preview until the dialog closes.
+  const [baseSha, setBaseSha] = useState<string | null>(null);
   const promptBox = useRef<HTMLTextAreaElement>(null);
 
   // Native modal: showModal() traps focus and Escape fires `cancel`. jsdom lacks it, so fall back to `open`.
@@ -92,22 +96,25 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
     setChanges(null);
     setError(null);
     setCopied(null);
+    setBaseSha(null);
   };
+  const reason = (err: unknown) =>
+    err instanceof ApiError ? t(`studio.errors.${err.code}`, { defaultValue: err.message }) : err instanceof Error ? err.message : String(err);
   const runPreview = async () => {
     setPending(true);
     setError(null);
     try {
-      setPreview(
-        await onPreview({
-          kind,
-          instructions: instructions.trim() || undefined,
-          findings: kind === "apply_findings" ? findings.slice(0, MAX_FINDINGS) : [],
-        }),
-      );
+      const next = await onPreview({
+        kind,
+        instructions: instructions.trim() || undefined,
+        findings: kind === "apply_findings" ? findings.slice(0, MAX_FINDINGS) : [],
+      });
+      setPreview(next);
+      setBaseSha(next.base_body_sha256);
       setCopied(null);
     } catch (err) {
       // the Studio banner sits behind the modal backdrop, so say it here too
-      setError(err instanceof Error ? err.message : String(err));
+      setError(reason(err));
     } finally {
       setPending(false);
     }
@@ -123,14 +130,19 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   };
   const accept = async (picked: Partial<Record<AiField, string>>) => {
     setError(null);
-    if (preview) {
-      const now = await sha256(draft.body_md);
-      if (now !== null && now !== preview.base_body_sha256) {
+    setSaving(true);
+    try {
+      const now = baseSha === null ? null : await sha256(draft.body_md);
+      if (now !== null && now !== baseSha) {
         setError(t("ai.stale"));
         return;
       }
+      if ((await onAccept(picked)) !== false) close();
+    } catch (err) {
+      setError(reason(err));
+    } finally {
+      setSaving(false);
     }
-    if ((await onAccept(picked)) !== false) close();
   };
   const missing = kind === "change_request" && !instructions.trim() ? t("ai.needInstructions") : kind === "apply_findings" && findings.length === 0 ? t("ai.noFindings") : null;
   const removedClaims = changes
@@ -187,7 +199,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
           </label>
           {kind === "apply_findings" && <p className="mt-1 text-meta text-on-surface-muted">{t("ai.findingsUsed", { count: Math.min(findings.length, MAX_FINDINGS) })}</p>}
           <label className="mt-3 block text-label">
-            {t("ai.instructions")}
+            {t(kind === "change_request" ? "ai.instructionsChange" : "ai.instructions")}
             <textarea rows={3} maxLength={4_000} value={instructions} onChange={(e) => {
                 setInstructions(e.target.value);
                 setPreview(null);
@@ -284,7 +296,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={readOnlyReason !== undefined}
+                    disabled={readOnlyReason !== undefined || saving}
                     onClick={() => void accept(changes)}
                   >
                     {t("ai.accept")}
@@ -301,7 +313,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
           )}
           <div className="mt-4 flex justify-end">
             <button type="button" className="btn" onClick={close}>
-              {t("ai.close")}
+              {t("ai.discard")}
             </button>
           </div>
         </dialog>

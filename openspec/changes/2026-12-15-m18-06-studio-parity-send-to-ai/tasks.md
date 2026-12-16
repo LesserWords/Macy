@@ -40,7 +40,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
     - **Red:** `web/src/__tests__/SendToAI.test.tsx`: target choice, prompt preview, copy, paste-back → diff → **Accept** sends `PATCH`.
     - **Green:** `web/src/lib/diff.ts` (line diff, no new dependency); the Send to AI dialog; locales `ai.*`.
     - **Verify:** `npm --prefix web test`.
-    - **As built:** the diff lists sourced claims the answer removes (design risk 1). Accept checks `base_body_sha256` on the client only; the server check is S4. **Not built, no slice owns it yet:** the passage picker for `change_request` (the API accepts `passage`; the dialog sends none), and a browser journey for the dialog (`tests/e2e`; `SendToAIApp.test.tsx` covers the wiring with a mocked API).
+    - **As built:** the diff lists sourced claims the answer removes (design risk 1). Accept checks `base_body_sha256` on the client only; the server check is S4. The browser journey is `test_j_studio_m18_06_send_to_ai_dialog` (`tests/e2e`). **Not built:** the passage picker for `change_request` (the API accepts `passage`; the dialog sends none). `LesserWords/Macy#200` owns it.
 
 - [ ] **S4. Integrated target and projected cap check (#133).** **Needs:** S3.
   - **Red:**

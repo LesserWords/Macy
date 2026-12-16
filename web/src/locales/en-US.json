@@ -118,6 +118,7 @@
     "needInstructions": "Describe the change first.",
     "noFindings": "This draft has no findings to apply.",
     "instructions": "Your instructions (optional)",
+    "instructionsChange": "What should change?",
     "unsaved": "You have unsaved edits. Save them first so the AI reads your version.",
     "preview": "Preview prompt",
     "prompt": "Prompt",
@@ -143,7 +144,7 @@
     "stale": "The draft changed after the preview. Preview the prompt again so the AI reads the saved text.",
     "acceptNote": "Accepting saves the changes as an edit. The draft goes back to draft and needs a new check; you still decide at review.",
     "accept": "Accept changes",
-    "close": "Close"
+    "discard": "Discard"
   },
   "studio": {
     "queueTitle": "Drafts to review",

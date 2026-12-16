@@ -118,6 +118,7 @@
     "needInstructions": "Descreva a mudança primeiro.",
     "noFindings": "Este rascunho não tem apontamentos para aplicar.",
     "instructions": "Suas instruções (opcional)",
+    "instructionsChange": "O que deve mudar?",
     "unsaved": "Você tem edições não salvas. Salve antes para a IA ler a sua versão.",
     "preview": "Ver o prompt",
     "prompt": "Prompt",
@@ -143,7 +144,7 @@
     "stale": "O rascunho mudou depois da prévia. Veja o prompt de novo para a IA ler o texto salvo.",
     "acceptNote": "Aceitar salva as mudanças como uma edição. O rascunho volta para rascunho e precisa de nova verificação; você ainda decide na revisão.",
     "accept": "Aceitar mudanças",
-    "close": "Fechar"
+    "discard": "Descartar"
   },
   "studio": {
     "queueTitle": "Rascunhos para revisar",
