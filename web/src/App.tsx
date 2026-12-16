@@ -774,7 +774,7 @@ export function App() {
         </>
       ) : (
         <>
-        {ideasAlert}
+          {ideasAlert}
           <Home
             pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}
             pendingDraftsCount={home?.status.gate2_awaiting_count ?? 0}
