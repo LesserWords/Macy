@@ -15,7 +15,7 @@
 - Both functions take keyword-only `conn`, `workspace_id` and `run_id` and pass them to `structured_call`. A call with them goes through the same cap checks and ledger rows as `score_record` and `brief`.
 - Before any request, both functions refuse a priced adapter (a unit price above `0`, or `reports_real_cost`) when `conn` or `workspace_id` is missing. They also refuse a `run_id` that is not in the workspace. They raise `UnmeteredLLMCall`.
 - A free adapter (`FakeLLM`, or a local endpoint at price `0`) still runs without a connection.
-- The live evals for scoring, briefs and writing pass a test-database workspace, so their priced calls are recorded. They skip when `TEST_DATABASE_URL` is not set.
+- The live evals for scoring, briefs and writing pass a test-database workspace, so their scoring and brief calls are recorded. They skip when `TEST_DATABASE_URL` is not set. Their writer calls, and the live evaluate and rewrite evals, are not recorded yet (see Out of Scope).
 
 ## Out of Scope
 

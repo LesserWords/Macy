@@ -244,7 +244,7 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
   uv run playwright install chromium
   STAGING_APP_URL=http://localhost:8000 REQUIRE_LIVE_SERVER=true uv run pytest tests/test_live_e2e_j0_j4.py -m live_e2e --tracing retain-on-failure --screenshot only-on-failure
   ```
-- **LLM Regression Evals (Cases 01–07 in `evals/cases/`, costs OpenRouter credits when `OPENROUTER_API_KEY` is set):** The live evals also need `TEST_DATABASE_URL`. They record their spend in `usage_ledger` on the `live-eval` test workspace (`ADR-016`).
+- **LLM Regression Evals (Cases 01–07 in `evals/cases/`, costs OpenRouter credits when `OPENROUTER_API_KEY` is set):** The live scoring, brief and writer evals also need `TEST_DATABASE_URL`. Their scoring and brief calls are recorded in `usage_ledger` on the `live-eval` test workspace (`ADR-016`). The writer, evaluate and rewrite calls are not recorded yet (follow-up to #171).
   ```sh
   uv run pytest evals/test_regression.py -m eval
   ```
