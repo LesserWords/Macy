@@ -70,6 +70,7 @@
     "skipWithNote": "Pular com nota",
     "rejectRest": "Pular o resto ({{count}})",
     "rejectRestConfirm": "Pular as {{count}} ideias desta execução que ainda aguardam decisão? Não dá para desfazer.",
+    "rejectRestConfirm_one": "Pular {{count}} ideia desta execução que ainda aguarda decisão? Não dá para desfazer.",
     "readOnly": "Só o dono da campanha decide as ideias. Com Colaboração em equipe ativa, admins e editores também decidem."
   },
   "auth": {
