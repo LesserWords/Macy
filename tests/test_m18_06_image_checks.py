@@ -286,16 +286,40 @@ def test_image_briefs_off_in_campaign_config(db_conn: psycopg.Connection[Any]) -
     assert off["payload"].get("image_slots") == []
 
 
+class _IgnoresKeepSlots(FakeLLM):
+    """A writer model that ignores `image_plan.keep_slots` and makes new slots."""
+
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        return super().complete(prompt.replace('"keep_slots"', '"ignored_slots"'), schema)
+
+
 def test_image_slots_survive_revision_and_rewrite(db_conn: psycopg.Connection[Any]) -> None:
     ctx = _seed_workspace_and_brief(db_conn, locale="pt-BR", market="BR")
     ws = ctx["workspace_id"]
     first = write(ctx["brief_row"], conn=db_conn, workspace_id=ws, offline=True)
+    assert first["payload"].get("image_slots")
+    # An editor changed the hero prompt and delivered its image (S8) on revision 0.
+    db_conn.execute(
+        """
+        UPDATE drafts SET payload = jsonb_set(jsonb_set(payload,
+            '{image_slots,0,prompt}', '"Edited by the editor"'),
+            '{image_slots,0,asset_url}', '"https://cdn.example.com/hero.png"')
+        WHERE id = %s
+        """,
+        (first["id"],),
+    )
+    stored = db_conn.execute("SELECT payload FROM drafts WHERE id = %s", (first["id"],))
+    edited_slots = stored.fetchone()[0]["image_slots"]  # type: ignore[index]
     revised = write(
-        ctx["brief_row"], ["Shorter intro"], conn=db_conn, workspace_id=ws, offline=True
+        ctx["brief_row"],
+        ["Shorter intro"],
+        conn=db_conn,
+        workspace_id=ws,
+        offline=True,
+        llm_adapter=_IgnoresKeepSlots(),
     )
     assert int(revised["revision"]) == 1
-    assert first["payload"].get("image_slots")
-    assert revised["payload"]["image_slots"] == first["payload"]["image_slots"]
+    assert revised["payload"]["image_slots"] == edited_slots
     for slot in revised["payload"]["image_slots"]:
         if slot["purpose"] in ("inline", "diagram"):
             assert f"<!-- macy:image {slot['id']} -->" in revised["payload"]["body_md"]
@@ -328,14 +352,12 @@ def test_evaluator_input_has_image_slots() -> None:
 
 
 def test_estimate_includes_image_briefs() -> None:
-    base = estimate_monthly_cost(3, candidate_themes_count=20, research_depth="deep")
-    assert str(base) == "58.50"
-    assert "image_briefs" in inspect.signature(estimate_monthly_cost).parameters
-    # Image briefs add 12.5% to the per-article part (design §9: about +10-15% tokens).
-    kwargs: dict[str, Any] = {"image_briefs": True}
-    with_images = estimate_monthly_cost(
-        3, candidate_themes_count=20, research_depth="deep", **kwargs
+    base = estimate_monthly_cost(
+        3, candidate_themes_count=20, research_depth="deep", image_briefs=False
     )
+    assert str(base) == "58.50"
+    # Image briefs are on by default and add 12.5% to the per-article part (design §9).
+    with_images = estimate_monthly_cost(3, candidate_themes_count=20, research_depth="deep")
     assert str(with_images) == "61.31"
 
 
@@ -363,3 +385,69 @@ def test_evaluate_keeps_given_image_limits_and_fills_pack_ones() -> None:
     assert image_count_findings({"min_words": 1, "max_words": 900, "image_slots": own}) == []
     # Word bounds given but no image limits: the blog pack's 2-4 apply.
     assert image_count_findings({"min_words": 1, "max_words": 900})
+
+
+def test_model_cannot_set_asset_url() -> None:
+    """asset_url changes only through update_image_slot (ADR-048 §6), never from model output."""
+    schema = json.dumps(ContentDraft.model_json_schema())
+    assert "asset_url" not in schema
+    injected = _slot("hero", "hero", asset_url="javascript:alert(1)")
+    canned = {
+        "title": "Inventory turnover",
+        "meta_description": "m" * 130,
+        "slug": "inventory-turnover",
+        "body_md": "# T\n\nBody",
+        "claims": [],
+        "image_slots": [injected],
+    }
+    adapter = FakeLLM(FakeLLM.Settings(default_response=canned))
+    draft = write_draft_with_prompt(
+        brief=_brief(),
+        evidence_documents=[],
+        brand_profile=BRAND,
+        locale="en-US",
+        llm_adapter=adapter,
+    )
+    assert [slot.asset_url for slot in draft.image_slots] == [None]
+    original = _draft([_slot("hero", "hero")], "# T\n")
+    rewritten = rewrite_draft(original, mode="improve", locale="en-US", llm_adapter=adapter)
+    assert [slot.asset_url for slot in rewritten.image_slots] == [None]
+
+
+def test_rewrite_takes_only_prompt_and_alt_text_from_the_model() -> None:
+    delivered = "https://cdn.example.com/hero.png"
+    original = _draft(
+        [_slot("hero", "hero", asset_url=delivered), _slot("b")], "# T\n\n<!-- macy:image b -->\n"
+    )
+    model_slots = [
+        _slot("hero", "hero", prompt="New hero prompt", alt_text="New alt", aspect_ratio="1:1"),
+        _slot("extra"),
+    ]
+    reply = original.model_dump(mode="json") | {"image_slots": model_slots}
+    adapter = FakeLLM(FakeLLM.Settings(default_response=reply))
+    rewritten = rewrite_draft(original, mode="improve", locale="en-US", llm_adapter=adapter)
+    hero, inline = (s.model_dump() for s in rewritten.image_slots)
+    assert [hero["id"], inline["id"]] == ["hero", "b"]
+    assert (hero["prompt"], hero["alt_text"]) == ("New hero prompt", "New alt")
+    assert (hero["asset_url"], hero["aspect_ratio"]) == (delivered, "16:9")
+    assert inline == original.image_slots[1].model_dump()
+
+
+def test_image_checks_skip_when_campaign_switch_is_off() -> None:
+    assert hasattr(contracts, "image_briefs_enabled"), "the switch must live in contracts"
+    brief = _brief(image_ideas=[{"section": "A", "purpose": "hero", "idea": "Shelf"}])
+    draft = _draft([], "# T\n\nBody\n")
+    opts = checks.DeterministicRunOptions.model_validate(
+        {"image_slots": {"min": 2, "max": 4, "require_hero": True}}
+    )
+    report = checks.run(
+        draft, brief=brief, campaign_config={"image_briefs": False}, locale="en-US", options=opts
+    )
+    assert not [name for name in report.checks if name.startswith("image_")]
+
+
+def test_image_anchor_flags_slot_ids_outside_the_id_pattern() -> None:
+    draft = _draft([_slot("Hero Image", "hero"), _slot("b")], "# T\n\n<!-- macy:image b -->\n")
+    result = checks.check_image_anchor(draft)
+    assert not result.passed
+    assert "Hero Image" in result.detail
