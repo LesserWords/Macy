@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
 
 import psycopg
 import pytest
 
-from engine import services
+from engine import db, services
 from tests import test_m15_03_draft_studio_api as studio_api
 from tests.test_m16_01_admin_api import _client, _login, team  # noqa: F401 - pytest fixture
 
@@ -99,3 +100,55 @@ def test_check_all_without_search_app_reports_error(
     brave.assert_not_called()
     mine = next(r for r in rows if r["source_id"] == source_id)
     assert (mine["status"], mine["error"]) == ("error", "No news search app is connected")
+
+
+def test_check_all_refused_at_monthly_cap(
+    db_conn: psycopg.Connection[Any],
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Check all spends on search: at the monthly cap it is refused before any search call."""
+    ws = team["workspace_id"]
+    services.save_campaign(
+        db_conn,
+        workspace_id=ws,
+        user_id=team["admin"],
+        name="Capped",
+        locale="en-US",
+        market="US",
+        articles_per_week=1,
+        schedule_cron="0 9 * * 1",
+        monthly_cap_usd=Decimal("1.00"),
+        run_cap_usd=Decimal("1.00"),
+    )
+    db.record_usage(
+        db_conn, workspace_id=ws, stage="research", kind="api", vendor="fake", cost_usd=Decimal("1")
+    )
+    db_conn.commit()
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+        _add_source(client, hdrs, str(ws), "site_search")
+        with patch("engine.integrations.fakes.FakeNewsSearch.search") as search:
+            resp = client.post(
+                "/api/v1/admin/sources/verify", json={"workspace_id": str(ws)}, headers=hdrs
+            )
+    assert resp.status_code == 402, resp.text
+    assert resp.json()["code"] == "BUDGET_CAP_EXCEEDED"
+    search.assert_not_called()
+
+
+def test_check_all_stops_at_the_time_limit(
+    db_conn: psycopg.Connection[Any],
+    team: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Past the time limit, the remaining enabled sources are marked timed out, not fetched."""
+    ws = team["workspace_id"]
+    with _client(monkeypatch) as client:
+        source_id = _add_source(client, _login(client, team["admin_email"]), str(ws), "site_search")
+    monkeypatch.setattr(services, "CHECK_ALL_SECONDS", 0, raising=False)
+    with patch("engine.integrations.fakes.FakeNewsSearch.search") as search:
+        rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
+    search.assert_not_called()
+    mine = next(r for r in rows if r["source_id"] == source_id)
+    assert (mine["status"], mine["error"]) == ("error", "Timed out; check again")
