@@ -1052,7 +1052,7 @@ def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None
         expect(hero).to_be_visible()
         hero.get_by_label("Asset delivered (https address)").fill(url)
         hero.get_by_role("button", name="Save asset").click()
-        expect(hero.get_by_text("Asset delivered")).to_be_visible()
+        expect(hero.get_by_text("Asset delivered", exact=True)).to_be_visible()
         page.get_by_role("tab", name="Images").click()
         expect(page.get_by_text("3 image slots")).to_be_visible()
         expect(page.get_by_role("region", name="Image slot: share")).to_be_visible()

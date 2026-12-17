@@ -176,7 +176,8 @@
     "tabs": {
       "findings": "Apontamentos",
       "facts": "Checagem de fatos",
-      "quality": "Lista de qualidade"
+      "quality": "Lista de qualidade",
+      "images": "Imagens"
     },
     "verifiedSource": "Fonte verificada",
     "noSource": "Sem fonte",
@@ -700,5 +701,33 @@
       "major": "Importante",
       "minor": "Menor"
     }
+  },
+  "images": {
+    "slotLabel": "Espaço de imagem: {{id}}",
+    "purpose": {
+      "hero": "Imagem de capa",
+      "inline": "Imagem no texto",
+      "diagram": "Diagrama",
+      "social": "Imagem para redes"
+    },
+    "aspect": "Proporção {{ratio}}",
+    "altText": "Texto alternativo",
+    "prompt": "Prompt",
+    "copyPrompt": "Copiar prompt",
+    "copied": "Prompt copiado",
+    "assetLabel": "Imagem entregue (endereço https)",
+    "assetSave": "Salvar imagem",
+    "assetDelivered": "Imagem entregue",
+    "assetPending": "Imagem pendente",
+    "httpsOnly": "Use um endereço https.",
+    "editText": "Editar texto alternativo e prompt",
+    "saveText": "Salvar texto",
+    "cancel": "Cancelar",
+    "statusLocked": "As imagens não podem ser alteradas neste status.",
+    "textLocked": "O texto alternativo e o prompt não podem ser alterados após a aprovação.",
+    "summary_one": "{{count}} espaço de imagem",
+    "summary_other": "{{count}} espaços de imagem",
+    "deliveredOf": "{{delivered}} de {{count}} entregues",
+    "inText": "No texto"
   }
 }

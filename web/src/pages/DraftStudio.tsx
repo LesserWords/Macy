@@ -6,7 +6,7 @@ import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
-import type { ImageSlot, SlotChanges } from "../components/ImageSlots";
+import { ImageSlotCard, type ImageSlot, type SlotChanges } from "../components/ImageSlots";
 import { ProposalsInbox, type AiProposal } from "../components/ProposalsInbox";
 import {
   SendToAI,
@@ -88,7 +88,7 @@ interface DraftStudioProps {
   readOnlyReason?: string;
 }
 
-type InspectorTab = "findings" | "facts" | "quality";
+type InspectorTab = "findings" | "facts" | "quality" | "images";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
 const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND", "DRAFT_CHANGED"];
 const humanize = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -184,6 +184,7 @@ export function DraftStudio({
   proposals = [],
   onProposalAccept,
   onProposalDiscard,
+  onSlotSave,
   readOnlyReason,
 }: DraftStudioProps) {
   const { t, i18n } = useTranslation();
@@ -236,6 +237,13 @@ export function DraftStudio({
         : [{ source: "review" as const, index }],
     ),
   ];
+  const slots = d.image_slots ?? [];
+  // A hero sits at the top and a marked slot at its marker; the rest (social, unmarked) live in the Images tab.
+  const inText = (slot: ImageSlot) =>
+    slot.purpose === "hero" || (slot.purpose !== "social" && d.body_md.includes(`<!-- macy:image ${slot.id} -->`));
+  const slotCard = (slot: ImageSlot) => (
+    <ImageSlotCard key={slot.id} slot={slot} status={d.status} readOnlyReason={readOnlyReason} onSave={onSlotSave} />
+  );
   const found = (anchor: Anchor) => locateAnchor(d.body_md, anchor, d.title) !== null;
   const open = (e: MouseEvent<HTMLAnchorElement>, tabId: InspectorTab, target: string) => {
     e.preventDefault();
@@ -320,7 +328,7 @@ export function DraftStudio({
   const notes = (
     <>
       <div role="tablist" className="mb-3 flex gap-1 rounded-md bg-surface-sunk p-1">
-        {(["findings", "facts", "quality"] as InspectorTab[]).map((id) => (
+        {(["findings", "facts", "quality", ...(slots.length ? ["images"] : [])] as InspectorTab[]).map((id) => (
           <button
             key={id}
             type="button"
@@ -422,6 +430,30 @@ export function DraftStudio({
             </li>
           ))}
         </ul>
+      )}
+
+      {tab === "images" && (
+        <div className="space-y-3 text-sm">
+          <p className="font-semibold">{t("images.summary", { count: slots.length })}</p>
+          <p className="text-meta text-on-surface-muted">
+            {t("images.deliveredOf", { delivered: slots.filter((x) => x.asset_url).length, count: slots.length })}
+          </p>
+          {slots.filter((x) => !inText(x)).map(slotCard)}
+          {slots.some(inText) && (
+            <ul className="space-y-2">
+              {slots.filter(inText).map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center gap-2">
+                  <span className="chip">{t(`images.purpose.${x.purpose}`)}</span>
+                  <span>{x.id}</span>
+                  <span className="text-meta text-on-surface-muted">{x.asset_url ? t("images.assetDelivered") : t("images.assetPending")}</span>
+                  <button type="button" className="btn ml-auto" onClick={() => showPassage(`slot-${x.id}`)}>
+                    {t("anchors.showInText")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {tab === "findings" && (
@@ -638,8 +670,17 @@ export function DraftStudio({
                 {d.title}
               </h1>
               {d.meta_description && <p className="mt-2 max-w-[68ch] text-on-surface-muted">{d.meta_description}</p>}
+              {slots.filter((x) => x.purpose === "hero").map(slotCard)}
               <div className="reading prose-reader mt-6 text-on-surface">
-                <Markdown source={d.body_md} title={d.title} marks={marks} />
+                <Markdown
+                  source={d.body_md}
+                  title={d.title}
+                  marks={marks}
+                  renderMarker={(id) => {
+                    const slot = slots.find((x) => x.id === id && x.purpose !== "hero" && x.purpose !== "social");
+                    return slot ? slotCard(slot) : null;
+                  }}
+                />
               </div>
             </>
           )}
