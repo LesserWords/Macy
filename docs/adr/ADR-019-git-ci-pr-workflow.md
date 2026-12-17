@@ -17,6 +17,7 @@ A.
 - **Branch protection on `main`:**
   - required checks: `check` (all gates), `test`, `e2e-offline`, `openspec-validate`, `compose-config`, `squawk`;
   - linear history; squash merge.
+  - Exception: release PRs into `main` use a merge commit.
 - **PRs:**
   - Branch name: `m<milestone>-<nn>-<slug>`.
   - Commit subjects: Conventional Commits.
