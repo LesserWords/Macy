@@ -475,3 +475,45 @@ def test_local_port_needs_a_workspace() -> None:
         structured_call(
             stage="write", model_cls=ContentDraft, prompt="p", input="x", port="llm_local"
         )
+
+
+def _cli_set(bed: dict[str, Any], user_id: Any, port: str, plugin: str, base_url: str) -> int:
+    return cli.main(
+        [
+            "integrations",
+            "set",
+            "--workspace-id",
+            str(bed["workspace_id"]),
+            "--port",
+            port,
+            "--plugin",
+            plugin,
+            "--settings",
+            json.dumps({"base_url": base_url}),
+            "--user-id",
+            str(user_id),
+        ]
+    )
+
+
+def test_cli_editor_cannot_set_any_port(db_conn: psycopg.Connection[Any]) -> None:
+    """#209: every CLI port goes through the service, so an editor is refused on `llm` too."""
+    bed = _bed(db_conn)
+    code = _cli_set(bed, bed["editor"]["user_id"], "llm", "fake", "https://example.com/v1")
+    assert code != 0
+    assert (
+        db.get_workspace_integration(db_conn, workspace_id=bed["workspace_id"], port="llm") is None
+    )
+
+
+@pytest.mark.parametrize("base_url", ["http://169.254.169.254/v1", "http://127.0.0.1:9/v1"])
+def test_cli_refuses_metadata_or_loopback_url_on_llm(
+    db_conn: psycopg.Connection[Any], base_url: str
+) -> None:
+    """#209: an admin on the CLI gets the REST URL checks on the `llm` port."""
+    bed = _bed(db_conn)
+    code = _cli_set(bed, bed["user_id"], "llm", "openai_compat", base_url)
+    assert code != 0
+    assert (
+        db.get_workspace_integration(db_conn, workspace_id=bed["workspace_id"], port="llm") is None
+    )
