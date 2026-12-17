@@ -18,7 +18,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from playwright.sync_api import Browser, Dialog, Page, Playwright, expect, sync_playwright
+from playwright.sync_api import Browser, Dialog, Locator, Page, Playwright, expect, sync_playwright
 from psycopg.types.json import Jsonb
 
 from engine import db, passwords, services
@@ -337,12 +337,13 @@ def test_j_studio_views_have_no_serious_axe_violations(studio: tuple[str, dict[s
 
 
 PASSAGE = "Organize o catalogo e treine a equipe de balcao."
+SECOND_PASSAGE = "O mercado de varejo optico cresceu 8% no 3T26."
 
 
 def _seed_many_findings(db_url: str, ws_id: uuid.UUID) -> None:
     """Enough checklist findings that the notes panel is taller than a 900 px screen.
 
-    The first two quote the text (M18-06 S2): one passage is in the draft, one was edited away.
+    The first two quote two sentences of the draft (M18-06 S2, #217).
     """
     quoted = [
         {
@@ -357,7 +358,7 @@ def _seed_many_findings(db_url: str, ws_id: uuid.UUID) -> None:
             "severity": "minor",
             "detail": "Off brand voice.",
             "responsible_module": "write",
-            "quote": "A sentence the editor removed.",
+            "quote": SECOND_PASSAGE,
         },
     ]
     findings = quoted + [
@@ -376,6 +377,19 @@ def _seed_many_findings(db_url: str, ws_id: uuid.UUID) -> None:
         )
 
 
+def _edit_passage_away(page: Page, panel: Locator) -> None:
+    """#217: edit the quoted sentence away and save; its finding stays, with no scroll link."""
+    page.get_by_role("button", name="Edit text").click()
+    body = page.get_by_label("Article body")
+    body.fill(body.input_value().replace(PASSAGE, "Revise o mix de lentes por loja."))
+    page.get_by_role("button", name="Save changes").click()
+    page.get_by_role("button", name="Back to reading").click()
+    panel.get_by_role("tab", name="Findings").click()
+    lost = panel.get_by_role("listitem").filter(has_text="Say which catalogue")
+    expect(lost.get_by_text("Not found in the text")).to_be_visible()
+    expect(lost.get_by_role("button", name="Show in text")).to_have_count(0)
+
+
 def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> None:
     """M18-06 S1 (#130): Draft Studio notes panel stays in view; drawer on narrow screens."""
     base, users = studio
@@ -391,11 +405,14 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         wide.get_by_role("button", name=re.compile("Varejo Optico")).click()
         panel = wide.get_by_role("complementary", name="Notes")
         panel.get_by_role("tab", name="Findings").click()
-        expect(panel.get_by_text("Not found in the text")).to_have_count(1)
-        panel.get_by_role("button", name="Show in text").click()
+        first = panel.get_by_role("listitem").filter(has_text="Say which catalogue")
+        first.get_by_role("button", name="Show in text").click()
         passage = wide.get_by_role("article").locator("mark.anchor-active")
         expect(passage).to_contain_text(PASSAGE)
         expect(passage).to_be_in_viewport()
+        # #217: the marker on the second sentence opens its own finding, not the first.
+        wide.get_by_role("article").get_by_role("link", name="Open finding B").click()
+        expect(panel.locator("li[aria-current=true]")).to_contain_text("Off brand voice")
         wide.get_by_role("article").get_by_role("link", name="Open finding A").click()
         expect(panel.locator("li[aria-current=true]")).to_contain_text("Say which catalogue")
         assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
@@ -410,6 +427,8 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         wide.mouse.wheel(0, 2000)
         wide.wait_for_function("el => el.scrollTop > 0", arg=panel.element_handle())
         assert wide.get_by_role("heading", level=1).first.bounding_box() == title
+
+        _edit_passage_away(wide, panel)
 
         narrow = browser.new_context(
             locale="en-US", viewport={"width": 390, "height": 844}

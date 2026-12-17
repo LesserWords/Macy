@@ -1,6 +1,6 @@
 # Design — `M16-01` Admin Settings
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-01) · [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-042](../../../docs/adr/ADR-042-capability-enforcement-in-services.md)
+> **Reference:** [M16 Plan](../../../../docs/plans/M16.md#m16-01) · [ADR-037](../../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-042](../../../../docs/adr/ADR-042-capability-enforcement-in-services.md)
 
 ```mermaid
 flowchart LR

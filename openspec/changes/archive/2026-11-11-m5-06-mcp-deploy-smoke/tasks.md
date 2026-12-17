@@ -1,6 +1,6 @@
 # Tasks: M5-06 — MCP Deployment Integration, Smoke, Offline/Live E2E & Operator Docs
 
-**PR:** `M5-06` (branch `m5-06-mcp-deploy-smoke`, `<= ~400` non-test LOC per `ADR-019`) · **Plan:** [docs/plans/M5.md](../../../docs/plans/M5.md)
+**PR:** `M5-06` (branch `m5-06-mcp-deploy-smoke`, `<= ~400` non-test LOC per `ADR-019`) · **Plan:** [docs/plans/M5.md](../../../../docs/plans/M5.md)
 
 ## 1. Compose Topology, Caddy Routing & Env Baselines
 

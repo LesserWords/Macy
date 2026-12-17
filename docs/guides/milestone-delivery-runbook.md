@@ -69,7 +69,7 @@ List the shared items that more than one slice changes. Give each a single owner
 | Migration numbers (`db/migrations/<date><nnnnnn>_*.sql`) | Reserve one number per slice in the plan. |
 | Acceptance-criteria IDs in `docs/features/F*.md` | Reserve one AC ID per slice in the plan. |
 | `ACTION_ROLES`, edit paths in `engine/services.py`, placement and capability lists in tests | Merge one slice at a time. The next slice rebases on `origin/dev` before its review. |
-| `tasks.md` checkboxes | No slice ticks its box. The close-out PR ticks all of them (see 6.3). |
+| `tasks.md` checkboxes | Each scenario has a `- **Slice:** S<n>` line. A slice ticks its own box; the close-out PR ticks the rest (see 6.3). |
 
 ### 3.3 Waves
 
@@ -99,7 +99,7 @@ Run every item. Paste the checklist with results into the PR body.
 | 3 | DB tests run locally against a `*_test` database only. Prefer a throwaway stack (`docker compose -p <name>`) over the shared dev stack. | A wrong column name reached CI because no DB test ran locally. |
 | 4 | `diff-cover --fail-under=100` passes locally. Every new branch has a test, including deny cases (viewer, other workspace, not found, old revision). | Coverage gaps failed CI after the push. |
 | 5 | Test fixtures patch the narrowest seam (for example `safe_http.resolve_and_validate_host`), never a global such as `socket.getaddrinfo`. | A global DNS patch broke every DB connection in one test module. |
-| 6 | Add `- **Tests:**` lines for this slice's own scenarios. Keep the slice box in `tasks.md` unticked until #213 lands, and run `uv run python scripts/check_traceability.py`. While no box is ticked, CI skips the change, so the reviewer checks the slice's `Tests:` lines by hand. | Ticking one box made the check demand tests of unbuilt slices. |
+| 6 | Add `- **Slice:** S<n>` and `- **Tests:**` lines to this slice's own scenarios, tick the slice box, and run `uv run python scripts/check_traceability.py`. The check skips scenarios of unticked slices and names the slice of each failure. | Ticking one box made the check demand tests of unbuilt slices. |
 | 7 | User-facing slices add one e2e journey step with an axe check, and restore any shared state they change. | Reviews asked for missing journey steps. |
 | 8 | Disabled controls show their reason as visible text linked with `aria-describedby`. Errors inside a modal show inside the modal. | Reasons hidden in `title`; errors hidden behind the modal backdrop. |
 | 9 | New strings exist in `pt-BR` and `en-US`, with `_one`/`_other` keys for counts. | Missing plural keys. |
@@ -108,6 +108,7 @@ Run every item. Paste the checklist with results into the PR body.
 | 12 | Rebase on `origin/dev`, then re-run checks 3 to 6 just before you push. | Several PRs went stale or conflicting after another slice merged. |
 | 13 | Run `macy-code-reviewer` on the head and fix every `block` and `high` finding. Paste the verdict under **Code review**. | The review ran only after the PR, so each finding cost a full round. |
 | 14 | Report the PR URL, exact head SHA, checklist results and `agy` call count. | Reports varied and missed items. |
+| 15 | A `MODIFIED` requirement: confirm its header exists in `openspec/specs/<capability>/spec.md`. Keep each requirement text under 500 characters. | `openspec archive` refused the change at close-out (#218). |
 
 ---
 
@@ -130,7 +131,8 @@ Run every item. Paste the checklist with results into the PR body.
 |---------|--------|
 | Fails before repo code runs (registry auth, rate limit) | Re-run once. If it fails again, file a CI issue. |
 | Fails only in a known flaky test | Re-run once. Link the flaky-test issue in the PR. |
-| Fails in `check_traceability` | Look for a ticked box in `tasks.md` first. |
+| `stack-smoke` fails with "address already in use" on host port 443 while it boots the Team stack (`caddy` in `infra/compose.team.yaml`) | Known runner flake. Re-run once (#214). |
+| Fails in `check_traceability` | Read the slice named in the failure. A scenario without a `- **Slice:**` line is checked as soon as any box is ticked. |
 | Any other failure | Treat it as real. Send the log lines to the session. |
 
 ### 6.3 Close-out PR
@@ -139,7 +141,12 @@ Run every item. Paste the checklist with results into the PR body.
 2. Fix cross-slice doc drift: duplicate AC IDs, missing spec scenarios, stale indexes.
 3. Link every follow-up issue from `tasks.md`.
 4. Run `check_traceability.py` and `openspec validate --all --strict`.
-5. After the close-out PR merges, run `openspec archive` for the change ([plans step 9](../plans/README.md)).
+5. Before you open the close-out PR, run `openspec archive <change> --yes` on a scratch branch. Fix the errors it shows, then delete the scratch branch.
+6. After the close-out PR merges, run `openspec archive` for the change ([plans step 9](../plans/README.md)).
+
+### 6.4 Procedural docs
+
+Write release, deploy and CI steps from the workflow files and the history. Cite `file:line` for each condition, such as `STAGING_DEPLOY_ENABLED` (`.github/workflows/deploy.yml:45`). Never write them from memory: the "Cut a release" steps in [runbook.md](../runbook.md) needed three review rounds (#214).
 
 ---
 
@@ -149,12 +156,13 @@ Run every item. Paste the checklist with results into the PR body.
 Implement LesserWords/Macy#<n> (<milestone> S<k>: <title>). This session handles #<n> only.
 1. git fetch && git switch -C <branch> origin/dev. Confirm .agents/project.yaml has egress: open.
 2. Read the agy survey at <path>. Open every cited file and line before you use it.
+   When agent-route route says "may delegate", send these read-only surveys to agy: <surveys>.
 3. Read the issue, the spec change <path>, and ADRs <list>.
 4. Scope you own: <bullets from the scope map>. Not yours: <bullets and their issues>.
 5. Hotspots: <counter = expected value>, migration number <nnnnnn>, AC ID <Fxx ACyy>.
-6. Run all 14 items of the slice checklist in docs/guides/milestone-delivery-runbook.md §5.
+6. Run all 15 items of the slice checklist in docs/guides/milestone-delivery-runbook.md §5.
 7. Open a PR to dev with labels <labels> and <Closes|Part of> #<n>. Paste the checklist and the reviewer verdict.
-8. Report PR URL, head SHA, checklist results and agy call count. Do not merge.
+8. Report PR URL, head SHA, checklist results and agy call count (0 needs a reason). Do not merge.
 9. Same failure twice: say so. The orchestrator escalates to <next rung>.
 ```
 

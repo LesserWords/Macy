@@ -443,6 +443,37 @@ def test_accept_refused_on_a_locked_draft(db_conn: psycopg.Connection[Any], stat
     assert [str(p["id"]) for p in _list(db_conn, bed)] == [str(prop["id"])]
 
 
+def test_accept_of_a_proposal_stale_by_revision_needs_confirm(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    """#207: accept uses the same stale rule as the list: another base revision counts."""
+    bed = _bed(db_conn)
+    prop = _propose(db_conn, bed, base_revision=_draft(db_conn, bed)["revision"] + 1)
+    assert prop["stale"] is True
+    with pytest.raises(services.AiProposalConflict, match="confirm"):
+        _accept(db_conn, bed, prop["id"])
+    assert [str(p["id"]) for p in _list(db_conn, bed)] == [str(prop["id"])]
+    assert _accept(db_conn, bed, prop["id"], confirm_stale=True)["payload"]["body_md"] == NEW_BODY
+
+
+@pytest.mark.parametrize("status", ["approved", "evaluating", "published", "declined"])
+def test_propose_on_a_locked_draft_is_refused(
+    db_conn: psycopg.Connection[Any], status: str
+) -> None:
+    """#207: a proposal that could never be accepted is not stored."""
+    bed = _bed(db_conn)
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "UPDATE drafts SET status = %s WHERE workspace_id = %s AND id = %s",
+            (status, bed["workspace_id"], bed["draft_id"]),
+        )
+    stored = None
+    with pytest.raises(ValueError, match="cannot take proposals"):
+        stored = _propose(db_conn, bed)
+    assert stored is None
+    assert _list(db_conn, bed) == []
+
+
 def test_accept_locks_the_draft_until_the_write(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -500,11 +531,11 @@ def test_accept_refuses_a_body_changed_since_the_check(
 def test_accept_maps_a_missed_update_to_conflict(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """When the guarded UPDATE matches no row, accept reports a conflict and stays pending."""
+    """When the guarded UPDATE matches no row, accept gives DraftChanged and stays pending."""
     bed = _bed(db_conn)
     prop = _propose(db_conn, bed)
     monkeypatch.setattr(db, "update_draft_payload", lambda *a, **k: None)
-    with pytest.raises(services.AiProposalConflict, match="changed while accepting"):
+    with pytest.raises(services.DraftChanged, match="changed after the AI read it"):
         _accept(db_conn, bed, prop["id"])
     monkeypatch.undo()
     assert [str(p["id"]) for p in _list(db_conn, bed)] == [str(prop["id"])]

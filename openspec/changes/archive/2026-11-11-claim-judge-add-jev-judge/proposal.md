@@ -1,6 +1,6 @@
 # Proposal: Add Jev-only Judge as an Outcome Candidate
 
-**Plan Item:** BM-5 prerequisite ([docs/plans/BM.md](../../../docs/plans/BM.md)) · **Features:** F14 · **ADRs:** ADR-026 · **Amends:** [2026-11-10-claim-judge-jev-cascade](../2026-11-10-claim-judge-jev-cascade/proposal.md)
+**Plan Item:** BM-5 prerequisite ([docs/plans/BM.md](../../../../docs/plans/BM.md)) · **Features:** F14 · **ADRs:** ADR-026 · **Amends:** [2026-11-10-claim-judge-jev-cascade](../2026-11-10-claim-judge-jev-cascade/proposal.md)
 
 ## Why
 

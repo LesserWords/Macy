@@ -231,6 +231,7 @@ def test_cli_integrations_set_and_rotate_key(
         industry_pack="general",
     )
     user_id = _create_user(db_conn)
+    db.create_membership(db_conn, workspace_id=ws_id, user_id=user_id, role="admin")  # #209
     key1 = Fernet.generate_key().decode()
     key2 = Fernet.generate_key().decode()
 

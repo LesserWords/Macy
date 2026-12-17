@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../lib/api";
-import { lineDiff } from "../lib/diff";
+import { LineDiff } from "./LineDiff";
 
 export type AiKind = "apply_findings" | "change_request" | "improve" | "simplify" | "seo_optimize" | "adapt_brand";
 export type FindingRef = { source: "quality" | "review"; index: number };
@@ -382,27 +382,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                   {FIELDS.filter((f) => changes[f] !== undefined).map((f) => (
                     <div key={f}>
                       <p className="text-label font-semibold">{t(`studio.fields.${f}`)}</p>
-                      <pre className="whitespace-pre-wrap rounded-sm bg-surface-sunk p-2 font-mono text-sm">
-                        {lineDiff(draft[f], changes[f] ?? "").map((l, i) =>
-                          l.op === "same" ? (
-                            <span key={i} className="block">
-                              {l.line}
-                            </span>
-                          ) : l.op === "add" ? (
-                            <ins key={i} className="block bg-sourced-soft no-underline">
-                              <span aria-hidden>+ </span>
-                              <span className="sr-only">{t("ai.added")} </span>
-                              {l.line}
-                            </ins>
-                          ) : (
-                            <del key={i} className="block bg-query-soft">
-                              <span aria-hidden>− </span>
-                              <span className="sr-only">{t("ai.removed")} </span>
-                              {l.line}
-                            </del>
-                          ),
-                        )}
-                      </pre>
+                      <LineDiff before={draft[f]} after={changes[f] ?? ""} />
                     </div>
                   ))}
                   {removedClaims.length > 0 && (

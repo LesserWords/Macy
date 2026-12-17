@@ -1,6 +1,6 @@
 # Design: M7-03 — Zero-Key & Local Plug-and-Play Integration Adapters
 
-**ADR:** [ADR-031](../../../docs/adr/ADR-031-zero-key-adapters-and-guided-onboarding.md) · **Plan Item:** M7-03
+**ADR:** [ADR-031](../../../../docs/adr/ADR-031-zero-key-adapters-and-guided-onboarding.md) · **Plan Item:** M7-03
 
 ## Architecture & Adapter Matrix
 

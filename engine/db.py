@@ -5122,7 +5122,7 @@ def lock_draft(
     """Row-lock a draft until the transaction ends, so a save cannot slip in between."""
     conn.execute(
         "SELECT 1 FROM drafts WHERE workspace_id = %(workspace_id)s AND id = %(draft_id)s"
-        " FOR UPDATE",
+        " FOR NO KEY UPDATE",  # #207: blocks saves, not proposal INSERTs (FK KEY SHARE)
         {"workspace_id": workspace_id, "draft_id": draft_id},
     )
 
@@ -5292,6 +5292,8 @@ def anonymise_user_record(
         cur.execute(
             """
             UPDATE ai_proposals SET note = NULL
+            -- Erasure spans every workspace; the always-true predicate names workspace_id
+            -- for the tenant-scope lint (tests/test_tenant_scoping.py).
             WHERE proposed_by = %(user_id)s AND note IS NOT NULL AND workspace_id IS NOT NULL
             """,
             {"user_id": user_id},

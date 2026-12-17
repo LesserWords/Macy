@@ -1,6 +1,6 @@
 # Proposal: M5-05 — MCP Briefing, Drafting, Runtime Claim Check, Gate 2 Review, Spend Guards & Resources
 
-**Plan Item:** M5-05 ([docs/plans/M5.md](../../../docs/plans/M5.md)) · **Features:** F12, F13, F14, F15, F16, F17, F21 · **ADRs:** ADR-002, ADR-013, ADR-016, ADR-017, ADR-021, ADR-025, ADR-026, ADR-027
+**Plan Item:** M5-05 ([docs/plans/M5.md](../../../../docs/plans/M5.md)) · **Features:** F12, F13, F14, F15, F16, F17, F21 · **ADRs:** ADR-002, ADR-013, ADR-016, ADR-017, ADR-021, ADR-025, ADR-026, ADR-027
 
 ## Why
 

@@ -81,6 +81,39 @@ def test_pr_without_test_changes_needs_no_red_commit(repo: Path) -> None:
     assert _run(repo) == 0
 
 
+@pytest.mark.parametrize(
+    ("body", "kind"),
+    [
+        ("def test_ok():\n    raise NotImplementedError\n", "NotImplementedError"),
+        ("def test_ok():\n    import macy_missing_module  # noqa: F401\n", "ModuleNotFoundError"),
+        ("import os\n\n\ndef test_ok():\n    assert os.missing_name\n", "AttributeError"),
+    ],
+)
+def test_red_commit_failing_on_a_stub_or_missing_object_fails(
+    repo: Path, body: str, kind: str
+) -> None:
+    """#212: a red test must fail on an assertion, not on a stub or a missing object."""
+    _commit(repo, "test(red): add check (#1)", {"tests/test_new.py": body})
+    _commit(repo, "feat: make it pass (#1)", {"tests/test_new.py": PASSING})
+    reason = red_evidence.check(str(repo), "base")
+    assert reason is not None
+    assert "tests/test_new.py::test_ok" in reason
+    assert kind in reason
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        FAILING,
+        "import pytest\n\n\ndef test_ok():\n    with pytest.raises(ValueError):\n        pass\n",
+    ],
+)
+def test_red_commit_failing_on_an_assertion_passes(repo: Path, body: str) -> None:
+    """#212: `assert` and `pytest.raises` "DID NOT RAISE" are valid red failures."""
+    _commit(repo, "test(red): add check (#1)", {"tests/test_new.py": body})
+    assert red_evidence.check(str(repo), "base") is None
+
+
 def test_trailer_exempts_refactor_prs(repo: Path) -> None:
     message = "refactor: rename helper (#1)\n\nRed-Evidence: not-applicable (rename only)"
     _commit(repo, message, {"tests/test_new.py": PASSING})

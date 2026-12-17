@@ -104,7 +104,7 @@ Invoke via `docker compose exec studio macy <command>` (Pocket: `exec macy macy 
 |---|---|---|
 | `plugins list` | — | Lists all discovered entry-point plugins across the 8 ports (including the optional `llm_local`). |
 | `capabilities` | `{list,enable,disable} <slug> [--workspace-id \| --workspace] [--user-id]` | Lists or toggles workspace capability plugins (`core-compliance`, `seo-audit`, `editorial-pipeline`, `route-monitors`). |
-| `integrations set` | `--workspace-id <uuid> --port <port> --plugin <name> --user-id <uuid> [--settings '<json>'] [--secrets '<json>']` | Configures a workspace integration programmatically and encrypts secrets via Fernet. `--port llm_local` goes through the service: only an admin may set it, only `ollama` or `openai_compat`, and only a local base URL (`ADR-047`). |
+| `integrations set` | `--workspace-id <uuid> --port <port> --plugin <name> --user-id <uuid> [--settings '<json>'] [--secrets '<json>']` | Configures a workspace integration programmatically and encrypts secrets via Fernet. Every port goes through `services.save_integration`, like the REST route: only an admin may set it, and URLs get the same checks (#209). `--port llm_local` also needs `ollama` or `openai_compat` and a local base URL (`ADR-047`). |
 | `integrations preset` | `{list,apply} [<preset_name>] [--workspace-id <uuid>] [--user-id <uuid>] [--json]` | Lists or atomically applies `pocket_free`, `local_ollama`, or `pro_cloud` stack presets. |
 | `rotate-key` | `--current-keys <k1,k2> --new-key <k_new> [--workspace-id <uuid>]` | Re-encrypts `workspace_integrations.secrets` and `webhook_subscriptions.secret` with `new_key` using `MultiFernet`. |
 | `test-sentry` | — | Sends and flushes a synthetic test exception via `SENTRY_DSN` to verify Sentry connectivity and scrubbing (`F20 AC5`). |
@@ -184,9 +184,9 @@ When you change a tier's services or default capabilities, update the claims blo
 
 > **Reference:** [ADR-043](../adr/ADR-043-red-commit-evidence.md) · [PR template](../../.github/pull_request_template.md) · [Milestone exit review](../plans/README.md#milestone-exit-review)
 
-1. Commit the failing tests first, with the subject `test(red): <what> (#<issue>)`. Add a typed stub if the tests import new code. Use `SKIP=mypy` only when the stub cannot be typed.
+1. Commit the failing tests first, with the subject `test(red): <what> (#<issue>)`. Add a typed stub that returns a wrong but valid value if the tests import new code. A stub that raises is no red evidence. Use `SKIP=mypy` only when the stub cannot be typed.
 2. Commit the code that makes them pass in a separate commit. Do not squash the two commits before you push.
-3. CI job `red-evidence` checks out each `test(red):` commit and runs the test files it changed. The job passes only when pytest reports failed tests (exit `1`). An import or collection error does not count.
+3. CI job `red-evidence` checks out each `test(red):` commit and runs the test files it changed. The job passes only when pytest reports failed tests (exit `1`). An import or collection error does not count. A test that fails on a raising stub or a missing module, name, table or route fails the job.
 4. A refactor with no behavior change adds the trailer `Red-Evidence: not-applicable (<reason>)` to one commit.
 
 The `pre-push` hook runs this check on every `git push` (install it once per clone with `uv run pre-commit install`). Red tests that use the database need `TEST_DATABASE_URL`. You can also run the check by hand:

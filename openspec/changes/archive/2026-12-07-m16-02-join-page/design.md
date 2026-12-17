@@ -1,6 +1,6 @@
 # Design — `M16-02` Join Page
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-02) · [F01](../../../docs/features/F01-access-and-workspaces.md) · [H1 Plan](../../../docs/plans/H1.md)
+> **Reference:** [M16 Plan](../../../../docs/plans/M16.md#m16-02) · [F01](../../../../docs/features/F01-access-and-workspaces.md) · [H1 Plan](../../../../docs/plans/H1.md)
 
 ```mermaid
 flowchart TD
