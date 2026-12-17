@@ -401,3 +401,47 @@ describe("Send to AI, integrated target (M18-06 S4)", () => {
     expect(onPreview).toHaveBeenCalledWith({ kind: "apply_findings", instructions: undefined, findings: [{ source: "review", index: 1 }] });
   });
 });
+
+describe("Send to AI, local target (M18-06 S5)", () => {
+  beforeAll(() => {
+    RUN.base_body_sha256 = PREVIEW.base_body_sha256;
+  });
+
+  it("disables Local AI with a visible reason when it is not set up", () => {
+    const { dialog } = renderDialog({ onRun: vi.fn() });
+    const radio = within(dialog).getByRole("radio", { name: /Local/ });
+    expect(radio).toBeDisabled();
+    const note = within(dialog).getByText("Not set up", { selector: "[id]" });
+    expect(radio).toHaveAccessibleDescription("Not set up");
+    expect(note).toBeVisible();
+  });
+
+  it("gives a viewer the read-only reason as visible text on Local AI", () => {
+    const reason = "Viewers can read drafts but not change them.";
+    const { dialog } = renderDialog({ onRun: vi.fn(), localAvailable: true, readOnlyReason: reason });
+    expect(within(dialog).getByRole("radio", { name: /Local/ })).toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: /Local/ })).toHaveAccessibleDescription(reason);
+  });
+
+  it("runs the local AI for free and accepts with target local", async () => {
+    const onRun = vi.fn().mockResolvedValue(RUN);
+    const { props, dialog } = renderDialog({ onRun, localAvailable: true }, { ...PREVIEW, estimate: { status: "not_tracked", cost_usd: null, calls: 0 } });
+    const radio = within(dialog).getByRole("radio", { name: /Local/ });
+    expect(radio).toBeEnabled();
+    fireEvent.click(radio);
+    await openPreview(dialog);
+    expect(within(dialog).getByText(/US\$ 0|\$0\.00/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: "Send without an estimate" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run now" }));
+    await waitFor(() =>
+      expect(onRun).toHaveBeenCalledWith({ kind: "improve", instructions: undefined, findings: [], target: "local", confirm_unknown_cost: false }),
+    );
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Accept changes" }));
+    await waitFor(() =>
+      expect(props.onAccept).toHaveBeenCalledWith(
+        { body_md: RUN.proposal.body_md },
+        { base_body_sha256: RUN.base_body_sha256, ai_action: { kind: "improve", target: "local" } },
+      ),
+    );
+  });
+});

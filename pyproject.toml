@@ -93,6 +93,10 @@ openrouter = "engine.integrations.openrouter:OpenRouterLLM"
 openai_compat = "engine.integrations.openai_compat:UniversalOpenAILLM"
 ollama = "engine.integrations.openai_compat:OllamaLLM"
 
+[project.entry-points."macy.llm_local"]
+openai_compat = "engine.integrations.openai_compat:UniversalOpenAILLM"
+ollama = "engine.integrations.openai_compat:OllamaLLM"
+
 [project.entry-points."macy.feed_source"]
 fake = "engine.integrations.fakes:FakeFeedSource"
 rss = "engine.integrations.rss:RSSFeedSource"

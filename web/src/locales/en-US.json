@@ -111,7 +111,7 @@
     "targets": {
       "chat": "Open chat: copy the prompt, paste the answer back",
       "integrated": "Integrated AI app: runs inside Macy",
-      "local": "Local AI app (not available yet)"
+      "local": "Local AI app: runs on your own computer or network"
     },
     "action": "What should the AI do?",
     "kinds": {
@@ -143,6 +143,8 @@
     "confirmUnknown": "Send without an estimate",
     "runNote": "Macy sends the prompt to your AI app now. You see the changes before anything is saved.",
     "run": "Run now",
+    "localFree": "Local AI costs US$ 0 in Macy.",
+    "runNoteLocal": "Macy sends the prompt to your local AI app now. You see the changes before anything is saved.",
     "copy": "Copy prompt",
     "copied": "Copied",
     "copyManual": "The prompt is selected. Press Ctrl+C to copy it.",
@@ -516,6 +518,7 @@
     "secretSaved": "Saved (leave empty to keep)",
     "ports": {
       "llm": "AI writing model",
+      "llm_local": "Local AI (your own computer or network)",
       "news_search": "News search",
       "keyword_provider": "Keyword data",
       "feed_source": "Feeds",

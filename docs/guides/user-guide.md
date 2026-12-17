@@ -132,13 +132,16 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
 | Service type | Apps | Key settings |
 |---|---|---|
 | AI writing model (`llm`) | `openrouter`, `ollama`, `openai_compat` | API key, model per stage, data policy |
+| Local AI (`llm_local`, optional, admins only) | `ollama`, `openai_compat` | Base URL on your computer or network; tick **Free on a private (LAN) address** for a server that is not on this machine |
 | News search (`news_search`) | `brave`, `gnews_rss` | API key (Brave), result count |
 | Keyword data (`keyword_provider`) | `dataforseo`, `autocomplete` | Login and password (DataForSEO) |
 | Feeds / Article reader | `rss`, `trafilatura` | User agent, timeout |
 | Publishing (`publisher`) | `markdown_export`, `http_webhook` | Export folder, or endpoint and signing secret |
 | Analytics (`analytics_source`) | `gsc` | Service account or OAuth client, site URL |
 
-> **Safety:** Macy refuses private, loopback, and cloud-metadata addresses. Production addresses must use HTTPS.
+> **Safety:** Macy refuses private, loopback, and cloud-metadata addresses. Production addresses must use HTTPS. The one exception is Local AI, which accepts only your own computer or network and refuses public addresses.
+
+**Send to AI on Local AI:** In **Send to AI**, **Local AI app** stays off with **Not set up** until an admin saves the Local AI app (`macy integrations set --port llm_local --plugin ollama --settings '{"base_url": "http://localhost:11434/v1"}' ...`). Then editors can preview, click **Run now**, and review the changes. A local run costs US$ 0 in Macy and never falls back to the paid AI writing model.
 
 </details>
 

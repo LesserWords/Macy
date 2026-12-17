@@ -38,6 +38,7 @@ export interface StudioDraft {
   review?: { verdict: string; human_input_notes: string[]; findings?: StudioFinding[] } | null;
   publication: Record<string, unknown> | null;
   has_publisher: boolean;
+  has_llm_local?: boolean;
   /** US$ strings: the run that wrote the draft, and later costs tagged to this draft. */
   cost?: { run_usd: string; draft_usd: string };
 }
@@ -571,6 +572,7 @@ export function DraftStudio({
               onPreview={onAiPreview}
               onAccept={onAiAccept}
               onRun={onAiRun}
+              localAvailable={data.has_llm_local}
               request={aiRequest}
             />
           )}

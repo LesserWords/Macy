@@ -642,7 +642,7 @@ CREATE TABLE public.workspace_integrations (
     last_tested_at timestamp with time zone,
     updated_by uuid NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT workspace_integrations_port_check CHECK ((port = ANY (ARRAY['llm'::text, 'feed_source'::text, 'news_search'::text, 'extractor'::text, 'keyword_provider'::text, 'publisher'::text, 'analytics_source'::text])))
+    CONSTRAINT workspace_integrations_port_check CHECK ((port = ANY (ARRAY['llm'::text, 'llm_local'::text, 'feed_source'::text, 'news_search'::text, 'extractor'::text, 'keyword_provider'::text, 'publisher'::text, 'analytics_source'::text])))
 );
 
 

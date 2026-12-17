@@ -8,6 +8,7 @@ from typing import Any
 
 PORTS: tuple[str, ...] = (
     "llm",
+    "llm_local",
     "feed_source",
     "news_search",
     "extractor",
