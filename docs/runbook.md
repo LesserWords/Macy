@@ -184,10 +184,10 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
 
 1. Open `release/vX.Y.Z` from `dev`.
 2. On the release branch, bump the version. Write the red test first (`test(red): require version X.Y.Z`). Then commit `chore(release): bump version` (`pyproject.toml`, `engine/__init__.py`, `docs/plans/ROADMAP.md`).
-3. Run `e2e-live.yml` with `workflow_dispatch` on the release branch (ADR-019).
-4. If `main` has commits that `dev` lacks (earlier version bumps), merge `main` into the release branch.
-5. Open a PR into `main`. Merge it with a merge commit, not a squash. This is the exception to the squash rule in ADR-019; release merges keep history.
-6. Publish the GitHub release: `gh release create vX.Y.Z --target main`. This creates tag `vX.Y.Z` on the merge commit. The tag push deploys production (see Production above). The owner does this step.
+3. If `main` has commits that `dev` lacks (earlier version bumps), merge `main` into the release branch.
+4. Open a PR into `main`. Merge it with a merge commit, not a squash. This is the exception to the squash rule in ADR-019; release merges keep history. The merge deploys staging (see Staging above).
+5. After the staging deploy finishes, run `e2e-live.yml` with `workflow_dispatch` (ADR-019). Continue only if it passes. It tests `STAGING_APP_URL`, so it must run after the merge.
+6. The owner publishes the GitHub release: `gh release create vX.Y.Z --target main`. This tags the merge commit. The tag push deploys production when the repository variable `PROD_DEPLOY_ENABLED` is `true` (see Production above).
 7. Open a PR that merges `main` back into `dev`. `dev` is protected. This keeps the next release from conflicting.
 
 `scripts/deploy.sh` executes in order: preflight (env mode `600`, required variables, no `CHANGE_ME`) → image pull → start `db` → **migrate once** → apply `app`/`retention` DB role passwords → recreate `studio`, `worker`, `caddy`, `backup` → probe Studio `/healthz` through Caddy → roll back on failure.
