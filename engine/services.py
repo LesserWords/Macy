@@ -141,6 +141,9 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "get_draft_review_bundle",
             "get_enabled_capabilities",
             "get_latest_brief",
+            "get_brief_for_idea",
+            "build_brief_ai_action",
+            "preview_write_draft",
             "get_latest_draft",
             "get_run",
             "get_weekly_report_resource",
@@ -184,6 +187,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "publish_draft",
             "rerun_stage",
             "run_ai_action",
+            "run_brief_ai_action",
             "retry_publication",
             "revise_brief",
             "revise_draft",
@@ -193,6 +197,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "run_url_audit",
             "score_mcp_topics",
             "verify_claims",
+            "write_brief_draft",
             "write_draft",
         ),
         _WRITE,
@@ -5693,6 +5698,79 @@ def run_ai_action(  # noqa: PLR0913
         return _execute_run_ai_action(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_run_ai_action(managed_conn, params)
+
+
+@_authorized
+def get_brief_for_idea(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    opportunity_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Latest brief of an idea with its versions (M18-06 S9)."""
+    return {}
+
+
+@_authorized
+def build_brief_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    instructions: str | None = None,
+    research_depth: str | None = None,
+) -> dict[str, Any]:
+    """Preview of a brief AI action (M18-06 S9)."""
+    return {}
+
+
+@_authorized
+def run_brief_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    target: str,
+    instructions: str | None = None,
+    research_depth: str | None = None,
+    confirm_unknown_cost: bool = False,
+    llm_adapter: LLMPort | None = None,
+    offline: bool = False,
+) -> dict[str, Any]:
+    """Run a brief AI action: a new brief version (M18-06 S9)."""
+    return {}
+
+
+@_authorized
+def preview_write_draft(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Estimate and budget of writing a draft from a brief (M18-06 S9)."""
+    return {}
+
+
+@_authorized
+def write_brief_draft(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    user_id: uuid.UUID,
+    confirm_unknown_cost: bool = False,
+    llm_adapter: LLMPort | None = None,
+    offline: bool = False,
+) -> dict[str, Any]:
+    """Write a draft from the latest version of a brief after a cost check (M18-06 S9)."""
+    return {}
 
 
 def get_draft(

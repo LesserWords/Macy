@@ -12,6 +12,11 @@ from engine import services
 # service -> (ACTION_ROLES entry, owning capability or None for core)
 PLACEMENT: dict[str, tuple[tuple[str, ...], str | None]] = {
     "build_ai_action": (("admin", "editor", "viewer"), None),
+    "build_brief_ai_action": (("admin", "editor", "viewer"), "editorial-pipeline"),
+    "get_brief_for_idea": (("admin", "editor", "viewer"), "editorial-pipeline"),
+    "preview_write_draft": (("admin", "editor", "viewer"), "editorial-pipeline"),
+    "run_brief_ai_action": (("admin", "editor"), "editorial-pipeline"),
+    "write_brief_draft": (("admin", "editor"), "editorial-pipeline"),
     "estimate_campaign_cost": (("admin", "editor", "viewer"), "editorial-pipeline"),
     "preview_verify_claims": (("admin", "editor", "viewer"), "editorial-pipeline"),
     "list_publications": (("admin", "editor", "viewer"), None),
