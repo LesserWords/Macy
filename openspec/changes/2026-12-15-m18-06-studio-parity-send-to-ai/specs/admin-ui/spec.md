@@ -204,6 +204,19 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 - **THEN** **Approve** and **Publish** stay in the sticky decision bar, **Approve & next** opens the next draft waiting for review, **Ask AI to fix all** opens Send to AI with every finding, and **Publish** asks for confirmation in a modal dialog that `Escape` closes
 - **Tests:** `web/src/__tests__/DraftStudio.test.tsx`, `web/src/__tests__/UsabilityPolish.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_reader_desk_journey`
 
+### Requirement: Studio inbox for open-chat proposals
+`web/` SHALL list the pending proposals of a draft above its text, each with its note and a diff against the saved text. **Accept** SHALL apply it once; a proposal made on an older text SHALL show **Based on an older version** and offer **Accept anyway** instead; **Discard** SHALL change nothing. For a `viewer` both buttons SHALL be disabled with the reason (`M18-06`, `ADR-047`).
+
+#### Scenario: Editor accepts or discards
+- **WHEN** an editor opens a draft with one current and one stale proposal, discards the first and chooses **Accept anyway** on the second
+- **THEN** the first disappears without a change, the second is saved as an edit, the draft returns to `draft`, and the inbox is empty
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_ai_proposals_inbox`, `tests/test_m18_06_ai_proposals.py::test_studio_inbox_routes`
+
+#### Scenario: Viewer reads but cannot decide
+- **WHEN** a `viewer` opens the inbox
+- **THEN** the list loads and **Accept** and **Discard** are disabled with the reason; the API refuses with `PERMISSION_DENIED`
+- **Tests:** `web/src/__tests__/ProposalsInbox.test.tsx`, `tests/test_m18_06_ai_proposals.py::test_viewer_cannot_discard`
+
 ## REMOVED Requirements
 
 ### Requirement: Draft Studio API routes

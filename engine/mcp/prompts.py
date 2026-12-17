@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from engine.mcp.auth import (
+    AiActionPromptRequest,
     MCPBundleProtocol,
     raise_sdk_mcp_error,
     resolve_draft_bundle_access,
@@ -35,6 +37,21 @@ def _format_review_prompt(review: dict[str, Any]) -> str:
     )
 
 
+def _json_arg(raw: str, name: str, expected: type) -> Any:
+    """Prompt arguments are strings; list and object arguments arrive as JSON text."""
+    if not raw.strip():
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError as exc:
+        msg = f"{name} must be JSON"
+        raise ValueError(msg) from exc
+    if not isinstance(value, expected):
+        msg = f"{name} must be a JSON {expected.__name__}"
+        raise ValueError(msg)  # noqa: TRY004
+    return value
+
+
 def register_prompts(bundle: MCPBundleProtocol) -> None:
     """Register tenant-scoped Gate 2 editorial review prompt template."""
 
@@ -61,9 +78,37 @@ def register_prompts(bundle: MCPBundleProtocol) -> None:
         passage: str = "",
         findings: str = "",
     ) -> str:
-        """Red stub: renders nothing."""
-        del workspace_id, draft_id, kind, instructions, passage, findings
-        return ""
+        """Render the Send to AI prompt of a draft action; answer with macy_propose_draft_edit.
+
+        `passage` is a JSON object {text, occurrence}; `findings` a JSON list of
+        {source: "quality" | "review", index}.
+        """
+        try:
+            ws_uuid, draft_uuid, actor = resolve_draft_bundle_access(
+                bundle, draft_id=draft_id, expected_workspace_id=workspace_id
+            )
+            action = bundle.store.ai_action_prompt(
+                AiActionPromptRequest(
+                    workspace_id=ws_uuid,
+                    draft_id=draft_uuid,
+                    user_id=actor.user_id,
+                    kind=kind,
+                    instructions=instructions or None,
+                    passage=_json_arg(passage, "passage", dict),
+                    findings=tuple(_json_arg(findings, "findings", list) or ()),
+                )
+            )
+        except Exception as exc:
+            raise_sdk_mcp_error(exc, mcp_tool="prompt:macy_ai_action", workspace_id=workspace_id)
+        return (
+            f"{action['prompt_text']}\n\n---\n"
+            "When you have the new text, call the MCP tool `macy_propose_draft_edit` with "
+            f"workspace_id={ws_uuid}, draft_id={draft_uuid}, "
+            f"base_revision={action['base_revision']}, "
+            f"base_body_sha256={action['base_body_sha256']} and the result as body_md "
+            "(add title and meta_description when you changed them). Macy stores a proposal; "
+            "an editor accepts it in Draft Studio. It never edits the draft by itself."
+        )
 
     bundle.mcp.prompt()(macy_editorial_review)
     bundle.mcp.prompt()(macy_ai_action)

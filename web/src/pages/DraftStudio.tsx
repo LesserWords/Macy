@@ -6,6 +6,7 @@ import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
+import { ProposalsInbox, type AiProposal } from "../components/ProposalsInbox";
 import {
   SendToAI,
   type AiAcceptMeta,
@@ -69,6 +70,10 @@ interface DraftStudioProps {
   onAiPreview?: (action: AiActionInput) => Promise<AiPreview>;
   onAiAccept?: (changes: Partial<Record<AiField, string>>, meta?: AiAcceptMeta) => Promise<boolean>;
   onAiRun?: (action: AiRunInput) => Promise<AiRunResult>;
+  /** Stored open-chat proposals with their accept and discard handlers (S15). */
+  proposals?: AiProposal[];
+  onProposalAccept?: (id: string, confirmStale: boolean) => void;
+  onProposalDiscard?: (id: string) => void;
   /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
   readOnlyReason?: string;
 }
@@ -166,6 +171,9 @@ export function DraftStudio({
   onAiPreview,
   onAiAccept,
   onAiRun,
+  proposals = [],
+  onProposalAccept,
+  onProposalDiscard,
   readOnlyReason,
 }: DraftStudioProps) {
   const { t, i18n } = useTranslation();
@@ -572,6 +580,16 @@ export function DraftStudio({
           </button>
         </div>
       </div>
+
+      {onProposalAccept && onProposalDiscard && (
+        <ProposalsInbox
+          draft={{ title: d.title, meta_description: d.meta_description, body_md: d.body_md }}
+          proposals={proposals}
+          readOnlyReason={readOnlyReason}
+          onAccept={onProposalAccept}
+          onDiscard={onProposalDiscard}
+        />
+      )}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <article className="rounded-lg border border-rule bg-surface px-6 py-8 md:px-10">

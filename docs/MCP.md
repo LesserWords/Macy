@@ -33,10 +33,12 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
 | Discovery Tools | `macy_list_workspaces`, `macy_get_workspace_status` | List accessible workspaces; inspect budget caps, sources, integrations, and Gate 1/2 queues |
 | Research & Gate 1 Tools | `macy_ingest_research_documents`, `macy_research_topic`, `macy_score_topics`, `macy_list_topics_awaiting_approval`, `macy_decide_topic` | Ingest SSRF-validated external docs (Agent-Driven Mode), gather configurable `5–30` source-backed research pools (`max_themes`, `research_depth=shallow\|standard\|deep`), list scored candidates (`limit <= 30`), and approve/reject Gate 1 topics |
 | Drafting, Import & Quality Tools | `macy_get_editorial_brief`, `macy_generate_draft`, `macy_import_draft`, `macy_adapt_draft`, `macy_verify_claims`, `macy_evaluate_draft` | Retrieve/create SEO briefs (with optional `research_depth` override & lazy hydration), draft articles with FK-linked `draft_claims`, import external `.md` drafts (Agent-Driven Mode), adapt drafts across personas by value (`adapt_brand`), verify claims, evaluate deterministic checks + rubric |
+| Open-chat AI round trip | `macy_propose_draft_edit` | Store an edit your chat made as a proposal (`workspace_id`, `draft_id`, `base_revision`, `base_body_sha256`, `body_md`, optional `title`, `meta_description`, `note`). It never changes the draft, creates a revision or decides a gate. Draft Studio lists it with a diff; an editor accepts it once, or discards it. A proposal made on an older text is marked **Based on an older version** and needs a confirmation to accept (`M18-06`, `ADR-047`) |
 | Gate 2 & Publish Tools | `macy_list_drafts_awaiting_approval`, `macy_decide_draft`, `macy_publish_draft` | Review evaluated drafts, record creator decision (`approved`/`declined`), and publish via `PublisherPort` |
 | SEO & GEO Audit Tools | `macy_audit_url`, `macy_crawl_site` | Audit a single public URL across 7 weighted SEO/GEO categories (`A+..F`) or run a bounded BFS site crawl (`free` `20`, `paid` `50`, hard cap `200`) |
 | Resources (`application/json`) | `macy://workspaces/{workspace_id}/brand`, `macy://workspaces/{workspace_id}/weekly-report`, `macy://drafts/{draft_id}/claims` | Tenant-scoped brand rules, latest weekly report, and full draft + claims + quality bundle |
 | Prompt | `macy_editorial_review` | Structured Gate 2 editorial review checklist referencing brand, claims, and weekly resources |
+| Prompt | `macy_ai_action` | The Send to AI prompt of a draft action (`workspace_id`, `draft_id`, `kind`, optional `instructions`, `passage` as JSON, `findings` as JSON), the same text as the Studio preview, with the values to pass to `macy_propose_draft_edit`. Any member may render it; it changes nothing |
 
 ### Tool Access by Role (`H1-02`, `ADR-037`)
 
@@ -44,8 +46,8 @@ Every tool calls one service. The service checks the caller role against one pol
 
 | Role | Allowed tools |
 |---|---|
-| `viewer` | Discovery tools, `macy_list_topics_awaiting_approval`, `macy_list_drafts_awaiting_approval`, all resources, and the prompt |
-| `editor` | All `viewer` tools, plus research, scoring, ingest, Gate 1/2 decisions, brief, draft, import, adapt, claim checks, evaluation, publish, and audit tools |
+| `viewer` | Discovery tools, `macy_list_topics_awaiting_approval`, `macy_list_drafts_awaiting_approval`, all resources, and the prompts |
+| `editor` | All `viewer` tools, plus research, scoring, ingest, Gate 1/2 decisions, brief, draft, import, adapt, claim checks, evaluation, publish, audit tools, and `macy_propose_draft_edit` |
 | `admin` | All `editor` tools. Brand, source, integration, and team changes stay in the Studio UI or CLI |
 
 ---

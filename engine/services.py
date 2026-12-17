@@ -5275,10 +5275,18 @@ def _body_sha256(payload: Mapping[str, Any]) -> str:
 
 
 def _edit_event_payload(
-    draft_id: uuid.UUID, changes: Mapping[str, Any], ai_action: Mapping[str, Any] | None
+    draft_id: uuid.UUID,
+    changes: Mapping[str, Any],
+    ai_action: Mapping[str, Any] | None,
+    proposal_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
-    """`draft.edited` payload; `ai_action` is what the client says, unchecked until S15."""
+    """`draft.edited` payload; `ai_action` is what the client says, unchecked.
+
+    A stored proposal (S15) is verified: `proposal_id` and `target` come from the server.
+    """
     payload: dict[str, Any] = {"draft_id": str(draft_id), "fields": sorted(changes)}
+    if proposal_id is not None:
+        payload |= {"proposal_id": str(proposal_id), "target": "chat"}
     if ai_action is not None:
         kind, target = ai_action.get("kind"), ai_action.get("target")
         if kind not in DRAFT_AI_ACTION_KINDS or target not in AI_ACTION_TARGETS:
@@ -5299,7 +5307,9 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
         msg = "Edited fields cannot be empty"
         raise ValueError(msg)
     expected_sha: str | None = params.get("expected_body_sha256")
-    event_payload = _edit_event_payload(draft_id, changes, params.get("ai_action"))
+    event_payload = _edit_event_payload(
+        draft_id, changes, params.get("ai_action"), params.get("proposal_id")
+    )
 
     with conn.transaction():
         current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
@@ -5374,6 +5384,7 @@ DRAFT_AI_ACTION_KINDS = (
     "seo_optimize",
     "adapt_brand",
 )
+AI_INSTRUCTIONS_MAX = 4_000  # same cap as the REST route
 _BRAND_RULE_KEYS = ("voice", "prohibited_claims", "prohibited_phrases", "cta_rules")
 _BRIEF_SUMMARY_KEYS = ("topic", "angle", "target_audience", "cta_goal")
 _FINDING_KEYS = ("criterion", "severity", "detail", "quote")
@@ -5427,6 +5438,9 @@ def _ai_action_extra(
         "brief_summary": {k: brief.get(k) for k in _BRIEF_SUMMARY_KEYS},
     }
     instructions = (params.get("instructions") or "").strip()
+    if len(instructions) > AI_INSTRUCTIONS_MAX:
+        msg = f"Instructions are longer than {AI_INSTRUCTIONS_MAX} characters"
+        raise ValueError(msg)
     if params["kind"] == "change_request" and not instructions:
         msg = "Say what to change"
         raise ValueError(msg)
@@ -5492,6 +5506,7 @@ def _assemble_draft_ai_action(
         "input": input_payload,
         "prompt_text": llm_mod.format_prompt_input(template, input_payload),
         "output_schema": ContentDraft.model_json_schema(),
+        "base_revision": ctx["revision"],
         "base_body_sha256": _body_sha256(ctx["draft_payload"]),
     }
 
@@ -5703,7 +5718,75 @@ def run_ai_action(  # noqa: PLR0913
         return _execute_run_ai_action(managed_conn, params)
 
 
+# Same caps as the REST edit and Send to AI routes (routes_editorial.py), now also on MCP.
+PROPOSAL_FIELD_LIMITS = {"body_md": 200_000, "title": 300, "meta_description": 500, "note": 2_000}
 MAX_PENDING_PROPOSALS = 20
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+def _proposal_view(row: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    """A proposal plus `stale`: it was written against an older revision or body."""
+    stale = row["base_revision"] != current["revision"] or row["base_body_sha256"] != _body_sha256(
+        current["payload"]
+    )
+    return {k: v for k, v in row.items() if k != "proposed_by"} | {"stale": stale}
+
+
+def _require_draft_row(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> dict[str, Any]:
+    current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+    if current is None:
+        msg = f"Draft {draft_id} not found"
+        raise LookupError(msg)
+    return current
+
+
+def _check_proposal_input(params: Mapping[str, Any]) -> None:
+    body = params["body_md"]
+    if not isinstance(body, str) or not body.strip():
+        msg = "A proposal needs the new body text"
+        raise ValueError(msg)
+    for field, limit in PROPOSAL_FIELD_LIMITS.items():
+        if len(params[field] or "") > limit:
+            msg = f"{field} is longer than {limit} characters"
+            raise ValueError(msg)
+    revision = params["base_revision"]
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+        msg = "base_revision must be 0 or more"
+        raise ValueError(msg)
+    if not _SHA256_HEX.fullmatch(str(params["base_body_sha256"])):
+        msg = "base_body_sha256 must be a SHA-256 hex digest"
+        raise ValueError(msg)
+
+
+def _execute_propose_draft_edit(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    _check_proposal_input(params)
+    body = params["body_md"]
+    current = _require_draft_row(conn, params["workspace_id"], params["draft_id"])
+    pending = db.list_pending_ai_proposals(
+        conn, workspace_id=params["workspace_id"], draft_id=params["draft_id"]
+    )
+    if len(pending) >= MAX_PENDING_PROPOSALS:
+        msg = (
+            f"This draft already has {MAX_PENDING_PROPOSALS} pending proposals: discard some first"
+        )
+        raise ValueError(msg)
+    row = db.insert_ai_proposal(
+        conn,
+        workspace_id=params["workspace_id"],
+        draft_id=params["draft_id"],
+        proposed_by=params["user_id"],
+        base_revision=params["base_revision"],
+        base_body_sha256=params["base_body_sha256"],
+        body_md=body,
+        title=(params["title"] or "").strip() or None,
+        meta_description=(params["meta_description"] or "").strip() or None,
+        note=(params["note"] or "").strip() or None,
+    )
+    return _proposal_view(row, current)
 
 
 @_authorized
@@ -5720,10 +5803,22 @@ def propose_draft_edit(  # noqa: PLR0913
     meta_description: str | None = None,
     note: str | None = None,
 ) -> dict[str, Any]:
-    """Red stub: stores nothing."""
-    del conn, workspace_id, draft_id, user_id, base_revision, base_body_sha256, body_md
-    del title, meta_description, note
-    return {"id": uuid.uuid4(), "stale": False}
+    """Store an open-chat proposal; never edits the draft or decides a gate (ADR-047)."""
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "base_revision": base_revision,
+        "base_body_sha256": base_body_sha256,
+        "body_md": body_md,
+        "title": title,
+        "meta_description": meta_description,
+        "note": note,
+    }
+    if conn is not None:
+        return _execute_propose_draft_edit(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_propose_draft_edit(managed_conn, params)
 
 
 @_authorized
@@ -5734,9 +5829,59 @@ def list_ai_proposals(
     draft_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> list[dict[str, Any]]:
-    """Red stub: nothing is ever listed."""
-    del conn, workspace_id, draft_id, user_id
-    return []
+    """Pending proposals of a draft, each flagged `stale` against the saved text."""
+    del user_id
+
+    def _run(c: psycopg.Connection[Any]) -> list[dict[str, Any]]:
+        current = _require_draft_row(c, workspace_id, draft_id)
+        rows = db.list_pending_ai_proposals(c, workspace_id=workspace_id, draft_id=draft_id)
+        return [_proposal_view(r, current) for r in rows]
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def _execute_accept_ai_proposal(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    ids = {k: params[k] for k in ("workspace_id", "draft_id")}
+    proposal_id: uuid.UUID = params["proposal_id"]
+    with conn.transaction():
+        row = db.get_ai_proposal_for_update(conn, proposal_id=proposal_id, **ids)
+        if row is None:
+            msg = f"Proposal {proposal_id} not found"
+            raise LookupError(msg)
+        if row["status"] != "pending":
+            msg = "This proposal was already decided"
+            raise AiProposalConflict(msg)
+        # Lock the draft so no save lands between the stale check and the write.
+        db.lock_draft(conn, **ids)
+        current = _require_draft_row(conn, ids["workspace_id"], ids["draft_id"])
+        if not params["confirm_stale"] and row["base_body_sha256"] != _body_sha256(
+            current["payload"]
+        ):
+            msg = "The draft changed after this proposal was made; confirm to apply it anyway"
+            raise AiProposalConflict(msg)
+        # The row is locked and pending, so this update always matches.
+        db.decide_ai_proposal(
+            conn, proposal_id=proposal_id, status="accepted", decided_by=params["user_id"], **ids
+        )
+        changes = {
+            k: row[k] for k in ("title", "meta_description", "body_md") if row.get(k) is not None
+        }
+        return _execute_edit_draft(
+            conn,
+            {
+                **ids,
+                "user_id": params["user_id"],
+                "changes": changes,
+                "proposal_id": proposal_id,
+                # S4 guard: the UPDATE also refuses if the body is not the one just read.
+                "expected_body_sha256": _body_sha256(current["payload"]),
+            },
+        )
 
 
 @_authorized
@@ -5749,9 +5894,45 @@ def accept_ai_proposal(  # noqa: PLR0913
     proposal_id: uuid.UUID,
     confirm_stale: bool = False,
 ) -> dict[str, Any]:
-    """Red stub: returns the draft unchanged."""
-    del proposal_id, confirm_stale
-    return get_draft(conn, workspace_id=workspace_id, draft_id=draft_id, user_id=user_id) or {}
+    """Accept one proposal once, through the inline edit; `draft.edited` names it."""
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "proposal_id": proposal_id,
+        "confirm_stale": confirm_stale,
+    }
+    if conn is not None:
+        return _execute_accept_ai_proposal(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_accept_ai_proposal(managed_conn, params)
+
+
+def _execute_discard_ai_proposal(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    with conn.transaction():
+        row = db.get_ai_proposal_for_update(
+            conn,
+            workspace_id=params["workspace_id"],
+            draft_id=params["draft_id"],
+            proposal_id=params["proposal_id"],
+        )
+        if row is None:
+            msg = f"Proposal {params['proposal_id']} not found"
+            raise LookupError(msg)
+        done = db.decide_ai_proposal(
+            conn,
+            workspace_id=params["workspace_id"],
+            draft_id=params["draft_id"],
+            proposal_id=params["proposal_id"],
+            status="discarded",
+            decided_by=params["user_id"],
+        )
+        if done is None:
+            msg = "This proposal was already decided"
+            raise AiProposalConflict(msg)
+        return {"id": done["id"], "status": done["status"]}
 
 
 @_authorized
@@ -5763,9 +5944,17 @@ def discard_ai_proposal(
     user_id: uuid.UUID,
     proposal_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Red stub: discards nothing."""
-    del conn, workspace_id, draft_id, user_id
-    return {"id": proposal_id, "status": "discarded"}
+    """Discard a pending proposal."""
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "proposal_id": proposal_id,
+    }
+    if conn is not None:
+        return _execute_discard_ai_proposal(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_discard_ai_proposal(managed_conn, params)
 
 
 def get_draft(
