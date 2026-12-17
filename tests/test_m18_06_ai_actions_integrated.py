@@ -207,9 +207,9 @@ def test_run_refuses_non_editable_draft(db_conn: psycopg.Connection[Any], status
     assert _ledger_rows(db_conn, ws_id) == rows
 
 
-@pytest.mark.parametrize("target", ["chat", "local", "elsewhere"])
+@pytest.mark.parametrize("target", ["chat", "elsewhere"])
 def test_run_needs_a_server_target(db_conn: psycopg.Connection[Any], target: str) -> None:
-    """Only `integrated` runs here: chat runs in the member's chat app, local comes in S5."""
+    """The integrated and local targets run here; chat runs in the member's chat app."""
     bed = _bed(db_conn)
     with pytest.raises(ValueError, match="integrated"):
         _run(db_conn, bed, target=target, confirm_unknown_cost=True, llm_adapter=_NoCallLLM())
