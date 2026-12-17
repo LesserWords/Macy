@@ -52,7 +52,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
   - **Verify:** `uv run pytest -k "ai_actions or budget"`; `npm --prefix web test`.
   - **As built:** the proposal holds only `title`, `meta_description` and `body_md`, the fields **Accept** can save. The accept check covers the body only. `update_draft_payload(expected_body_md=)` repeats the check in the `UPDATE`, so a save between the read and the write also gets `409 DRAFT_CHANGED`. `draft.edited` stores `ai_action {kind, target, unverified: true}`. The browser journey is `test_j_studio_m18_06_integrated_run` (`tests/e2e`).
 
-- [x] **S5. Local target (`llm_local`) (#134).** **Needs:** S4.
+- [ ] **S5. Local target (`llm_local`) (#134).** **Needs:** S4.
   - **Red:**
     - the registry test lists `llm_local`;
     - the plugin allow-list accepts `ollama` and `openai_compat` only; `require_local_llm_url` (new helper, after `validate_llm_base_url`; not `safe_http.is_ip_allowed`, whose meaning is the inverse; not `ipaddress.is_private` alone) resolves the host and needs every address loopback or RFC 1918 / ULA, none link-local, unspecified, multicast or metadata. It refuses, for **both** plugins at save, `https://api.openai.com/v1`, `https://openrouter.ai/api/v1`, a hostname that resolves to `169.254.169.254`, and `http://[fd00:ec2::254]`; it runs again in `_resolve_llm_adapter(port="llm_local")` (an `OLLAMA_BASE_URL` default on a public host fails before any call);
