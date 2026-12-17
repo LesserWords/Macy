@@ -14,7 +14,7 @@ const PREVIEW_REST = {
   budget: { monthly_cap_usd: "20.00", monthly_spend_usd: "8.00", monthly_remaining_usd: "12.00" },
 };
 
-function setup(role: string) {
+function setup(role: string, hasLocal = false) {
   const state = { fail: false, body: "# Guide\n\nFirst text. Other text.", patches: [] as unknown[], previews: [] as unknown[], runs: [] as unknown[] };
   const draft = () => ({
     draft: { id: "d-1", revision: 0, status: "draft", slug: "g", title: "Guide", meta_description: "Short.", body_md: state.body },
@@ -41,6 +41,7 @@ function setup(role: string) {
     },
       publication: null,
     has_publisher: false,
+    has_llm_local: hasLocal,
   });
   vi.stubGlobal(
     "fetch",
@@ -194,5 +195,20 @@ describe("Send to AI in the Studio (App wiring, M18-06 S3b)", () => {
       base_body_sha256: read,
       ai_action: { kind: "improve", target: "integrated" },
     });
+  });
+
+  it("runs the local target when the bundle says it is set up (M18-06 S5)", async () => {
+    const state = setup("editor", true);
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Local/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
+    await within(dialog).findByLabelText("Prompt");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run now" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Accept changes" }));
+    await waitFor(() => expect(state.patches).toHaveLength(1));
+    expect(state.runs).toEqual([
+      { workspace_id: "ws-1", kind: "improve", findings: [], target: "local", confirm_unknown_cost: false },
+    ]);
+    expect(state.patches[0]).toMatchObject({ ai_action: { kind: "improve", target: "local" } });
   });
 });

@@ -23,6 +23,7 @@ As an owner, I set monthly and per-run spending limits, and I can see what each 
 - **AC5** WHEN the owner opens the cost view, THEN spend-to-date against the caps, cost per run, and cost per published article are shown.
 - **AC6** Pilot target: the cost per published article is under $5 and visible.
 - **AC7 (`M18-06` S4, #133)** WHEN a member runs a Send to AI action on the integrated target, THEN `budget.check_monthly_budget(..., estimated_cost=1.5 × estimate)` refuses it with `402 BUDGET_CAP_EXCEEDED` before any LLM call if month spend plus that projection reaches `monthly_cap_usd`. Nothing is held, and the run cap does not apply (an action has no run).
+- **AC8 (`M18-06` S5, #134)** WHEN a member runs a Send to AI action on the local target, THEN the projected cap check of AC7 does not apply: the run is US$ 0 (vendor `custom`). A local app with `unit_cost_usd` above 0 is refused at save and when the adapter is built, so a local run is always free.
 
 ## Data
 `usage_ledger`, `runs.cost_usd`, `campaigns` caps

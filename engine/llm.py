@@ -289,14 +289,41 @@ def _persist_usage_and_payload(  # noqa: PLR0913
         raise UnknownLLMCost(msg)
 
 
+def _resolve_local_adapter(
+    conn: psycopg.Connection[Any] | None, workspace_id: uuid.UUID | None
+) -> LLMPort:
+    """The workspace `llm_local` adapter, on a local host; never falls back to `llm` (ADR-047)."""
+    from engine.integrations.config import plugin_config
+    from engine.integrations.openai_compat import require_local_llm_url
+    from engine.integrations.registry import IntegrationMissing
+
+    if conn is None or workspace_id is None:
+        msg = "The local AI app needs a workspace"
+        raise ValueError(msg)
+    try:
+        plugin_cls, settings_obj = plugin_config(conn, workspace_id=workspace_id, port="llm_local")
+    except IntegrationMissing as exc:
+        msg = "Local AI is not set up: an admin must save an llm_local app first"
+        raise ValueError(msg) from exc
+    values = settings_obj.model_dump()
+    if Decimal(values["unit_cost_usd"]) > 0:
+        msg = "A local AI app must be free: unit_cost_usd must be 0"
+        raise ValueError(msg)
+    require_local_llm_url(values["base_url"], free_local=values["free_local"])
+    return cast(LLMPort, plugin_cls(settings=settings_obj))
+
+
 def _resolve_llm_adapter(
     conn: psycopg.Connection[Any] | None,
     workspace_id: uuid.UUID | None,
     plugin: LLMPort | None,
+    port: str = "llm",
 ) -> LLMPort:
     """Resolve explicit LLM plugin or load workspace configured LLM integration."""
     if plugin is not None:
         return plugin
+    if port == "llm_local":
+        return _resolve_local_adapter(conn, workspace_id)
     if conn is not None and workspace_id is not None:
         from engine.integrations.config import plugin_config
         from engine.integrations.registry import IntegrationMissing
@@ -499,8 +526,11 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
     prompt_version: str | None = None,
     model: str | None = None,
     entity: tuple[str, uuid.UUID] | None = None,
+    port: str = "llm",
 ) -> T:
     """Execute a structured completion returning validated model instance and logging usage.
+
+    `port="llm_local"` uses the workspace's local app only, on a local host (ADR-047).
 
     `entity` (type, id) is written on the ledger rows, such as the draft of a claim check.
     An adapter that declares `reports_real_cost = True` goes through the provider-cost path
@@ -509,7 +539,7 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
     `data_policy`. Other adapters are priced per request (`unit_cost_usd`).
     """
     start_time = time.perf_counter()
-    adapter = _resolve_llm_adapter(conn, workspace_id, plugin)
+    adapter = _resolve_llm_adapter(conn, workspace_id, plugin, port)
     input_payload: dict[str, Any] | str = (
         input.model_dump()
         if isinstance(input, BaseModel)

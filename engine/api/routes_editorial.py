@@ -327,9 +327,9 @@ class AcceptProposalRequest(WorkspaceRequest):
 
 
 class AiActionRunRequest(AiActionRequest):
-    """Run on the server; `local` comes with `llm_local` (S5), chat runs in the member's app."""
+    """Run on the server (`local` needs `llm_local`); chat runs in the member's app."""
 
-    target: Literal["integrated"]
+    target: Literal["integrated", "local"]
     confirm_unknown_cost: bool = False
 
 
@@ -381,6 +381,7 @@ def get_draft_studio(
         "review": review and {k: review[k] for k in ("verdict", "human_input_notes", "findings")},
         "publication": bundle["publication"],
         "has_publisher": bundle["has_publisher"],
+        "has_llm_local": bundle["has_llm_local"],
         "cost": {
             "run_usd": str(bundle["total_run_cost_usd"].quantize(_MICRO_USD)),
             "draft_usd": str(bundle["draft_cost_usd"].quantize(_MICRO_USD)),

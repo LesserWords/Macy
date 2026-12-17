@@ -62,6 +62,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
     - the target is disabled with a reason when it is not configured.
   - **Green:** port in `engine/integrations/registry.py`, resolution in `llm._resolve_llm_adapter(port=...)`, CLI `integrations set --port llm_local`.
   - **Verify:** `uv run pytest -k llm_local`. Rebase on `M18-05` if it merged first.
+  - **As built:** `require_local_llm_url` is in `engine/integrations/openai_compat.py`; `_resolve_llm_adapter(port="llm_local")` never falls back to `llm`; `run_ai_action` passes no adapter for `local` (the `llm_adapter` test hook applies to `integrated` only). A priced app (`unit_cost_usd` above 0) and a LAN host without `free_local` are refused at save, so Studio only offers a Local AI that can run. The port needs migration `20261216000002_llm_local_port.sql` (the `workspace_integrations` port `CHECK`). `GET /drafts/{id}` returns `has_llm_local`, which Studio uses to enable **Local AI**. The CLI sends `--port llm_local` through `services.save_integration` (admin role, local host check); other ports still use `set_workspace_integration` directly. A local run skips the projected cap check. The browser journey is `test_j_studio_m18_06_local_run`.
 
 - [ ] **S6. Gate 2 completion (#135)**
   - **Red:**

@@ -623,6 +623,118 @@ def test_j_studio_m18_06_ai_proposals_inbox(studio: tuple[str, dict[str, Any]]) 
     assert event == (str(ids["Stale one"]),)
 
 
+@contextlib.contextmanager
+def _local_ai_stub(new_body: str) -> Generator[str, None, None]:
+    """A loopback OpenAI-compatible server standing in for Ollama; it rewrites the draft body."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802 - http.server API
+            sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            text = "\n".join(str(m["content"]) for m in sent["messages"])
+            draft = json.loads(text.split("Input:\n", 1)[1].rsplit("\n\n", 1)[0])["draft"]
+            answer = json.dumps({**draft, "body_md": new_body})
+            reply = {
+                "id": "stub",
+                "object": "chat.completion",
+                "created": 0,
+                "model": sent["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": answer},
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+            raw = json.dumps(reply).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *_args: Any) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/v1"
+    finally:
+        server.shutdown()
+
+
+def test_j_studio_m18_06_local_run(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S5 (#134): Local AI is off with a reason until an admin sets it, then runs free."""
+    base, users = studio
+    new_body = "# Local\n\nTexto reescrito pelo modelo local."
+    query = (
+        "SELECT d.payload->>'body_md',"
+        " (SELECT count(*) FROM usage_ledger u WHERE u.workspace_id = d.workspace_id"
+        "  AND u.vendor = 'custom' AND u.cost_usd = 0),"
+        " (SELECT e.payload->'ai_action' FROM events e WHERE e.entity_id = d.id"
+        "  AND e.type = 'draft.edited' ORDER BY e.occurred_at DESC LIMIT 1)"
+        " FROM drafts d WHERE d.id = %s"
+    )
+    with psycopg.connect(users["db_url"]) as conn:
+        owner = conn.execute(
+            "SELECT user_id FROM memberships WHERE workspace_id = %s ORDER BY created_at LIMIT 1",
+            (users["workspace_id"],),
+        ).fetchone()
+        assert owner is not None
+        before = conn.execute(query, (users["draft_id"],)).fetchone()
+    assert before is not None
+
+    with sync_playwright() as p, _local_ai_stub(new_body) as stub_url:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        page.get_by_role("button", name="Send to AI").click()
+        dialog = page.get_by_role("dialog", name="Send to AI")
+        local = dialog.get_by_role("radio", name=re.compile("Local"))
+        expect(local).to_be_disabled()
+        expect(dialog.get_by_text("Not set up")).to_be_visible()
+        axe_off = _serious_axe_violations(page, "Send to AI local not set up")
+        dialog.get_by_role("button", name="Discard").click()
+
+        with psycopg.connect(users["db_url"]) as conn:
+            services.save_integration(
+                conn,
+                workspace_id=uuid.UUID(users["workspace_id"]),
+                user_id=owner[0],
+                port="llm_local",
+                plugin="ollama",
+                settings={"base_url": stub_url},
+            )
+        page.get_by_role("button", name="Back to drafts").click()
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        page.get_by_role("button", name="Send to AI").click()
+        dialog = page.get_by_role("dialog", name="Send to AI")
+        dialog.get_by_role("radio", name=re.compile("Local")).check()
+        dialog.get_by_role("button", name="Preview prompt").click()
+        dialog.get_by_role("button", name="Run now").click()
+        expect(dialog.get_by_role("region", name="Changes")).to_be_visible()
+        axe_on = _serious_axe_violations(page, "Send to AI local proposal")
+        dialog.get_by_role("button", name="Accept changes").click()
+        expect(dialog).to_be_hidden()
+        browser.close()
+    with psycopg.connect(users["db_url"]) as conn:
+        after = conn.execute(query, (users["draft_id"],)).fetchone()
+    assert after is not None
+
+    assert (axe_off, axe_on) == ([], [])
+    assert after[0] == new_body
+    assert after[1] == before[1] + 1
+    assert after[2] == {"kind": "improve", "target": "local", "unverified": True}
+
+
 def _gate1_state(db_url: str, workspace_id: str) -> dict[str, Any]:
     with psycopg.connect(db_url) as conn:
         opps = conn.execute(
