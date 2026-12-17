@@ -54,4 +54,4 @@ Image slots SHALL change only through `services.update_image_slot` (REST, MCP, C
 #### Scenario: Image prompt from AI is accepted as a slot edit
 - **WHEN** an editor runs Send to AI with `image_prompt` on a slot of a `pass` draft and accepts the result
 - **THEN** Studio saves it with `update_image_slot(prompt=…)`, the draft returns to `draft`, and the same action on an `approved` draft is refused
-- **Tests:** `tests/test_m18_06_image_api.py::test_image_prompt_accept_uses_slot_rules`, `web/src/__tests__/ImageSlots.test.tsx`
+- **Tests:** `tests/test_m18_06_image_api.py::test_image_prompt_accept_uses_slot_rules` (the service rule; the Send to AI `image_prompt` kind and its Studio path are deferred to #211)

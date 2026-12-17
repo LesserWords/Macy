@@ -102,6 +102,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
     - **Red:** Studio **Images** tab, slot in place, **Copy prompt**, **Asset delivered**.
     - **Green:** Studio; locales `images.*`.
     - **Verify:** `npm --prefix web test`.
+    - **As built:** `web/src/components/ImageSlots.tsx`; the hero shows under the title, a marked slot at its marker, and the **Images** tab lists the rest (a slot with no marker says **Not found in the text**). A delivered asset shows as a link. **Not built:** Send to AI for an image prompt (`image_prompt` kind): moved to #211 (S8c). The browser journey is `test_j_studio_m18_06_image_slots`.
 
 ### Group 4 — Remaining parity
 
