@@ -39,7 +39,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
     - **Red:** `tests/test_m18_06_ai_actions.py`: `build_ai_action` output for `apply_findings`, `change_request`, `improve`, `simplify`, `seo_optimize` and `adapt_brand`; the chat prompt equals `template + Input JSON`; preview estimate from fake `usage_ledger` rows, or `unknown`; RBAC (viewer may preview, may not accept); `tests/test_m18_06_placement.py` for the new services.
     - **Green:** `services.build_ai_action` (draft kinds) with its `ACTION_ROLES` entry and no manifest `services` entry (core); `POST /api/v1/drafts/{id}/ai-actions/preview`; new modes in `prompts/rewrite_draft.md`.
     - **Verify:** `uv run pytest -k "ai_actions or placement"`; `uv run pytest -m eval -k rewrite` (live, costs money) before merge, for the two new modes.
-  - **S3b — Studio dialog** (done in this PR, #132).
+  - **S3b — Studio dialog** (merged in LesserWords/Macy#199).
     - **Red:** `web/src/__tests__/SendToAI.test.tsx`: target choice, prompt preview, copy, paste-back → diff → **Accept** sends `PATCH`.
     - **Green:** `web/src/lib/diff.ts` (line diff, no new dependency); the Send to AI dialog; locales `ai.*`.
     - **Verify:** `npm --prefix web test`.
