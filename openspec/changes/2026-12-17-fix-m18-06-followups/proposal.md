@@ -15,6 +15,7 @@ The M18-06 reviews left small gaps in the delivery checks, Send to AI, the CLI a
 - Send to AI refuses older revisions before any LLM call; a save race gives `409 DRAFT_CHANGED` (#205).
 - Accepting a proposal uses the stale rule of the list; locked drafts refuse proposals (#207).
 - `macy integrations set` saves every port through the service: admin role and URL checks (#209).
+- Draft Studio sends a change request on one chosen passage (#200).
 
 ## Out of Scope
 
