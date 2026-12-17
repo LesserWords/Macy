@@ -76,7 +76,7 @@ flowchart LR
 
 ## Action items
 
-- [ ] `M18-06` S3 — assembly, preview, chat paste-back.
-- [ ] `M18-06` S4 — integrated target, projected cap check, remove `/fix`.
-- [x] `M18-06` S5 — `llm_local` port.
-- [ ] `M18-06` S15 — `macy_ai_action`, `macy_propose_draft_edit`, `ai_proposals`.
+- [x] `M18-06` S3 — assembly, preview, chat paste-back (#175, #199).
+- [x] `M18-06` S4 — integrated target, projected cap check, remove `/fix` (#204).
+- [x] `M18-06` S5 — `llm_local` port (#208).
+- [x] `M18-06` S15 — `macy_ai_action`, `macy_propose_draft_edit`, `ai_proposals` (#203).

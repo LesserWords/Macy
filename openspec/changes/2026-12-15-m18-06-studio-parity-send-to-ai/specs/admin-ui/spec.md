@@ -13,7 +13,7 @@
 #### Scenario: Drawer on a phone
 - **WHEN** a member opens a draft on a 390 px wide screen and chooses **Notes (n)**
 - **THEN** the panel opens as a modal drawer that `Escape` closes
-- **Tests:** `web/src/__tests__/DraftStudioLayout.test.tsx`
+- **Tests:** `web/src/__tests__/DraftStudioLayout.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_reading_layout`
 
 ### Requirement: Findings, claims and image slots link to their passage
 Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `marker` or `document`). Choosing an item SHALL scroll to its passage and highlight it; choosing a marker in the text SHALL open its item. An item whose anchor no longer resolves SHALL stay listed and SHALL say that its passage is not found (`M18-06`, `ADR-048`).
@@ -21,12 +21,12 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 #### Scenario: Finding and passage open each other
 - **WHEN** a member chooses a review finding that quotes a sentence of the draft, and then chooses the marker on another sentence
 - **THEN** the text scrolls to the quoted sentence and highlights it, and the second marker opens its own finding in the panel
-- **Tests:** `web/src/__tests__/anchors.test.ts`, `web/src/__tests__/DraftStudioLayout.test.tsx`
+- **Tests:** `web/src/__tests__/anchors.test.ts`, `web/src/__tests__/DraftStudioLayout.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_reading_layout`
 
 #### Scenario: Edited passage is not found
 - **WHEN** a member edits the quoted sentence away and saves
 - **THEN** the finding stays in the panel, says **Not found in the text**, and has no scroll link
-- **Tests:** `web/src/__tests__/anchors.test.ts`, `web/src/__tests__/DraftStudioLayout.test.tsx`
+- **Tests:** `web/src/__tests__/anchors.test.ts`, `web/src/__tests__/DraftStudioLayout.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_reading_layout`
 
 ### Requirement: Send to AI shows target, prompt and cost before sending
 `web/` SHALL offer one Send to AI dialog for every promptable action. The dialog SHALL let the member choose the target (`integrated`, `local`, `chat`), SHALL show the full prompt, the estimated cost in US$ with its basis or **unknown**, and the remaining monthly budget, and SHALL disable each target with a reason when it is not configured or not allowed for the member's role. Prompts SHALL use the campaign content locale; dialog text SHALL use the UI locale (`M18-06`, `ADR-047`).
