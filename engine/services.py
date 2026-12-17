@@ -183,6 +183,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "produce_and_evaluate_draft",
             "publish_draft",
             "rerun_stage",
+            "run_ai_action",
             "retry_publication",
             "revise_brief",
             "revise_draft",
@@ -5254,6 +5255,29 @@ def revise_draft(  # noqa: PLR0913
 
 
 EDITABLE_DRAFT_FIELDS = ("title", "meta_description", "body_md")
+AI_ACTION_TARGETS = ("integrated", "local", "chat")
+
+
+class DraftChanged(Exception):  # noqa: N818 - reads as the conflict it reports
+    """The saved body is not the one an AI action read: Accept would overwrite an edit."""
+
+
+def _body_sha256(payload: Mapping[str, Any]) -> str:
+    return hashlib.sha256(str(payload.get("body_md", "")).encode("utf-8")).hexdigest()
+
+
+def _edit_event_payload(
+    draft_id: uuid.UUID, changes: Mapping[str, Any], ai_action: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """`draft.edited` payload; `ai_action` is what the client says, unchecked until S15."""
+    payload: dict[str, Any] = {"draft_id": str(draft_id), "fields": sorted(changes)}
+    if ai_action is not None:
+        kind, target = ai_action.get("kind"), ai_action.get("target")
+        if kind not in DRAFT_AI_ACTION_KINDS or target not in AI_ACTION_TARGETS:
+            msg = "ai_action needs a draft action kind and a target"
+            raise ValueError(msg)
+        payload["ai_action"] = {"kind": kind, "target": target, "unverified": True}
+    return payload
 
 
 def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -> dict[str, Any]:
@@ -5266,6 +5290,8 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
     if any(not isinstance(v, str) or not v.strip() for v in changes.values()):
         msg = "Edited fields cannot be empty"
         raise ValueError(msg)
+    expected_sha: str | None = params.get("expected_body_sha256")
+    event_payload = _edit_event_payload(draft_id, changes, params.get("ai_action"))
 
     with conn.transaction():
         current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
@@ -5275,11 +5301,17 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
         if current["status"] not in db.EDITABLE_DRAFT_STATUSES:
             msg = f"Draft {draft_id} in status '{current['status']}' cannot be edited"
             raise ValueError(msg)
+        if expected_sha is not None and _body_sha256(current["payload"]) != expected_sha:
+            raise DraftChanged(f"Draft {draft_id} was saved after the AI read it")
         updated = db.update_draft_payload(
             conn,
             workspace_id=workspace_id,
             draft_id=draft_id,
             payload={**current["payload"], **changes},
+            # The UPDATE re-checks the body, so a save between the read and here loses too.
+            expected_body_md=(
+                None if expected_sha is None else str(current["payload"].get("body_md", ""))
+            ),
         )
         if updated is None:
             msg = f"Draft {draft_id} is not the latest revision or changed meanwhile"
@@ -5290,27 +5322,35 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
             event_type="draft.edited",
             entity_type="draft",
             entity_id=draft_id,
-            payload={"draft_id": str(draft_id), "fields": sorted(changes)},
+            payload=event_payload,
             actor_user_id=params["user_id"],
         )
     return updated
 
 
 @_authorized
-def edit_draft(
+def edit_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
     workspace_id: uuid.UUID,
     draft_id: uuid.UUID,
     user_id: uuid.UUID,
     changes: dict[str, Any],
+    expected_body_sha256: str | None = None,
+    ai_action: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Save a human edit; the draft returns to 'draft' and needs a new quality check (M15-03)."""
+    """Save a human edit; the draft returns to 'draft' and needs a new quality check (M15-03).
+
+    An accepted AI proposal passes `expected_body_sha256` (the body the action read) and
+    `ai_action`: a body saved since raises `DraftChanged` and nothing is written (ADR-047).
+    """
     params = {
         "workspace_id": workspace_id,
         "draft_id": draft_id,
         "user_id": user_id,
         "changes": changes,
+        "expected_body_sha256": expected_body_sha256,
+        "ai_action": ai_action,
     }
     if conn is not None:
         return _execute_edit_draft(conn, params)
@@ -5437,7 +5477,6 @@ def _assemble_draft_ai_action(
         extra=extra,
     )
     template, version = rewrite_mod.get_rewrite_prompt_and_version()
-    body = str(ctx["draft_payload"]["body_md"])
     return {
         "kind": kind,
         "template_id": "rewrite_draft",
@@ -5445,7 +5484,7 @@ def _assemble_draft_ai_action(
         "input": input_payload,
         "prompt_text": llm_mod.format_prompt_input(template, input_payload),
         "output_schema": ContentDraft.model_json_schema(),
-        "base_body_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+        "base_body_sha256": _body_sha256(ctx["draft_payload"]),
     }
 
 
@@ -5547,6 +5586,113 @@ def build_ai_action(  # noqa: PLR0913
         return _execute_build_ai_action(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_build_ai_action(managed_conn, params)
+
+
+AI_ACTION_COST_MARGIN = Decimal("1.5")
+
+
+def _check_ai_action_cost(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any], estimate: Mapping[str, Any]
+) -> None:
+    """Unknown cost needs the member's confirmation; a known one the projected cap check."""
+    if estimate["status"] != "estimated" and not params["confirm_unknown_cost"]:
+        msg = "The cost of this action is unknown: send it with confirm_unknown_cost"
+        raise ValueError(msg)
+    ws_id = params["workspace_id"]
+    campaign = budget.primary_campaign(db.list_campaigns(conn, workspace_id=ws_id))
+    assert campaign is not None  # noqa: S101 - a draft implies a run, so a campaign
+    cost = Decimal(estimate["cost_usd"] or 0)
+    budget.check_monthly_budget(
+        conn,
+        workspace_id=ws_id,
+        monthly_cap_usd=Decimal(str(campaign["monthly_cap_usd"])),
+        estimated_cost=cost * AI_ACTION_COST_MARGIN,
+    )
+
+
+def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]) -> dict[str, Any]:
+    from engine import llm as llm_mod
+    from engine.production import rewrite as rewrite_mod
+
+    if params["target"] != "integrated":
+        msg = "Only the integrated target runs here; the open chat runs in your own app"
+        raise ValueError(msg)
+    ws_id, draft_id = params["workspace_id"], params["draft_id"]
+    row = db.get_draft(conn, workspace_id=ws_id, draft_id=draft_id)
+    if row is None:
+        msg = f"Draft {draft_id} not found"
+        raise LookupError(msg)
+    if row["status"] not in db.EDITABLE_DRAFT_STATUSES:
+        msg = f"Draft {draft_id} in status '{row['status']}' cannot be changed by an AI action"
+        raise ValueError(msg)
+    action = _assemble_draft_ai_action(conn, params)
+    estimate = _ai_action_estimate(
+        conn,
+        workspace_id=ws_id,
+        prompt_text=action["prompt_text"],
+        draft_json=json.dumps(action["input"]["draft"], ensure_ascii=False),
+    )
+    _check_ai_action_cost(conn, params, estimate)
+    template, _ = rewrite_mod.get_rewrite_prompt_and_version()
+    result = llm_mod.structured_call(
+        stage="write",
+        model_cls=ContentDraft,
+        prompt=template,
+        input=action["input"],
+        workspace_id=ws_id,
+        conn=conn,
+        plugin=params["llm_adapter"],
+        reasoning_effort="high",
+        prompt_version=action["prompt_version"],
+        entity=("draft", draft_id),
+    )
+    return {
+        "kind": action["kind"],
+        "target": "integrated",
+        "proposal": {f: getattr(result, f) for f in EDITABLE_DRAFT_FIELDS},
+        "base_body_sha256": action["base_body_sha256"],
+        "estimate": estimate,
+    }
+
+
+@_authorized
+def run_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    target: str,
+    instructions: str | None = None,
+    passage: Mapping[str, Any] | None = None,
+    findings: Sequence[Mapping[str, Any]] | None = None,
+    confirm_unknown_cost: bool = False,
+    llm_adapter: LLMPort | None = None,
+) -> dict[str, Any]:
+    """Run a draft AI action on the integrated `llm` and return a proposal (ADR-047).
+
+    The draft, its revision and status stay as they are: the member accepts the proposal
+    through `edit_draft`. Before any call: the draft must be editable, the estimate must be
+    known or `confirm_unknown_cost` set, and month spend + 1.5 x the estimate must stay
+    under the monthly cap (ADR-016). The call writes one `usage_ledger` row.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "kind": kind,
+        "target": target,
+        "instructions": instructions,
+        "passage": passage,
+        "findings": findings,
+        "confirm_unknown_cost": confirm_unknown_cost,
+        "llm_adapter": llm_adapter,
+    }
+    del user_id
+    if conn is not None:
+        return _execute_run_ai_action(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_run_ai_action(managed_conn, params)
 
 
 def get_draft(

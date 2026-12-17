@@ -15,7 +15,7 @@ const PREVIEW_REST = {
 };
 
 function setup(role: string) {
-  const state = { fail: false, body: "# Guide\n\nFirst text. Other text.", patches: [] as unknown[], previews: [] as unknown[] };
+  const state = { fail: false, body: "# Guide\n\nFirst text. Other text.", patches: [] as unknown[], previews: [] as unknown[], runs: [] as unknown[] };
   const draft = () => ({
     draft: { id: "d-1", revision: 0, status: "draft", slug: "g", title: "Guide", meta_description: "Short.", body_md: state.body },
     claims: [
@@ -39,8 +39,7 @@ function setup(role: string) {
         { criterion: "voice", severity: "minor", detail: "Unclear voice" },
       ],
     },
-    can_ask_ai_fix: true,
-    publication: null,
+      publication: null,
     has_publisher: false,
   });
   vi.stubGlobal(
@@ -50,6 +49,11 @@ function setup(role: string) {
       if (path.includes("/ai-actions/preview")) {
         state.previews.push(body);
         return new Response(JSON.stringify({ ...PREVIEW_REST, base_body_sha256: await sha(state.body) }), { status: 200 });
+      }
+      if (path.includes("/ai-actions")) {
+        state.runs.push(body);
+        const proposal = { title: "Guide", meta_description: "Short.", body_md: "# Guide\n\nRun text." };
+        return new Response(JSON.stringify({ kind: body.kind, target: body.target, proposal, base_body_sha256: await sha(state.body) }), { status: 200 });
       }
       if (init?.method === "PATCH" && state.fail)
         return new Response(JSON.stringify({ code: "CONFLICT", user_message: "Someone else edited this draft" }), { status: 409 });
@@ -115,7 +119,12 @@ describe("Send to AI in the Studio (App wiring, M18-06 S3b)", () => {
     const state = setup("editor");
     const dialog = await openDialog();
     await acceptAnswer(dialog, "# Guide\n\nSecond text.");
-    await waitFor(() => expect(state.patches).toEqual([{ workspace_id: "ws-1", body_md: "# Guide\n\nSecond text." }]));
+    const chat = { kind: "improve", target: "chat" };
+    await waitFor(() =>
+      expect(state.patches).toEqual([
+        { workspace_id: "ws-1", body_md: "# Guide\n\nSecond text.", base_body_sha256: expect.any(String), ai_action: chat },
+      ]),
+    );
     await screen.findByText("Second text.");
 
     const again = await waitFor(() => screen.getByRole("dialog", { name: "Send to AI" }), { timeout: 100 }).catch(() => null);
@@ -127,7 +136,12 @@ describe("Send to AI in the Studio (App wiring, M18-06 S3b)", () => {
     expect(within(dialog2).getByRole("button", { name: "Preview prompt" })).toBeEnabled();
     await acceptAnswer(dialog2, "# Guide\n\nThird text.");
     await waitFor(() => expect(state.patches).toHaveLength(2));
-    expect(state.patches[1]).toEqual({ workspace_id: "ws-1", body_md: "# Guide\n\nThird text." });
+    expect(state.patches[1]).toEqual({
+      workspace_id: "ws-1",
+      body_md: "# Guide\n\nThird text.",
+      base_body_sha256: await sha("# Guide\n\nSecond text."),
+      ai_action: chat,
+    });
   });
 
   it("keeps a viewer from accepting", async () => {
@@ -158,5 +172,27 @@ describe("Send to AI in the Studio (App wiring, M18-06 S3b)", () => {
     await acceptAnswer(dialog, "# Guide\n\nNew.");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Someone else edited this draft");
     expect(screen.getByRole("dialog", { name: "Send to AI" })).toBeInTheDocument();
+  });
+
+  it("runs the integrated target and saves the proposal with the hash the run read (M18-06 S4)", async () => {
+    const state = setup("editor");
+    const read = await sha(state.body);
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Integrated/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
+    await within(dialog).findByLabelText("Prompt");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Send without an estimate" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run now" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Accept changes" }));
+    await waitFor(() => expect(state.patches).toHaveLength(1));
+    expect(state.runs).toEqual([
+      { workspace_id: "ws-1", kind: "improve", findings: [], target: "integrated", confirm_unknown_cost: true },
+    ]);
+    expect(state.patches[0]).toEqual({
+      workspace_id: "ws-1",
+      body_md: "# Guide\n\nRun text.",
+      base_body_sha256: read,
+      ai_action: { kind: "improve", target: "integrated" },
+    });
   });
 });

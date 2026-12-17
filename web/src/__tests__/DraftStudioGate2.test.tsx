@@ -18,7 +18,6 @@ const DRAFT = {
     { idx: 1, text: "Digital lenses raise ticket size.", document_title: null, document_url: null },
   ],
   checklist: { verdict: "pass", score: 91.5, checks: {}, findings: [] },
-  can_ask_ai_fix: true,
   publication: null,
   has_publisher: true,
   cost: { run_usd: "0.079500", draft_usd: "0.030000" },
@@ -30,7 +29,6 @@ function renderStudio(overrides: Partial<StudioDraft> = {}, extra: Partial<Props
   const handlers = {
     onSave: vi.fn(),
     onCheck: vi.fn(),
-    onFix: vi.fn(),
     onApprove: vi.fn(),
     onPublish: vi.fn(),
     onDecline: vi.fn(),

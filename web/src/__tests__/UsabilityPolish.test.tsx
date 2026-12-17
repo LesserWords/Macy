@@ -171,13 +171,19 @@ const DRAFT: StudioDraft = {
       { criterion: "brand_voice_alignment", severity: "minor", detail: "Warmer tone." },
     ],
   },
-  can_ask_ai_fix: true,
   publication: null,
   has_publisher: true,
 };
 
 describe("A3 Reading-first Draft Studio", () => {
-  const handlers = () => ({ onSave: vi.fn(), onCheck: vi.fn(), onFix: vi.fn(), onApprove: vi.fn(), onPublish: vi.fn() });
+  const handlers = () => ({
+    onSave: vi.fn(),
+    onCheck: vi.fn(),
+    onApprove: vi.fn(),
+    onPublish: vi.fn(),
+    onAiPreview: vi.fn(),
+    onAiAccept: vi.fn(),
+  });
 
   it("renders lists, emphasis and safe links in reading mode", () => {
     render(<DraftStudio data={DRAFT} error={null} {...handlers()} />);
@@ -211,7 +217,9 @@ describe("A3 Reading-first Draft Studio", () => {
     render(<DraftStudio data={DRAFT} error={null} {...h} />);
     fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
     fireEvent.click(screen.getByRole("button", { name: "Ask AI to fix all" }));
-    expect(h.onFix).toHaveBeenCalledWith(["clarity_and_structure", "brand_voice_alignment"]);
+    const ai = screen.getByRole("dialog", { name: "Send to AI" });
+    expect(within(ai).getByLabelText("What should the AI do?")).toHaveValue("apply_findings");
+    expect(within(ai).getByText("2 findings go with the prompt.")).toBeInTheDocument();
   });
 
   it("confirms Publish in a native dialog that cancel closes", () => {

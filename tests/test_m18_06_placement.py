@@ -16,6 +16,7 @@ PLACEMENT: dict[str, tuple[tuple[str, ...], str | None]] = {
     "preview_verify_claims": (("admin", "editor", "viewer"), "editorial-pipeline"),
     "list_publications": (("admin", "editor", "viewer"), None),
     "rerun_stage": (("admin", "editor"), "editorial-pipeline"),
+    "run_ai_action": (("admin", "editor"), None),
     "verify_workspace_sources": (("admin",), "editorial-pipeline"),
 }
 
@@ -34,3 +35,13 @@ def test_draft_action_rejects_brief_kind(db_conn: psycopg.Connection[Any]) -> No
     for kind in ("regenerate_brief", "revise_brief"):
         with pytest.raises(ValueError, match="build_brief_ai_action"):
             _preview(db_conn, bed, kind=kind)
+        with pytest.raises(ValueError, match="build_brief_ai_action"):
+            services.run_ai_action(
+                db_conn,
+                workspace_id=bed["workspace_id"],
+                draft_id=bed["draft_id"],
+                user_id=bed["editor"]["user_id"],
+                kind=kind,
+                target="integrated",
+                confirm_unknown_cost=True,
+            )

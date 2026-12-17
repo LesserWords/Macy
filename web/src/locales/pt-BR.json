@@ -101,7 +101,7 @@
     "target": "Onde a IA deve rodar?",
     "targets": {
       "chat": "Chat aberto: copie o prompt e cole a resposta aqui",
-      "integrated": "App de IA integrado (ainda não disponível)",
+      "integrated": "App de IA integrado: roda dentro do Macy",
       "local": "App de IA local (ainda não disponível)"
     },
     "action": "O que a IA deve fazer?",
@@ -130,6 +130,10 @@
       "not_tracked": "Se rodar dentro do Macy: o custo não é rastreado para o seu app de IA."
     },
     "budgetLeft": "{{amount}} restantes neste mês.",
+    "notAvailable": "Não configurado",
+    "confirmUnknown": "Enviar sem estimativa",
+    "runNote": "O Macy envia o prompt ao seu app de IA agora. Você vê as mudanças antes de salvar qualquer coisa.",
+    "run": "Executar agora",
     "copy": "Copiar prompt",
     "copied": "Copiado",
     "copyManual": "O prompt está selecionado. Aperte Ctrl+C para copiar.",
@@ -185,8 +189,6 @@
       "structure_repeat": "Mesma estrutura de um rascunho recente"
     },
     "askAiFix": "Pedir à IA para corrigir",
-    "fixRewrites": "A IA escreve uma nova versão a partir do briefing. Ela não mantém suas edições manuais.",
-    "fixLimit": "Este rascunho já usou as 2 reescritas da IA. Edite à mão.",
     "publishReady": "Este rascunho está aprovado e pronto para publicar.",
     "publishNotReady": "Aprove o rascunho e conecte um publicador primeiro.",
     "publish": "Publicar",
@@ -201,7 +203,8 @@
     "errors": {
       "BUDGET_CAP_EXCEEDED": "Você atingiu seu limite de gastos.",
       "PERMISSION_DENIED": "Seu papel não permite esta ação.",
-      "NOT_FOUND": "Este rascunho não está mais disponível."
+      "NOT_FOUND": "Este rascunho não está mais disponível.",
+      "DRAFT_CHANGED": "Alguém salvou este rascunho depois que a IA o leu. Execute a ação de novo para a IA ler o texto salvo."
     },
     "approve": "Aprovar",
     "status": {

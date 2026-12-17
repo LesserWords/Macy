@@ -56,13 +56,18 @@ def check_monthly_budget(
     workspace_id: uuid.UUID,
     monthly_cap_usd: Decimal,
     reference_date: datetime | None = None,
+    estimated_cost: Decimal = Decimal(0),
 ) -> Decimal:
-    """Verify that current monthly spend does not exceed the campaign monthly cap."""
+    """Refuse when current monthly spend plus `estimated_cost` reaches the campaign monthly cap.
+
+    `estimated_cost` is a projection for one call (an AI action passes 1.5 x its estimate);
+    nothing is held, so the call itself still checks the cap when it is priced (ADR-016).
+    """
     current_spend = db.get_monthly_spend(
         conn, workspace_id=workspace_id, reference_date=reference_date
     )
-    if current_spend >= monthly_cap_usd:
-        raise MonthlyCapReached(workspace_id, monthly_cap_usd, current_spend)
+    if current_spend + estimated_cost >= monthly_cap_usd:
+        raise MonthlyCapReached(workspace_id, monthly_cap_usd, current_spend + estimated_cost)
     return current_spend
 
 

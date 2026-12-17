@@ -50,6 +50,7 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
     - retarget `test_draft_studio_routes_roundtrip`, `test_viewer_cannot_change_draft` and `test_budget_cap_is_plain_language` in `tests/test_m15_03_draft_studio_api.py`: `/fix` returns `404`, the viewer and budget cases use `/ai-actions`.
   - **Green:** `POST /api/v1/drafts/{id}/ai-actions` with `target=integrated`; `estimated_cost` in `engine/budget.py`; remove `/fix`. Ask AI to Fix moves onto the dialog, so remove `can_ask_ai_fix` (`engine/api/routes_editorial.py:237`, `DraftStudio.tsx`, `DraftStudio.test.tsx`, `UsabilityPolish.test.tsx`) and `studio.fixLimit` / `studio.fixRewrites` in both locales.
   - **Verify:** `uv run pytest -k "ai_actions or budget"`; `npm --prefix web test`.
+  - **As built:** the proposal holds only `title`, `meta_description` and `body_md`, the fields **Accept** can save. The accept check covers the body only. `update_draft_payload(expected_body_md=)` repeats the check in the `UPDATE`, so a save between the read and the write also gets `409 DRAFT_CHANGED`. `draft.edited` stores `ai_action {kind, target, unverified: true}`. The browser journey is `test_j_studio_m18_06_integrated_run` (`tests/e2e`).
 
 - [ ] **S5. Local target (`llm_local`) (#134).** **Needs:** S4.
   - **Red:**
