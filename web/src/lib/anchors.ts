@@ -49,16 +49,38 @@ export function locateAnchor(body: string, anchor: Anchor, title?: string): Rang
 
 /** A selected passage as a quote anchor; `before` is the text ahead of it, which sets `occurrence` (#200). */
 export function passageAnchor(selected: string, before: string): { text: string; occurrence: number } | null {
-  void selected;
-  void before;
-  return null;
+  const text = selected.trim();
+  if (!text) return null;
+  return { text, occurrence: [...fold(before).matchAll(new RegExp(quotePattern(text), "g"))].length };
+}
+
+const BLOCKS = "p,li,h1,h2,h3,h4,blockquote,pre,td,th,figure,div";
+// Labels (`<sup>`) and image slot cards are drawn in the article but are not part of `documentText`.
+const SKIP = "sup,[data-skip-quote]";
+
+/** Text of `range` in `root` as quotes read it: labels and slot cards left out, blocks split by a line break. */
+function readerText(root: Element, range: globalThis.Range): string {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let out = "";
+  let block: Element | null = null;
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const parent = n.parentElement;
+    if (!parent || !range.intersectsNode(n) || parent.closest(SKIP)) continue;
+    const b = parent.closest(BLOCKS);
+    if (out && b !== block) out += "\n";
+    block = b;
+    const text = n.textContent ?? "";
+    out += text.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : text.length);
+  }
+  return out;
 }
 
 /** The passage a reader selected in the article `root`, as a quote anchor that `locateAnchor` finds (#200). */
 export function selectionPassage(root: Element, range: globalThis.Range): { text: string; occurrence: number } | null {
-  void root;
-  void range;
-  return null;
+  const before = document.createRange();
+  before.selectNodeContents(root);
+  before.setEnd(range.startContainer, range.startOffset);
+  return passageAnchor(readerText(root, range), readerText(root, before));
 }
 
 const LEADING_QUOTE = /^\s*["“]([^"”]+)["”]/;
