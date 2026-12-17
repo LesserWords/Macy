@@ -111,7 +111,7 @@
     "targets": {
       "chat": "Chat aberto: copie o prompt e cole a resposta aqui",
       "integrated": "App de IA integrado: roda dentro do Macy",
-      "local": "App de IA local (ainda não disponível)"
+      "local": "App de IA local: roda no seu computador ou na sua rede"
     },
     "action": "O que a IA deve fazer?",
     "kinds": {
@@ -143,6 +143,8 @@
     "confirmUnknown": "Enviar sem estimativa",
     "runNote": "O Macy envia o prompt ao seu app de IA agora. Você vê as mudanças antes de salvar qualquer coisa.",
     "run": "Executar agora",
+    "localFree": "A IA local custa US$ 0 no Macy.",
+    "runNoteLocal": "O Macy envia o prompt ao seu app de IA local agora. Você vê as mudanças antes de salvar qualquer coisa.",
     "copy": "Copiar prompt",
     "copied": "Copiado",
     "copyManual": "O prompt está selecionado. Aperte Ctrl+C para copiar.",
@@ -515,6 +517,7 @@
     "save": "Salvar app",
     "secretSaved": "Salvo (deixe vazio para manter)",
     "ports": {
+      "llm_local": "IA local (seu computador ou sua rede)",
       "llm": "Modelo de IA para escrita",
       "news_search": "Busca de notícias",
       "keyword_provider": "Dados de palavras-chave",

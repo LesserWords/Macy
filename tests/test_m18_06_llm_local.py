@@ -108,6 +108,13 @@ def test_registry_lists_llm_local() -> None:
 def test_llm_local_is_not_inheritable(db_conn: psycopg.Connection[Any]) -> None:
     bed = _bed(db_conn)
     parent = _bed(db_conn)
+    services.set_workspace_member_role(
+        db_conn,
+        workspace_id=parent["workspace_id"],
+        actor_user_id=parent["user_id"],
+        target_user_id=bed["user_id"],
+        role="admin",
+    )
     with pytest.raises(ValueError, match="cannot be inherited"):
         services.set_integration_parent(
             db_conn,

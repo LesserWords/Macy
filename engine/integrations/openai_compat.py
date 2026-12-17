@@ -47,6 +47,24 @@ def validate_llm_base_url(url: str) -> str:
     return clean
 
 
+def require_local_llm_url(url: str) -> str:
+    """Accept only an endpoint whose every address is loopback, RFC 1918 or IPv6 ULA (ADR-047).
+
+    Runs after `validate_llm_base_url`. `is_local_ip` never accepts link-local, metadata or
+    unspecified addresses, so a paid public API cannot pass as a local one.
+    """
+    clean = validate_llm_base_url(url)
+    host = (urlsplit(clean).hostname or "").lower()
+    ips = lookup_host(host)
+    if not ips or not all(is_local_ip(ip) for ip in ips):
+        msg = (
+            f"Local AI host '{host}' must resolve only to loopback or private (LAN) addresses; "
+            "public, link-local and metadata hosts are refused."
+        )
+        raise ValueError(msg)
+    return clean
+
+
 class _PinnedBackend(httpcore2.SyncBackend):
     """Open sockets only to the `base_url` host, at addresses `checked()` accepts (#151).
 

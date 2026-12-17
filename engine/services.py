@@ -3488,6 +3488,9 @@ def _upsert_integration_inside_tx(
     if port not in PORTS:
         msg = f"Invalid integration port '{port}'"
         raise ValueError(msg)
+    if port == "llm_local" and plugin not in _LOCAL_LLM_PLUGINS:
+        msg = f"The llm_local port takes only ollama or openai_compat, not '{plugin}'"
+        raise ValueError(msg)
     plugin_cls = get_plugin(port, plugin)
 
     existing = db.get_workspace_integration(conn, workspace_id=workspace_id, port=port)
@@ -3507,6 +3510,10 @@ def _upsert_integration_inside_tx(
         existing_secrets,
         allow_local=plugin in _LOCAL_LLM_PLUGINS,
     )
+    if port == "llm_local":
+        from engine.integrations.openai_compat import require_local_llm_url
+
+        require_local_llm_url(clean_settings["base_url"])
 
     encrypted_bytes: bytes | None = None
     if clean_secrets:
@@ -5736,8 +5743,9 @@ def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]
     from engine import llm as llm_mod
     from engine.production import rewrite as rewrite_mod
 
-    if params["target"] != "integrated":
-        msg = "Only the integrated target runs here; the open chat runs in your own app"
+    local = params["target"] == "local"
+    if params["target"] not in ("integrated", "local"):
+        msg = "Only the integrated and local targets run here; the open chat runs in your own app"
         raise ValueError(msg)
     ws_id, draft_id = params["workspace_id"], params["draft_id"]
     row = db.get_draft(conn, workspace_id=ws_id, draft_id=draft_id)
@@ -5748,13 +5756,16 @@ def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]
         msg = f"Draft {draft_id} in status '{row['status']}' cannot be changed by an AI action"
         raise ValueError(msg)
     action = _assemble_draft_ai_action(conn, params)
-    estimate = _ai_action_estimate(
-        conn,
-        workspace_id=ws_id,
-        prompt_text=action["prompt_text"],
-        draft_json=json.dumps(action["input"]["draft"], ensure_ascii=False),
-    )
-    _check_ai_action_cost(conn, params, estimate)
+    if local:  # US$ 0 on the member's own app: nothing to confirm or project (ADR-047)
+        estimate: dict[str, Any] = {"status": "free", "cost_usd": "0.000000", "calls": 0}
+    else:
+        estimate = _ai_action_estimate(
+            conn,
+            workspace_id=ws_id,
+            prompt_text=action["prompt_text"],
+            draft_json=json.dumps(action["input"]["draft"], ensure_ascii=False),
+        )
+        _check_ai_action_cost(conn, params, estimate)
     template, _ = rewrite_mod.get_rewrite_prompt_and_version()
     result = llm_mod.structured_call(
         stage="write",
@@ -5763,14 +5774,15 @@ def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]
         input=action["input"],
         workspace_id=ws_id,
         conn=conn,
-        plugin=params["llm_adapter"],
+        plugin=None if local else params["llm_adapter"],
         reasoning_effort="high",
         prompt_version=action["prompt_version"],
         entity=("draft", draft_id),
+        port="llm_local" if local else "llm",
     )
     return {
         "kind": action["kind"],
-        "target": "integrated",
+        "target": params["target"],
         "proposal": {f: getattr(result, f) for f in EDITABLE_DRAFT_FIELDS},
         "base_body_sha256": action["base_body_sha256"],
         "estimate": estimate,
@@ -6537,6 +6549,10 @@ def _execute_get_draft_review_bundle(
         "publication": publication,
         "publications": publications,
         "has_publisher": has_publisher is not None,
+        "has_llm_local": db.get_workspace_integration(
+            conn, workspace_id=workspace_id, port="llm_local"
+        )
+        is not None,
     }
 
 

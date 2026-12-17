@@ -713,8 +713,7 @@ def test_j_studio_m18_06_local_run(studio: tuple[str, dict[str, Any]]) -> None:
                 plugin="ollama",
                 settings={"base_url": stub_url},
             )
-        page.reload()
-        _nav(page, "^Drafts$")
+        page.get_by_role("button", name="Back to drafts").click()
         page.get_by_role("button", name=re.compile("Varejo Optico")).click()
         page.get_by_role("button", name="Send to AI").click()
         dialog = page.get_by_role("dialog", name="Send to AI")
