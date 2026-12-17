@@ -11,3 +11,9 @@
   - **Red:** `tests/test_h2_05_traceability.py`.
   - **Green:** `scripts/check_traceability.py`, milestone delivery runbook.
   - **Verify:** `uv run python scripts/check_traceability.py`.
+
+- [x] **S3. Send to AI: save race and old revisions (#205)**
+  - **Red:** `tests/test_m18_06_ai_actions_integrated.py`.
+  - **Green:** `engine/services.py` (`_execute_edit_draft`, `_execute_run_ai_action`, accept without the message match); user guide; `F15` AC13; `F17` AC7.
+  - **As built:** the disabled-target reason was already visible text with `aria-describedby` (S5). Integrated AI falls back to OpenRouter without an `llm` app, so it stays enabled; the user guide says so. Each J-STUDIO journey seeds its own workspace, so the integrated-run journey leaks no state.
+  - **Verify:** `uv run pytest tests/test_m18_06_ai_actions_integrated.py tests/test_m18_06_ai_proposals.py`.

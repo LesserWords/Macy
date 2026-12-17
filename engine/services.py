@@ -5350,8 +5350,10 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
                 None if expected_sha is None else str(current["payload"].get("body_md", ""))
             ),
         )
+        if updated is None and expected_sha is not None:  # #205: saved or revised since read
+            raise DraftChanged(f"Draft {draft_id} changed after the AI read it")
         if updated is None:
-            msg = f"Draft {draft_id} is not the latest revision or changed meanwhile"
+            msg = f"Draft {draft_id} is not the latest revision"
             raise ValueError(msg)
         events.emit(
             conn,
@@ -5812,6 +5814,10 @@ def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]
     if row["status"] not in db.EDITABLE_DRAFT_STATUSES:
         msg = f"Draft {draft_id} in status '{row['status']}' cannot be changed by an AI action"
         raise ValueError(msg)
+    latest = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=row["brief_id"])
+    if latest is None or latest["id"] != row["id"]:  # #205: Accept could never save it
+        msg = f"Draft {draft_id} is not the latest revision; open the latest one"
+        raise ValueError(msg)
     action = _assemble_draft_ai_action(conn, params)
     if local:  # US$ 0 on the member's own app: nothing to confirm or project (ADR-047)
         estimate: dict[str, Any] = {"status": "free", "cost_usd": "0.000000", "calls": 0}
@@ -6039,24 +6045,17 @@ def _execute_accept_ai_proposal(
         changes = {
             k: row[k] for k in ("title", "meta_description", "body_md") if row.get(k) is not None
         }
-        try:
-            return _execute_edit_draft(
-                conn,
-                {
-                    **ids,
-                    "user_id": params["user_id"],
-                    "changes": changes,
-                    "proposal_id": proposal_id,
-                    # S4 guard: the UPDATE also refuses if the body is not the one just read.
-                    "expected_body_sha256": _body_sha256(current["payload"]),
-                },
-            )
-        except ValueError as exc:
-            # The guarded UPDATE matched no row (newer revision or save); #205 tracks the 409.
-            if "changed meanwhile" in str(exc):
-                msg = "The draft changed while accepting; reload and try again"
-                raise AiProposalConflict(msg) from exc
-            raise
+        # S4 guard: the UPDATE also refuses if the body is not the one just read (#205: 409).
+        return _execute_edit_draft(
+            conn,
+            {
+                **ids,
+                "user_id": params["user_id"],
+                "changes": changes,
+                "proposal_id": proposal_id,
+                "expected_body_sha256": _body_sha256(current["payload"]),
+            },
+        )
 
 
 @_authorized

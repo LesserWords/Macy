@@ -268,7 +268,7 @@ def test_save_race_after_the_read_is_a_conflict(
     assert type(raised.value) is services.DraftChanged
     saved = db.get_draft(db_conn, workspace_id=ws_id, draft_id=draft_id)
     assert saved is not None
-    assert saved["payload"]["body_md"] == other
+    assert saved["payload"]["body_md"] == row["payload"]["body_md"]  # nothing was written
 
 
 @pytest.mark.parametrize("target", ["chat", "elsewhere"])

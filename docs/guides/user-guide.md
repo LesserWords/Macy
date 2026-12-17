@@ -35,7 +35,7 @@ flowchart LR
     Brief --> Check["Quality check"]
     Check --> Drafts{"Gate 2: Draft Studio"}
     Drafts -- "Approve" --> Publish["Publish"]
-    Drafts -- "Needs changes" --> Fix["Edit or Ask AI to Fix"]
+    Drafts -- "Needs changes" --> Fix["Edit or Send to AI"]
     Fix --> Check
 ```
 
@@ -141,7 +141,7 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
 
 > **Safety:** Macy refuses private, loopback, and cloud-metadata addresses. Production addresses must use HTTPS. The one exception is Local AI, which accepts only your own computer or network and refuses public addresses.
 
-**Send to AI on Local AI:** In **Send to AI**, **Local AI app** stays off with **Not set up** until an admin saves the Local AI app (`macy integrations set --port llm_local --plugin ollama --settings '{"base_url": "http://localhost:11434/v1"}' ...`). Then editors can preview, click **Run now**, and review the changes. A local run costs US$ 0 in Macy and never falls back to the paid AI writing model.
+**Send to AI on Local AI:** In **Send to AI**, **Local AI app** stays off with **Not set up** until an admin saves the Local AI app (`macy integrations set --port llm_local --plugin ollama --settings '{"base_url": "http://localhost:11434/v1"}' ...`). Then editors can preview, click **Run now**, and review the changes. A local run costs US$ 0 in Macy and never falls back to the paid AI writing model. **Integrated AI** uses the workspace AI writing model; with no AI writing app saved, it uses OpenRouter, which reports the real cost of each call.
 
 </details>
 
@@ -165,7 +165,7 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
 1. Open **Draft Studio** and pick a draft card, or click a draft card on **Home**.
 2. **Read:** The draft opens as an article. A small number after a claim links to its source in **Fact Check**. A `?` marks a claim with no source. The bar at the top shows the status, the quality score, how many facts have a source, and the reading time.
 3. **Fact Check:** Each claim shows **Verified source** with a link, or **No source**. Click **Re-verify claims** to check the claims against their sources again. Macy first shows how many claims it will check and what re-checks cost on average, or **Cost unknown**. Click **Re-verify now** to run it; each claim then shows **Supported**, **Contradicted**, or **Can't verify**.
-4. **Quality Checklist:** Each check shows pass or fix. Click **Ask AI to Fix** for one item, or **Ask AI to fix all** for every item, for a new AI version (maximum 2). The AI writes from the brief, so it does not keep your manual edits.
+4. **Quality Checklist:** Each check shows pass or fix. Click **Send to AI**, choose a target (chat, integrated AI or local AI), and pick an action. Save your edits first: the AI reads the saved draft. Preview the prompt and the cost estimate; the preview makes no AI call. The draft stays the same until you review the changes and click **Accept changes**. Macy then saves them in place on the latest version, with no new version, and the status returns to `draft`. If someone saved the draft after the AI read it, Macy refuses the save. Macy refuses an integrated or local run on an older version.
    **Images:** When a draft has image slots, the hero image slot shows under the title and each other slot shows where the text marks it. The **Images** tab lists the rest and how many images are delivered. Click **Copy prompt** to take the prompt to your image tool. When you have the image online, paste its `https` address in **Asset delivered (https address)** and click **Save asset**; the draft keeps its status, also after approval. **Edit alt text and prompt** works until the draft is approved.
 5. **Edit (optional):** Click **Edit text** to change the **Title**, **Search description**, or **Article body**. Click **Save changes**, then **Quick check (free)** or **Full check**. The quick check runs only the free automatic checks; the full check also runs the paid AI review and score. Click **Back to reading** to close the fields.
 6. **Approve or decline:** Click **Approve**, or **Approve & next** to open the next draft that waits for review. Or click **Decline**, write an optional note, and click **Decline draft**. The note stays with the decision.
@@ -180,7 +180,7 @@ flowchart LR
     Edit["Save changes"] --> Check["Quick check or Full check"]
     Check -->|pass| Approve["Approve"]
     Check -->|pass| Decline["Decline with note"]
-    Check -->|needs changes| Fix["Ask AI to Fix"]
+    Check -->|needs changes| Fix["Send to AI"]
     Fix --> Check
     Approve --> Publish["Publish"]
 ```
