@@ -16,6 +16,7 @@ from typing import Any
 import psycopg
 import pytest
 from cryptography.fernet import Fernet
+from psycopg.types.json import Jsonb
 from pydantic import SecretStr, ValidationError
 from standardwebhooks import Webhook
 
@@ -716,3 +717,51 @@ def test_publish_draft_edge_cases_and_outcome_guards(
             external_id="x-4",
             status="unknown-status",
         )
+
+
+def test_publish_carries_image_slots_to_markdown_export(
+    db_conn: psycopg.Connection[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M18-06 S8a: a real publish writes delivered images, placeholders and JSON-LD image."""
+    monkeypatch.setattr(safe_http, "resolve_and_validate_host", lambda _host: ["93.184.216.34"])
+    bed = _seed_pass_draft_bed(db_conn, "img-md")
+    slots = [
+        {
+            "id": "hero",
+            "purpose": "hero",
+            "prompt": "P hero",
+            "alt_text": "Hero alt",
+            "asset_url": "https://cdn.example.com/h.webp",
+        },
+        {"id": "chart", "purpose": "inline", "prompt": "P chart", "alt_text": "Chart alt"},
+    ]
+    body = "# Titulo\n\n<!-- macy:image chart -->\n\nTexto.\n"
+    db_conn.execute(
+        "UPDATE drafts SET payload = payload || %s WHERE id = %s",
+        (Jsonb({"image_slots": slots, "body_md": body}), bed["draft"]["id"]),
+    )
+    services.save_integration(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        user_id=bed["creator_id"],
+        port="publisher",
+        plugin="markdown_export",
+        settings={"export_dir": str(tmp_path)},
+    )
+    services.decide_draft(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        draft_id=bed["draft"]["id"],
+        decision="approved",
+        user_id=bed["creator_id"],
+    )
+    text = (tmp_path / "markdown_export" / "gestao-estoque-oticas.md").read_text(encoding="utf-8")
+    assert "![Hero alt](https://cdn.example.com/h.webp)" in text
+    assert "<!-- macy:image chart inline: P chart -->" in text
+    assert "image: https://cdn.example.com/h.webp" in text
+    workspace = db.get_workspace(db_conn, workspace_id=bed["workspace_id"])
+    assert workspace is not None
+    assert f"name: {workspace['name']}" in text
+    assert "Publisher" not in text.replace(workspace["name"], "")

@@ -26,6 +26,7 @@ PLACEMENT: dict[str, tuple[tuple[str, ...], str | None]] = {
     "list_publications": (("admin", "editor", "viewer"), None),
     "rerun_stage": (("admin", "editor"), "editorial-pipeline"),
     "run_ai_action": (("admin", "editor"), None),
+    "update_image_slot": (("admin", "editor"), None),
     "verify_workspace_sources": (("admin",), "editorial-pipeline"),
 }
 

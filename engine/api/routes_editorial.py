@@ -7,7 +7,7 @@ import uuid
 from decimal import Decimal
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine import capabilities, services
@@ -327,10 +327,18 @@ class AcceptProposalRequest(WorkspaceRequest):
 
 
 class AiActionRunRequest(AiActionRequest):
-    """Run on the server; `local` comes with `llm_local` (S5), chat runs in the member's app."""
+    """Run on the server (`local` needs `llm_local`); chat runs in the member's app."""
 
-    target: Literal["integrated"]
+    target: Literal["integrated", "local"]
     confirm_unknown_cost: bool = False
+
+
+class ImageSlotRequest(WorkspaceRequest):
+    """One image slot change: a delivered asset, or its alt text or prompt (ADR-048)."""
+
+    asset_url: str | None = Field(default=None, max_length=2_048)
+    alt_text: str | None = Field(default=None, max_length=500)
+    prompt: str | None = Field(default=None, max_length=4_000)
 
 
 def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:
@@ -341,6 +349,7 @@ def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:
         "status": draft["status"],
         "decision_note": draft.get("decision_note"),
         **{key: payload.get(key, "") for key in ("title", "meta_description", "slug", "body_md")},
+        "image_slots": payload.get("image_slots") or [],
     }
 
 
@@ -375,6 +384,7 @@ def get_draft_studio(
         "brief": services.get_draft_brief_ref(
             workspace_id=workspace_id, draft_id=draft_id, user_id=user["user_id"]
         ),
+        "has_llm_local": bundle["has_llm_local"],
         "cost": {
             "run_usd": str(bundle["total_run_cost_usd"].quantize(_MICRO_USD)),
             "draft_usd": str(bundle["draft_cost_usd"].quantize(_MICRO_USD)),
@@ -399,6 +409,24 @@ def edit_draft(
         changes=changes,
         expected_body_sha256=payload.base_body_sha256,
         ai_action=payload.ai_action.model_dump() if payload.ai_action else None,
+    )
+    return {"draft": _draft_view(draft)}
+
+
+@router.put("/drafts/{draft_id}/image-slots/{slot_id}", dependencies=[Depends(require_csrf)])
+def set_image_slot(
+    draft_id: uuid.UUID,
+    payload: ImageSlotRequest,
+    slot_id: str = Path(pattern=r"^[a-z0-9-]{1,32}$"),
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Deliver an image asset or edit a slot's text; only this route changes slots."""
+    draft = services.update_image_slot(
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        slot_id=slot_id,
+        **payload.model_dump(exclude={"workspace_id"}),
     )
     return {"draft": _draft_view(draft)}
 

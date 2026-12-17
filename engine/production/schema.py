@@ -72,7 +72,7 @@ def _build_article(
     headline = str(extra.get("headline") or (draft.title if draft else "")).strip()
     description = str(extra.get("description") or (draft.meta_description if draft else "")).strip()
     author_name = str(extra.get("author") or brand_name).strip()
-    return {
+    article: dict[str, Any] = {
         "@context": SCHEMA_CONTEXT,
         "@type": "Article",
         "headline": headline,
@@ -81,6 +81,11 @@ def _build_article(
         "author": {"@type": "Organization", "name": author_name},
         "publisher": {"@type": "Organization", "name": brand_name},
     }
+    slots = draft.image_slots if draft else []
+    hero = next((s for s in slots if s.purpose == "hero" and s.asset_url), None)
+    if hero:
+        article["image"] = hero.asset_url
+    return article
 
 
 def _build_faq(

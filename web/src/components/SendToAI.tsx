@@ -20,7 +20,7 @@ export interface AiActionInput {
   findings: FindingRef[];
 }
 
-export type AiRunInput = AiActionInput & { target: "integrated"; confirm_unknown_cost: boolean };
+export type AiRunInput = AiActionInput & { target: "integrated" | "local"; confirm_unknown_cost: boolean };
 export interface AiRunResult {
   proposal: Record<AiField, string>;
   base_body_sha256: string;
@@ -28,7 +28,7 @@ export interface AiRunResult {
 /** Sent with an accepted edit: the hash of the body the AI read, and the action (ADR-047). */
 export interface AiAcceptMeta {
   base_body_sha256?: string;
-  ai_action: { kind: AiKind; target: "integrated" | "chat" };
+  ai_action: { kind: AiKind; target: "integrated" | "local" | "chat" };
 }
 
 export interface SendToAIProps {
@@ -43,8 +43,10 @@ export interface SendToAIProps {
   onPreview: (action: AiActionInput) => Promise<AiPreview>;
   /** Resolves `false` or rejects (with the reason) when the save failed, so the dialog stays open. */
   onAccept: (changes: Partial<Record<AiField, string>>, meta?: AiAcceptMeta) => void | boolean | Promise<boolean>;
-  /** Runs the action on the integrated AI app; unset leaves only the open chat. */
+  /** Runs the action on the integrated or local AI app; unset leaves only the open chat. */
   onRun?: (action: AiRunInput) => Promise<AiRunResult>;
+  /** The workspace has a local AI app (`llm_local`); without it Local AI stays off. */
+  localAvailable?: boolean;
   /** Opens the dialog on Apply findings with these findings (Ask AI to Fix); `seq` reopens it. */
   request?: { findings: FindingRef[]; seq: number };
 }
@@ -82,7 +84,7 @@ async function sha256(text: string): Promise<string | null> {
 const MAX_FINDINGS = 50; // the API accepts at most 50 finding references
 
 /** Send to AI dialog (M18-06 S3b/S4, ADR-047): preview, then copy and paste back or run inside Macy; diff, accept. */
-export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept, onRun, request }: SendToAIProps) {
+export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept, onRun, localAvailable, request }: SendToAIProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -98,7 +100,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   const [saving, setSaving] = useState(false);
   // Hash of the saved body the last preview read; it outlives the preview until the dialog closes.
   const [baseSha, setBaseSha] = useState<string | null>(null);
-  const [target, setTarget] = useState<"chat" | "integrated">("chat");
+  const [target, setTarget] = useState<"chat" | "integrated" | "local">("chat");
   const [confirmed, setConfirmed] = useState(false);
   // Findings chosen by Ask AI to Fix; `null` sends every finding of the draft.
   const [picked, setPicked] = useState<FindingRef[] | null>(null);
@@ -107,6 +109,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   const promptBox = useRef<HTMLTextAreaElement>(null);
   const chosen = picked ?? findings;
   const integratedOff = onRun === undefined ? t("ai.notAvailable") : readOnlyReason;
+  const localOff = onRun === undefined || !localAvailable ? t("ai.notAvailable") : readOnlyReason;
 
   useEffect(() => {
     if (!request) return;
@@ -175,13 +178,13 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
         kind,
         instructions: instructions.trim() || undefined,
         findings: kind === "apply_findings" ? chosen.slice(0, MAX_FINDINGS) : [],
-        target: "integrated",
-        confirm_unknown_cost: confirmed,
+        target: target === "local" ? "local" : "integrated",
+        confirm_unknown_cost: target === "integrated" && confirmed,
       });
       // The server read the saved body: its hash, not the preview's, guards Accept.
       setBaseSha(out.base_body_sha256);
       setChanges(changedFields(out.proposal, draft));
-      setSource({ kind, target: "integrated" });
+      setSource({ kind, target: target === "local" ? "local" : "integrated" });
     } catch (err) {
       setError(reason(err));
     } finally {
@@ -238,23 +241,30 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
           <fieldset className="mt-3 space-y-1 text-sm">
             <legend className="text-label font-semibold">{t("ai.target")}</legend>
             {(["chat", "integrated", "local"] as const).map((option) => {
-              const off = option === "local" ? t("ai.notAvailable") : option === "integrated" ? integratedOff : undefined;
+              const off = option === "local" ? localOff : option === "integrated" ? integratedOff : undefined;
               return (
-                <label key={option} className="flex items-center gap-1.5" title={off}>
-                  <input
-                    type="radio"
-                    name="ai-target"
-                    checked={target === option}
-                    disabled={off !== undefined}
-                    onChange={() => {
-                      if (option === "local") return;
-                      setTarget(option);
-                      setChanges(null);
-                      setSource(null);
-                    }}
-                  />
-                  {t(`ai.targets.${option}`)}
-                </label>
+                <div key={option}>
+                  <label className="flex items-center gap-1.5" title={off}>
+                    <input
+                      type="radio"
+                      name="ai-target"
+                      checked={target === option}
+                      disabled={off !== undefined}
+                      aria-describedby={off === undefined ? undefined : `ai-target-${option}-off`}
+                      onChange={() => {
+                        setTarget(option);
+                        setChanges(null);
+                        setSource(null);
+                      }}
+                    />
+                    {t(`ai.targets.${option}`)}
+                  </label>
+                  {off !== undefined && (
+                    <p id={`ai-target-${option}-off`} className="ml-6 text-meta text-on-surface-muted">
+                      {off}
+                    </p>
+                  )}
+                </div>
               );
             })}
           </fieldset>
@@ -299,23 +309,23 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                 <textarea ref={promptBox} readOnly rows={8} value={preview.prompt_text} className={`${field} font-mono text-sm`} />
               </label>
               {target === "chat" && <p className="text-meta text-on-surface-muted">{t("ai.chatFree")}</p>}
-              <p className="text-meta text-on-surface-muted">{estimate(preview)}</p>
+              <p className="text-meta text-on-surface-muted">{target === "local" ? t("ai.localFree") : estimate(preview)}</p>
               <p className="text-meta text-on-surface-muted">
                 {t("ai.budgetLeft", { amount: usd.format(Number(preview.budget.monthly_remaining_usd)) })}
               </p>
-              {target === "integrated" ? (
+              {target !== "chat" ? (
                 <>
-                  {preview.estimate.status !== "estimated" && (
+                  {target === "integrated" && preview.estimate.status !== "estimated" && (
                     <label className="flex items-center gap-1.5">
                       <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
                       {t("ai.confirmUnknown")}
                     </label>
                   )}
-                  <p className="text-meta text-on-surface-muted">{t("ai.runNote")}</p>
+                  <p className="text-meta text-on-surface-muted">{t(target === "local" ? "ai.runNoteLocal" : "ai.runNote")}</p>
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={pending || (preview.estimate.status !== "estimated" && !confirmed)}
+                    disabled={pending || (target === "integrated" && preview.estimate.status !== "estimated" && !confirmed)}
                     onClick={() => void run()}
                   >
                     {t("ai.run")}

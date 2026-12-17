@@ -41,6 +41,7 @@ export interface StudioDraft {
   has_publisher: boolean;
   /** The brief this draft was written from (M18-06 S9). */
   brief?: { id: string; opportunity_id: string };
+  has_llm_local?: boolean;
   /** US$ strings: the run that wrote the draft, and later costs tagged to this draft. */
   cost?: { run_usd: string; draft_usd: string };
 }
@@ -580,6 +581,7 @@ export function DraftStudio({
               onPreview={onAiPreview}
               onAccept={onAiAccept}
               onRun={onAiRun}
+              localAvailable={data.has_llm_local}
               request={aiRequest}
             />
           )}
