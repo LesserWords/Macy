@@ -180,6 +180,13 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
   2. `deploy-prod` deploys `/opt/macy/prod` via `scripts/deploy.sh`, then runs `uv run python scripts/post_deploy_smoke.py --url "$PROD_APP_URL"` (`--require-auth` when `PROD_PLAYWRIGHT_STORAGE_STATE` is set) to verify Studio `/healthz` and read-only **Workspace Settings → Campaign** (J1) rendering.
   3. If post-deploy smoke fails and a previous image tag was recorded, `deploy-prod` re-deploys that previous tag and marks the workflow run as failed.
 
+**Cut a release:**
+
+1. Open `release/vX.Y.Z` from `dev`. Open a PR into `main`. Merge it with a merge commit, not a squash.
+2. If `main` has commits that `dev` lacks (for example, version bumps), merge `main` into the release branch first.
+3. After the release merges, merge `main` back into `dev`. The next release then does not conflict.
+4. Publish the GitHub release for the tag.
+
 `scripts/deploy.sh` executes in order: preflight (env mode `600`, required variables, no `CHANGE_ME`) → image pull → start `db` → **migrate once** → apply `app`/`retention` DB role passwords → recreate `studio`, `worker`, `caddy`, `backup` → probe Studio `/healthz` through Caddy → roll back on failure.
 
 Manual deploy of a specific tag from the VPS:
