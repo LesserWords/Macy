@@ -1,7 +1,8 @@
 """Spec and ADR traceability check (H2-05, #43).
 
 1. Every `#### Scenario` in a started OpenSpec change (any ticked task) has a
-   `- **Tests:**` line whose `tests/<file>.py::<test>` IDs exist.
+   `- **Tests:**` line whose `tests/<file>.py::<test>` IDs exist. A scenario with a
+   `- **Slice:** S<n>` line is checked only once that slice is ticked in `tasks.md`.
 2. Every ADR `macy-claims` block matches Compose and the engine:
    `containers.<tier>` = services without `profiles`;
    `remote_mcp_default.<tier>` = `remote-mcp` in the tier's default capabilities.
@@ -21,6 +22,8 @@ ENV_KEY = "MACY_DEFAULT_CAPABILITIES"
 _TEST_ID = re.compile(r"(tests/[\w/.-]+\.py)::(test_\w+)")
 _CLAIMS = re.compile(r"```macy-claims\n(.*?)```", re.DOTALL)
 _ENV_DEFAULT = re.compile(r"\$\{\w+:-([^}]*)\}")
+_TICKED_SLICE = re.compile(r"^\s*- \[x\] \*\*(S\d+[a-z]?)\b", re.MULTILINE)
+_SLICE = re.compile(r"\*\*Slice:\*\*\s*(S\d+[a-z]?)\b")
 
 
 def _missing_test(root: Path, path: str, name: str) -> bool:
@@ -34,14 +37,20 @@ def scenario_violations(root: Path) -> list[str]:
     changes = root / "openspec" / "changes"
     for change in sorted(p for p in changes.glob("*") if p.is_dir() and p.name != "archive"):
         tasks = change / "tasks.md"
-        if not tasks.is_file() or "- [x]" not in tasks.read_text(encoding="utf-8"):
+        plan = tasks.read_text(encoding="utf-8") if tasks.is_file() else ""
+        if "- [x]" not in plan:
             continue  # proposed, not started
+        ticked = set(_TICKED_SLICE.findall(plan))
         for spec in sorted(change.glob("specs/**/spec.md")):
             text = spec.read_text(encoding="utf-8")
             for block in re.split(r"^#### Scenario", text, flags=re.MULTILINE)[1:]:
                 block = re.split(r"^#{1,4} ", block, maxsplit=1, flags=re.MULTILINE)[0]
                 title = block.splitlines()[0].strip(": ")
-                where = f"{spec.relative_to(root).as_posix()} › {title}"
+                owner = _SLICE.search(block)
+                if owner and owner.group(1) not in ticked:
+                    continue  # its slice is not built yet
+                slice_note = f" (slice {owner.group(1)})" if owner else ""
+                where = f"{spec.relative_to(root).as_posix()} › {title}{slice_note}"
                 line = next((ln for ln in block.splitlines() if "**Tests:**" in ln), "")
                 ids = _TEST_ID.findall(line)
                 if not ids:

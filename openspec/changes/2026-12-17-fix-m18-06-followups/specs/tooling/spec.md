@@ -8,9 +8,20 @@ The system SHALL reject a `test(red):` commit whose tests fail on `NotImplemente
 #### Scenario: Red test fails on a stub
 - **WHEN** the tests of a `test(red):` commit fail on `NotImplementedError`, a missing module or a missing attribute
 - **THEN** `red_evidence.py` exits non-zero and names the test and the exception type
+- **Slice:** S1
 - **Tests:** `tests/test_h2_06_templates.py::test_red_commit_failing_on_a_stub_or_missing_object_fails`
 
 #### Scenario: Red test fails on an assertion
 - **WHEN** the tests of a `test(red):` commit fail on `assert` or on `pytest.raises` "DID NOT RAISE"
 - **THEN** `red_evidence.py` accepts the commit
+- **Slice:** S1
 - **Tests:** `tests/test_h2_06_templates.py::test_red_commit_failing_on_an_assertion_passes`
+
+### Requirement: Traceability is checked per ticked slice
+The system SHALL check a scenario that has a `- **Slice:** S<n>` line only when slice `S<n>` is ticked in the change's `tasks.md`, and SHALL name that slice in each failure. A scenario without a `Slice` line SHALL be checked once any box of its change is ticked.
+
+#### Scenario: Unbuilt slice names a missing test
+- **WHEN** S1 is ticked, S2 is not, and only an S2 scenario names a missing test
+- **THEN** `check_traceability.py` passes; when an S1 scenario names a missing test, it fails and names slice S1
+- **Slice:** S2
+- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_check_skips_scenarios_of_unticked_slices`

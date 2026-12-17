@@ -69,7 +69,7 @@ List the shared items that more than one slice changes. Give each a single owner
 | Migration numbers (`db/migrations/<date><nnnnnn>_*.sql`) | Reserve one number per slice in the plan. |
 | Acceptance-criteria IDs in `docs/features/F*.md` | Reserve one AC ID per slice in the plan. |
 | `ACTION_ROLES`, edit paths in `engine/services.py`, placement and capability lists in tests | Merge one slice at a time. The next slice rebases on `origin/dev` before its review. |
-| `tasks.md` checkboxes | No slice ticks its box. The close-out PR ticks all of them (see 6.3). |
+| `tasks.md` checkboxes | Each scenario has a `- **Slice:** S<n>` line. A slice ticks its own box; the close-out PR ticks the rest (see 6.3). |
 
 ### 3.3 Waves
 
@@ -99,7 +99,7 @@ Run every item. Paste the checklist with results into the PR body.
 | 3 | DB tests run locally against a `*_test` database only. Prefer a throwaway stack (`docker compose -p <name>`) over the shared dev stack. | A wrong column name reached CI because no DB test ran locally. |
 | 4 | `diff-cover --fail-under=100` passes locally. Every new branch has a test, including deny cases (viewer, other workspace, not found, old revision). | Coverage gaps failed CI after the push. |
 | 5 | Test fixtures patch the narrowest seam (for example `safe_http.resolve_and_validate_host`), never a global such as `socket.getaddrinfo`. | A global DNS patch broke every DB connection in one test module. |
-| 6 | Add `- **Tests:**` lines for this slice's own scenarios. Keep the slice box in `tasks.md` unticked until #213 lands, and run `uv run python scripts/check_traceability.py`. While no box is ticked, CI skips the change, so the reviewer checks the slice's `Tests:` lines by hand. | Ticking one box made the check demand tests of unbuilt slices. |
+| 6 | Add `- **Slice:** S<n>` and `- **Tests:**` lines to this slice's own scenarios, tick the slice box, and run `uv run python scripts/check_traceability.py`. The check skips scenarios of unticked slices and names the slice of each failure. | Ticking one box made the check demand tests of unbuilt slices. |
 | 7 | User-facing slices add one e2e journey step with an axe check, and restore any shared state they change. | Reviews asked for missing journey steps. |
 | 8 | Disabled controls show their reason as visible text linked with `aria-describedby`. Errors inside a modal show inside the modal. | Reasons hidden in `title`; errors hidden behind the modal backdrop. |
 | 9 | New strings exist in `pt-BR` and `en-US`, with `_one`/`_other` keys for counts. | Missing plural keys. |
@@ -130,7 +130,7 @@ Run every item. Paste the checklist with results into the PR body.
 |---------|--------|
 | Fails before repo code runs (registry auth, rate limit) | Re-run once. If it fails again, file a CI issue. |
 | Fails only in a known flaky test | Re-run once. Link the flaky-test issue in the PR. |
-| Fails in `check_traceability` | Look for a ticked box in `tasks.md` first. |
+| Fails in `check_traceability` | Read the slice named in the failure. A scenario without a `- **Slice:**` line is checked as soon as any box is ticked. |
 | Any other failure | Treat it as real. Send the log lines to the session. |
 
 ### 6.3 Close-out PR
