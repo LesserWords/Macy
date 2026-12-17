@@ -117,6 +117,19 @@ def test_scenario_check_skips_scenarios_of_unticked_slices(
     assert all("slice S1" in problem for problem in problems)
 
 
+def test_scenario_with_an_unknown_slice_fails(tmp_path: Path) -> None:
+    """#213 review: a `Slice:` line that names no slice in tasks.md fails, not skips."""
+    _change(tmp_path, tests="")
+    change = tmp_path / "openspec" / "changes" / "2026-01-01-demo"
+    (change / "tasks.md").write_text("- [x] **S1. Built**\n", "utf-8")
+    (change / "specs" / "tooling" / "spec.md").write_text(
+        SLICED_SPEC.format(s1_test="test_demo").replace("S2", "S9"), encoding="utf-8"
+    )
+    problems = scenario_violations(tmp_path)
+    assert len(problems) == 1
+    assert "unknown slice S9" in problems[0]
+
+
 def test_repo_adrs_carry_claims_that_match_compose() -> None:
     """ADR claims → config: ADR-038 and ADR-039 have `macy-claims` blocks that hold."""
     for adr in ("ADR-038", "ADR-039"):
