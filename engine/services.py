@@ -5600,8 +5600,7 @@ def _check_ai_action_cost(
         raise ValueError(msg)
     ws_id = params["workspace_id"]
     campaign = budget.primary_campaign(db.list_campaigns(conn, workspace_id=ws_id))
-    if campaign is None:  # no campaign, no cap (as in llm._check_caps)
-        return
+    assert campaign is not None  # noqa: S101 - a draft implies a run, so a campaign
     cost = Decimal(estimate["cost_usd"] or 0)
     budget.check_monthly_budget(
         conn,

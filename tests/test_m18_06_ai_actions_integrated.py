@@ -215,6 +215,38 @@ def test_run_needs_a_server_target(db_conn: psycopg.Connection[Any], target: str
         _run(db_conn, bed, target=target, confirm_unknown_cost=True, llm_adapter=_NoCallLLM())
 
 
+def test_run_of_unknown_draft_is_not_found(db_conn: psycopg.Connection[Any]) -> None:
+    """A draft id the workspace does not hold is not found, before any call."""
+    bed = _bed(db_conn)
+    with pytest.raises(LookupError):
+        _run(
+            db_conn,
+            {**bed, "draft_id": uuid.uuid4()},
+            confirm_unknown_cost=True,
+            llm_adapter=_NoCallLLM(),
+        )
+
+
+@pytest.mark.parametrize(
+    "ai_action",
+    [{"kind": "rewrite_everything", "target": "chat"}, {"kind": "improve", "target": "elsewhere"}],
+)
+def test_edit_refuses_unknown_ai_action(
+    db_conn: psycopg.Connection[Any], ai_action: dict[str, str]
+) -> None:
+    """The service checks ai_action too, so CLI and MCP callers cannot record any value."""
+    bed = _bed(db_conn)
+    with pytest.raises(ValueError, match="ai_action"):
+        services.edit_draft(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=bed["draft_id"],
+            user_id=bed["editor"]["user_id"],
+            changes={"title": "Outro"},
+            ai_action=ai_action,
+        )
+
+
 def test_viewer_cannot_run(db_conn: psycopg.Connection[Any]) -> None:
     """A viewer may preview but not run: the run spends."""
     bed = _bed(db_conn)
