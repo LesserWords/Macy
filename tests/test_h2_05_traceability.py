@@ -80,6 +80,43 @@ def test_scenario_check_finds_missing_tests(
     assert bool(scenario_violations(tmp_path)) is bad
 
 
+SLICED_SPEC = """# tooling Delta Specification
+
+## ADDED Requirements
+
+### Requirement: Demo
+The system SHALL demo.
+
+#### Scenario: Built
+- **WHEN** x
+- **THEN** y
+- **Slice:** S1
+- **Tests:** `tests/test_demo.py::{s1_test}`
+
+#### Scenario: Not built yet
+- **WHEN** x
+- **THEN** y
+- **Slice:** S2
+- **Tests:** `tests/test_demo.py::test_unbuilt`
+"""
+
+
+@pytest.mark.parametrize(("s1_test", "bad"), [("test_demo", False), ("test_missing", True)])
+def test_scenario_check_skips_scenarios_of_unticked_slices(
+    tmp_path: Path, s1_test: str, bad: bool
+) -> None:
+    """#213: with S1 ticked and S2 not, only S1 scenarios must name existing tests."""
+    _change(tmp_path, tests="")
+    change = tmp_path / "openspec" / "changes" / "2026-01-01-demo"
+    (change / "tasks.md").write_text("- [x] **S1. Built**\n- [ ] **S2. Later**\n", "utf-8")
+    (change / "specs" / "tooling" / "spec.md").write_text(
+        SLICED_SPEC.format(s1_test=s1_test), encoding="utf-8"
+    )
+    problems = scenario_violations(tmp_path)
+    assert bool(problems) is bad
+    assert all("slice S1" in problem for problem in problems)
+
+
 def test_repo_adrs_carry_claims_that_match_compose() -> None:
     """ADR claims → config: ADR-038 and ADR-039 have `macy-claims` blocks that hold."""
     for adr in ("ADR-038", "ADR-039"):
