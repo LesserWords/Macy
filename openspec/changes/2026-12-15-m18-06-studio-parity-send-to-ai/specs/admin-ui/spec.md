@@ -65,11 +65,11 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 - **Tests:** `tests/test_m18_06_ai_actions_integrated.py::test_run_refuses_non_editable_draft`
 
 ### Requirement: Draft Studio shows image slots in place
-`web/` SHALL show each image slot at its anchor (top for `hero`, its marker for `inline` and `diagram`, the **Images** tab for `social`) with purpose, prompt, alt text and aspect ratio, a **Copy prompt** button, Send to AI for the prompt, and **Asset delivered** with an `https` URL field for editors (`M18-06`, `ADR-048`).
+`web/` SHALL show each image slot at its anchor (top for `hero`, its marker for `inline` and `diagram`, the **Images** tab for `social`) with purpose, prompt, alt text and aspect ratio, a **Copy prompt** button, and **Asset delivered** (Send to AI for the prompt is deferred to #211) with an `https` URL field for editors (`M18-06`, `ADR-048`).
 
 #### Scenario: Editor delivers an asset
 - **WHEN** an editor copies a `hero` prompt and later enters `https://cdn.example.com/hero.webp` under **Asset delivered**
-- **THEN** the slot shows the image, the draft status stays as it was, and Gate 2 state is unchanged
+- **THEN** the slot shows the delivered address as a link, the draft status stays as it was, and Gate 2 state is unchanged
 - **Tests:** `web/src/__tests__/ImageSlots.test.tsx`, `tests/test_m18_06_image_api.py::test_asset_url_keeps_gate_state`
 
 #### Scenario: Viewer cannot change an image slot

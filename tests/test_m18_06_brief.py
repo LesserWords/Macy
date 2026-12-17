@@ -549,6 +549,17 @@ def _cap_the_run_between(
     db_conn.commit()
 
 
+def _run_state(db_conn: psycopg.Connection[Any], bed: dict[str, Any]) -> tuple[Any, Any]:
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "SELECT status, blocked_reason FROM runs WHERE workspace_id = %s",
+            (bed["workspace_id"],),
+        )
+        row = cur.fetchone()
+    assert row is not None
+    return row[0], row[1]
+
+
 def test_m18_06_brief_run_obeys_the_run_cap_of_the_idea(
     db_conn: psycopg.Connection[Any],
 ) -> None:
@@ -558,12 +569,14 @@ def test_m18_06_brief_run_obeys_the_run_cap_of_the_idea(
     _paid_rows(db_conn, ws_id, "brief", (100, 300, 200))
     estimate = Decimal(_preview(db_conn, bed)["estimate"]["cost_usd"])
     _cap_the_run_between(db_conn, bed, estimate)
-    briefs = _count(db_conn, "briefs", ws_id)
+    briefs, state = _count(db_conn, "briefs", ws_id), _run_state(db_conn, bed)
 
     with pytest.raises(budget.BudgetCapReached):
         _run(db_conn, bed, llm_adapter=_NoCallLLM())
 
     assert _count(db_conn, "briefs", ws_id) == briefs
+    assert _run_state(db_conn, bed) == state
+    assert state[1] is None
 
 
 def test_m18_06_brief_write_obeys_the_run_cap_of_the_idea(
@@ -575,7 +588,7 @@ def test_m18_06_brief_write_obeys_the_run_cap_of_the_idea(
     estimate = Decimal(services.preview_write_draft(db_conn, **_ids(bed))["estimate"]["cost_usd"])
     assert estimate > 0
     _cap_the_run_between(db_conn, bed, estimate)
-    drafts = _count(db_conn, "drafts", ws_id)
+    drafts, state = _count(db_conn, "drafts", ws_id), _run_state(db_conn, bed)
 
     with pytest.raises(budget.BudgetCapReached):
         services.write_brief_draft(
@@ -583,6 +596,8 @@ def test_m18_06_brief_write_obeys_the_run_cap_of_the_idea(
         )
 
     assert _count(db_conn, "drafts", ws_id) == drafts
+    assert _run_state(db_conn, bed) == state
+    assert state[1] is None
 
 
 # ---------- routes ----------

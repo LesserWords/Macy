@@ -215,7 +215,8 @@
       "findings": "Findings",
       "facts": "Fact Check",
       "quality": "Quality Checklist",
-      "brief": "Brief"
+      "brief": "Brief",
+      "images": "Images"
     },
     "verifiedSource": "Verified source",
     "noSource": "No source",
@@ -740,5 +741,35 @@
       "major": "Major",
       "minor": "Minor"
     }
+  },
+  "images": {
+    "badId": "This slot has an invalid ID, so it cannot be changed here.",
+    "copyFailed": "Could not copy. Select the prompt and copy it by hand.",
+    "slotLabel": "Image slot: {{id}}",
+    "purpose": {
+      "hero": "Hero image",
+      "inline": "Inline image",
+      "diagram": "Diagram",
+      "social": "Social image"
+    },
+    "aspect": "Aspect ratio {{ratio}}",
+    "altText": "Alt text",
+    "prompt": "Prompt",
+    "copyPrompt": "Copy prompt",
+    "copied": "Prompt copied",
+    "assetLabel": "Asset delivered (https address)",
+    "assetSave": "Save asset",
+    "assetDelivered": "Asset delivered",
+    "assetPending": "Asset pending",
+    "httpsOnly": "Use an https address.",
+    "editText": "Edit alt text and prompt",
+    "saveText": "Save text",
+    "cancel": "Cancel",
+    "statusLocked": "Images cannot be changed in this status.",
+    "textLocked": "Alt text and prompt cannot be changed after approval.",
+    "summary_one": "{{count}} image slot",
+    "summary_other": "{{count}} image slots",
+    "deliveredOf": "{{delivered}} of {{count}} delivered",
+    "inText": "In the text"
   }
 }
