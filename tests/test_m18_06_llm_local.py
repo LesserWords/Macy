@@ -395,3 +395,14 @@ def test_routes_run_local_and_report_it_in_the_bundle(
     assert ran.status_code == 200
     assert ran.json()["target"] == "local"
     assert ran.json()["proposal"]["body_md"] == PROPOSED_BODY
+
+
+def test_local_port_needs_a_workspace() -> None:
+    """Without a connection and workspace there is no `llm_local` row to read: no fallback."""
+    from engine.contracts import ContentDraft
+    from engine.llm import structured_call
+
+    with pytest.raises(ValueError, match="workspace"):
+        structured_call(
+            stage="write", model_cls=ContentDraft, prompt="p", input="x", port="llm_local"
+        )
