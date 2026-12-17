@@ -156,6 +156,17 @@ class DraftDecisionRequest:
 
 
 @dataclass(frozen=True)
+class ImageAssetRequest:
+    """Typed parameters for delivering one image slot's asset URL (M18-06 S8a)."""
+
+    workspace_id: uuid.UUID
+    draft_id: uuid.UUID
+    slot_id: str
+    asset_url: str
+    user_id: uuid.UUID
+
+
+@dataclass(frozen=True)
 class PublishDraftRequest:
     """Typed parameters for publishing an approved draft via PublisherPort."""
 
@@ -241,6 +252,8 @@ class MCPStoreProtocol(ActorLookupProtocol, Protocol):
     ) -> list[dict[str, Any]]: ...
 
     def decide_draft(self, request: DraftDecisionRequest) -> dict[str, Any]: ...
+
+    def set_image_asset(self, request: ImageAssetRequest) -> dict[str, Any]: ...
 
     def publish_draft(self, request: PublishDraftRequest) -> dict[str, Any]: ...
 

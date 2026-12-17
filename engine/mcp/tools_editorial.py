@@ -11,6 +11,7 @@ from engine.mcp.auth import (
     DraftDecisionRequest,
     EvaluateDraftRequest,
     GenerateDraftRequest,
+    ImageAssetRequest,
     ImportDraftRequest,
     MCPBundleProtocol,
     PublishDraftRequest,
@@ -330,9 +331,26 @@ def _register_image_asset_tool(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Red stub: changes nothing."""
-        _ = (draft_id, slot_id, asset_url, actor_email, actor_user_id)
-        return run_mcp_tool("macy_set_image_asset", dict, workspace_id=workspace_id)
+        """Deliver an https image asset for a draft slot (editor+); status and Gate 2 unchanged."""
+
+        def _exec() -> dict[str, Any]:
+            ws_uuid, actor = authorize_bundle_workspace(
+                bundle,
+                workspace_id=workspace_id,
+                actor_email=actor_email,
+                actor_user_id=actor_user_id,
+            )
+            return bundle.store.set_image_asset(
+                ImageAssetRequest(
+                    workspace_id=ws_uuid,
+                    draft_id=parse_uuid(draft_id, "draft_id"),
+                    slot_id=slot_id,
+                    asset_url=asset_url,
+                    user_id=actor.user_id,
+                )
+            )
+
+        return run_mcp_tool("macy_set_image_asset", _exec, workspace_id=workspace_id)
 
     bundle.mcp.tool()(macy_set_image_asset)
 

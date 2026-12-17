@@ -270,3 +270,4 @@ _.set_source_enabled = routes_admin.set_source_enabled
 _.style_notes = contracts.ImageSlot.style_notes  # S8 export and Studio read it
 _.asset_url = contracts.ImageSlot.asset_url  # S8 update_image_slot sets it
 _._public_dns = test_m18_06_image_api._public_dns
+_.set_image_slot = routes_editorial.set_image_slot

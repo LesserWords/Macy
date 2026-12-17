@@ -7,7 +7,7 @@ import uuid
 from decimal import Decimal
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine import capabilities, services
@@ -310,6 +310,14 @@ class DraftFixRequest(WorkspaceRequest):
     criteria: list[str]
 
 
+class ImageSlotRequest(WorkspaceRequest):
+    """One image slot change: a delivered asset, or its alt text or prompt (ADR-048)."""
+
+    asset_url: str | None = Field(default=None, max_length=2_048)
+    alt_text: str | None = Field(default=None, max_length=500)
+    prompt: str | None = Field(default=None, max_length=4_000)
+
+
 def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:
     payload = draft["payload"]
     return {
@@ -318,6 +326,7 @@ def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:
         "status": draft["status"],
         "decision_note": draft.get("decision_note"),
         **{key: payload.get(key, "") for key in ("title", "meta_description", "slug", "body_md")},
+        "image_slots": payload.get("image_slots") or [],
     }
 
 
@@ -370,6 +379,24 @@ def edit_draft(
         draft_id=draft_id,
         user_id=user["user_id"],
         changes=changes,
+    )
+    return {"draft": _draft_view(draft)}
+
+
+@router.put("/drafts/{draft_id}/image-slots/{slot_id}", dependencies=[Depends(require_csrf)])
+def set_image_slot(
+    draft_id: uuid.UUID,
+    payload: ImageSlotRequest,
+    slot_id: str = Path(pattern=r"^[a-z0-9-]{1,32}$"),
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Deliver an image asset or edit a slot's text; only this route changes slots."""
+    draft = services.update_image_slot(
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        slot_id=slot_id,
+        **payload.model_dump(exclude={"workspace_id"}),
     )
     return {"draft": _draft_view(draft)}
 

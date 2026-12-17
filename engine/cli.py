@@ -715,8 +715,24 @@ def _handle_decide_draft(args: argparse.Namespace) -> int:
 
 
 def _handle_image_asset(args: argparse.Namespace) -> int:
-    _ = args  # red stub: does nothing
-    return 0
+    try:
+        ws_id, owner_id = _resolve_workspace_and_owner(args.workspace)
+        res = services.update_image_slot(
+            workspace_id=ws_id,
+            draft_id=uuid.UUID(str(args.draft_id)),
+            user_id=owner_id,
+            slot_id=str(args.slot_id),
+            asset_url=str(args.asset_url),
+        )
+        _print_cli_result(
+            {"draft_id": res["id"], "slot_id": args.slot_id, "status": res["status"]},
+            as_json=bool(getattr(args, "json", False)),
+            summary=f"Set asset for slot {args.slot_id} on draft {args.draft_id}: {res['status']}",
+        )
+        return 0
+    except Exception as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
 
 
 def _handle_publish(args: argparse.Namespace) -> int:
@@ -1377,8 +1393,10 @@ def _register_editorial_stage_parsers(subparsers: Any) -> None:
     dd_p.set_defaults(func=_handle_decide_draft)
 
     ia_p = subparsers.add_parser("image-asset", help="Set the delivered image URL of a draft slot")
-    for flag in ("--workspace", "--draft-id", "--slot-id", "--asset-url"):
-        ia_p.add_argument(flag, required=True)
+    ia_p.add_argument("--workspace", required=True, help="Workspace slug or UUID")
+    ia_p.add_argument("--draft-id", required=True, help="Draft UUID")
+    ia_p.add_argument("--slot-id", required=True, help="Image slot ID, e.g. hero")
+    ia_p.add_argument("--asset-url", required=True, help="Public https URL of the image")
     ia_p.add_argument("--json", action="store_true", default=False)
     ia_p.set_defaults(func=_handle_image_asset)
 

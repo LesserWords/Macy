@@ -4743,16 +4743,17 @@ def update_draft_payload(
     *,
     workspace_id: uuid.UUID,
     draft_id: uuid.UUID,
-    payload: dict[str, Any] | None = None,
-    changes: dict[str, Any] | None = None,
+    changes: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """Save an edited payload on the latest editable revision and reset status to 'draft'."""
-    payload = payload if payload is not None else changes or {}
+    """Merge `changes` into the payload of the latest editable revision; status returns to 'draft'.
+
+    The merge runs in SQL (`payload || changes`), so a concurrent slot update is not overwritten.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
             UPDATE drafts AS d
-            SET payload = %(payload)s, status = 'draft'
+            SET payload = d.payload || %(changes)s, status = 'draft'
             WHERE d.workspace_id = %(workspace_id)s
               AND d.id = %(draft_id)s
               AND d.status = ANY(%(editable)s)
@@ -4767,7 +4768,7 @@ def update_draft_payload(
             {
                 "workspace_id": workspace_id,
                 "draft_id": draft_id,
-                "payload": Jsonb(payload),
+                "changes": Jsonb(changes),
                 "editable": list(EDITABLE_DRAFT_STATUSES),
             },
         )
@@ -4786,9 +4787,56 @@ def update_image_slot_payload(  # noqa: PLR0913
     allowed_statuses: tuple[str, ...],
     reset_status: bool,
 ) -> dict[str, Any] | None:
-    """Red stub: changes nothing."""
-    _ = (workspace_id, draft_id, slot_id, changes, expected_status, allowed_statuses, reset_status)
-    return None
+    """Merge `changes` into one image slot in SQL on the latest revision, guarded by status.
+
+    `jsonb_set` writes only that array element, so a concurrent body edit is not overwritten.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE drafts AS d
+            SET payload = jsonb_set(
+                    d.payload,
+                    ARRAY['image_slots', (s.pos - 1)::text],
+                    (d.payload -> 'image_slots' -> (s.pos::int - 1)) || %(changes)s
+                ),
+                status = CASE WHEN %(reset)s THEN 'draft' ELSE d.status END
+            FROM (
+                SELECT e.pos
+                FROM drafts AS x
+                CROSS JOIN LATERAL jsonb_array_elements(x.payload -> 'image_slots')
+                    WITH ORDINALITY AS e(slot, pos)
+                WHERE x.workspace_id = %(workspace_id)s
+                  AND x.id = %(draft_id)s
+                  AND e.slot ->> 'id' = %(slot_id)s
+                ORDER BY e.pos
+                LIMIT 1
+            ) AS s
+            WHERE d.workspace_id = %(workspace_id)s
+              AND d.id = %(draft_id)s
+              AND d.status = %(expected)s
+              AND d.status = ANY(%(allowed)s)
+              AND d.payload -> 'image_slots' -> (s.pos::int - 1) ->> 'id' = %(slot_id)s
+              AND d.revision = (
+                  SELECT max(revision) FROM drafts
+                  WHERE workspace_id = d.workspace_id AND brief_id = d.brief_id
+              )
+            RETURNING d.workspace_id, d.id, d.brief_id, d.revision, d.status,
+                      d.prompt_version, d.schema_version, d.payload,
+                      d.decision_note, d.decided_by, d.decided_at, d.created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "slot_id": slot_id,
+                "changes": Jsonb(changes),
+                "expected": expected_status,
+                "allowed": list(allowed_statuses),
+                "reset": reset_status,
+            },
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
 
 
 def mark_draft_published(

@@ -27,6 +27,7 @@ from engine.mcp.auth import (
     DraftDecisionRequest,
     EvaluateDraftRequest,
     GenerateDraftRequest,
+    ImageAssetRequest,
     ImportDraftRequest,
     IngestResearchRequest,
     MCPAuthConfig,
@@ -243,6 +244,16 @@ class ServiceStoreAdapter:
             user_id=request.user_id,
             note=request.note,
         )
+
+    def set_image_asset(self, request: ImageAssetRequest) -> dict[str, Any]:
+        draft = services.update_image_slot(
+            workspace_id=request.workspace_id,
+            draft_id=request.draft_id,
+            user_id=request.user_id,
+            slot_id=request.slot_id,
+            asset_url=request.asset_url,
+        )
+        return {"draft_id": draft["id"], "slot_id": request.slot_id, "status": draft["status"]}
 
     def publish_draft(self, request: PublishDraftRequest) -> dict[str, Any]:
         eff_mode = "draft" if is_staging_environment(request.env) else request.mode

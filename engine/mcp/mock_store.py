@@ -38,6 +38,7 @@ from engine.mcp.auth import (
     DraftDecisionRequest,
     EvaluateDraftRequest,
     GenerateDraftRequest,
+    ImageAssetRequest,
     ImportDraftRequest,
     IngestResearchRequest,
     PublishDraftRequest,
@@ -1279,6 +1280,21 @@ class MockStore:
             }
         )
         return {**draft, "publish_queued": target == "approved", "publication": None}
+
+    def set_image_asset(self, request: ImageAssetRequest) -> dict[str, Any]:
+        """Set a mock slot's asset URL (https only); the draft status is unchanged."""
+        self.require_member(workspace_id=request.workspace_id, user_id=request.user_id)
+        if not request.asset_url.startswith("https://"):
+            msg = "asset_url must be a public https address"
+            raise ValueError(msg)
+        draft = self._require_draft(workspace_id=request.workspace_id, draft_id=request.draft_id)
+        slots = draft["payload"].get("image_slots") or []
+        slot = next((s for s in slots if s["id"] == request.slot_id), None)
+        if slot is None:
+            msg = f"Image slot '{request.slot_id}' not found"
+            raise LookupError(msg)
+        slot["asset_url"] = request.asset_url
+        return {"draft_id": draft["id"], "slot_id": request.slot_id, "status": draft["status"]}
 
     def publish_draft(self, request: PublishDraftRequest) -> dict[str, Any]:
         """Publish an approved mock draft forcing mode='draft' in staging."""
