@@ -38,6 +38,7 @@ from engine.contracts import (
     ContentDraft,
     CrawlConfig,
     DraftClaim,
+    ImageSlot,
     PublishedContent,
     PublishError,
     PublishRequest,
@@ -196,6 +197,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "run_site_crawl",
             "run_url_audit",
             "score_mcp_topics",
+            "update_image_slot",
             "verify_claims",
             "write_draft",
         ),
@@ -5325,7 +5327,7 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
             conn,
             workspace_id=workspace_id,
             draft_id=draft_id,
-            payload={**current["payload"], **changes},
+            changes=changes,
             # The UPDATE re-checks the body, so a save between the read and here loses too.
             expected_body_md=(
                 None if expected_sha is None else str(current["payload"].get("body_md", ""))
@@ -5374,6 +5376,103 @@ def edit_draft(  # noqa: PLR0913
         return _execute_edit_draft(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_edit_draft(managed_conn, params)
+
+
+_IMAGE_SLOT_TEXT_FIELDS = ("alt_text", "prompt")
+
+
+def _image_slot_changes(params: dict[str, Any]) -> dict[str, str]:
+    changes = {
+        k: params[k] for k in ("asset_url", *_IMAGE_SLOT_TEXT_FIELDS) if params[k] is not None
+    }
+    if not changes:
+        msg = "Nothing to change on the image slot"
+        raise ValueError(msg)
+    if not changes.get("prompt", "x").strip():
+        msg = "The image prompt cannot be empty"
+        raise ValueError(msg)
+    if "asset_url" in changes:
+        try:
+            safe_http.validate_safe_url(changes["asset_url"], is_production=True)
+        except safe_http.SafeHTTPError as exc:
+            msg = "asset_url must be a public https address"
+            raise ValueError(msg) from exc
+    return changes
+
+
+def _execute_update_image_slot(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    workspace_id, draft_id, slot_id = params["workspace_id"], params["draft_id"], params["slot_id"]
+    changes = _image_slot_changes(params)
+    text_edit = any(k in changes for k in _IMAGE_SLOT_TEXT_FIELDS)
+    allowed = db.EDITABLE_DRAFT_STATUSES if text_edit else (*db.EDITABLE_DRAFT_STATUSES, "approved")
+    with conn.transaction():
+        current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+        if current is None:
+            msg = f"Draft {draft_id} not found"
+            raise LookupError(msg)
+        if not any(s.get("id") == slot_id for s in current["payload"].get("image_slots") or []):
+            msg = f"Image slot '{slot_id}' not found"
+            raise LookupError(msg)
+        if current["status"] not in allowed:
+            msg = f"Draft {draft_id} in status '{current['status']}' cannot be edited"
+            raise ValueError(msg)
+        updated = db.update_image_slot_payload(
+            conn,
+            workspace_id=workspace_id,
+            draft_id=draft_id,
+            slot_id=slot_id,
+            changes=changes,
+            expected_status=current["status"],
+            allowed_statuses=allowed,
+            reset_status=text_edit,
+        )
+        if updated is None:
+            msg = f"Draft {draft_id} is not the latest revision or changed meanwhile"
+            raise ValueError(msg)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="draft.edited" if text_edit else "draft.image_asset_set",
+            entity_type="draft",
+            entity_id=draft_id,
+            payload={"draft_id": str(draft_id), "slot_id": slot_id, "fields": sorted(changes)},
+            actor_user_id=params["user_id"],
+        )
+    return updated
+
+
+@_authorized
+def update_image_slot(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    slot_id: str,
+    asset_url: str | None = None,
+    alt_text: str | None = None,
+    prompt: str | None = None,
+) -> dict[str, Any]:
+    """Change one image slot of the latest draft revision (M18-06 S8a, ADR-048).
+
+    `asset_url` alone keeps the status (also on 'approved'); `alt_text` or `prompt` follow the
+    inline-edit rules and return the draft to 'draft'.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "slot_id": slot_id,
+        "asset_url": asset_url,
+        "alt_text": alt_text,
+        "prompt": prompt,
+    }
+    if conn is not None:
+        return _execute_update_image_slot(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_update_image_slot(managed_conn, params)
 
 
 DRAFT_AI_ACTION_KINDS = (
@@ -6640,6 +6739,7 @@ def _build_content_draft_for_publish(
         faq=_normalize_faq_for_publish(payload.get("faq")),
         cta=_normalize_cta_for_publish(payload.get("cta")),
         claims=_normalize_claims_for_publish(claim_rows, payload.get("claims")),
+        image_slots=[ImageSlot.model_validate(s) for s in payload.get("image_slots") or []],
     )
 
 
@@ -6813,13 +6913,28 @@ def _execute_publish_draft(
     mode = _resolve_publish_mode(requested_mode=params.get("mode"), settings_obj=settings_obj)
     claim_rows = db.list_draft_claims(conn, workspace_id=workspace_id, draft_id=draft_id)
     content_draft = _build_content_draft_for_publish(draft_row, claim_rows)
+    from engine.production import schema as schema_mod
+
+    locale = str(ctx.get("campaign_locale") or "pt-BR")
+    # JSON-LD only carries `image` from a delivered hero (ADR-048); other drafts publish without it.
+    has_hero = any(s.purpose == "hero" and s.asset_url for s in content_draft.image_slots)
     request = PublishRequest(
         draft_id=draft_id,
         draft=content_draft,
-        locale=str(ctx.get("campaign_locale") or "pt-BR"),
+        locale=locale,
         destination=destination,
         mode=mode,
         scheduled_at=params.get("scheduled_at"),
+        schema_json_ld=(
+            schema_mod.generate_schema(
+                "Article",
+                draft=content_draft,
+                brand={"name": db.get_workspace(conn, workspace_id=workspace_id)["name"]},  # type: ignore[index]
+                locale=locale,
+            )
+            if has_hero
+            else None
+        ),
     )
     meta: dict[str, Any] = {
         "workspace_id": workspace_id,

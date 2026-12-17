@@ -152,6 +152,7 @@ _.normalize_score = contracts.SubScore.normalize_score
 _.report = services.report
 _.get_opportunity_report_items = db.get_opportunity_report_items
 
+from tests import test_m18_06_image_api
 from tests import conftest, test_live_e2e_j0_j4, test_post_deploy_smoke, test_webhooks
 
 _.do_GET = test_post_deploy_smoke._SmokeHandler.do_GET
@@ -268,3 +269,5 @@ _.save_source = routes_admin.save_source
 _.set_source_enabled = routes_admin.set_source_enabled
 _.style_notes = contracts.ImageSlot.style_notes  # S8 export and Studio read it
 _.asset_url = contracts.ImageSlot.asset_url  # S8 update_image_slot sets it
+_._public_dns = test_m18_06_image_api._public_dns
+_.set_image_slot = routes_editorial.set_image_slot

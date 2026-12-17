@@ -982,8 +982,9 @@ def test_decide_draft_gate2_normalized_values_and_creator_check(
             "macy_publish_draft",
             "macy_audit_url",
             "macy_crawl_site",
+            "macy_set_image_asset",
         }.issubset(names)
-        assert len(names) == 19
+        assert len(names) == 20
 
 
 def test_publish_draft_creator_gate_and_staging_draft_mode(

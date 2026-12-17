@@ -481,12 +481,11 @@ def test_accept_refuses_a_body_changed_since_the_check(
     real = db.decide_ai_proposal
 
     def decide_after_a_save(conn: Any, **kwargs: Any) -> Any:
-        current = _draft(conn, bed)["payload"]
         db.update_draft_payload(
             conn,
             workspace_id=bed["workspace_id"],
             draft_id=bed["draft_id"],
-            payload={**current, "body_md": "Someone else edited this"},
+            changes={"body_md": "Someone else edited this"},
         )
         return real(conn, **kwargs)
 

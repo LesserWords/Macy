@@ -19,6 +19,7 @@ class CoreComplianceCapability:
             cli_commands=(
                 "import-draft",
                 "adapt-draft",
+                "image-asset",
                 "capabilities",
                 "plugins",
                 "integrations",
@@ -39,6 +40,7 @@ class CoreComplianceCapability:
                 "macy_adapt_draft",
                 "macy_evaluate_draft",
                 "macy_propose_draft_edit",
+                "macy_set_image_asset",
             ),
         )
 
