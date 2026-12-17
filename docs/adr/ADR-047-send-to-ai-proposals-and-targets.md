@@ -3,7 +3,7 @@
 **Status:** Accepted · **Date:** 2026-12-15 · **Deciders:** Product owner
 **Related:** features `F13`, `F15`, `F19`, `F21`, `ADR-002`, `ADR-016`, `ADR-028`, `ADR-031`, `ADR-037`, `ADR-042`, `ADR-048`
 
-> **Reference:** [M18-06 change](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/proposal.md) · [design](../../openspec/changes/2026-12-15-m18-06-studio-parity-send-to-ai/design.md) · [ADR-016](ADR-016-spend-control.md) · [ADR-031](ADR-031-zero-key-adapters-and-guided-onboarding.md)
+> **Reference:** [M18-06 change](../../openspec/changes/archive/2026-12-15-m18-06-studio-parity-send-to-ai/proposal.md) · [design](../../openspec/changes/archive/2026-12-15-m18-06-studio-parity-send-to-ai/design.md) · [ADR-016](ADR-016-spend-control.md) · [ADR-031](ADR-031-zero-key-adapters-and-guided-onboarding.md)
 
 ## Context
 
