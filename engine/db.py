@@ -4743,9 +4743,11 @@ def update_draft_payload(
     *,
     workspace_id: uuid.UUID,
     draft_id: uuid.UUID,
-    payload: dict[str, Any],
+    payload: dict[str, Any] | None = None,
+    changes: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Save an edited payload on the latest editable revision and reset status to 'draft'."""
+    payload = payload if payload is not None else changes or {}
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -4771,6 +4773,22 @@ def update_draft_payload(
         )
         row = cur.fetchone()
         return dict(row) if row is not None else None
+
+
+def update_image_slot_payload(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    slot_id: str,
+    changes: dict[str, Any],
+    expected_status: str,
+    allowed_statuses: tuple[str, ...],
+    reset_status: bool,
+) -> dict[str, Any] | None:
+    """Red stub: changes nothing."""
+    _ = (workspace_id, draft_id, slot_id, changes, expected_status, allowed_statuses, reset_status)
+    return None
 
 
 def mark_draft_published(

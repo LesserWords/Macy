@@ -321,6 +321,22 @@ def _register_gate2_and_publish_tools(bundle: MCPBundleProtocol) -> None:
         bundle.mcp.tool()(tool_fn)
 
 
+def _register_image_asset_tool(bundle: MCPBundleProtocol) -> None:
+    def macy_set_image_asset(  # noqa: PLR0913
+        workspace_id: str,
+        draft_id: str,
+        slot_id: str,
+        asset_url: str,
+        actor_email: str | None = None,
+        actor_user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Red stub: changes nothing."""
+        _ = (draft_id, slot_id, asset_url, actor_email, actor_user_id)
+        return run_mcp_tool("macy_set_image_asset", dict, workspace_id=workspace_id)
+
+    bundle.mcp.tool()(macy_set_image_asset)
+
+
 def _register_audit_tools(bundle: MCPBundleProtocol) -> None:
     def macy_audit_url(
         workspace_id: str,
@@ -433,6 +449,7 @@ def register_editorial_tools(bundle: MCPBundleProtocol) -> None:
     """Register M5-05 editorial, runtime claim check, Gate 2, and publish MCP tools."""
     _register_brief_and_draft_tools(bundle)
     _register_gate2_and_publish_tools(bundle)
+    _register_image_asset_tool(bundle)
     _register_import_draft_tool(bundle)
     _register_adapt_draft_tool(bundle)
     _register_audit_tools(bundle)

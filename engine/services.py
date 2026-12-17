@@ -191,6 +191,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "run_site_crawl",
             "run_url_audit",
             "score_mcp_topics",
+            "update_image_slot",
             "verify_claims",
             "write_draft",
         ),
@@ -5316,6 +5317,27 @@ def edit_draft(
         return _execute_edit_draft(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_edit_draft(managed_conn, params)
+
+
+@_authorized
+def update_image_slot(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    slot_id: str,
+    asset_url: str | None = None,
+    alt_text: str | None = None,
+    prompt: str | None = None,
+) -> dict[str, Any]:
+    """Red stub: returns the draft unchanged."""
+    _ = (user_id, slot_id, asset_url, alt_text, prompt)
+    with db.get_connection() as managed_conn:
+        row = db.get_draft(conn or managed_conn, workspace_id=workspace_id, draft_id=draft_id)
+    if row is None:
+        raise LookupError(draft_id)
+    return row
 
 
 DRAFT_AI_ACTION_KINDS = (

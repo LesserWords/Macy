@@ -714,6 +714,11 @@ def _handle_decide_draft(args: argparse.Namespace) -> int:
         return 1
 
 
+def _handle_image_asset(args: argparse.Namespace) -> int:
+    _ = args  # red stub: does nothing
+    return 0
+
+
 def _handle_publish(args: argparse.Namespace) -> int:
     try:
         ws_id, owner_id = _resolve_workspace_and_owner(args.workspace)
@@ -1370,6 +1375,12 @@ def _register_editorial_stage_parsers(subparsers: Any) -> None:
     dd_p.add_argument("--note", default=None, help="Optional Gate 2 review note")
     dd_p.add_argument("--json", action="store_true", default=False)
     dd_p.set_defaults(func=_handle_decide_draft)
+
+    ia_p = subparsers.add_parser("image-asset", help="Set the delivered image URL of a draft slot")
+    for flag in ("--workspace", "--draft-id", "--slot-id", "--asset-url"):
+        ia_p.add_argument(flag, required=True)
+    ia_p.add_argument("--json", action="store_true", default=False)
+    ia_p.set_defaults(func=_handle_image_asset)
 
     pb_p = subparsers.add_parser("publish", help="Publish an approved draft via the Publisher port")
     pb_p.add_argument("--workspace", required=True, help="Workspace slug or UUID")
