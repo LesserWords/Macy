@@ -42,7 +42,7 @@ The registry SHALL expose an optional port `llm_local` for `ollama` and `openai_
 
 #### Scenario: Priced app refused as local
 - **WHEN** an admin sets `llm_local` to `ollama` or `openai_compat` with `unit_cost_usd` above 0, or a saved priced row reaches the adapter build
-- **THEN** the save, or the build, fails with a validation error that says the app must be free, no `llm_local` row is written, and no LLM call is made
+- **THEN** the save, or the build, fails with a validation error that says the app must be free, the save writes no `llm_local` row, and the build makes no LLM call
 - **Tests:** `tests/test_m18_06_llm_local.py::test_llm_local_refuses_a_priced_app`, `tests/test_m18_06_llm_local.py::test_priced_local_row_is_refused_when_the_adapter_is_built`
 
 #### Scenario: LAN or private host needs free_local
@@ -53,4 +53,4 @@ The registry SHALL expose an optional port `llm_local` for `ollama` and `openai_
 #### Scenario: Address re-checked at connect time
 - **WHEN** a host name passed `require_local_llm_url` at build time, and the next connect resolves it to a public address (DNS rebinding)
 - **THEN** the adapter refuses the connection before any request is sent
-- **Tests:** `tests/test_m18_06_llm_local.py::test_a_name_that_moves_to_a_public_address_is_refused_at_connect`
+- **Tests:** `tests/test_m18_06_llm_local.py::test_a_name_that_moves_to_a_public_address_is_refused_at_connect`, `tests/test_llm_transport_pinning.py::test_rebinding_after_the_cache_expires_is_refused`
