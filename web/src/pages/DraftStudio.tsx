@@ -6,6 +6,7 @@ import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
+import type { ImageSlot, SlotChanges } from "../components/ImageSlots";
 import { ProposalsInbox, type AiProposal } from "../components/ProposalsInbox";
 import {
   SendToAI,
@@ -24,7 +25,14 @@ type PublishMode = "draft" | "live" | undefined;
 export type StudioFinding = { criterion: string; severity: string; detail: string; responsible_module?: string; quote?: string | null };
 
 export interface StudioDraft {
-  draft: { id: string; revision: number; status: string; slug: string; decision_note?: string | null } & Record<
+  draft: {
+    id: string;
+    revision: number;
+    status: string;
+    slug: string;
+    decision_note?: string | null;
+    image_slots?: ImageSlot[];
+  } & Record<
     EditableField,
     string
   >;
@@ -74,6 +82,8 @@ interface DraftStudioProps {
   proposals?: AiProposal[];
   onProposalAccept?: (id: string, confirmStale: boolean) => void;
   onProposalDiscard?: (id: string) => void;
+  /** Deliver an image or edit a slot's text (PUT image-slots); true once saved. */
+  onSlotSave?: (slotId: string, changes: SlotChanges) => Promise<boolean> | void;
   /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
   readOnlyReason?: string;
 }

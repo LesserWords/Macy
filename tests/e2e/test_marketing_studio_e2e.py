@@ -1018,3 +1018,46 @@ def test_j_studio_m18_06_run_options_and_rerun(studio: tuple[str, dict[str, Any]
         assert rerun_done.value.ok
         expect(rerun).to_be_hidden()
         browser.close()
+
+
+def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S8b (#137): an editor delivers a hero image on a `pass` draft; Gate 2 state stays."""
+    base, users = studio
+    url = "https://example.com/hero.webp"
+    slots = [
+        {"id": "hero", "purpose": "hero", "prompt": "Shop front at dawn", "alt_text": "Shop front"},
+        {"id": "chart", "purpose": "inline", "prompt": "Sales chart", "alt_text": "Bars rise"},
+        {"id": "share", "purpose": "social", "prompt": "Square card", "alt_text": "Share card"},
+    ]
+    with psycopg.connect(users["db_url"]) as conn:
+        conn.execute(
+            "UPDATE drafts SET payload = payload || %s WHERE id = %s",
+            (Jsonb({"image_slots": slots}), users["draft_id"]),
+        )
+        conn.commit()
+
+    def saved() -> tuple[Any, ...]:
+        with psycopg.connect(users["db_url"]) as conn:
+            row = conn.execute(
+                "SELECT status, payload->'image_slots'->0->>'asset_url' FROM drafts WHERE id = %s",
+                (users["draft_id"],),
+            ).fetchone()
+        assert row is not None
+        return row
+
+    status = saved()[0]
+    with sync_playwright() as p:
+        browser, page = _open_varejo_draft(p, base, users["editor"])
+        hero = page.get_by_role("region", name="Image slot: hero")
+        expect(hero).to_be_visible()
+        hero.get_by_label("Asset delivered (https address)").fill(url)
+        hero.get_by_role("button", name="Save asset").click()
+        expect(hero.get_by_text("Asset delivered")).to_be_visible()
+        page.get_by_role("tab", name="Images").click()
+        expect(page.get_by_text("3 image slots")).to_be_visible()
+        expect(page.get_by_role("region", name="Image slot: share")).to_be_visible()
+        axe = _serious_axe_violations(page, "Image slots")
+        browser.close()
+
+    assert axe == []
+    assert saved() == (status, url)
