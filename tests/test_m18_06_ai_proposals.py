@@ -496,3 +496,16 @@ def test_accept_refuses_a_body_changed_since_the_check(
     monkeypatch.undo()
     assert _draft(db_conn, bed)["payload"]["body_md"] != NEW_BODY
     assert [str(p["id"]) for p in _list(db_conn, bed)] == [str(prop["id"])]
+
+
+def test_accept_maps_a_missed_update_to_conflict(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the guarded UPDATE matches no row, accept reports a conflict and stays pending."""
+    bed = _bed(db_conn)
+    prop = _propose(db_conn, bed)
+    monkeypatch.setattr(db, "update_draft_payload", lambda *a, **k: None)
+    with pytest.raises(services.AiProposalConflict, match="changed while accepting"):
+        _accept(db_conn, bed, prop["id"])
+    monkeypatch.undo()
+    assert [str(p["id"]) for p in _list(db_conn, bed)] == [str(prop["id"])]

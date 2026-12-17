@@ -5871,17 +5871,24 @@ def _execute_accept_ai_proposal(
         changes = {
             k: row[k] for k in ("title", "meta_description", "body_md") if row.get(k) is not None
         }
-        return _execute_edit_draft(
-            conn,
-            {
-                **ids,
-                "user_id": params["user_id"],
-                "changes": changes,
-                "proposal_id": proposal_id,
-                # S4 guard: the UPDATE also refuses if the body is not the one just read.
-                "expected_body_sha256": _body_sha256(current["payload"]),
-            },
-        )
+        try:
+            return _execute_edit_draft(
+                conn,
+                {
+                    **ids,
+                    "user_id": params["user_id"],
+                    "changes": changes,
+                    "proposal_id": proposal_id,
+                    # S4 guard: the UPDATE also refuses if the body is not the one just read.
+                    "expected_body_sha256": _body_sha256(current["payload"]),
+                },
+            )
+        except ValueError as exc:
+            # The guarded UPDATE matched no row (newer revision or save); #205 tracks the 409.
+            if "changed meanwhile" in str(exc):
+                msg = "The draft changed while accepting; reload and try again"
+                raise AiProposalConflict(msg) from exc
+            raise
 
 
 @_authorized
