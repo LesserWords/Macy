@@ -62,6 +62,13 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             user_message="A run is already queued or running for this campaign.",
             recovery_hint="Wait for it to finish, then start a new run.",
         )
+    if isinstance(exc, services.AiProposalConflict):
+        return PlainAPIError(
+            status_code=409,
+            code="PROPOSAL_CONFLICT",
+            user_message=str(exc),
+            recovery_hint="Reload the draft, compare the text and try again.",
+        )
     if isinstance(exc, services.CapabilityDisabled):
         return PlainAPIError(
             status_code=403,

@@ -39,6 +39,7 @@ class CoreComplianceCapability:
                 "macy_import_draft",
                 "macy_adapt_draft",
                 "macy_evaluate_draft",
+                "macy_propose_draft_edit",
                 "macy_set_image_asset",
             ),
         )

@@ -115,6 +115,34 @@ class ImportDraftRequest:
 
 
 @dataclass(frozen=True)
+class AiActionPromptRequest:
+    """Typed parameters for rendering the Send to AI prompt of a draft action (ADR-047)."""
+
+    workspace_id: uuid.UUID
+    draft_id: uuid.UUID
+    user_id: uuid.UUID
+    kind: str
+    instructions: str | None = None
+    passage: dict[str, Any] | None = None
+    findings: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass(frozen=True)
+class ProposeDraftEditRequest:
+    """Typed parameters for storing an open-chat edit as a proposal (ADR-047)."""
+
+    workspace_id: uuid.UUID
+    draft_id: uuid.UUID
+    user_id: uuid.UUID
+    base_revision: int
+    base_body_sha256: str
+    body_md: str
+    title: str | None = None
+    meta_description: str | None = None
+    note: str | None = None
+
+
+@dataclass(frozen=True)
 class AdaptDraftRequest:
     """Typed parameters for adapting a pass-by-value draft to a target brand/persona."""
 
@@ -274,6 +302,10 @@ class MCPStoreProtocol(ActorLookupProtocol, Protocol):
         draft_id: uuid.UUID,
         user_id: uuid.UUID,
     ) -> dict[str, Any]: ...
+
+    def ai_action_prompt(self, request: AiActionPromptRequest) -> dict[str, Any]: ...
+
+    def propose_draft_edit(self, request: ProposeDraftEditRequest) -> dict[str, Any]: ...
 
     def audit_url(
         self,

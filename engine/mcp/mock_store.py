@@ -34,6 +34,7 @@ from engine.integrations.fakes import (
 from engine.integrations.registry import IntegrationMissing
 from engine.mcp.auth import (
     AdaptDraftRequest,
+    AiActionPromptRequest,
     BriefRequest,
     DraftDecisionRequest,
     EvaluateDraftRequest,
@@ -41,6 +42,7 @@ from engine.mcp.auth import (
     ImageAssetRequest,
     ImportDraftRequest,
     IngestResearchRequest,
+    ProposeDraftEditRequest,
     PublishDraftRequest,
     ResearchRequest,
     VerifyClaimsRequest,
@@ -1395,6 +1397,18 @@ class MockStore:
             "surfaced_after_max_revisions": False,
             "has_publisher": "publisher" in ws["configured_ports"],
         }
+
+    def ai_action_prompt(self, request: AiActionPromptRequest) -> dict[str, Any]:
+        """Open-chat AI actions need stored drafts, so they are unavailable in --mock mode."""
+        del request
+        msg = "Send to AI is not available in --mock mode"
+        raise ValueError(msg)
+
+    def propose_draft_edit(self, request: ProposeDraftEditRequest) -> dict[str, Any]:
+        """Proposals need the database, so they are unavailable in --mock mode."""
+        del request
+        msg = "AI proposals are not available in --mock mode"
+        raise ValueError(msg)
 
     def audit_url(
         self,

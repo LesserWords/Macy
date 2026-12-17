@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import os
 import sys
@@ -23,6 +24,7 @@ from engine.contracts import CrawlConfig
 from engine.mcp.auth import (
     _HTTP_PAT_ACTOR,
     AdaptDraftRequest,
+    AiActionPromptRequest,
     BriefRequest,
     DraftDecisionRequest,
     EvaluateDraftRequest,
@@ -32,6 +34,7 @@ from engine.mcp.auth import (
     IngestResearchRequest,
     MCPAuthConfig,
     MCPStoreProtocol,
+    ProposeDraftEditRequest,
     PublishDraftRequest,
     ResearchRequest,
     ResolvedActor,
@@ -294,6 +297,14 @@ class ServiceStoreAdapter:
         return services.get_draft_review_bundle(
             workspace_id=workspace_id, draft_id=draft_id, user_id=user_id
         )
+
+    def ai_action_prompt(self, request: AiActionPromptRequest) -> dict[str, Any]:
+        """The Studio preview text plus what the chat needs to return a proposal."""
+        action = services.build_ai_action(**dataclasses.asdict(request))
+        return {k: action[k] for k in ("prompt_text", "base_revision", "base_body_sha256")}
+
+    def propose_draft_edit(self, request: ProposeDraftEditRequest) -> dict[str, Any]:
+        return {"proposal": services.propose_draft_edit(**dataclasses.asdict(request))}
 
     def audit_url(
         self,

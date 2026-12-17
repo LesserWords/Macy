@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import re
 import socket
@@ -17,7 +18,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from playwright.sync_api import Dialog, Page, expect, sync_playwright
+from playwright.sync_api import Browser, Dialog, Page, Playwright, expect, sync_playwright
 from psycopg.types.json import Jsonb
 
 from engine import db, passwords, services
@@ -458,6 +459,17 @@ def test_j_studio_m18_06_send_to_ai_preview(studio: tuple[str, dict[str, Any]]) 
     assert accept_status == 403
 
 
+def _open_varejo_draft(p: Playwright, base: str, email: str) -> tuple[Browser, Page]:
+    """Sign in as `email` and open the seeded draft in Draft Studio (English, no motion)."""
+    browser = p.chromium.launch(headless=True)
+    page = browser.new_page(locale="en-US", reduced_motion="reduce")
+    _sign_in(page, base, email)
+    page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+    _nav(page, "^Drafts$")
+    page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+    return browser, page
+
+
 def test_j_studio_m18_06_send_to_ai_dialog(studio: tuple[str, dict[str, Any]]) -> None:
     """M18-06 S3b (#132): an editor previews, pastes and accepts; the draft is `draft` again."""
     base, users = studio
@@ -474,12 +486,7 @@ def test_j_studio_m18_06_send_to_ai_dialog(studio: tuple[str, dict[str, Any]]) -
 
     before = saved()
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page(locale="en-US", reduced_motion="reduce")
-        _sign_in(page, base, users["editor"])
-        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
-        _nav(page, "^Drafts$")
-        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        browser, page = _open_varejo_draft(p, base, users["editor"])
         page.get_by_role("button", name="Send to AI").click()
         dialog = page.get_by_role("dialog", name="Send to AI")
         dialog.get_by_role("button", name="Preview prompt").click()
@@ -531,12 +538,7 @@ def test_j_studio_m18_06_integrated_run(studio: tuple[str, dict[str, Any]]) -> N
     assert before is not None
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page(locale="en-US", reduced_motion="reduce")
-        _sign_in(page, base, users["editor"])
-        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
-        _nav(page, "^Drafts$")
-        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        browser, page = _open_varejo_draft(p, base, users["editor"])
         page.get_by_role("button", name="Send to AI").click()
         dialog = page.get_by_role("dialog", name="Send to AI")
         dialog.get_by_role("radio", name=re.compile("Integrated")).check()
@@ -558,6 +560,67 @@ def test_j_studio_m18_06_integrated_run(studio: tuple[str, dict[str, Any]]) -> N
     assert after[2] != before[2]
     assert after[3] == before[3] + 1
     assert after[4] == {"kind": "improve", "target": "integrated", "unverified": True}
+
+
+def test_j_studio_m18_06_ai_proposals_inbox(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S15 (#144): chat proposals show with a diff; discard one, accept a stale one."""
+    base, users = studio
+    with psycopg.connect(users["db_url"]) as conn:
+        editor_id = conn.execute(
+            "SELECT id FROM users WHERE email = %s", (users["editor"],)
+        ).fetchone()
+        draft = conn.execute(
+            "SELECT revision, payload->>'body_md' FROM drafts WHERE id = %s", (users["draft_id"],)
+        ).fetchone()
+        assert editor_id is not None
+        assert draft is not None
+        revision, body = draft
+        new_body = f"{body}\n\nA line from the open chat."
+        ws_id, draft_id = uuid.UUID(users["workspace_id"]), uuid.UUID(users["draft_id"])
+        ids = {}
+        for note, sha in (
+            ("Discard me", hashlib.sha256(body.encode()).hexdigest()),
+            ("Stale one", hashlib.sha256(b"an older body").hexdigest()),
+        ):
+            ids[note] = services.propose_draft_edit(
+                conn,
+                workspace_id=ws_id,
+                draft_id=draft_id,
+                user_id=editor_id[0],
+                base_revision=revision,
+                base_body_sha256=sha,
+                body_md=new_body,
+                note=note,
+            )["id"]
+        conn.commit()
+
+    with sync_playwright() as p:
+        browser, page = _open_varejo_draft(p, base, users["editor"])
+        inbox = page.get_by_role("region", name=re.compile("AI proposals?"))
+        expect(inbox).to_be_visible()
+        expect(inbox.get_by_text("Based on an older version")).to_have_count(1)
+        axe = _serious_axe_violations(page, "AI proposals inbox")
+        inbox.get_by_role("listitem").filter(has_text="Discard me").get_by_role(
+            "button", name="Discard"
+        ).click()
+        expect(inbox.get_by_text("Discard me")).to_have_count(0)
+        expect(inbox.get_by_role("button", name="Accept anyway")).to_have_count(1)
+        inbox.get_by_role("button", name="Accept anyway").click()
+        expect(page.get_by_role("region", name=re.compile("AI proposals?"))).to_have_count(0)
+        browser.close()
+
+    with psycopg.connect(users["db_url"]) as conn:
+        saved = conn.execute(
+            "SELECT status, payload->>'body_md' FROM drafts WHERE id = %s", (users["draft_id"],)
+        ).fetchone()
+        event = conn.execute(
+            "SELECT payload->>'proposal_id' FROM events WHERE entity_id = %s"
+            " AND type = 'draft.edited' ORDER BY occurred_at DESC LIMIT 1",
+            (users["draft_id"],),
+        ).fetchone()
+    assert axe == []
+    assert saved == ("draft", new_body)
+    assert event == (str(ids["Stale one"]),)
 
 
 def _gate1_state(db_url: str, workspace_id: str) -> dict[str, Any]:

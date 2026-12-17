@@ -1985,6 +1985,35 @@ GRANT SELECT ON TABLE public.workspace_integration_links TO readonly;
 
 
 --
+-- Name: ai_proposals; Type: TABLE; Schema: public; Owner: owner (M18-06 S15, ADR-047)
+--
+
+CREATE TABLE public.ai_proposals (
+    workspace_id uuid NOT NULL,
+    id uuid DEFAULT uuidv7() NOT NULL,
+    draft_id uuid NOT NULL,
+    base_revision bigint NOT NULL,
+    base_body_sha256 text NOT NULL,
+    body_md text NOT NULL,
+    title text,
+    meta_description text,
+    note text,
+    status text DEFAULT 'pending'::text NOT NULL CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'discarded'::text]))),
+    proposed_by uuid NOT NULL REFERENCES public.users(id),
+    decided_by uuid REFERENCES public.users(id),
+    decided_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    PRIMARY KEY (workspace_id, id),
+    FOREIGN KEY (workspace_id, draft_id) REFERENCES public.drafts(workspace_id, id) ON DELETE CASCADE
+);
+
+ALTER TABLE public.ai_proposals OWNER TO owner;
+CREATE INDEX ai_proposals_ws_draft_idx ON public.ai_proposals USING btree (workspace_id, draft_id, created_at);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ai_proposals TO app;
+GRANT SELECT ON TABLE public.ai_proposals TO readonly;
+GRANT SELECT,DELETE ON TABLE public.ai_proposals TO retention;
+
+--
 -- Name: TABLE workspaces; Type: ACL; Schema: public; Owner: owner
 --
 
