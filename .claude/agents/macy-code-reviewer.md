@@ -20,7 +20,7 @@ Shell variables do not persist between Bash calls, and every `git fetch` overwri
 
 - No argument: `git fetch -q origin dev`, then record `git rev-parse origin/dev` as `BASE`, record `git rev-parse HEAD` as `REF`.
 - A branch name: `git fetch -q origin dev`, then record `git rev-parse origin/dev` as `BASE`, record `git rev-parse <branch>` as `REF` (no checkout).
-- `#N` or a PR number: `gh pr view N --json title,body,baseRefName,headRefName,headRefOid,commits,files`. Then, in this order: `git fetch -q origin <baseRefName>` and record `git rev-parse origin/<baseRefName>` as `BASE`; last, `git fetch -q origin pull/N/head` and record `git rev-parse FETCH_HEAD` as `REF`. `REF` must equal `headRefOid`. Stacked PRs have a base other than `dev`.
+- `#N` or a PR number: `gh pr view N --json title,body,baseRefName,headRefName,headRefOid,commits,files`. Then, in this order: `git fetch -q origin <baseRefName>` and record `git rev-parse origin/<baseRefName>` as `BASE`; last, `git fetch -q origin +pull/N/head:refs/remotes/pr/N` and record `git rev-parse pr/N` as `REF`. `REF` must equal `headRefOid`. Stacked PRs have a base other than `dev`.
 
 Run no other `git fetch` after that. Diff: `git diff <BASE>...<REF>`; commits: `git log <BASE>..<REF>`.
 

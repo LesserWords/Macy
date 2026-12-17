@@ -25,13 +25,13 @@ flowchart TD
     B --> C["Phase 2: Start one session per ready issue"]
     C --> D["Session: red, green, slice checklist, pre-PR review"]
     D --> E["Session: open PR with checklist and verdict"]
-    E --> F{"Orchestrator review on exact head: ready and CI 8/8?"}
+    E --> F{"Orchestrator review on exact head: ready and all required checks green?"}
     F -- "No" --> D
     F -- "Yes" --> G["Merge with --match-head-commit"]
     G --> H["Tell other open sessions: rebase on origin/dev"]
     H --> I{"All issues merged?"}
     I -- "No" --> C
-    I -- "Yes" --> J["Phase 4: Close-out PR and report"]
+    I -- "Yes" --> J["Phase 3: Close-out PR and report"]
 ```
 
 ---
@@ -94,12 +94,12 @@ Run every item. Paste the checklist with results into the PR body.
 
 | # | Check | What went wrong in M18-06 |
 |---|-------|---------------------------|
-| 1 | The `test(red): … (#n)` commit comes first. Stubs return wrong-but-valid values; they never always raise. | Four PRs used `NotImplementedError` stubs; the reviewer rejects them (invariant 11). |
+| 1 | The `test(red): … (#n)` commit comes first. Stubs return wrong-but-valid values; they never always raise. | Red commits in #202, #203 and #204 used raising stubs; the reviewer rejected them (invariant 11). |
 | 2 | Python, web and e2e tests for the slice are all in the red commit. | Web and e2e tests arrived only in green commits. |
-| 3 | DB tests run locally on a throwaway Postgres container with a `*_test` database. Never use `macy-db-1`. | A wrong column name reached CI because no DB test ran locally. |
+| 3 | DB tests run locally against a `*_test` database only. Prefer a throwaway stack (`docker compose -p <name>`) over the shared dev stack. | A wrong column name reached CI because no DB test ran locally. |
 | 4 | `diff-cover --fail-under=100` passes locally. Every new branch has a test, including deny cases (viewer, other workspace, not found, old revision). | Coverage gaps failed CI after the push. |
 | 5 | Test fixtures patch the narrowest seam (for example `safe_http.resolve_and_validate_host`), never a global such as `socket.getaddrinfo`. | A global DNS patch broke every DB connection in one test module. |
-| 6 | `uv run python scripts/check_traceability.py` reports 0 problems, and the slice box in `tasks.md` stays unticked. | Ticking one box made the check demand tests of unbuilt slices. |
+| 6 | Add `- **Tests:**` lines for this slice's own scenarios. Keep the slice box in `tasks.md` unticked until #213 lands, and run `uv run python scripts/check_traceability.py`. While no box is ticked, CI skips the change, so the reviewer checks the slice's `Tests:` lines by hand. | Ticking one box made the check demand tests of unbuilt slices. |
 | 7 | User-facing slices add one e2e journey step with an axe check, and restore any shared state they change. | Reviews asked for missing journey steps. |
 | 8 | Disabled controls show their reason as visible text linked with `aria-describedby`. Errors inside a modal show inside the modal. | Reasons hidden in `title`; errors hidden behind the modal backdrop. |
 | 9 | New strings exist in `pt-BR` and `en-US`, with `_one`/`_other` keys for counts. | Missing plural keys. |
@@ -118,13 +118,13 @@ Run every item. Paste the checklist with results into the PR body.
 1. Fetch the head into a named ref: `git fetch origin +pull/<n>/head:refs/remotes/pr/<n>`. Do not read `FETCH_HEAD`; parallel reviewers overwrite it.
 2. Run `macy-code-reviewer` on the exact head SHA.
 3. Send all findings to the session in one message. Name the expected final value of any hotspot.
-4. Merge only when the verdict is `ready for owner merge` and CI is 8/8 on the same SHA.
-5. Merge with `gh pr merge <n> --squash --admin --match-head-commit <sha>`.
+4. Merge only when the verdict is `ready for owner merge` and all required checks are green on the same SHA.
+5. The owner merges (see [runbook.md](../runbook.md)). The orchestrator merges only under the owner's standing approval for the run, with `gh pr merge <n> --squash --admin --match-head-commit <sha>`.
 6. File one follow-up issue for every open `medium` finding before you close the issue.
 7. Close the issue, remove the worktree, delete the branch and archive the session.
 8. Tell every other open session that `dev` moved and which hotspots changed.
 
-### 6.2 CI failures
+### 6.2 Verification and Troubleshooting: CI failures
 
 | Symptom | Action |
 |---------|--------|
@@ -139,6 +139,7 @@ Run every item. Paste the checklist with results into the PR body.
 2. Fix cross-slice doc drift: duplicate AC IDs, missing spec scenarios, stale indexes.
 3. Link every follow-up issue from `tasks.md`.
 4. Run `check_traceability.py` and `openspec validate --all --strict`.
+5. After the close-out PR merges, run `openspec archive` for the change ([plans step 9](../plans/README.md)).
 
 ---
 
@@ -161,7 +162,7 @@ Implement LesserWords/Macy#<n> (<milestone> S<k>: <title>). This session handles
 
 ## 8. Lessons from M18-06
 
-The M18-06 run merged eight PRs. Review rounds and follow-up issues show where the process leaked.
+The M18-06 run had seven PRs: six merged and #206 open at the time of writing. Review rounds and follow-up issues show where the process leaked.
 
 | PR | Slice | Review rounds | Main cause of extra rounds |
 |----|-------|---------------|----------------------------|
