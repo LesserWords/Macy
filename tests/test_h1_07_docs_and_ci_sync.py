@@ -70,3 +70,18 @@ def test_release_live_e2e_tests_the_staging_variable() -> None:
     release = _read("docs/runbook.md").split("**Cut a release:**", 1)[1]
     step4 = next(line for line in release.splitlines() if line.startswith("4. "))
     assert "STAGING_DEPLOY_ENABLED" in step4
+
+
+_MD_LINK = re.compile(r"\]\((?!https?:|mailto:|#)([^)\s#]+)")
+_CODE_SPAN = re.compile(r"`[^`]*`")
+
+
+def test_archived_changes_have_no_broken_relative_links() -> None:
+    """#219: `openspec archive` moves a change one folder deeper; its relative links must hold."""
+    broken = [
+        f"{md.relative_to(ROOT).as_posix()}: {target}"
+        for md in sorted((ROOT / "openspec" / "changes" / "archive").rglob("*.md"))
+        for target in _MD_LINK.findall(_CODE_SPAN.sub("", md.read_text(encoding="utf-8")))
+        if not (md.parent / target).exists()
+    ]
+    assert broken == []
