@@ -509,3 +509,15 @@ def test_accept_maps_a_missed_update_to_conflict(
         _accept(db_conn, bed, prop["id"])
     monkeypatch.undo()
     assert [str(p["id"]) for p in _list(db_conn, bed)] == [str(prop["id"])]
+
+
+def test_list_proposals_of_a_missing_draft_is_not_found(db_conn: psycopg.Connection[Any]) -> None:
+    """A draft id that does not exist in the workspace gives not found, not an empty list."""
+    bed = _bed(db_conn)
+    with pytest.raises(LookupError, match="not found"):
+        services.list_ai_proposals(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=uuid.uuid4(),
+            user_id=bed["editor"]["user_id"],
+        )
