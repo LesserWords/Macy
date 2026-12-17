@@ -106,6 +106,11 @@ Every finding, claim and image slot SHALL carry one passage anchor (`quote`, `ma
 
 Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`).
 
+#### Scenario: Editor regenerates a brief deep and writes a draft
+- **WHEN** an editor opens the **Brief** tab of Draft Studio, chooses depth `deep` and **Regenerate**, and confirms **Create new version**
+- **THEN** the preview first shows the estimate and that search costs are not included, the run adds brief version 2 and keeps version 1, and **Write draft** then uses version 2; a viewer reads the brief with every control disabled and the reason on screen
+- **Tests:** `tests/test_m18_06_brief.py::test_m18_06_brief_regenerate_adds_version`, `tests/test_m18_06_brief.py::test_m18_06_brief_only_the_latest_version_runs`, `web/src/__tests__/BriefPanel.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_brief_panel`
+
 #### Scenario: Admin checks all sources
 - **WHEN** an admin chooses **Check all** on Sources, with one source switched off and no news search app connected in a live environment
 - **THEN** Studio lists one result per source: the switched-off source is not fetched, and each site-search source says no news search app is connected; the server never falls back to an environment search key, refuses at the monthly cap before every paid search call (and when the workspace has no cap), and marks sources it has no time left for as timed out

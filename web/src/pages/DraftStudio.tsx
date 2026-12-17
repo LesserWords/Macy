@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, Pencil, BookOpen } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { BriefTab, type BriefTabApi } from "../components/BriefPanel";
 import { findingAnchor, locateAnchor, type Anchor } from "../lib/anchors";
 import type { ApiError } from "../lib/api";
 import { parseDocument } from "../lib/mdparse";
@@ -47,6 +48,8 @@ export interface StudioDraft {
   review?: { verdict: string; human_input_notes: string[]; findings?: StudioFinding[] } | null;
   publication: Record<string, unknown> | null;
   has_publisher: boolean;
+  /** The brief this draft was written from (M18-06 S9). */
+  brief?: { id: string; opportunity_id: string };
   has_llm_local?: boolean;
   /** US$ strings: the run that wrote the draft, and later costs tagged to this draft. */
   cost?: { run_usd: string; draft_usd: string };
@@ -80,6 +83,8 @@ interface DraftStudioProps {
   onAiPreview?: (action: AiActionInput) => Promise<AiPreview>;
   onAiAccept?: (changes: Partial<Record<AiField, string>>, meta?: AiAcceptMeta) => Promise<boolean>;
   onAiRun?: (action: AiRunInput) => Promise<AiRunResult>;
+  /** Brief panel: shown as a tab when set. */
+  briefApi?: BriefTabApi;
   /** Stored open-chat proposals with their accept and discard handlers (S15). */
   proposals?: AiProposal[];
   onProposalAccept?: (id: string, confirmStale: boolean) => void;
@@ -90,7 +95,7 @@ interface DraftStudioProps {
   readOnlyReason?: string;
 }
 
-type InspectorTab = "findings" | "facts" | "quality" | "images";
+type InspectorTab = "findings" | "facts" | "quality" | "images" | "brief";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
 const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND", "DRAFT_CHANGED"];
 const humanize = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -183,6 +188,7 @@ export function DraftStudio({
   onAiPreview,
   onAiAccept,
   onAiRun,
+  briefApi,
   proposals = [],
   onProposalAccept,
   onProposalDiscard,
@@ -192,6 +198,7 @@ export function DraftStudio({
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
   const blocked = { disabled: readOnlyReason !== undefined, title: readOnlyReason };
+  const briefReadOnlyReason = readOnlyReason === undefined ? undefined : t("brief.readOnly");
   const d = data.draft;
   const [fields, setFields] = useState<Record<EditableField, string>>({
     title: d.title,
@@ -331,7 +338,7 @@ export function DraftStudio({
   const notes = (
     <>
       <div role="tablist" className="mb-3 flex gap-1 rounded-md bg-surface-sunk p-1">
-        {(["findings", "facts", "quality", ...(slots.length ? ["images"] : [])] as InspectorTab[]).map((id) => (
+        {(["findings", "facts", "quality", ...(slots.length ? ["images"] : []), ...(briefApi ? ["brief"] : [])] as InspectorTab[]).map((id) => (
           <button
             key={id}
             type="button"
@@ -434,6 +441,8 @@ export function DraftStudio({
           ))}
         </ul>
       )}
+
+      {tab === "brief" && briefApi && <BriefTab api={briefApi} readOnlyReason={briefReadOnlyReason} />}
 
       {tab === "images" && (
         <div className="space-y-3 text-sm">

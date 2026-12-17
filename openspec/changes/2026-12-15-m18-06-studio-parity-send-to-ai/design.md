@@ -26,7 +26,7 @@
    - **Facts;**
    - **Checklist;**
    - **Images.**
-4. **Send to AI = an action, a subject and a target** (`ADR-047`). `services.build_ai_action(kind, subject, instructions, passage?)` (draft kinds) and `services.build_brief_ai_action(kind, brief, instructions)` (brief kinds, in `editorial-pipeline`) share one assembly helper and return `{template_id, prompt_version, input, prompt_text, output_schema}`. Every target uses this one assembly.
+4. **Send to AI = an action, a subject and a target** (`ADR-047`). `services.build_ai_action(kind, subject, instructions, passage?)` (draft kinds) and `services.build_brief_ai_action(kind, brief, instructions)` (brief kinds, in `editorial-pipeline`) share one assembly helper and return `{template_id, prompt_version, input, prompt_text, output_schema}`. Every target uses this one assembly. As built, S9 brief previews build from the cited documents only and are labelled an estimate; S5 must share one assembly with the run for the local target of briefs.
 5. **Draft actions return proposals.**
    - Proposals call `rewrite.rewrite_draft` with two new modes:
      - `apply_findings`, with the findings in the input;
@@ -51,7 +51,7 @@
    - **Tokens in:** `ceil(len(prompt_text) / 4)`.
    - **Tokens out:** `1.1 ×` the tokens of the draft JSON for drafts (the result is a whole `ContentDraft`; reasoning tokens are not counted, so the 1.5× margin of the projected check covers them), or the median output tokens of earlier `brief` rows for briefs.
    - **Rate:** `sum(cost_usd) / sum(input_tokens + output_tokens)` over the last 90 days of `usage_ledger` rows for this workspace, stage and model, counting only rows of the integrated adapter's vendor with `cost_usd > 0` (`custom` and `fake` rows at US$ 0 would pull the estimate down). If there are none, use any model of that vendor for the stage. If there are still none, the estimate is `unknown`. When the workspace `llm` is not OpenRouter, its calls are recorded at US$ 0, so the preview says **Cost not tracked** and the run needs the same confirmation as `unknown`.
-   - **Projected check:** before an integrated call, `budget.check_monthly_budget` gets a new `estimated_cost` argument (`estimate × 1.5`) and refuses when month spend plus it reaches the campaign monthly cap (`ADR-016`). Nothing is held. The run cap does not apply: an AI action has no run. An `unknown` estimate needs the confirm box **Send without an estimate**. Search API costs of brief regeneration are labelled **not included**.
+   - **Projected check:** before an integrated call, `budget.check_monthly_budget` gets a new `estimated_cost` argument (`estimate × 1.5`) and refuses when month spend plus it reaches the campaign monthly cap (`ADR-016`). Nothing is held. The run cap does not apply to draft actions: an AI action has no run. Brief and write actions are metered on the idea's run, so its run cap also refuses them (`check_run_budget` with the same 1.5 × margin, run status unchanged). An `unknown` estimate needs the confirm box **Send without an estimate**. Search API costs of brief regeneration are labelled **not included**.
 9. **Image slots** (`ADR-048`).
    - The brief adds `image_ideas[]` (`section`, `purpose`, `idea`). The writer returns `image_slots[]` and puts one marker per `inline`/`diagram` slot. `hero` sits at the top and `social` has no marker.
    - `format.yaml` gets `image_slots: {min, max, require_hero}`:

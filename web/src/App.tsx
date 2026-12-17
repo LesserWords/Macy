@@ -11,6 +11,7 @@ import { pathToRoute, routeToPath } from "./lib/routes";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
 import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
+import type { BriefActionInput, BriefData, BriefPreview, BriefRunInput, BriefTabApi } from "./components/BriefPanel";
 import { DraftStudio, type StudioDraft, type VerifyPreview, type VerifyResult } from "./pages/DraftStudio";
 import type { AiProposal } from "./components/ProposalsInbox";
 import type { AiAcceptMeta, AiActionInput, AiPreview, AiRunInput, AiRunResult } from "./components/SendToAI";
@@ -368,6 +369,33 @@ export function App() {
     }
   }
 
+  /** Brief panel calls (M18-06 S9): the plain-language error shows in the panel, not the page banner. */
+  function briefApi(workspaceId: string, draftId: string): BriefTabApi | undefined {
+    const brief = studio?.brief;
+    if (!brief || !home?.enabled_capabilities.includes("editorial-pipeline")) return undefined;
+    const post = async <T,>(path: string, body: Record<string, unknown>) => {
+      try {
+        return await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
+      } catch (err) {
+        throw err instanceof ApiError ? new Error(err.message) : err;
+      }
+    };
+    return {
+      load: () => apiFetch<BriefData>(`/api/v1/ideas/${brief.opportunity_id}/brief?workspace_id=${workspaceId}`),
+      preview: (id: string, action: BriefActionInput) => post<BriefPreview>(`/api/v1/briefs/${id}/ai-actions/preview`, { ...action }),
+      run: async (id: string, action: BriefRunInput) => {
+        await post(`/api/v1/briefs/${id}/ai-actions`, { ...action, target: "integrated" });
+        await openDraft(workspaceId, draftId);
+      },
+      writePreview: (id: string) => post<BriefPreview>(`/api/v1/briefs/${id}/write`, { preview: true }),
+      write: async (id: string, confirm: boolean) => {
+        const res = await post<{ draft: { id: string } }>(`/api/v1/briefs/${id}/write`, { confirm_unknown_cost: confirm });
+        await loadWorkspace(workspaceId);
+        await openDraft(workspaceId, res.draft.id);
+      },
+    };
+  }
+
   function studioActions(workspaceId: string, draftId: string) {
     const run = (path: string, method: string, extra: Record<string, unknown> = {}, rethrow = false) => async () => {
       setStudioError(null);
@@ -430,6 +458,7 @@ export function App() {
           throw err;
         }
       },
+      briefApi: briefApi(workspaceId, draftId),
       nextCount: waiting.length,
       onApproveNext: () =>
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {

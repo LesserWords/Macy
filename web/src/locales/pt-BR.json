@@ -96,6 +96,42 @@
     "gate": "O rascunho passa pela verificação de qualidade e espera sua aprovação como qualquer outro.",
     "submit": "Importar"
   },
+  "brief": {
+    "title": "Briefing",
+    "version": "Versão {{version}} de {{total}}",
+    "fields": {
+      "topic": "Tema",
+      "angle": "Ângulo",
+      "target_audience": "Público",
+      "primary_keyword": "Palavra-chave principal",
+      "cta_goal": "Chamada para ação",
+      "outline": "Roteiro",
+      "research_depth": "Profundidade da pesquisa"
+    },
+    "depth": "Profundidade da pesquisa",
+    "regenerate": "Gerar de novo",
+    "notes": "Notas para a revisão",
+    "needNotes": "Escreva as notas primeiro.",
+    "revise": "Revisar",
+    "write": "Escrever rascunho",
+    "previewTitle": "Prévia do custo",
+    "estimate": {
+      "estimated_one": "Custo estimado: cerca de {{cost}} (de {{count}} chamada anterior).",
+      "estimated_other": "Custo estimado: cerca de {{cost}} (de {{count}} chamadas anteriores).",
+      "unknown": "Custo estimado: não há chamadas anteriores para estimar.",
+      "not_tracked": "Custo estimado: o custo não é registrado no seu app de IA."
+    },
+    "searchNotIncluded": "Os custos de busca não entram nesta estimativa.",
+    "writeScope": "A estimativa cobre só a escrita, a partir do texto do briefing; o redator soma marca e evidências, então o custo real pode ser maior. Escrever cria uma nova versão do rascunho. A verificação de qualidade é outra etapa.",
+    "budgetLeft": "Restam {{amount}} neste mês.",
+    "confirmUnknown": "Enviar sem estimativa",
+    "createVersion": "Criar nova versão",
+    "writeNow": "Escrever agora",
+    "cancel": "Cancelar",
+    "readOnly": "Leitores não podem alterar o briefing.",
+    "loading": "Carregando o briefing…",
+    "loadFailed": "Não foi possível carregar o briefing. Atualize a página e tente de novo."
+  },
   "proposals": {
     "title_one": "Proposta de IA do seu chat",
     "title_other": "{{count}} propostas de IA do seu chat",
@@ -179,6 +215,7 @@
       "findings": "Apontamentos",
       "facts": "Checagem de fatos",
       "quality": "Lista de qualidade",
+      "brief": "Briefing",
       "images": "Imagens"
     },
     "verifiedSource": "Fonte verificada",

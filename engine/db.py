@@ -814,6 +814,26 @@ def get_paid_llm_rate(
     return Decimal(str(row[0])), int(row[1]), int(row[2])
 
 
+def get_median_output_tokens(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    stage: str,
+) -> int | None:
+    """Median output tokens of earlier LLM rows of `stage` in 90 days; None with no rows."""
+    row = conn.execute(
+        """
+        SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY output_tokens)
+        FROM usage_ledger
+        WHERE workspace_id = %s AND kind = 'llm' AND stage = %s
+          AND COALESCE(output_tokens, 0) > 0
+          AND created_at >= now() - interval '90 days'
+        """,
+        (workspace_id, stage),
+    ).fetchone()
+    return None if row is None or row[0] is None else round(row[0])
+
+
 def get_monthly_spend(
     conn: psycopg.Connection[Any],
     *,

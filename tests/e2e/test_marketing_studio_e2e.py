@@ -1132,6 +1132,60 @@ def test_j_studio_m18_06_run_options_and_rerun(studio: tuple[str, dict[str, Any]
         browser.close()
 
 
+def test_j_studio_m18_06_brief_panel(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S9 (#138): view the brief in Draft Studio, regenerate it deep, keep version 1."""
+    base, users = studio
+    count = "SELECT count(*), max(version) FROM briefs WHERE workspace_id = %s"
+    with psycopg.connect(users["db_url"]) as conn:
+        before = conn.execute(count, (users["workspace_id"],)).fetchone()
+    assert before is not None
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        panel = page.get_by_role("complementary", name="Notes")
+        panel.get_by_role("tab", name="Brief").click()
+        expect(panel.get_by_text(f"Version {before[1]} of {before[1]}")).to_be_visible()
+        panel.get_by_label("Research depth").select_option("deep")
+        panel.get_by_role("button", name="Regenerate").click()
+        expect(panel.get_by_text("Search costs are not included in this estimate.")).to_be_visible()
+        axe = _serious_axe_violations(page, "Brief panel")
+        expect(panel.get_by_text(re.compile("Estimated cost: about"))).to_be_visible()
+        panel.get_by_role("button", name="Create new version").click()
+        expect(panel.get_by_text(f"Version {before[1] + 1} of {before[1] + 1}")).to_be_visible()
+        browser.close()
+
+    with psycopg.connect(users["db_url"]) as conn:
+        after = conn.execute(count, (users["workspace_id"],)).fetchone()
+    assert axe == []
+    assert after == (
+        before[0] + 1,
+        before[1] + 1,
+    )  # version 1 stays; the journey's workspace is its own
+
+
+def test_j_studio_m18_06_brief_panel_viewer(studio: tuple[str, dict[str, Any]]) -> None:
+    """A viewer reads the brief; every control is disabled and the reason is on screen."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["viewer"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        panel = page.get_by_role("complementary", name="Notes")
+        panel.get_by_role("tab", name="Brief").click()
+        expect(panel.get_by_role("button", name="Regenerate")).to_be_disabled()
+        expect(panel.get_by_role("button", name="Write draft")).to_be_disabled()
+        expect(panel.get_by_text("Viewers cannot change the brief.")).to_be_visible()
+        browser.close()
+
+
 def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None:
     """M18-06 S8b (#137): an editor delivers a hero image on a `pass` draft; Gate 2 state stays.
 

@@ -170,7 +170,8 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
 5. **Edit (optional):** Click **Edit text** to change the **Title**, **Search description**, or **Article body**. Click **Save changes**, then **Quick check (free)** or **Full check**. The quick check runs only the free automatic checks; the full check also runs the paid AI review and score. Click **Back to reading** to close the fields.
 6. **Approve or decline:** Click **Approve**, or **Approve & next** to open the next draft that waits for review. Or click **Decline**, write an optional note, and click **Decline draft**. The note stays with the decision.
    The bar at the top also shows the cost of the run that wrote the draft and, after publishing, a link to the published page. Viewers see these controls disabled, with the reason.
-7. **Publish:** Click **Publish**, then **Yes, publish**. Press `Escape` to cancel. You need a publisher in **Connected Apps**.
+7. **Brief:** Open the **Brief** tab to read the latest brief of the draft's idea. Choose a **Research depth** and click **Regenerate**, or write **Notes for the revision** and click **Revise**. Macy shows the estimated cost first. Click **Create new version** to run it: the new version is added and the old ones stay. **Write draft** writes a new draft from the latest version. Viewers see these controls disabled, with the reason.
+8. **Publish:** Click **Publish**, then **Yes, publish**. Press `Escape` to cancel. You need a publisher in **Connected Apps**.
 
 > **Staging rule:** With `APP_ENV=staging`, Macy always publishes in draft mode.
 

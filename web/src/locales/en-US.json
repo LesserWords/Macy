@@ -96,6 +96,42 @@
     "gate": "The draft gets a quality check and waits for your approval like any other draft.",
     "submit": "Import"
   },
+  "brief": {
+    "title": "Brief",
+    "version": "Version {{version}} of {{total}}",
+    "fields": {
+      "topic": "Topic",
+      "angle": "Angle",
+      "target_audience": "Audience",
+      "primary_keyword": "Main keyword",
+      "cta_goal": "Call to action",
+      "outline": "Outline",
+      "research_depth": "Research depth"
+    },
+    "depth": "Research depth",
+    "regenerate": "Regenerate",
+    "notes": "Notes for the revision",
+    "needNotes": "Write the notes first.",
+    "revise": "Revise",
+    "write": "Write draft",
+    "previewTitle": "Cost preview",
+    "estimate": {
+      "estimated_one": "Estimated cost: about {{cost}} (from {{count}} earlier call).",
+      "estimated_other": "Estimated cost: about {{cost}} (from {{count}} earlier calls).",
+      "unknown": "Estimated cost: no earlier calls to estimate from.",
+      "not_tracked": "Estimated cost: the cost is not tracked for your AI app."
+    },
+    "searchNotIncluded": "Search costs are not included in this estimate.",
+    "writeScope": "The estimate covers writing only, from the brief text; the writer adds brand and evidence context, so the real cost can be higher. Writing adds one draft version. The quality check is a separate step.",
+    "budgetLeft": "{{amount}} left this month.",
+    "confirmUnknown": "Send without an estimate",
+    "createVersion": "Create new version",
+    "writeNow": "Write now",
+    "cancel": "Cancel",
+    "readOnly": "Viewers cannot change the brief.",
+    "loading": "Loading the brief…",
+    "loadFailed": "The brief could not be loaded. Refresh the page and try again."
+  },
   "proposals": {
     "title_one": "AI proposal from your chat",
     "title_other": "{{count}} AI proposals from your chat",
@@ -179,6 +215,7 @@
       "findings": "Findings",
       "facts": "Fact Check",
       "quality": "Quality Checklist",
+      "brief": "Brief",
       "images": "Images"
     },
     "verifiedSource": "Verified source",
