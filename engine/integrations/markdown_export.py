@@ -52,7 +52,10 @@ def _image_markdown(slot: ImageSlot) -> str:
 
 def _body_with_images(body_md: str, slots: list[ImageSlot]) -> str:
     """Put each slot at its marker (hero at the top, social nowhere); drop unknown markers."""
-    valid = {s.id: s for s in slots if _SLOT_ID_RE.fullmatch(s.id)}
+    valid: dict[str, ImageSlot] = {}
+    for s in slots:
+        if _SLOT_ID_RE.fullmatch(s.id):
+            valid.setdefault(s.id, s)  # the first slot of a duplicate id, as the SQL update does
     marked = {i: s for i, s in valid.items() if s.purpose in ("inline", "diagram")}
     body = _MARKER_RE.sub(
         lambda m: _image_markdown(marked[m[1]]) if m[1] in marked else "", body_md.strip()

@@ -127,6 +127,7 @@ def test_slot_and_body_edits_both_survive(db_conn: psycopg.Connection[Any]) -> N
         db_conn, workspace_id=ws_id, draft_id=draft_id, changes={"body_md": "# New body"}
     )
     assert updated is not None
+    assert "image_slots" in updated["payload"]
     assert updated["payload"]["body_md"] == "# New body"
     assert updated["payload"]["image_slots"][0]["asset_url"] == URL
     again = _set(db_conn, bed, slot_id="chart", alt_text="Chart alt")
@@ -136,6 +137,26 @@ def test_slot_and_body_edits_both_survive(db_conn: psycopg.Connection[Any]) -> N
 
 def test_slot_update_deny_cases(db_conn: psycopg.Connection[Any]) -> None:
     bed = _bed_with_slots(db_conn, "deny")
+    with pytest.raises(LookupError, match="not found"):
+        services.update_image_slot(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=uuid.uuid4(),
+            user_id=bed["editor"]["user_id"],
+            slot_id="hero",
+            asset_url=URL,
+        )
+    other = _bed_with_slots(db_conn, "deny-other")
+    with pytest.raises(LookupError, match="not found"):
+        services.update_image_slot(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=other["draft"]["id"],
+            user_id=bed["editor"]["user_id"],
+            slot_id="hero",
+            asset_url=URL,
+        )
+    assert _row(db_conn, other)["payload"]["image_slots"] == SLOTS
     with pytest.raises(ValueError, match="Nothing to change"):
         _set(db_conn, bed)
     with pytest.raises(ValueError, match="prompt cannot be empty"):

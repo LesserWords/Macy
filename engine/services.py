@@ -6511,7 +6511,12 @@ def _execute_publish_draft(
         mode=mode,
         scheduled_at=params.get("scheduled_at"),
         schema_json_ld=(
-            schema_mod.generate_schema("Article", draft=content_draft, locale=locale)
+            schema_mod.generate_schema(
+                "Article",
+                draft=content_draft,
+                brand={"name": (db.get_workspace(conn, workspace_id=workspace_id) or {})["name"]},
+                locale=locale,
+            )
             if has_hero
             else None
         ),

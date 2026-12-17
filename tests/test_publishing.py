@@ -761,3 +761,7 @@ def test_publish_carries_image_slots_to_markdown_export(
     assert "![Hero alt](https://cdn.example.com/h.webp)" in text
     assert "<!-- macy:image chart inline: P chart -->" in text
     assert "image: https://cdn.example.com/h.webp" in text
+    workspace = db.get_workspace(db_conn, workspace_id=bed["workspace_id"])
+    assert workspace is not None
+    assert f"name: {workspace['name']}" in text
+    assert "Publisher" not in text.replace(workspace["name"], "")

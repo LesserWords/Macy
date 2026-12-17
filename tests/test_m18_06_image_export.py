@@ -98,3 +98,10 @@ def test_marker_only_for_inline_and_diagram(tmp_path: Path) -> None:
     assert out.count("Prompt hero") == 1
     assert "Prompt share" not in out
     assert "Prompt chart" in out
+
+
+def test_duplicate_slot_id_keeps_first(tmp_path: Path) -> None:
+    first, second = _slot("chart"), _slot("chart").model_copy(update={"prompt": "Second"})
+    out = _export(tmp_path, _request([first, second]))
+    assert "Prompt chart" in out
+    assert "Second" not in out
