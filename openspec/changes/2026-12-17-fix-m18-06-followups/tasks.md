@@ -17,3 +17,9 @@
   - **Green:** `engine/services.py` (`_execute_edit_draft`, `_execute_run_ai_action`, accept without the message match); user guide; `F15` AC13; `F17` AC7.
   - **As built:** the disabled-target reason was already visible text with `aria-describedby` (S5). Integrated AI falls back to OpenRouter without an `llm` app, so it stays enabled; the user guide says so. Each J-STUDIO journey seeds its own workspace, so the integrated-run journey leaks no state.
   - **Verify:** `uv run pytest tests/test_m18_06_ai_actions_integrated.py tests/test_m18_06_ai_proposals.py`.
+
+- [x] **S4. Proposals: stale parity and locked drafts (#207)**
+  - **Red:** `tests/test_m18_06_ai_proposals.py`.
+  - **Green:** `engine/services.py` (`_is_stale`, propose status check), `engine/db.py` (`lock_draft` uses `FOR NO KEY UPDATE`; the erasure predicate is commented for the tenant-scope lint), `web/src/components/LineDiff.tsx` shared by `SendToAI` and `ProposalsInbox`.
+  - **As built:** the 20-pending cap still counts without a lock; a race can store one or two extra proposals, which is harmless.
+  - **Verify:** `uv run pytest tests/test_m18_06_ai_proposals.py`; `npm --prefix web test`.

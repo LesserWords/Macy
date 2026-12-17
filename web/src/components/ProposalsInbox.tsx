@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { lineDiff } from "../lib/diff";
+import { LineDiff } from "./LineDiff";
 
 export interface AiProposal {
   id: string;
@@ -42,27 +42,7 @@ export function ProposalsInbox({ draft, proposals, readOnlyReason, onAccept, onD
             {FIELDS.filter((f) => p[f] !== null && p[f] !== draft[f]).map((f) => (
               <div key={f}>
                 <p className="text-label font-semibold">{t(`studio.fields.${f}`)}</p>
-                <pre className="whitespace-pre-wrap rounded-sm bg-surface-sunk p-2 font-mono text-sm">
-                  {lineDiff(draft[f], p[f] ?? "").map((l, i) =>
-                    l.op === "same" ? (
-                      <span key={i} className="block">
-                        {l.line}
-                      </span>
-                    ) : l.op === "add" ? (
-                      <ins key={i} className="block bg-sourced-soft no-underline">
-                        <span aria-hidden>+ </span>
-                        <span className="sr-only">{t("ai.added")} </span>
-                        {l.line}
-                      </ins>
-                    ) : (
-                      <del key={i} className="block bg-query-soft">
-                        <span aria-hidden>− </span>
-                        <span className="sr-only">{t("ai.removed")} </span>
-                        {l.line}
-                      </del>
-                    ),
-                  )}
-                </pre>
+                <LineDiff before={draft[f]} after={p[f] ?? ""} />
               </div>
             ))}
             <div className="flex flex-wrap gap-2">

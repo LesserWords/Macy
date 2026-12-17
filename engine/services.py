@@ -5898,12 +5898,17 @@ MAX_PENDING_PROPOSALS = 20
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
+def _is_stale(row: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
+    """The proposal was written against another revision or body (#207: list and accept)."""
+    return bool(
+        row["base_revision"] != current["revision"]
+        or row["base_body_sha256"] != _body_sha256(current["payload"])
+    )
+
+
 def _proposal_view(row: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
     """A proposal plus `stale`: it was written against an older revision or body."""
-    stale = row["base_revision"] != current["revision"] or row["base_body_sha256"] != _body_sha256(
-        current["payload"]
-    )
-    return {k: v for k, v in row.items() if k != "proposed_by"} | {"stale": stale}
+    return {k: v for k, v in row.items() if k != "proposed_by"} | {"stale": _is_stale(row, current)}
 
 
 def _require_draft_row(
@@ -5940,6 +5945,9 @@ def _execute_propose_draft_edit(
     _check_proposal_input(params)
     body = params["body_md"]
     current = _require_draft_row(conn, params["workspace_id"], params["draft_id"])
+    if current["status"] not in db.EDITABLE_DRAFT_STATUSES:  # #207: could never be accepted
+        msg = f"Draft in status '{current['status']}' cannot take proposals"
+        raise ValueError(msg)
     pending = db.list_pending_ai_proposals(
         conn, workspace_id=params["workspace_id"], draft_id=params["draft_id"]
     )
@@ -6033,9 +6041,7 @@ def _execute_accept_ai_proposal(
         # Lock the draft so no save lands between the stale check and the write.
         db.lock_draft(conn, **ids)
         current = _require_draft_row(conn, ids["workspace_id"], ids["draft_id"])
-        if not params["confirm_stale"] and row["base_body_sha256"] != _body_sha256(
-            current["payload"]
-        ):
+        if not params["confirm_stale"] and _is_stale(row, current):
             msg = "The draft changed after this proposal was made; confirm to apply it anyway"
             raise AiProposalConflict(msg)
         # The row is locked and pending, so this update always matches.
