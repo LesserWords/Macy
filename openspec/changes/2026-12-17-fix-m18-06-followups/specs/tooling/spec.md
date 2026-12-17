@@ -18,10 +18,10 @@ The system SHALL reject a `test(red):` commit whose tests fail on `NotImplemente
 - **Tests:** `tests/test_h2_06_templates.py::test_red_commit_failing_on_an_assertion_passes`
 
 ### Requirement: Traceability is checked per ticked slice
-The system SHALL check a scenario that has a `- **Slice:** S<n>` line only when slice `S<n>` is ticked in the change's `tasks.md`, and SHALL name that slice in each failure. A scenario without a `Slice` line SHALL be checked once any box of its change is ticked.
+The system SHALL check a scenario that has a `- **Slice:** S<n>` line only when slice `S<n>` is ticked in the change's `tasks.md`, and SHALL name that slice in each failure. A scenario without a `Slice` line SHALL be checked once any box of its change is ticked. A `Slice` line that names no slice of `tasks.md` SHALL fail.
 
 #### Scenario: Unbuilt slice names a missing test
 - **WHEN** S1 is ticked, S2 is not, and only an S2 scenario names a missing test
 - **THEN** `check_traceability.py` passes; when an S1 scenario names a missing test, it fails and names slice S1
 - **Slice:** S2
-- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_check_skips_scenarios_of_unticked_slices`
+- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_check_skips_scenarios_of_unticked_slices`, `tests/test_h2_05_traceability.py::test_scenario_with_an_unknown_slice_fails`

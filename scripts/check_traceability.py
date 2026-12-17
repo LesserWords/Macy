@@ -22,7 +22,7 @@ ENV_KEY = "MACY_DEFAULT_CAPABILITIES"
 _TEST_ID = re.compile(r"(tests/[\w/.-]+\.py)::(test_\w+)")
 _CLAIMS = re.compile(r"```macy-claims\n(.*?)```", re.DOTALL)
 _ENV_DEFAULT = re.compile(r"\$\{\w+:-([^}]*)\}")
-_TICKED_SLICE = re.compile(r"^\s*- \[x\] \*\*(S\d+[a-z]?)\b", re.MULTILINE)
+_TASK_SLICE = re.compile(r"^\s*- \[([ x])\] \*\*(S\d+[a-z]?)\b", re.MULTILINE)
 _SLICE = re.compile(r"\*\*Slice:\*\*\s*(S\d+[a-z]?)\b")
 
 
@@ -40,14 +40,20 @@ def scenario_violations(root: Path) -> list[str]:
         plan = tasks.read_text(encoding="utf-8") if tasks.is_file() else ""
         if "- [x]" not in plan:
             continue  # proposed, not started
-        ticked = set(_TICKED_SLICE.findall(plan))
+        slices = dict((sid, box) for box, sid in _TASK_SLICE.findall(plan))
         for spec in sorted(change.glob("specs/**/spec.md")):
             text = spec.read_text(encoding="utf-8")
             for block in re.split(r"^#### Scenario", text, flags=re.MULTILINE)[1:]:
                 block = re.split(r"^#{1,4} ", block, maxsplit=1, flags=re.MULTILINE)[0]
                 title = block.splitlines()[0].strip(": ")
                 owner = _SLICE.search(block)
-                if owner and owner.group(1) not in ticked:
+                if owner and owner.group(1) not in slices:
+                    out.append(
+                        f"{spec.relative_to(root).as_posix()} › {title}: unknown slice "
+                        f"{owner.group(1)} (no `- [ ] **{owner.group(1)}.` in tasks.md)"
+                    )
+                    continue
+                if owner and slices[owner.group(1)] != "x":
                     continue  # its slice is not built yet
                 slice_note = f" (slice {owner.group(1)})" if owner else ""
                 where = f"{spec.relative_to(root).as_posix()} › {title}{slice_note}"
