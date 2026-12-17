@@ -305,7 +305,11 @@ def _resolve_local_adapter(
     except IntegrationMissing as exc:
         msg = "Local AI is not set up: an admin must save an llm_local app first"
         raise ValueError(msg) from exc
-    require_local_llm_url(settings_obj.model_dump()["base_url"])
+    values = settings_obj.model_dump()
+    if Decimal(values["unit_cost_usd"]) > 0:
+        msg = "A local AI app must be free: unit_cost_usd must be 0"
+        raise ValueError(msg)
+    require_local_llm_url(values["base_url"], free_local=values["free_local"])
     return cast(LLMPort, plugin_cls(settings=settings_obj))
 
 

@@ -166,7 +166,7 @@ def test_local_run_needs_no_cost_confirmation_and_ignores_the_cap(
 @pytest.mark.parametrize("plugin", ["openrouter", "fake", "rss"])
 def test_llm_local_plugin_allow_list(db_conn: psycopg.Connection[Any], plugin: str) -> None:
     bed = _bed(db_conn)
-    with pytest.raises(ValueError, match=r"llm_local|plugin"):
+    with pytest.raises(ValueError, match="takes only ollama or openai_compat"):
         _save(db_conn, bed, plugin)
     assert (
         db.get_workspace_integration(db_conn, workspace_id=bed["workspace_id"], port="llm_local")
@@ -180,8 +180,68 @@ def test_llm_local_accepts_both_plugins_on_a_private_host(
 ) -> None:
     bed = _bed(db_conn)
     for url in (LAN_URL, "http://localhost:11434/v1", "http://ollama.lan:11434/v1"):
-        row = _save(db_conn, bed, plugin, {"base_url": url})
+        row = _save(db_conn, bed, plugin, {"base_url": url, "free_local": True})
         assert row["plugin"] == plugin
+    assert (
+        _save(db_conn, bed, plugin, {"base_url": "http://localhost:11434/v1"})["plugin"] == plugin
+    )
+
+
+@pytest.mark.parametrize("url", [LAN_URL, "http://ollama.lan:11434/v1"])
+def test_llm_local_lan_host_needs_free_local(db_conn: psycopg.Connection[Any], url: str) -> None:
+    """Without free_local a LAN run would fail as unpriced: refuse at save, naming the setting."""
+    bed = _bed(db_conn)
+    with pytest.raises(ValueError, match=r"Free on a private \(LAN\) address"):
+        _save(db_conn, bed, "ollama", {"base_url": url})
+
+
+@pytest.mark.parametrize("plugin", ["ollama", "openai_compat"])
+def test_llm_local_refuses_a_priced_app(db_conn: psycopg.Connection[Any], plugin: str) -> None:
+    """Local runs are recorded at US$ 0, so an app that charges per call is refused."""
+    bed = _bed(db_conn)
+    with pytest.raises(ValueError, match="must be free"):
+        _save(db_conn, bed, plugin, {"base_url": LAN_URL, "unit_cost_usd": "0.01"})
+    assert (
+        db.get_workspace_integration(db_conn, workspace_id=bed["workspace_id"], port="llm_local")
+        is None
+    )
+
+
+def test_priced_local_row_is_refused_when_the_adapter_is_built(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bed = _bed(db_conn)
+    db.upsert_workspace_integration(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        port="llm_local",
+        plugin="ollama",
+        settings={"base_url": "http://localhost:11434/v1", "unit_cost_usd": "0.01"},
+        secrets=None,
+        updated_by=bed["user_id"],
+    )
+    db_conn.commit()
+    calls = _Calls(monkeypatch)
+    with pytest.raises(ValueError, match="must be free"):
+        _run_local(db_conn, bed)
+    assert calls.inputs == []
+
+
+def test_a_name_that_moves_to_a_public_address_is_refused_at_connect(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DNS rebinding: the host passed at build time; the next connect resolves it publicly."""
+    from engine import safe_http
+    from engine.llm import _resolve_llm_adapter
+
+    bed = _bed(db_conn)
+    _save(db_conn, bed, "ollama", {"base_url": "http://ollama.lan:11434/v1", "free_local": True})
+    adapter = _resolve_llm_adapter(db_conn, bed["workspace_id"], None, "llm_local")
+    assert adapter._checked_addresses() == ("10.0.0.7",)  # type: ignore[attr-defined]
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns({"ollama.lan": ["8.8.8.8"]}))
+    safe_http._lookup_cache.clear()
+    with pytest.raises(ValueError, match="Unknown cost"):
+        adapter._checked_addresses()  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize(
@@ -205,21 +265,24 @@ def test_llm_local_refuses_public_host(
 
 
 @pytest.mark.parametrize(
-    "url",
+    ("url", "message"),
     [
-        "http://meta.example/v1",
-        "http://[fd00:ec2::254]/v1",
-        "http://169.254.169.254/v1",
-        "http://0.0.0.0:11434/v1",
-        "http://mixed.example:11434/v1",
-        "http://nowhere.example:11434/v1",
+        ("http://meta.example/v1", "must resolve only to loopback or private"),
+        ("http://mixed.example:11434/v1", "must resolve only to loopback or private"),
+        ("http://nowhere.example:11434/v1", "must resolve only to loopback or private"),
+        ("http://[::ffff:8.8.8.8]/v1", "must resolve only to loopback or private"),
+        ("http://134744072/v1", "must resolve only to loopback or private"),
+        ("http://[fd00:ec2::254]/v1", "forbidden"),
+        ("http://169.254.169.254/v1", "forbidden"),
+        ("http://[::ffff:169.254.169.254]/v1", "forbidden"),
+        ("http://0.0.0.0:11434/v1", "forbidden"),
     ],
 )
 def test_llm_local_refuses_metadata_and_link_local(
-    db_conn: psycopg.Connection[Any], url: str
+    db_conn: psycopg.Connection[Any], url: str, message: str
 ) -> None:
     bed = _bed(db_conn)
-    with pytest.raises(ValueError, match=r"host|address|resolve|local"):
+    with pytest.raises(ValueError, match=message):
         _save(db_conn, bed, "ollama", {"base_url": url})
     assert (
         db.get_workspace_integration(db_conn, workspace_id=bed["workspace_id"], port="llm_local")
@@ -314,11 +377,17 @@ def test_editor_cannot_set_llm_local(
         "--plugin",
         "ollama",
         "--settings",
-        json.dumps({"base_url": LAN_URL}),
+        json.dumps({"base_url": LAN_URL, "free_local": True}),
     ]
 
     with pytest.raises(PermissionError):
-        _save(db_conn, bed, "ollama", {"base_url": LAN_URL}, user_id=editor["user_id"])
+        _save(
+            db_conn,
+            bed,
+            "ollama",
+            {"base_url": LAN_URL, "free_local": True},
+            user_id=editor["user_id"],
+        )
     with TestClient(create_api_app()) as client:
         hdrs = _login(client, editor["email"])
         denied = client.put(
@@ -327,7 +396,7 @@ def test_editor_cannot_set_llm_local(
             json={
                 "workspace_id": str(ws_id),
                 "plugin": "ollama",
-                "settings": {"base_url": LAN_URL},
+                "settings": {"base_url": LAN_URL, "free_local": True},
             },
         )
     cli_editor = cli.main([*cli_args, "--user-id", str(editor["user_id"])])

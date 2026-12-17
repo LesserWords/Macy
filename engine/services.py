@@ -3513,7 +3513,10 @@ def _upsert_integration_inside_tx(
     if port == "llm_local":
         from engine.integrations.openai_compat import require_local_llm_url
 
-        require_local_llm_url(clean_settings["base_url"])
+        if Decimal(str(clean_settings["unit_cost_usd"])) > 0:
+            msg = "A local AI app must be free: unit_cost_usd must be 0"
+            raise ValueError(msg)
+        require_local_llm_url(clean_settings["base_url"], free_local=clean_settings["free_local"])
 
     encrypted_bytes: bytes | None = None
     if clean_secrets:
