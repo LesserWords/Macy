@@ -1,6 +1,6 @@
 # Proposal: Public Benchmark Suite, Detection Metrics and Holdout Audit
 
-**Plan Item:** BM-5 support ([docs/plans/BM.md](../../../docs/plans/BM.md)) · **Features:** F14 · **ADRs:** ADR-026
+**Plan Item:** BM-5 support ([docs/plans/BM.md](../../../../docs/plans/BM.md)) · **Features:** F14 · **ADRs:** ADR-026
 
 ## Why
 

@@ -1,6 +1,6 @@
 # Design
 
-> **Reference:** [proposal](proposal.md) · [audit](audit.md) · [tasks](tasks.md) · [ADR-047](../../../docs/adr/ADR-047-send-to-ai-proposals-and-targets.md) · [ADR-048](../../../docs/adr/ADR-048-passage-anchors-and-image-slots.md) · [ADR-016](../../../docs/adr/ADR-016-spend-control.md) · [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md)
+> **Reference:** [proposal](proposal.md) · [audit](audit.md) · [tasks](tasks.md) · [ADR-047](../../../../docs/adr/ADR-047-send-to-ai-proposals-and-targets.md) · [ADR-048](../../../../docs/adr/ADR-048-passage-anchors-and-image-slots.md) · [ADR-016](../../../../docs/adr/ADR-016-spend-control.md) · [ADR-037](../../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md)
 
 ## Context
 

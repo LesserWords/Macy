@@ -1,6 +1,6 @@
 # Design — `M16-02` Connected Apps
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-02) · [F05](../../../docs/features/F05-integrations-management.md)
+> **Reference:** [M16 Plan](../../../../docs/plans/M16.md#m16-02) · [F05](../../../../docs/features/F05-integrations-management.md)
 
 ```mermaid
 flowchart LR

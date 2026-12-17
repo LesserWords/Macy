@@ -1,6 +1,6 @@
 # Parity Audit — API / MCP / CLI vs Studio
 
-> **Reference:** [proposal](proposal.md) · [design](design.md) · [tasks](tasks.md) · [ADR-047](../../../docs/adr/ADR-047-send-to-ai-proposals-and-targets.md) · [ADR-048](../../../docs/adr/ADR-048-passage-anchors-and-image-slots.md)
+> **Reference:** [proposal](proposal.md) · [design](design.md) · [tasks](tasks.md) · [ADR-047](../../../../docs/adr/ADR-047-send-to-ai-proposals-and-targets.md) · [ADR-048](../../../../docs/adr/ADR-048-passage-anchors-and-image-slots.md)
 
 Audit of `origin/dev` at `5fc95fa` (2026-12-15).
 

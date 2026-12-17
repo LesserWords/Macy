@@ -36,3 +36,7 @@
 - [x] **S7. Reading-layout journey covers both passage scenarios (#217)**
   - **Tests:** `test_j_studio_m18_06_reading_layout` seeds two resolving quotes, checks that marker B opens finding B, and edits a quoted sentence away and saves it.
   - **As built:** test-only; the behaviour exists, so no red commit can fail first.
+
+- [x] **S8. Archived changes keep working links (#219)**
+  - **Red:** `tests/test_h1_07_docs_and_ci_sync.py::test_archived_changes_have_no_broken_relative_links`.
+  - **Green:** 68 relative links in 40 archived changes get one more `../`; `docs/plans/README.md` step 9 runs the check after `openspec archive`.

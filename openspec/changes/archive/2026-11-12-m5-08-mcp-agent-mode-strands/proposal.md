@@ -1,6 +1,6 @@
 # Proposal: M5-08 — MCP "Modo A" Agent Tools & Strands Agents (`strands-agents`) Autonomous Runner
 
-**Plan Item:** M5-08 ([docs/plans/M5.md](../../../docs/plans/M5.md)) · **Features:** F07, F12, F13, F14, F15, F21 · **ADRs:** ADR-002, ADR-013, ADR-014, ADR-016, ADR-025, ADR-027
+**Plan Item:** M5-08 ([docs/plans/M5.md](../../../../docs/plans/M5.md)) · **Features:** F07, F12, F13, F14, F15, F21 · **ADRs:** ADR-002, ADR-013, ADR-014, ADR-016, ADR-025, ADR-027
 
 ## Why
 

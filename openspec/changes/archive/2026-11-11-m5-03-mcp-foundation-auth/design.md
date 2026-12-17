@@ -1,6 +1,6 @@
 # Design: M5-03 — MCP Server Foundation, Fail-Closed Auth, Services Boundary & CLI
 
-**ADR:** [`docs/adr/ADR-027-mcp-server.md`](../../../docs/adr/ADR-027-mcp-server.md) · **Features:** `F01`, `F21` · **Branch target:** `m5-03-mcp-foundation-auth` (`<= ~400` non-test LOC)
+**ADR:** [`docs/adr/ADR-027-mcp-server.md`](../../../../docs/adr/ADR-027-mcp-server.md) · **Features:** `F01`, `F21` · **Branch target:** `m5-03-mcp-foundation-auth` (`<= ~400` non-test LOC)
 
 ## Context & Architecture Fit
 

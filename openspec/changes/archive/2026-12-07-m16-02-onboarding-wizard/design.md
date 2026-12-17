@@ -1,6 +1,6 @@
 # Design — `M16-02` Onboarding Wizard
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-02) · [F22](../../../docs/features/F22-pocket-and-modular-capabilities.md)
+> **Reference:** [M16 Plan](../../../../docs/plans/M16.md#m16-02) · [F22](../../../../docs/features/F22-pocket-and-modular-capabilities.md)
 
 ```mermaid
 flowchart LR

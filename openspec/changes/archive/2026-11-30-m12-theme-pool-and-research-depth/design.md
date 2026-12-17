@@ -1,6 +1,6 @@
 # Design
 
-**Change:** `2026-11-30-m12-theme-pool-and-research-depth` · See [proposal.md](proposal.md) and [ADR-035](../../../docs/adr/ADR-035-configurable-theme-pool-and-research-depth.md).
+**Change:** `2026-11-30-m12-theme-pool-and-research-depth` · See [proposal.md](proposal.md) and [ADR-035](../../../../docs/adr/ADR-035-configurable-theme-pool-and-research-depth.md).
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Design — `M16-02` Runs, Site Crawl, and Gate 1 Brief
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-02) · [F18](../../../docs/features/F18-run-orchestration.md)
+> **Reference:** [M16 Plan](../../../../docs/plans/M16.md#m16-02) · [F18](../../../../docs/features/F18-run-orchestration.md)
 
 ```mermaid
 flowchart LR
