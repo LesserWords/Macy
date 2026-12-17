@@ -150,6 +150,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_deliveries",
             "list_draft_claims",
             "list_draft_reviews",
+            "list_ai_proposals",
             "list_drafts",
             "list_integrations",
             "list_publications",
@@ -166,8 +167,10 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
     ),
     **dict.fromkeys(
         (
+            "accept_ai_proposal",
             "adapt_draft_for_workspace",
             "bulk_reject_topics",
+            "discard_ai_proposal",
             "decide_draft",
             "edit_draft",
             "decide_topic",
@@ -181,6 +184,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "import_external_draft",
             "ingest_external_research",
             "produce_and_evaluate_draft",
+            "propose_draft_edit",
             "publish_draft",
             "rerun_stage",
             "run_ai_action",
@@ -5258,6 +5262,10 @@ EDITABLE_DRAFT_FIELDS = ("title", "meta_description", "body_md")
 AI_ACTION_TARGETS = ("integrated", "local", "chat")
 
 
+class AiProposalConflict(ValueError):  # noqa: N818 - a 409 conflict, not an error class name
+    """A stored AI proposal is stale, already decided or lost a race (ADR-047)."""
+
+
 class DraftChanged(Exception):  # noqa: N818 - reads as the conflict it reports
     """The saved body is not the one an AI action read: Accept would overwrite an edit."""
 
@@ -5693,6 +5701,71 @@ def run_ai_action(  # noqa: PLR0913
         return _execute_run_ai_action(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_run_ai_action(managed_conn, params)
+
+
+MAX_PENDING_PROPOSALS = 20
+
+
+@_authorized
+def propose_draft_edit(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    base_revision: int,
+    base_body_sha256: str,
+    body_md: str,
+    title: str | None = None,
+    meta_description: str | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    """Red stub: stores nothing."""
+    del conn, workspace_id, draft_id, user_id, base_revision, base_body_sha256, body_md
+    del title, meta_description, note
+    return {"id": uuid.uuid4(), "stale": False}
+
+
+@_authorized
+def list_ai_proposals(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """Red stub: nothing is ever listed."""
+    del conn, workspace_id, draft_id, user_id
+    return []
+
+
+@_authorized
+def accept_ai_proposal(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    confirm_stale: bool = False,
+) -> dict[str, Any]:
+    """Red stub: returns the draft unchanged."""
+    del proposal_id, confirm_stale
+    return get_draft(conn, workspace_id=workspace_id, draft_id=draft_id, user_id=user_id) or {}
+
+
+@_authorized
+def discard_ai_proposal(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Red stub: discards nothing."""
+    del conn, workspace_id, draft_id, user_id
+    return {"id": proposal_id, "status": "discarded"}
 
 
 def get_draft(

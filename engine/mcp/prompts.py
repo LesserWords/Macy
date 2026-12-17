@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from engine.mcp.auth import MCPBundleProtocol, raise_sdk_mcp_error, resolve_draft_bundle_access
+from engine.mcp.auth import (
+    MCPBundleProtocol,
+    raise_sdk_mcp_error,
+    resolve_draft_bundle_access,
+)
 
 
 def _format_review_prompt(review: dict[str, Any]) -> str:
@@ -49,4 +53,17 @@ def register_prompts(bundle: MCPBundleProtocol) -> None:
             )
         return _format_review_prompt(review)
 
+    def macy_ai_action(  # noqa: PLR0913
+        workspace_id: str,
+        draft_id: str,
+        kind: str,
+        instructions: str = "",
+        passage: str = "",
+        findings: str = "",
+    ) -> str:
+        """Red stub: renders nothing."""
+        del workspace_id, draft_id, kind, instructions, passage, findings
+        return ""
+
     bundle.mcp.prompt()(macy_editorial_review)
+    bundle.mcp.prompt()(macy_ai_action)

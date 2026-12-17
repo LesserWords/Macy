@@ -4948,6 +4948,11 @@ def get_current_db_role(conn: psycopg.Connection[Any]) -> str:
         return str(row[0]) if row is not None else ""
 
 
+def decide_ai_proposal(conn: psycopg.Connection[Any], **kwargs: Any) -> None:
+    """Red stub: decides nothing (workspace_id)."""
+    del conn, kwargs
+
+
 def purge_expired_data(
     conn: psycopg.Connection[Any],
     *,
@@ -5032,6 +5037,7 @@ def purge_expired_data(
         "documents_text_purged": docs_purged,
         "webhook_deliveries_deleted": deliveries_deleted,
         "events_deleted": events_deleted,
+        "ai_proposals_deleted": 0,
     }
 
 
@@ -5079,6 +5085,7 @@ def anonymise_user_record(
         "anonymised_email": str(updated_user["email"]),
         "memberships_removed": memberships_removed,
         "events_scrubbed": events_scrubbed,
+        "ai_proposals_scrubbed": 0,
     }
 
 
