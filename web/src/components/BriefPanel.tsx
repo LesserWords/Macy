@@ -1,18 +1,17 @@
+import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+
 export type BriefKind = "regenerate_brief" | "revise_brief";
 export type BriefDepth = "shallow" | "standard" | "deep";
+const DEPTHS: BriefDepth[] = ["shallow", "standard", "deep"];
 
 export interface BriefData {
   brief: { id: string; version: number; payload: Record<string, unknown> };
   versions: { id: string; version: number }[];
   draft_id: string | null;
 }
-export interface BriefEstimate {
-  status: "estimated" | "unknown" | "not_tracked";
-  cost_usd: string | null;
-  calls: number;
-}
 export interface BriefPreview {
-  estimate: BriefEstimate;
+  estimate: { status: "estimated" | "unknown" | "not_tracked"; cost_usd: string | null; calls: number };
   budget: { monthly_cap_usd: string; monthly_spend_usd: string; monthly_remaining_usd: string };
 }
 export interface BriefActionInput {
@@ -24,13 +23,245 @@ export type BriefRunInput = BriefActionInput & { confirm_unknown_cost: boolean }
 
 export interface BriefPanelProps {
   data: BriefData;
+  /** Set when this member may read but not change the brief. */
   readOnlyReason?: string;
   onPreview: (action: BriefActionInput) => Promise<BriefPreview>;
+  /** Creates the new version; the parent reloads the brief. A rejection keeps the preview open. */
   onRun: (action: BriefRunInput) => Promise<void>;
   onWritePreview: () => Promise<BriefPreview>;
   onWrite: (confirmUnknownCost: boolean) => Promise<void>;
 }
 
-export function BriefPanel(_props: BriefPanelProps) {
-  return null;
+type Pending = { action: BriefActionInput | "write"; preview: BriefPreview };
+
+const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-2 py-1 text-sm text-on-surface";
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePreview, onWrite }: BriefPanelProps) {
+  const { t, i18n } = useTranslation();
+  const ids = useId();
+  const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
+  const [depth, setDepth] = useState<BriefDepth | "">("");
+  const [notes, setNotes] = useState("");
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const payload = data.brief.payload;
+  const outline = Array.isArray(payload.outline) ? (payload.outline as unknown[]).map(String) : [];
+  const total = Math.max(data.versions.length, data.brief.version);
+  const trimmed = notes.trim();
+  const reasonId = `${ids}-reason`;
+  const notesReasonId = `${ids}-notes`;
+
+  // A new version replaces what the preview was made for.
+  useEffect(() => {
+    setPending(null);
+    setConfirmed(false);
+    setError(null);
+  }, [data.brief.id]);
+
+  const ask = async (action: BriefActionInput | "write") => {
+    setBusy(true);
+    setError(null);
+    setConfirmed(false);
+    try {
+      const preview = action === "write" ? await onWritePreview() : await onPreview(action);
+      setPending({ action, preview });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const run = async () => {
+    if (!pending) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (pending.action === "write") await onWrite(confirmed);
+      else await onRun({ ...pending.action, confirm_unknown_cost: confirmed });
+      setPending(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const costLine = (p: BriefPreview) =>
+    p.estimate.status === "estimated" && p.estimate.cost_usd !== null
+      ? t("brief.estimate.estimated", { cost: usd.format(Number(p.estimate.cost_usd)), count: p.estimate.calls })
+      : t(`brief.estimate.${p.estimate.status}`);
+  const blocked = (own?: string) => ({
+    disabled: busy || readOnlyReason !== undefined || own !== undefined,
+    "aria-describedby": [readOnlyReason && reasonId, own && notesReasonId].filter(Boolean).join(" ") || undefined,
+  });
+  const unconfirmed = pending !== null && pending.preview.estimate.status !== "estimated" && !confirmed;
+  const writing = pending?.action === "write";
+
+  return (
+    <section aria-labelledby={`${ids}-title`} className="space-y-3 text-sm">
+      <header>
+        <h3 id={`${ids}-title`} className="text-label font-semibold">
+          {t("brief.title")}
+        </h3>
+        <p className="text-meta text-on-surface-muted">{t("brief.version", { version: data.brief.version, total })}</p>
+      </header>
+      {readOnlyReason && (
+        <p id={reasonId} className="text-meta text-on-surface-muted">
+          {readOnlyReason}
+        </p>
+      )}
+      <dl className="space-y-1">
+        {(["topic", "angle", "target_audience", "primary_keyword", "cta_goal"] as const).map(
+          (key) =>
+            text(payload[key]) && (
+              <div key={key}>
+                <dt className="text-meta text-on-surface-muted">{t(`brief.fields.${key}`)}</dt>
+                <dd>{text(payload[key])}</dd>
+              </div>
+            ),
+        )}
+        {text(payload.research_depth) && (
+          <div>
+            <dt className="text-meta text-on-surface-muted">{t("brief.fields.research_depth")}</dt>
+            <dd>{t(`ideas.brief.values.${text(payload.research_depth)}`, { defaultValue: text(payload.research_depth) })}</dd>
+          </div>
+        )}
+      </dl>
+      {outline.length > 0 && (
+        <div>
+          <p className="text-meta text-on-surface-muted">{t("brief.fields.outline")}</p>
+          <ol className="list-decimal pl-5">
+            {outline.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      <div className="space-y-2 border-t border-rule pt-3">
+        <label className="block">
+          {t("brief.depth")}
+          <select value={depth} onChange={(e) => setDepth(e.target.value as BriefDepth | "")} className={field}>
+            <option value="">{t("ideas.brief.default")}</option>
+            {DEPTHS.map((d) => (
+              <option key={d} value={d}>
+                {t(`ideas.brief.values.${d}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="btn"
+          {...blocked()}
+          onClick={() => void ask({ kind: "regenerate_brief", ...(depth && { research_depth: depth }) })}
+        >
+          {t("brief.regenerate")}
+        </button>
+      </div>
+
+      <div className="space-y-2">
+        <label className="block">
+          {t("brief.notes")}
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className={field} />
+        </label>
+        {!trimmed && (
+          <p id={notesReasonId} className="text-meta text-on-surface-muted">
+            {t("brief.needNotes")}
+          </p>
+        )}
+        <button
+          type="button"
+          className="btn"
+          {...blocked(trimmed ? undefined : "notes")}
+          onClick={() => void ask({ kind: "revise_brief", instructions: trimmed })}
+        >
+          {t("brief.revise")}
+        </button>
+      </div>
+
+      <div className="border-t border-rule pt-3">
+        <button type="button" className="btn btn-primary" {...blocked()} onClick={() => void ask("write")}>
+          {t("brief.write")}
+        </button>
+      </div>
+
+      {pending && (
+        <div className="space-y-2 rounded-sm border border-rule p-3" role="group" aria-label={t("brief.previewTitle")}>
+          <p>{costLine(pending.preview)}</p>
+          <p className="text-meta text-on-surface-muted">
+            {writing ? t("brief.writeScope") : t("brief.searchNotIncluded")}
+          </p>
+          <p className="text-meta text-on-surface-muted">
+            {t("brief.budgetLeft", { amount: usd.format(Number(pending.preview.budget.monthly_remaining_usd)) })}
+          </p>
+          {pending.preview.estimate.status !== "estimated" && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+              {t("brief.confirmUnknown")}
+            </label>
+          )}
+          <span className="flex gap-2">
+            <button type="button" className="btn btn-primary" disabled={busy || unconfirmed} onClick={() => void run()}>
+              {writing ? t("brief.writeNow") : t("brief.createVersion")}
+            </button>
+            <button type="button" className="btn" disabled={busy} onClick={() => setPending(null)}>
+              {t("brief.cancel")}
+            </button>
+          </span>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-strike">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export interface BriefTabApi {
+  load: () => Promise<BriefData>;
+  preview: (briefId: string, action: BriefActionInput) => Promise<BriefPreview>;
+  run: (briefId: string, action: BriefRunInput) => Promise<void>;
+  writePreview: (briefId: string) => Promise<BriefPreview>;
+  write: (briefId: string, confirmUnknownCost: boolean) => Promise<void>;
+}
+
+/** Loads the idea's latest brief for the panel and reloads it after a new version. */
+export function BriefTab({ api, readOnlyReason }: { api: BriefTabApi; readOnlyReason?: string }) {
+  const { t } = useTranslation();
+  const [data, setData] = useState<BriefData | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = () =>
+    api
+      .load()
+      .then((d) => {
+        setData(d);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one load per mount
+  }, []);
+  if (failed) return <p role="alert">{t("brief.loadFailed")}</p>;
+  if (!data) return <p aria-busy="true">{t("brief.loading")}</p>;
+  const id = data.brief.id;
+  return (
+    <BriefPanel
+      data={data}
+      readOnlyReason={readOnlyReason}
+      onPreview={(a) => api.preview(id, a)}
+      onRun={async (a) => {
+        await api.run(id, a);
+        await load();
+      }}
+      onWritePreview={() => api.writePreview(id)}
+      onWrite={(c) => api.write(id, c)}
+    />
+  );
 }

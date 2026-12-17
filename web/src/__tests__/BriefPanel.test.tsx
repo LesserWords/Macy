@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
-import { BriefPanel, type BriefPanelProps, type BriefPreview } from "../components/BriefPanel";
+import { BriefPanel, BriefTab, type BriefPanelProps, type BriefPreview, type BriefTabApi } from "../components/BriefPanel";
 
 const ESTIMATED: BriefPreview = {
   estimate: { status: "estimated", cost_usd: "0.040000", calls: 3 },
@@ -130,5 +130,42 @@ describe("BriefPanel", () => {
     const pt = (await import("../locales/pt-BR.json")).default as Record<string, Record<string, unknown>>;
     expect(Object.keys(en.brief ?? {}).length).toBeGreaterThan(10);
     expect(Object.keys(pt.brief ?? {}).sort()).toEqual(Object.keys(en.brief ?? {}).sort());
+  });
+});
+
+describe("BriefTab", () => {
+  const api = (extra: Partial<BriefTabApi> = {}): BriefTabApi => ({
+    load: vi.fn().mockResolvedValue(DATA),
+    preview: vi.fn().mockResolvedValue(ESTIMATED),
+    run: vi.fn().mockResolvedValue(undefined),
+    writePreview: vi.fn().mockResolvedValue(ESTIMATED),
+    write: vi.fn().mockResolvedValue(undefined),
+    ...extra,
+  });
+
+  it("loads the latest brief, runs on its id and loads again for the new version", async () => {
+    const calls = api();
+    render(<BriefTab api={calls} readOnlyReason={undefined} />);
+    expect(screen.getByText("Loading the brief…")).toBeTruthy();
+    expect(await screen.findByText("Version 2 of 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create new version" }));
+    await waitFor(() => expect(calls.load).toHaveBeenCalledTimes(2));
+    expect(calls.run).toHaveBeenCalledWith("b2", { kind: "regenerate_brief", confirm_unknown_cost: false });
+    fireEvent.click(screen.getByRole("button", { name: "Write draft" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write now" }));
+    await waitFor(() => expect(calls.write).toHaveBeenCalledWith("b2", false));
+    expect(calls.writePreview).toHaveBeenCalledWith("b2");
+  });
+
+  it("says so when the brief cannot be loaded", async () => {
+    render(<BriefTab api={api({ load: vi.fn().mockRejectedValue(new Error("x")) })} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be loaded");
+  });
+
+  it("shows a preview failure in the panel", async () => {
+    render(<BriefTab api={api({ preview: vi.fn().mockRejectedValue("boom") })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("boom");
   });
 });

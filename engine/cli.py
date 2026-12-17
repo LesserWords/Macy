@@ -626,6 +626,7 @@ def _handle_brief(args: argparse.Namespace) -> int:
             workspace_id=ws_id,
             opportunity_id=uuid.UUID(str(args.topic_id)),
             user_id=owner_id,
+            force_regenerate=bool(getattr(args, "force", False)),
             offline=bool(getattr(args, "offline", False)),
             format_slug=str(getattr(args, "format_slug", "blog") or "blog"),
             funnel_stage=getattr(args, "funnel_stage", None),
@@ -1335,6 +1336,12 @@ def _register_editorial_stage_parsers(subparsers: Any) -> None:
         choices=("shallow", "standard", "deep"),
         default=None,
         help="Research depth override (shallow|standard|deep)",
+    )
+    br_p.add_argument(
+        "--force",
+        action="store_true",
+        default=False,
+        help="Write a new brief version even when the stored brief fits",
     )
     br_p.add_argument("--offline", action="store_true", default=False)
     br_p.add_argument("--json", action="store_true", default=False)

@@ -169,9 +169,9 @@ def test_m18_06_brief_preview_revise_carries_notes(db_conn: psycopg.Connection[A
 def test_m18_06_brief_preview_regenerate_carries_depth(db_conn: psycopg.Connection[Any]) -> None:
     bed = _bed(db_conn)
     out = _preview(db_conn, bed, research_depth="deep")
-    assert out["input"]["research_depth"] == "deep"
+    assert out["research_depth"] == "deep"
     assert out["input"]["revision_findings"] == []
-    assert _preview(db_conn, bed)["input"]["research_depth"] is None
+    assert _preview(db_conn, bed)["research_depth"] is None
 
 
 def test_m18_06_brief_estimate_uses_median_output_tokens(
@@ -198,6 +198,36 @@ def test_m18_06_brief_estimate_without_history(db_conn: psycopg.Connection[Any])
 
     assert est["status"] == "unknown"
     assert est["tokens_out"] == math.ceil(Decimal(math.ceil(len(stored) / 4)) * Decimal("1.1"))
+
+
+def test_m18_06_brief_preview_needs_the_brand_profile(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bed = _bed(db_conn)
+    monkeypatch.setattr(db, "get_current_brand_profile", lambda *a, **k: None)
+    with pytest.raises(ValueError, match="brand profile"):
+        _preview(db_conn, bed)
+
+
+def test_m18_06_brief_draft_ref(db_conn: psycopg.Connection[Any]) -> None:
+    """The draft names its brief; after a regeneration the old version is not the latest."""
+    bed = _bed(db_conn)
+    args = {"workspace_id": bed["workspace_id"], "user_id": bed["viewer"]["user_id"]}
+    ref = services.get_draft_brief_ref(db_conn, draft_id=bed["draft_id"], **args)
+    assert (ref["version"], ref["latest"]) == (1, True)
+    _run(db_conn, bed)
+    assert (
+        services.get_draft_brief_ref(db_conn, draft_id=bed["draft_id"], **args)["latest"] is False
+    )
+    with pytest.raises(LookupError):
+        services.get_draft_brief_ref(db_conn, draft_id=uuid.uuid4(), **args)
+    with pytest.raises(PermissionError):
+        services.get_draft_brief_ref(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=bed["draft_id"],
+            user_id=uuid.uuid4(),
+        )
 
 
 # ---------- run ----------
@@ -536,7 +566,7 @@ def test_m18_06_brief_routes(
     assert view.json()["brief"]["version"] == 1
     assert missing.status_code == 404
     assert preview.status_code == 200
-    assert preview.json()["input"]["research_depth"] == "deep"
+    assert preview.json()["research_depth"] == "deep"
     assert no_csrf.status_code == 403
     assert unconfirmed.status_code == 400
     assert "confirm_unknown_cost" in unconfirmed.json()["user_message"]

@@ -23,6 +23,7 @@ As an owner, I set monthly and per-run spending limits, and I can see what each 
 - **AC5** WHEN the owner opens the cost view, THEN spend-to-date against the caps, cost per run, and cost per published article are shown.
 - **AC6** Pilot target: the cost per published article is under $5 and visible.
 - **AC7 (`M18-06` S4, #133)** WHEN a member runs a Send to AI action on the integrated target, THEN `budget.check_monthly_budget(..., estimated_cost=1.5 × estimate)` refuses it with `402 BUDGET_CAP_EXCEEDED` before any LLM call if month spend plus that projection reaches `monthly_cap_usd`. Nothing is held, and the run cap does not apply (an action has no run).
+- **AC8 (`M18-06` S9, #138)** WHEN a member regenerates or revises a brief, or writes a draft from the Brief tab, THEN the estimate uses the 90-day paid rate of the `brief` (or `write`) stage and the median output tokens of earlier rows, and the same projected check (1.5 × estimate) refuses it before any call at the monthly cap. An unknown or untracked cost needs **Send without an estimate**. Search API costs of a regeneration are not in the estimate, and the preview says so.
 
 ## Data
 `usage_ledger`, `runs.cost_usd`, `campaigns` caps

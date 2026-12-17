@@ -939,6 +939,76 @@ def _resolve_opp_funnel_stage(opp_ctx: dict[str, Any], override: str | None) -> 
     return str(raw).strip().lower() or "mofu"
 
 
+def _opportunity_summary(opp_ctx: dict[str, Any], funnel_stage: str) -> dict[str, Any]:
+    record_payload = opp_ctx.get("record_payload") or {}
+    return {
+        "title": str(record_payload.get("headline") or opp_ctx.get("document_title") or ""),
+        "angle": str(opp_ctx.get("angle") or ""),
+        "funnel_stage": funnel_stage,
+        "decision_note": opp_ctx.get("decision_note") or "",
+        "summary": str(record_payload.get("summary") or ""),
+    }
+
+
+def build_brief_action_prompt(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    brief_row: dict[str, Any],
+    revision_findings: list[str],
+) -> dict[str, Any]:
+    """Prompt template and input of a brief action from the stored brief (M18-06 S9).
+
+    No search and no LLM call: the evidence is the documents the brief cites, so a
+    regeneration may read other evidence when it runs.
+    """
+    opp_ctx = db.get_opportunity_context(
+        conn, workspace_id=workspace_id, opportunity_id=brief_row["opportunity_id"]
+    )
+    brand_row = db.get_current_brand_profile(conn, workspace_id=workspace_id)
+    if opp_ctx is None or brand_row is None:
+        msg = "The idea or the brand profile of this brief is missing"
+        raise ValueError(msg)
+    payload = brief_row["payload"]
+    format_pack = _safe_load_format_pack(str(payload.get("format") or "blog"))
+    base_prompt, prompt_ver = get_brief_prompt_and_version()
+    system_prompt = build_brief_system_prompt(
+        base_prompt=base_prompt,
+        brand_profile=BrandProfile.model_validate(brand_row["payload"]),
+        brand_version=int(brand_row["version"]),
+        industry_pack=_safe_load_industry_pack(
+            opp_ctx.get("industry_pack"), opp_ctx.get("workspace_config")
+        ),
+        format_pack=format_pack,
+    )
+    cited = {str(f["source_id"]) for f in payload.get("required_facts") or [] if f.get("source_id")}
+    docs = [
+        db.get_document(conn, workspace_id=workspace_id, document_id=uuid.UUID(doc_id))
+        for doc_id in sorted(cited)
+    ]
+    input_payload = _prepare_brief_input(
+        _BriefPromptContext(
+            opportunity=_opportunity_summary(opp_ctx, _resolve_opp_funnel_stage(opp_ctx, None)),
+            evidence_documents=[_format_evidence_doc(d) for d in docs if d is not None],
+            keywords=brief_row["keywords"] or [],
+            brand_profile_id=uuid.UUID(str(brand_row["id"])),
+            brand_version=int(brand_row["version"]),
+            locale=str(opp_ctx.get("campaign_locale") or "pt-BR"),
+            target_format=str(format_pack.get("slug", "blog")),
+            revision_findings=list(revision_findings),
+            image_plan=image_plan(
+                format_pack, enabled=image_briefs_enabled(opp_ctx.get("campaign_config"))
+            ),
+        )
+    )
+    return {
+        "prompt": system_prompt,
+        "prompt_version": prompt_ver,
+        "input": input_payload,
+        "output_schema": EditorialBrief.model_json_schema(),
+    }
+
+
 def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> dict[str, Any]:
     opp_ctx = db.get_opportunity_context(
         conn, workspace_id=spec.workspace_id, opportunity_id=spec.opportunity_id
@@ -1002,16 +1072,9 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
         format_pack=format_pack,
     )
 
-    record_payload = opp_ctx.get("record_payload") or {}
     image_briefs = image_briefs_enabled(opp_ctx.get("campaign_config"))
     resolved_funnel_stage = _resolve_opp_funnel_stage(opp_ctx, spec.funnel_stage)
-    opp_summary = {
-        "title": str(record_payload.get("headline") or opp_ctx.get("document_title") or ""),
-        "angle": str(opp_ctx.get("angle") or ""),
-        "funnel_stage": resolved_funnel_stage,
-        "decision_note": opp_ctx.get("decision_note") or "",
-        "summary": str(record_payload.get("summary") or ""),
-    }
+    opp_summary = _opportunity_summary(opp_ctx, resolved_funnel_stage)
     input_payload = _prepare_brief_input(
         _BriefPromptContext(
             opportunity=opp_summary,

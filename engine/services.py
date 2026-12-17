@@ -23,7 +23,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
@@ -41,6 +41,7 @@ from engine.contracts import (
     PublishedContent,
     PublishError,
     PublishRequest,
+    ResearchDepth,
     ResearchRecord,
     WorkspaceRole,
     normalize_workspace_role,
@@ -142,6 +143,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "get_enabled_capabilities",
             "get_latest_brief",
             "get_brief_for_idea",
+            "get_draft_brief_ref",
             "build_brief_ai_action",
             "preview_write_draft",
             "get_latest_draft",
@@ -5445,15 +5447,34 @@ def _ai_action_extra(
     return extra
 
 
+def _ai_action_envelope(
+    *,
+    template_id: str,
+    prompt_version: str,
+    template: str,
+    input_payload: dict[str, Any],
+    output_schema: dict[str, Any],
+) -> dict[str, Any]:
+    """The assembled action every target uses: template, input and the text of both (ADR-047)."""
+    from engine import llm as llm_mod
+
+    return {
+        "template_id": template_id,
+        "prompt_version": prompt_version,
+        "input": input_payload,
+        "prompt_text": llm_mod.format_prompt_input(template, input_payload),
+        "output_schema": output_schema,
+    }
+
+
 def _assemble_draft_ai_action(
     conn: psycopg.Connection[Any], params: dict[str, Any]
 ) -> dict[str, Any]:
     """One assembly for every target: rewrite template + JSON input from the saved draft."""
-    from engine import llm as llm_mod
     from engine.production import rewrite as rewrite_mod
 
     kind = params["kind"]
-    if kind in ("regenerate_brief", "revise_brief"):
+    if kind in BRIEF_AI_ACTION_KINDS:
         msg = f"'{kind}' is a brief action: use build_brief_ai_action"
         raise ValueError(msg)
     if kind not in DRAFT_AI_ACTION_KINDS:
@@ -5484,21 +5505,25 @@ def _assemble_draft_ai_action(
     template, version = rewrite_mod.get_rewrite_prompt_and_version()
     return {
         "kind": kind,
-        "template_id": "rewrite_draft",
-        "prompt_version": version,
-        "input": input_payload,
-        "prompt_text": llm_mod.format_prompt_input(template, input_payload),
-        "output_schema": ContentDraft.model_json_schema(),
+        **_ai_action_envelope(
+            template_id="rewrite_draft",
+            prompt_version=version,
+            template=template,
+            input_payload=input_payload,
+            output_schema=ContentDraft.model_json_schema(),
+        ),
         "base_body_sha256": _body_sha256(ctx["draft_payload"]),
     }
 
 
-def _ai_action_estimate(
+def _ai_action_estimate(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
     prompt_text: str,
-    draft_json: str,
+    draft_json: str = "",
+    stage: str = "write",
+    tokens_out: int | None = None,
 ) -> dict[str, Any]:
     """US$ estimate from the 90-day paid rate of the integrated `llm`; no LLM call (design §8)."""
     from engine.integrations.openrouter import OpenRouterLLM
@@ -5509,7 +5534,11 @@ def _ai_action_estimate(
         "status": "not_tracked",
         "cost_usd": None,
         "tokens_in": math.ceil(len(prompt_text) / 4),
-        "tokens_out": math.ceil(Decimal(math.ceil(len(draft_json) / 4)) * Decimal("1.1")),
+        "tokens_out": (
+            math.ceil(Decimal(math.ceil(len(draft_json) / 4)) * Decimal("1.1"))
+            if tokens_out is None
+            else tokens_out
+        ),
         "calls": 0,
         "vendor": row["plugin"] if row else "openrouter",
         "model": None,
@@ -5520,10 +5549,10 @@ def _ai_action_estimate(
     settings = OpenRouterLLM.Settings(
         **{k: stored[k] for k in ("default_model", "models_by_stage") if k in stored}
     )
-    est["model"] = settings.models_by_stage.get("write", settings.default_model)
+    est["model"] = settings.models_by_stage.get(stage, settings.default_model)
     for model in (est["model"], None):
         cost, tokens, calls = db.get_paid_llm_rate(
-            conn, workspace_id=workspace_id, stage="write", vendor=est["vendor"], model=model
+            conn, workspace_id=workspace_id, stage=stage, vendor=est["vendor"], model=model
         )
         if calls:
             amount = Decimal(est["tokens_in"] + est["tokens_out"]) * cost / tokens
@@ -5700,6 +5729,34 @@ def run_ai_action(  # noqa: PLR0913
         return _execute_run_ai_action(managed_conn, params)
 
 
+BRIEF_AI_ACTION_KINDS = ("regenerate_brief", "revise_brief")
+WRITE_TOKENS_OUT_FALLBACK = 2_400  # a 1,600-word draft, until earlier `write` rows exist
+
+
+def _execute_get_brief_for_idea(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    ws_id, opp_id = params["workspace_id"], params["opportunity_id"]
+    latest = db.get_latest_brief_for_opportunity(conn, workspace_id=ws_id, opportunity_id=opp_id)
+    if latest is None:
+        msg = f"No brief for idea {opp_id}"
+        raise LookupError(msg)
+    draft = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=latest["id"])
+    return {
+        "brief": {**latest, "research_depth": latest["payload"].get("research_depth")},
+        "versions": [
+            {
+                "id": v["id"],
+                "version": v["version"],
+                "research_depth": v["payload"].get("research_depth"),
+                "created_at": v["created_at"],
+            }
+            for v in db.list_briefs(conn, workspace_id=ws_id, opportunity_id=opp_id)
+        ],
+        "draft_id": draft["id"] if draft else None,
+    }
+
+
 @_authorized
 def get_brief_for_idea(
     conn: psycopg.Connection[Any] | None = None,
@@ -5708,8 +5765,110 @@ def get_brief_for_idea(
     opportunity_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Latest brief of an idea with its versions (M18-06 S9)."""
-    return {}
+    """Latest brief of an idea, its versions and its latest draft; any member (M18-06 S9)."""
+    del user_id
+    params = {"workspace_id": workspace_id, "opportunity_id": opportunity_id}
+    if conn is not None:
+        return _execute_get_brief_for_idea(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_get_brief_for_idea(managed_conn, params)
+
+
+def _brief_action_request(params: Mapping[str, Any]) -> tuple[str, str | None, str | None]:
+    """Kind, notes and depth the run could use, or the reason it could not (before any call)."""
+    kind, depth = params["kind"], params.get("research_depth")
+    if kind in DRAFT_AI_ACTION_KINDS:
+        msg = f"'{kind}' is a draft action: use build_ai_action"
+        raise ValueError(msg)
+    if kind not in BRIEF_AI_ACTION_KINDS:
+        msg = f"Unknown brief AI action '{kind}'. Use one of: {', '.join(BRIEF_AI_ACTION_KINDS)}"
+        raise ValueError(msg)
+    notes = (params.get("instructions") or "").strip() or None
+    if kind == "revise_brief":
+        if notes is None:
+            msg = "Write the notes for the revision first"
+            raise ValueError(msg)
+        if depth is not None:
+            msg = "The research depth goes only with regenerate_brief"
+            raise ValueError(msg)
+    elif notes is not None:
+        msg = "Notes go only with revise_brief"
+        raise ValueError(msg)
+    elif depth is not None and depth not in get_args(ResearchDepth):
+        msg = f"Research depth must be one of: {', '.join(get_args(ResearchDepth))}"
+        raise ValueError(msg)
+    return kind, notes, depth
+
+
+def _latest_approved_brief(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The brief a run could still use: the latest version of an idea that is still approved."""
+    ws_id = params["workspace_id"]
+    row = db.get_brief(conn, workspace_id=ws_id, brief_id=params["brief_id"])
+    if row is None:
+        msg = f"Brief {params['brief_id']} not found"
+        raise LookupError(msg)
+    latest = db.get_latest_brief_for_opportunity(
+        conn, workspace_id=ws_id, opportunity_id=row["opportunity_id"]
+    )
+    if latest is None or latest["id"] != row["id"]:
+        msg = f"Brief version {row['version']} is not the latest version of this idea"
+        raise ValueError(msg)
+    opp = db.get_opportunity_context(conn, workspace_id=ws_id, opportunity_id=row["opportunity_id"])
+    if (opp or {}).get("status") != "approved":
+        msg = "The idea of this brief is no longer approved"
+        raise ValueError(msg)
+    return row
+
+
+def _tokens_out_or(
+    conn: psycopg.Connection[Any], ws_id: uuid.UUID, stage: str, fallback: int
+) -> int:
+    median = db.get_median_output_tokens(conn, workspace_id=ws_id, stage=stage)
+    return fallback if median is None else median
+
+
+def _execute_build_brief_ai_action(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    from engine.strategy.brief import build_brief_action_prompt
+
+    kind, notes, depth = _brief_action_request(params)
+    ws_id = params["workspace_id"]
+    row = _latest_approved_brief(conn, params)
+    parts = build_brief_action_prompt(
+        conn, workspace_id=ws_id, brief_row=row, revision_findings=[notes] if notes else []
+    )
+    action = {
+        "kind": kind,
+        **_ai_action_envelope(
+            template_id="brief",
+            prompt_version=parts["prompt_version"],
+            template=parts["prompt"],
+            input_payload=parts["input"],
+            output_schema=parts["output_schema"],
+        ),
+        "brief_id": row["id"],
+        "version": row["version"],
+        "research_depth": depth,
+        "search_costs_included": False,
+    }
+    stored = json.dumps(row["payload"], ensure_ascii=False)
+    action["estimate"] = _ai_action_estimate(
+        conn,
+        workspace_id=ws_id,
+        prompt_text=action["prompt_text"],
+        stage="brief",
+        tokens_out=_tokens_out_or(
+            conn,
+            ws_id,
+            "brief",
+            math.ceil(Decimal(math.ceil(len(stored) / 4)) * Decimal("1.1")),
+        ),
+    )
+    action["budget"] = _monthly_budget_view(conn, ws_id)
+    return action
 
 
 @_authorized
@@ -5723,8 +5882,56 @@ def build_brief_ai_action(  # noqa: PLR0913
     instructions: str | None = None,
     research_depth: str | None = None,
 ) -> dict[str, Any]:
-    """Preview of a brief AI action (M18-06 S9)."""
-    return {}
+    """Preview of a brief AI action: prompt, estimate and budget; no search, no LLM (ADR-047).
+
+    Search API costs of a regeneration are not in the estimate (`search_costs_included`).
+    """
+    del user_id
+    params = {
+        "workspace_id": workspace_id,
+        "brief_id": brief_id,
+        "kind": kind,
+        "instructions": instructions,
+        "research_depth": research_depth,
+    }
+    if conn is not None:
+        return _execute_build_brief_ai_action(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_build_brief_ai_action(managed_conn, params)
+
+
+def _execute_run_brief_ai_action(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    if params["target"] != "integrated":
+        msg = "Only the integrated target runs here"
+        raise ValueError(msg)
+    action = _execute_build_brief_ai_action(conn, params)
+    _check_ai_action_cost(conn, params, action["estimate"])
+    row = db.get_brief(conn, workspace_id=params["workspace_id"], brief_id=params["brief_id"])
+    assert row is not None  # noqa: S101 - the build step found it
+    payload = row["payload"]
+    revise = action["kind"] == "revise_brief"
+    brief = _execute_generate_brief(
+        conn,
+        {
+            "workspace_id": params["workspace_id"],
+            "opportunity_id": row["opportunity_id"],
+            "user_id": params["user_id"],
+            "offline": params["offline"],
+            "llm_adapter": params["llm_adapter"],
+            "format_slug": payload.get("format") or "blog",
+            "funnel_stage": payload.get("funnel_stage"),
+            "research_depth": payload.get("research_depth") if revise else action["research_depth"],
+            "revision_findings": [params["instructions"].strip()] if revise else None,
+        },
+    )
+    return {
+        "kind": action["kind"],
+        "target": "integrated",
+        "brief": brief,
+        "estimate": action["estimate"],
+    }
 
 
 @_authorized
@@ -5742,8 +5949,51 @@ def run_brief_ai_action(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     offline: bool = False,
 ) -> dict[str, Any]:
-    """Run a brief AI action: a new brief version (M18-06 S9)."""
-    return {}
+    """Run a brief AI action on the integrated `llm`: a new brief version, old ones stay.
+
+    Refused before any search or call when the brief is not the latest version of an
+    approved idea, the notes or depth do not fit the kind, the cost is unknown and not
+    confirmed, or month spend + 1.5 x the estimate reaches the monthly cap (ADR-016).
+    The result needs no Gate 1 decision: the idea is already approved.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "brief_id": brief_id,
+        "user_id": user_id,
+        "kind": kind,
+        "target": target,
+        "instructions": instructions,
+        "research_depth": research_depth,
+        "confirm_unknown_cost": confirm_unknown_cost,
+        "llm_adapter": llm_adapter,
+        "offline": offline,
+    }
+    if conn is not None:
+        return _execute_run_brief_ai_action(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_run_brief_ai_action(managed_conn, params)
+
+
+def _execute_preview_write_draft(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any]
+) -> dict[str, Any]:
+    from engine.production import writer as writer_mod
+
+    ws_id = params["workspace_id"]
+    row = _latest_approved_brief(conn, params)
+    template, _ = writer_mod.get_write_prompt_and_version()
+    stored = json.dumps(row["payload"], ensure_ascii=False)
+    return {
+        "brief_id": row["id"],
+        "version": row["version"],
+        "estimate": _ai_action_estimate(
+            conn,
+            workspace_id=ws_id,
+            prompt_text=template + stored,
+            tokens_out=_tokens_out_or(conn, ws_id, "write", WRITE_TOKENS_OUT_FALLBACK),
+        ),
+        "budget": _monthly_budget_view(conn, ws_id),
+    }
 
 
 @_authorized
@@ -5754,8 +6004,21 @@ def preview_write_draft(
     brief_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Estimate and budget of writing a draft from a brief (M18-06 S9)."""
-    return {}
+    """Estimate and budget of writing a draft from the latest brief; no LLM call (M18-06 S9)."""
+    del user_id
+    params = {"workspace_id": workspace_id, "brief_id": brief_id}
+    if conn is not None:
+        return _execute_preview_write_draft(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_preview_write_draft(managed_conn, params)
+
+
+def _execute_write_brief_draft(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    preview = _execute_preview_write_draft(conn, params)
+    _check_ai_action_cost(conn, params, preview["estimate"])
+    return {"draft": _execute_write_draft(conn, params), "estimate": preview["estimate"]}
 
 
 @_authorized
@@ -5769,8 +6032,54 @@ def write_brief_draft(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     offline: bool = False,
 ) -> dict[str, Any]:
-    """Write a draft from the latest version of a brief after a cost check (M18-06 S9)."""
-    return {}
+    """Write a draft from the latest brief; the quality check stays a Studio step (M18-06 S9).
+
+    Refused before any call when the brief is not the latest version of an approved idea,
+    the cost is unknown and not confirmed, or the projected cost reaches the monthly cap.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "brief_id": brief_id,
+        "user_id": user_id,
+        "confirm_unknown_cost": confirm_unknown_cost,
+        "llm_adapter": llm_adapter,
+        "offline": offline,
+    }
+    if conn is not None:
+        return _execute_write_brief_draft(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_write_brief_draft(managed_conn, params)
+
+
+def get_draft_brief_ref(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """The brief a draft came from and whether it is the idea's latest version (M18-06 S9)."""
+    if conn is None:
+        with db.get_connection() as managed_conn:
+            return get_draft_brief_ref(
+                managed_conn, workspace_id=workspace_id, draft_id=draft_id, user_id=user_id
+            )
+    require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    draft = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+    if draft is None:
+        msg = f"Draft {draft_id} not found"
+        raise LookupError(msg)
+    brief = db.get_brief(conn, workspace_id=workspace_id, brief_id=draft["brief_id"])
+    assert brief is not None  # noqa: S101 - a composite FK ties the draft to its brief
+    latest = db.get_latest_brief_for_opportunity(
+        conn, workspace_id=workspace_id, opportunity_id=brief["opportunity_id"]
+    )
+    return {
+        "id": brief["id"],
+        "opportunity_id": brief["opportunity_id"],
+        "version": brief["version"],
+        "latest": latest is not None and latest["id"] == brief["id"],
+    }
 
 
 def get_draft(

@@ -104,7 +104,8 @@ Each slice is one PR to `dev`, with a `test(red):` commit (`ADR-043`) and the ow
 
 ### Group 4 — Remaining parity
 
-- [ ] **S9. Brief panel (#138).** **Needs:** S4 for cost preview.
+- [x] **S9. Brief panel (#138).** **Needs:** S4 for cost preview.
+  - **As built:** routes `GET /ideas/{id}/brief`, `POST /briefs/{id}/ai-actions[/preview]` and `POST /briefs/{id}/write` (`preview: true` returns the estimate). Brief runs are `integrated` only until S5. `write_brief_draft` writes the draft and leaves the quality check to Studio. The panel is the **Brief** tab of Draft Studio (`GET /drafts/{id}` returns `brief`); approved ideas leave the Ideas list, so Draft Studio is where a brief is reached.
   - **Red:** `GET /ideas/{id}/brief`; regenerate (`force_regenerate`, depth); revise with notes; `POST /briefs/{id}/write`; CLI `brief --force`; `build_brief_ai_action` and `run_brief_ai_action` are `editorial-pipeline` services and fail with `CapabilityDisabled` on the API when it is off, as do CLI `brief --force` and MCP `macy_get_editorial_brief` (no MCP tool is added for brief AI actions); `build_ai_action` rejects brief kinds.
   - **Green:** routes, panel, Send to AI kinds `regenerate_brief` and `revise_brief`.
   - **Verify:** `uv run pytest -k m18_06_brief`.

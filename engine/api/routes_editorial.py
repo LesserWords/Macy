@@ -366,6 +366,9 @@ def get_draft_studio(
         "review": review and {k: review[k] for k in ("verdict", "human_input_notes", "findings")},
         "publication": bundle["publication"],
         "has_publisher": bundle["has_publisher"],
+        "brief": services.get_draft_brief_ref(
+            workspace_id=workspace_id, draft_id=draft_id, user_id=user["user_id"]
+        ),
         "cost": {
             "run_usd": str(bundle["total_run_cost_usd"].quantize(_MICRO_USD)),
             "draft_usd": str(bundle["draft_cost_usd"].quantize(_MICRO_USD)),
@@ -455,6 +458,98 @@ def run_ai_action(
         passage=payload.passage.model_dump() if payload.passage else None,
         findings=[ref.model_dump() for ref in payload.findings],
         confirm_unknown_cost=payload.confirm_unknown_cost,
+    )
+
+
+class BriefActionRequest(WorkspaceRequest):
+    """Send to AI on the latest brief version: regenerate at a depth, or revise with notes."""
+
+    kind: Literal["regenerate_brief", "revise_brief"]
+    instructions: str | None = Field(default=None, max_length=4_000)
+    research_depth: ResearchDepth | None = None
+
+
+class BriefActionRunRequest(BriefActionRequest):
+    """Run on the server; the open chat is not offered for briefs."""
+
+    target: Literal["integrated"]
+    confirm_unknown_cost: bool = False
+
+
+class BriefWriteRequest(WorkspaceRequest):
+    """Write a draft from the brief; `preview` returns the estimate and runs nothing."""
+
+    preview: bool = False
+    confirm_unknown_cost: bool = False
+
+
+@router.get("/ideas/{opportunity_id}/brief")
+def get_idea_brief(
+    opportunity_id: uuid.UUID,
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """The latest brief of an approved idea with its versions, for any member."""
+    return services.get_brief_for_idea(
+        workspace_id=workspace_id, opportunity_id=opportunity_id, user_id=user["user_id"]
+    )
+
+
+@router.post("/briefs/{brief_id}/ai-actions/preview", dependencies=[Depends(require_csrf)])
+def preview_brief_ai_action(
+    brief_id: uuid.UUID,
+    payload: BriefActionRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Prompt, estimate and budget for a brief action; no search and no LLM call."""
+    return services.build_brief_ai_action(
+        workspace_id=payload.workspace_id,
+        brief_id=brief_id,
+        user_id=user["user_id"],
+        kind=payload.kind,
+        instructions=payload.instructions,
+        research_depth=payload.research_depth,
+    )
+
+
+@router.post("/briefs/{brief_id}/ai-actions", dependencies=[Depends(require_csrf)])
+def run_brief_ai_action(
+    brief_id: uuid.UUID,
+    payload: BriefActionRunRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Run a brief action: it adds a brief version and keeps the old ones."""
+    return services.run_brief_ai_action(
+        workspace_id=payload.workspace_id,
+        brief_id=brief_id,
+        user_id=user["user_id"],
+        kind=payload.kind,
+        target=payload.target,
+        instructions=payload.instructions,
+        research_depth=payload.research_depth,
+        confirm_unknown_cost=payload.confirm_unknown_cost,
+        offline=_offline_brief(payload.workspace_id, user["user_id"]),
+    )
+
+
+@router.post("/briefs/{brief_id}/write", dependencies=[Depends(require_csrf)])
+def write_brief_draft(
+    brief_id: uuid.UUID,
+    payload: BriefWriteRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Write a draft from the latest brief, or preview the cost of doing so."""
+    ids = {
+        "workspace_id": payload.workspace_id,
+        "brief_id": brief_id,
+        "user_id": user["user_id"],
+    }
+    if payload.preview:
+        return services.preview_write_draft(**ids)
+    return services.write_brief_draft(
+        **ids,
+        confirm_unknown_cost=payload.confirm_unknown_cost,
+        offline=_offline_brief(payload.workspace_id, user["user_id"]),
     )
 
 

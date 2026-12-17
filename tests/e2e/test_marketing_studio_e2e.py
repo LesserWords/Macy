@@ -979,7 +979,7 @@ def test_j_studio_m18_06_brief_panel(studio: tuple[str, dict[str, Any]]) -> None
         panel.get_by_role("button", name="Regenerate").click()
         expect(panel.get_by_text("Search costs are not included in this estimate.")).to_be_visible()
         axe = _serious_axe_violations(page, "Brief panel")
-        panel.get_by_role("checkbox", name="Send without an estimate").check()
+        expect(panel.get_by_text(re.compile("Estimated cost: about"))).to_be_visible()
         panel.get_by_role("button", name="Create new version").click()
         expect(panel.get_by_text(f"Version {before[1] + 1} of {before[1] + 1}")).to_be_visible()
         browser.close()
