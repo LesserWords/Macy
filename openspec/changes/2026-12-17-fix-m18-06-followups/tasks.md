@@ -40,3 +40,6 @@
 - [x] **S8. Archived changes keep working links (#219)**
   - **Red:** `tests/test_h1_07_docs_and_ci_sync.py::test_archived_changes_have_no_broken_relative_links`.
   - **Green:** 68 relative links in 40 archived changes get one more `../`; `docs/plans/README.md` step 9 runs the check after `openspec archive`.
+
+- [x] **S9. Runbook rules from the M18-06 close-out (#220)**
+  - Docs only: checklist item 15 (`MODIFIED` headers, 500 characters), the `stack-smoke` port 443 flake, an archive dry run before the close-out PR, `agy` surveys in the brief, and §6.4 procedural docs.
