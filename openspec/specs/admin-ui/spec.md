@@ -55,7 +55,7 @@ Studio SHALL show the **Team** section of Workspace Settings when `team-collab` 
 - **Tests:** `web/src/__tests__/UsabilityPolish.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_reader_desk_journey`
 
 ### Requirement: Draft Studio reading mode with decision bar and inspector
-`web/` SHALL open a draft in reading mode (title, search description, Markdown body with numbered source markers) with a sticky decision bar (status, quality score, sourced facts, reading time, **Approve**, **Approve & next**, **Publish**). **Edit text** SHALL show the fields without YAML frontmatter. The inspector SHALL have **Fact Check** (source badge per claim) and **Quality Checklist** (**Ask AI to Fix** opens Send to AI with `apply_findings`) (`ADR-036`, `M17-01`).
+`web/` SHALL open a draft in reading mode (title, search description, Markdown body with numbered source markers) with a sticky decision bar (status, quality score, sourced facts, reading time, **Approve**, **Approve & next**, **Publish**). **Edit text** SHALL show the fields without YAML frontmatter. The inspector SHALL have **Fact Check** (source badge per claim) and **Quality Checklist** (plain-language items; **Ask AI to Fix** opens Send to AI with `apply_findings`) (`ADR-036`, `M17-01`).
 
 #### Scenario: Draft opens for reading, not editing
 - **WHEN** a member opens a draft
