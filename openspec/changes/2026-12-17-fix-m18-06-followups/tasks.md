@@ -32,3 +32,7 @@
 - [x] **S6. Live e2e dispatch tests the staging variable (#215)**
   - **Red:** `tests/test_h1_07_docs_and_ci_sync.py::test_release_live_e2e_tests_the_staging_variable`.
   - **Green:** `.github/workflows/e2e-live.yml` (`staging_url` default `''`); `docs/runbook.md` release steps 4 and 5.
+
+- [x] **S7. Reading-layout journey covers both passage scenarios (#217)**
+  - **Tests:** `test_j_studio_m18_06_reading_layout` seeds two resolving quotes, checks that marker B opens finding B, and edits a quoted sentence away and saves it.
+  - **As built:** test-only; the behaviour exists, so no red commit can fail first.
