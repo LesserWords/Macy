@@ -4744,10 +4744,12 @@ def update_draft_payload(
     workspace_id: uuid.UUID,
     draft_id: uuid.UUID,
     changes: dict[str, Any],
+    expected_body_md: str | None = None,
 ) -> dict[str, Any] | None:
     """Merge `changes` into the payload of the latest editable revision; status returns to 'draft'.
 
     The merge runs in SQL (`payload || changes`), so a concurrent slot update is not overwritten.
+    With `expected_body_md`, the row is saved only while its body is still that text.
     """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -4757,6 +4759,7 @@ def update_draft_payload(
             WHERE d.workspace_id = %(workspace_id)s
               AND d.id = %(draft_id)s
               AND d.status = ANY(%(editable)s)
+              AND (%(expected_body)s::text IS NULL OR d.payload->>'body_md' = %(expected_body)s)
               AND d.revision = (
                   SELECT max(revision) FROM drafts
                   WHERE workspace_id = d.workspace_id AND brief_id = d.brief_id
@@ -4770,6 +4773,7 @@ def update_draft_payload(
                 "draft_id": draft_id,
                 "changes": Jsonb(changes),
                 "editable": list(EDITABLE_DRAFT_STATUSES),
+                "expected_body": expected_body_md,
             },
         )
         row = cur.fetchone()

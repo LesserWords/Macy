@@ -501,6 +501,65 @@ def test_j_studio_m18_06_send_to_ai_dialog(studio: tuple[str, dict[str, Any]]) -
     assert after[1] == before[1]
 
 
+def test_j_studio_m18_06_integrated_run(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S4 (#133): an editor runs the integrated AI, sees the diff and accepts it."""
+    base, users = studio
+    query = (
+        "SELECT d.status, d.revision, d.payload->>'body_md',"
+        " (SELECT count(*) FROM usage_ledger u WHERE u.workspace_id = d.workspace_id"
+        "  AND u.stage = 'write'),"
+        " (SELECT e.payload->'ai_action' FROM events e WHERE e.entity_id = d.id"
+        "  AND e.type = 'draft.edited' ORDER BY e.occurred_at DESC LIMIT 1)"
+        " FROM drafts d WHERE d.id = %s"
+    )
+    with psycopg.connect(users["db_url"]) as conn:
+        owner = conn.execute(
+            "SELECT user_id FROM memberships WHERE workspace_id = %s ORDER BY created_at LIMIT 1",
+            (users["workspace_id"],),
+        ).fetchone()
+        assert owner is not None
+        db.upsert_workspace_integration(
+            conn,
+            workspace_id=uuid.UUID(users["workspace_id"]),
+            port="llm",
+            plugin="fake",
+            settings={},
+            secrets=None,
+            updated_by=owner[0],
+        )
+        before = conn.execute(query, (users["draft_id"],)).fetchone()
+    assert before is not None
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        page.get_by_role("button", name="Send to AI").click()
+        dialog = page.get_by_role("dialog", name="Send to AI")
+        dialog.get_by_role("radio", name=re.compile("Integrated")).check()
+        dialog.get_by_role("button", name="Preview prompt").click()
+        expect(dialog.get_by_text(re.compile("not tracked"))).to_be_visible()
+        dialog.get_by_role("checkbox", name="Send without an estimate").check()
+        dialog.get_by_role("button", name="Run now").click()
+        expect(dialog.get_by_role("region", name="Changes")).to_be_visible()
+        axe = _serious_axe_violations(page, "Send to AI integrated proposal")
+        dialog.get_by_role("button", name="Accept changes").click()
+        expect(dialog).to_be_hidden()
+        browser.close()
+    with psycopg.connect(users["db_url"]) as conn:
+        after = conn.execute(query, (users["draft_id"],)).fetchone()
+    assert after is not None
+
+    assert axe == []
+    assert (after[0], after[1]) == ("draft", before[1])
+    assert after[2] != before[2]
+    assert after[3] == before[3] + 1
+    assert after[4] == {"kind": "improve", "target": "integrated", "unverified": True}
+
+
 def _gate1_state(db_url: str, workspace_id: str) -> dict[str, Any]:
     with psycopg.connect(db_url) as conn:
         opps = conn.execute(

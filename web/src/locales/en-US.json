@@ -101,7 +101,7 @@
     "target": "Where should the AI run?",
     "targets": {
       "chat": "Open chat: copy the prompt, paste the answer back",
-      "integrated": "Integrated AI app (not available yet)",
+      "integrated": "Integrated AI app: runs inside Macy",
       "local": "Local AI app (not available yet)"
     },
     "action": "What should the AI do?",
@@ -130,6 +130,10 @@
       "not_tracked": "If run inside Macy: the cost is not tracked for your AI app."
     },
     "budgetLeft": "{{amount}} left this month.",
+    "notAvailable": "Not set up",
+    "confirmUnknown": "Send without an estimate",
+    "runNote": "Macy sends the prompt to your AI app now. You see the changes before anything is saved.",
+    "run": "Run now",
     "copy": "Copy prompt",
     "copied": "Copied",
     "copyManual": "The prompt is selected. Press Ctrl+C to copy it.",
@@ -185,8 +189,6 @@
       "structure_repeat": "Same structure as a recent draft"
     },
     "askAiFix": "Ask AI to Fix",
-    "fixRewrites": "AI writes a new version from the brief. It does not keep your manual edits.",
-    "fixLimit": "This draft used its 2 AI rewrites. Edit it by hand instead.",
     "publishReady": "This draft is approved and ready to publish.",
     "publishNotReady": "Approve the draft and connect a publisher first.",
     "publish": "Publish",
@@ -201,7 +203,8 @@
     "errors": {
       "BUDGET_CAP_EXCEEDED": "You reached your spending limit.",
       "PERMISSION_DENIED": "Your role cannot do this.",
-      "NOT_FOUND": "This draft is no longer available."
+      "NOT_FOUND": "This draft is no longer available.",
+      "DRAFT_CHANGED": "Someone saved this draft after the AI read it. Run the action again so the AI reads the saved text."
     },
     "approve": "Approve",
     "status": {

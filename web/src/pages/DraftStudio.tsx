@@ -6,7 +6,16 @@ import type { ApiError } from "../lib/api";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
-import { SendToAI, type AiActionInput, type AiField, type AiPreview, type FindingRef } from "../components/SendToAI";
+import {
+  SendToAI,
+  type AiAcceptMeta,
+  type AiActionInput,
+  type AiField,
+  type AiPreview,
+  type AiRunInput,
+  type AiRunResult,
+  type FindingRef,
+} from "../components/SendToAI";
 
 type EditableField = "title" | "meta_description" | "body_md";
 type PublishMode = "draft" | "live" | undefined;
@@ -26,7 +35,6 @@ export interface StudioDraft {
     findings: StudioFinding[];
   };
   review?: { verdict: string; human_input_notes: string[]; findings?: StudioFinding[] } | null;
-  can_ask_ai_fix: boolean;
   publication: Record<string, unknown> | null;
   has_publisher: boolean;
   /** US$ strings: the run that wrote the draft, and later costs tagged to this draft. */
@@ -49,7 +57,6 @@ interface DraftStudioProps {
   onSave: (changes: Partial<Record<EditableField, string>>) => void;
   /** `true` runs only the free deterministic checks (Quick check). */
   onCheck: (deterministicOnly: boolean) => void;
-  onFix: (criteria: string[]) => void;
   onApprove: () => void;
   onPublish: (mode: PublishMode) => void;
   /** Drafts still waiting for review after this one. */
@@ -60,14 +67,15 @@ interface DraftStudioProps {
   onVerify?: () => Promise<VerifyResult>;
   /** Send to AI: preview the prompt (no spend), and save an accepted answer as an edit. */
   onAiPreview?: (action: AiActionInput) => Promise<AiPreview>;
-  onAiAccept?: (changes: Partial<Record<AiField, string>>) => Promise<boolean>;
+  onAiAccept?: (changes: Partial<Record<AiField, string>>, meta?: AiAcceptMeta) => Promise<boolean>;
+  onAiRun?: (action: AiRunInput) => Promise<AiRunResult>;
   /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
   readOnlyReason?: string;
 }
 
 type InspectorTab = "findings" | "facts" | "quality";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
-const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND"];
+const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND", "DRAFT_CHANGED"];
 const humanize = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const SCORE_TEXT = { sourced: "text-sourced", query: "text-query", strike: "text-strike", work: "text-primary" };
 const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body text-on-surface";
@@ -82,7 +90,7 @@ function studioFindings(data: StudioDraft) {
   );
   return [...quality, ...review].map((f, i) => {
     const anchor = findingAnchor(f);
-    return { ...f, n: i + 1, label: letter(i), anchor, fixable: i < quality.length };
+    return { ...f, n: i + 1, label: letter(i), anchor };
   });
 }
 
@@ -148,7 +156,6 @@ export function DraftStudio({
   error,
   onSave,
   onCheck,
-  onFix,
   onApprove,
   onPublish,
   nextCount = 0,
@@ -158,6 +165,7 @@ export function DraftStudio({
   onVerify,
   onAiPreview,
   onAiAccept,
+  onAiRun,
   readOnlyReason,
 }: DraftStudioProps) {
   const { t, i18n } = useTranslation();
@@ -174,6 +182,9 @@ export function DraftStudio({
     setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
   }, [d.title, d.meta_description, d.body_md]);
   const [editing, setEditing] = useState(false);
+  // Ask AI to Fix opens Send to AI on Apply findings with these findings (ADR-047).
+  const [aiRequest, setAiRequest] = useState<{ findings: FindingRef[]; seq: number } | undefined>(undefined);
+  const askAi = (refs: FindingRef[]) => setAiRequest((prev) => ({ findings: refs, seq: (prev?.seq ?? 0) + 1 }));
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
@@ -422,8 +433,8 @@ export function DraftStudio({
                       }}
                     />
                   )}
-                  {f.fixable && (
-                    <button type="button" disabled={!data.can_ask_ai_fix} onClick={() => onFix([f.criterion])} className="btn">
+                  {onAiPreview && onAiAccept && (
+                    <button type="button" onClick={() => askAi([findingRefs[f.n - 1]])} className="btn">
                       {t("studio.askAiFix")}
                     </button>
                   )}
@@ -431,19 +442,11 @@ export function DraftStudio({
               </li>
             ))}
           </ul>
-          {data.checklist.findings.length > 1 && (
-            <button
-              type="button"
-              disabled={!data.can_ask_ai_fix}
-              onClick={() => onFix(data.checklist.findings.map((f) => f.criterion))}
-              className="btn btn-primary w-full justify-center"
-            >
+          {onAiPreview && onAiAccept && findings.length > 1 && (
+            <button type="button" onClick={() => askAi(findingRefs)} className="btn btn-primary w-full justify-center">
               {t("studio.askAiFixAll")}
             </button>
           )}
-          <p className="text-meta text-on-surface-muted">
-            {data.can_ask_ai_fix ? t("studio.fixRewrites") : t("studio.fixLimit")}
-          </p>
           {!!data.review?.human_input_notes.length && (
             <section aria-labelledby="human-input" className="card">
               <h3 id="human-input" className="font-semibold">{t("studio.humanInput")}</h3>
@@ -559,6 +562,8 @@ export function DraftStudio({
               readOnlyReason={readOnlyReason}
               onPreview={onAiPreview}
               onAccept={onAiAccept}
+              onRun={onAiRun}
+              request={aiRequest}
             />
           )}
           <button type="button" onClick={() => withTransition(() => setEditing(!editing))} className="btn">
