@@ -61,3 +61,12 @@ def test_m15_status_is_in_progress() -> None:
 
 def _read_adr(prefix: str) -> str:
     return next((ROOT / "docs" / "adr").glob(f"{prefix}-*.md")).read_text(encoding="utf-8")
+
+
+def test_release_live_e2e_tests_the_staging_variable() -> None:
+    """#215: a plain dispatch tests `vars.STAGING_APP_URL`, and step 4 names the deploy switch."""
+    inputs = yaml.safe_load(_read(".github/workflows/e2e-live.yml"))["on"]["workflow_dispatch"]
+    assert inputs["inputs"]["staging_url"]["default"] == ""
+    release = _read("docs/runbook.md").split("**Cut a release:**", 1)[1]
+    step4 = next(line for line in release.splitlines() if line.startswith("4. "))
+    assert "STAGING_DEPLOY_ENABLED" in step4
