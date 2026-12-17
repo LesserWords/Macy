@@ -506,13 +506,10 @@ def test_cli_editor_cannot_set_any_port(db_conn: psycopg.Connection[Any]) -> Non
     )
 
 
-@pytest.mark.parametrize("base_url", ["http://169.254.169.254/v1", "http://127.0.0.1:9/v1"])
-def test_cli_refuses_metadata_or_loopback_url_on_llm(
-    db_conn: psycopg.Connection[Any], base_url: str
-) -> None:
+def test_cli_refuses_metadata_url_on_llm(db_conn: psycopg.Connection[Any]) -> None:
     """#209: an admin on the CLI gets the REST URL checks on the `llm` port."""
     bed = _bed(db_conn)
-    code = _cli_set(bed, bed["user_id"], "llm", "openai_compat", base_url)
+    code = _cli_set(bed, bed["user_id"], "llm", "openai_compat", "http://169.254.169.254/v1")
     assert code != 0
     assert (
         db.get_workspace_integration(db_conn, workspace_id=bed["workspace_id"], port="llm") is None

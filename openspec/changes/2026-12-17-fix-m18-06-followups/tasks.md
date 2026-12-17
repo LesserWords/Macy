@@ -23,3 +23,8 @@
   - **Green:** `engine/services.py` (`_is_stale`, propose status check), `engine/db.py` (`lock_draft` uses `FOR NO KEY UPDATE`; the erasure predicate is commented for the tenant-scope lint), `web/src/components/LineDiff.tsx` shared by `SendToAI` and `ProposalsInbox`.
   - **As built:** the 20-pending cap still counts without a lock; a race can store one or two extra proposals, which is harmless.
   - **Verify:** `uv run pytest tests/test_m18_06_ai_proposals.py`; `npm --prefix web test`.
+
+- [x] **S5. CLI integrations through the service (#209)**
+  - **Red:** `tests/test_m18_06_llm_local.py`.
+  - **Green:** `engine/cli.py` (no direct `set_workspace_integration`); developer guide. `test_cli_integrations_set_and_rotate_key` now gives its user the `admin` role.
+  - **Verify:** `uv run pytest tests/test_m18_06_llm_local.py tests/test_integrations.py`.

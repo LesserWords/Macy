@@ -14,10 +14,7 @@ from typing import Any
 
 from engine import capabilities, config, observability, services
 from engine.contracts import CrawlConfig
-from engine.integrations.config import (
-    rotate_workspace_integration_keys,
-    set_workspace_integration,
-)
+from engine.integrations.config import rotate_workspace_integration_keys
 from engine.integrations.registry import list_plugins
 from engine.mcp import server as mcp_server
 
@@ -89,30 +86,18 @@ def _handle_capabilities_toggle(args: argparse.Namespace, *, enable: bool) -> in
 def _handle_integrations_set(args: argparse.Namespace) -> int:
     settings = json.loads(args.settings) if args.settings else None
     secrets = json.loads(args.secrets) if args.secrets else None
-    if args.port == "llm_local":  # ADR-047: admin only, local host only; older ports predate it
-        try:
-            services.save_integration(
-                workspace_id=uuid.UUID(args.workspace_id),
-                user_id=uuid.UUID(args.user_id),
-                port=args.port,
-                plugin=args.plugin,
-                settings=settings,
-                secrets=secrets,
-            )
-        except Exception as err:
-            print(f"Error: {err}", file=sys.stderr)
-            return 1
-        print(f"Configured port '{args.port}' with plugin '{args.plugin}'")
-        return 0
-    set_workspace_integration(
-        conn=None,
-        workspace_id=uuid.UUID(args.workspace_id),
-        port=args.port,
-        plugin=args.plugin,
-        settings=settings,
-        secrets=secrets,
-        updated_by=uuid.UUID(args.user_id),
-    )
+    try:  # #209: every port gets the REST role and URL checks
+        services.save_integration(
+            workspace_id=uuid.UUID(args.workspace_id),
+            user_id=uuid.UUID(args.user_id),
+            port=args.port,
+            plugin=args.plugin,
+            settings=settings,
+            secrets=secrets,
+        )
+    except Exception as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
     print(f"Configured port '{args.port}' with plugin '{args.plugin}'")
     return 0
 
