@@ -114,8 +114,8 @@ Invoke via `docker compose exec studio macy <command>` (Pocket: `exec macy macy 
 
 | Command | Arguments & Flags | Description |
 |---|---|---|
-| `purge` | `[--now <iso-utc>] [--workspace-id <uuid>]` | Enforces retention under the least-privilege `retention` role (`RETENTION_DATABASE_URL` / `DATABASE_URL`): deletes `llm_payloads` > 90d, nulls `documents.extracted_text` > 365d, deletes `delivered`/`dead` `webhook_deliveries` > 30d, deletes `events` > 24mo. |
-| `anonymise-user` | `<email>` | LGPD user deletion: replaces email with `deleted-<user_id>@anonymised.invalid`, clears `name`, deletes `memberships`, and scrubs PII keys from `events.payload` while keeping opaque `actor_user_id`. |
+| `purge` | `[--now <iso-utc>] [--workspace-id <uuid>]` | Enforces retention under the least-privilege `retention` role (`RETENTION_DATABASE_URL` / `DATABASE_URL`): deletes `llm_payloads` > 90d, nulls `documents.extracted_text` > 365d, deletes `delivered`/`dead` `webhook_deliveries` > 30d, deletes `events` > 24mo, deletes `ai_proposals` > 90d. |
+| `anonymise-user` | `<email>` | LGPD user deletion: replaces email with `deleted-<user_id>@anonymised.invalid`, clears `name`, deletes `memberships`, scrubs PII keys from `events.payload` while keeping opaque `actor_user_id`, and clears the `note` of the user's `ai_proposals`. |
 
 ---
 

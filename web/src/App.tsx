@@ -13,6 +13,7 @@ import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import type { BriefActionInput, BriefData, BriefPreview, BriefRunInput, BriefTabApi } from "./components/BriefPanel";
 import { DraftStudio, type StudioDraft, type VerifyPreview, type VerifyResult } from "./pages/DraftStudio";
+import type { AiProposal } from "./components/ProposalsInbox";
 import type { AiAcceptMeta, AiActionInput, AiPreview, AiRunInput, AiRunResult } from "./components/SendToAI";
 import { Home } from "./pages/Home";
 import { Join, type InviteInfo } from "./pages/Join";
@@ -66,6 +67,7 @@ export function App() {
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
+  const [proposals, setProposals] = useState<AiProposal[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
   const [google, setGoogle] = useState(false);
   const [mcpUrl, setMcpUrl] = useState<string | null>(null);
@@ -338,6 +340,11 @@ export function App() {
     setStudioError(null);
     try {
       const data = await apiFetch<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
+      // The inbox is optional: a failed load leaves the draft usable.
+      const inbox = await apiFetch<{ proposals: AiProposal[] }>(
+        `/api/v1/drafts/${draftId}/ai-proposals?workspace_id=${workspaceId}`,
+      ).catch(() => null);
+      setProposals(inbox?.proposals ?? []);
       // The draft card morphs into the studio title (shared view-transition name).
       withTransition(() => {
         setStudio(data);
@@ -459,6 +466,10 @@ export function App() {
         }),
       onSave: (changes: Record<string, string>) => void save(changes),
       onAiAccept: saveFromDialog,
+      proposals,
+      onProposalAccept: (id: string, confirmStale: boolean) =>
+        void run(`/ai-proposals/${id}/accept`, "POST", { confirm_stale: confirmStale })(),
+      onProposalDiscard: (id: string) => void run(`/ai-proposals/${id}/discard`, "POST")(),
       onCheck: (quick: boolean) => void run("/check", "POST", { deterministic_only: quick })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
       onPublish: (mode?: "draft" | "live") => void run("/publish", "POST", { mode })(),

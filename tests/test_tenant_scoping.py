@@ -1110,3 +1110,16 @@ def test_fastapi_endpoints_enforce_tenant_isolation(
             ).status_code
             == 403
         )
+
+
+def test_ai_proposals_has_composite_tenant_fk(db_conn: psycopg.Connection[Any]) -> None:
+    """A proposal cannot point at a draft of another workspace (M18-06 S15, ADR-047)."""
+    with db_conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT confrelid::regclass::text, cardinality(conkey)
+            FROM pg_constraint
+            WHERE conrelid = 'ai_proposals'::regclass AND contype = 'f'
+            """
+        )
+        assert ("drafts", 2) in cur.fetchall()

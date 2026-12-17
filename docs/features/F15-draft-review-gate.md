@@ -31,6 +31,8 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 - **AC13 (`M18-06` S4, `ADR-047`, #133)** WHEN an `editor` or above runs a Send to AI action with `target: integrated` (`POST /api/v1/drafts/{id}/ai-actions`, `services.run_ai_action`), THEN Macy sends the AC12 prompt to the workspace `llm`, writes one `usage_ledger` row, and returns a proposal (title, search description, body) with the hash of the body it read. The draft, its revision and its status do not change. The run is refused before any LLM call when the draft is `approved`, `evaluating`, `published` or `declined`, when the estimate is `unknown` or `not_tracked` and `confirm_unknown_cost` is not set, or when month spend plus 1.5 × the estimate reaches the monthly cap (`F17` AC7). **Accept** sends `PATCH /drafts/{id}` with `base_body_sha256` and `ai_action {kind, target}`: a body saved since returns `409 DRAFT_CHANGED` and nothing changes, and `draft.edited` records `ai_action` marked `unverified` (client metadata until S15). `POST /drafts/{id}/fix` is removed.
 - **AC14 (`M18-06` S9, #138)** WHEN an `editor` or above chooses **Write draft** in the **Brief** tab, THEN Studio shows the estimate (`POST /api/v1/briefs/{id}/write` with `preview: true`) and, after **Write now**, `services.write_brief_draft` writes a draft from the latest brief version. A replaced version is refused, and so is an unknown cost without **Send without an estimate**. The quality check stays a separate Studio step.
 
+- **AC14 (`M18-06` S15, `ADR-047`, #144)** WHEN a chat app connected over MCP calls `macy_propose_draft_edit`, THEN Macy stores the edit in `ai_proposals` and the draft, its revision and its status stay as they are. Draft Studio lists the pending proposals with a diff; an `editor` or above chooses **Accept** (once only, through the inline edit, so the draft returns to `draft` and needs a new check, and `draft.edited` names the `proposal_id`) or **Discard**. A proposal made on an older text shows **Based on an older version**, and **Accept anyway** is needed. A `viewer` sees the inbox but cannot accept or discard. Title and description are not part of the stale check: only the body hash and the revision are.
+
 ## Data
 `drafts.status`, `decided_by`, `decided_at`, `decision_note`, `events` (`draft.awaiting_approval`, `draft.decided`, `draft.edited`)
 
@@ -41,6 +43,7 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 - `services.get_draft_review_bundle(workspace_id, draft_id, user_id)`
 - `services.decide_draft(workspace_id, draft_id, decision, user_id, note=...)`
 - `services.preview_verify_claims(workspace_id, draft_id, user_id)` and `services.verify_claims(workspace_id, user_id, draft_id=...)`
+- `services.propose_draft_edit`, `list_ai_proposals`, `accept_ai_proposal`, `discard_ai_proposal`; REST `GET /api/v1/drafts/{id}/ai-proposals`, `POST …/ai-proposals/{pid}/accept {confirm_stale}` and `…/discard`
 - REST: `POST /api/v1/drafts/{id}/check {deterministic_only}`, `POST /api/v1/drafts/{id}/verify-claims {preview}`
 
 ## Tests

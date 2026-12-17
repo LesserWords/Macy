@@ -320,6 +320,12 @@ class AiActionRequest(WorkspaceRequest):
     findings: list[AiActionFindingRef] = Field(default_factory=list, max_length=50)
 
 
+class AcceptProposalRequest(WorkspaceRequest):
+    """Accept a stored AI proposal; `confirm_stale` applies it over a changed draft."""
+
+    confirm_stale: bool = False
+
+
 class AiActionRunRequest(AiActionRequest):
     """Run on the server; `local` comes with `llm_local` (S5), chat runs in the member's app."""
 
@@ -395,6 +401,57 @@ def edit_draft(
         ai_action=payload.ai_action.model_dump() if payload.ai_action else None,
     )
     return {"draft": _draft_view(draft)}
+
+
+@router.get("/drafts/{draft_id}/ai-proposals")
+def list_ai_proposals(
+    draft_id: uuid.UUID,
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Pending AI proposals from an open chat, each marked stale or current."""
+    proposals = services.list_ai_proposals(
+        workspace_id=workspace_id, draft_id=draft_id, user_id=user["user_id"]
+    )
+    return {"proposals": proposals}
+
+
+@router.post(
+    "/drafts/{draft_id}/ai-proposals/{proposal_id}/accept", dependencies=[Depends(require_csrf)]
+)
+def accept_ai_proposal(
+    draft_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    payload: AcceptProposalRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Apply a proposal once through the inline edit; the draft needs a new check."""
+    draft = services.accept_ai_proposal(
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        proposal_id=proposal_id,
+        confirm_stale=payload.confirm_stale,
+    )
+    return {"draft": _draft_view(draft)}
+
+
+@router.post(
+    "/drafts/{draft_id}/ai-proposals/{proposal_id}/discard", dependencies=[Depends(require_csrf)]
+)
+def discard_ai_proposal(
+    draft_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    payload: WorkspaceRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Drop a proposal without touching the draft."""
+    return services.discard_ai_proposal(
+        workspace_id=payload.workspace_id,
+        draft_id=draft_id,
+        user_id=user["user_id"],
+        proposal_id=proposal_id,
+    )
 
 
 @router.post("/drafts/{draft_id}/check", dependencies=[Depends(require_csrf)])

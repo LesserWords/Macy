@@ -13,6 +13,7 @@ from engine.mcp.auth import (
     GenerateDraftRequest,
     ImportDraftRequest,
     MCPBundleProtocol,
+    ProposeDraftEditRequest,
     PublishDraftRequest,
     ResolvedActor,
     VerifyClaimsRequest,
@@ -429,10 +430,52 @@ def _register_adapt_draft_tool(bundle: MCPBundleProtocol) -> None:
     bundle.mcp.tool()(macy_adapt_draft)
 
 
+def _register_propose_draft_edit_tool(bundle: MCPBundleProtocol) -> None:
+    def macy_propose_draft_edit(  # noqa: PLR0913
+        workspace_id: str,
+        draft_id: str,
+        base_revision: int,
+        base_body_sha256: str,
+        body_md: str,
+        title: str | None = None,
+        meta_description: str | None = None,
+        note: str | None = None,
+        actor_email: str | None = None,
+        actor_user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Store an AI edit as a proposal for an editor to accept; the draft stays unchanged."""
+
+        def _exec() -> dict[str, Any]:
+            ws_uuid, actor = authorize_bundle_workspace(
+                bundle,
+                workspace_id=workspace_id,
+                actor_email=actor_email,
+                actor_user_id=actor_user_id,
+            )
+            return bundle.store.propose_draft_edit(
+                ProposeDraftEditRequest(
+                    workspace_id=ws_uuid,
+                    draft_id=parse_uuid(draft_id, "draft_id"),
+                    user_id=actor.user_id,
+                    base_revision=base_revision,
+                    base_body_sha256=base_body_sha256,
+                    body_md=body_md,
+                    title=title,
+                    meta_description=meta_description,
+                    note=note,
+                )
+            )
+
+        return run_mcp_tool("macy_propose_draft_edit", _exec, workspace_id=workspace_id)
+
+    bundle.mcp.tool()(macy_propose_draft_edit)
+
+
 def register_editorial_tools(bundle: MCPBundleProtocol) -> None:
     """Register M5-05 editorial, runtime claim check, Gate 2, and publish MCP tools."""
     _register_brief_and_draft_tools(bundle)
     _register_gate2_and_publish_tools(bundle)
     _register_import_draft_tool(bundle)
     _register_adapt_draft_tool(bundle)
+    _register_propose_draft_edit_tool(bundle)
     _register_audit_tools(bundle)

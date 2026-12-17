@@ -132,6 +132,15 @@
     "loading": "Loading the brief…",
     "loadFailed": "The brief could not be loaded. Refresh the page and try again."
   },
+  "proposals": {
+    "title_one": "AI proposal from your chat",
+    "title_other": "{{count}} AI proposals from your chat",
+    "hint": "Your chat app sent these edits. Nothing changes until you accept one; the draft then needs a new check.",
+    "stale": "Based on an older version",
+    "accept": "Accept",
+    "acceptStale": "Accept anyway",
+    "discard": "Discard"
+  },
   "ai": {
     "open": "Send to AI",
     "target": "Where should the AI run?",

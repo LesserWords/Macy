@@ -132,6 +132,15 @@
     "loading": "Carregando o briefing…",
     "loadFailed": "Não foi possível carregar o briefing. Atualize a página e tente de novo."
   },
+  "proposals": {
+    "title_one": "Proposta de IA do seu chat",
+    "title_other": "{{count}} propostas de IA do seu chat",
+    "hint": "Seu app de chat enviou estas edições. Nada muda até você aceitar uma; o rascunho passa então por uma nova verificação.",
+    "stale": "Baseada em uma versão anterior",
+    "accept": "Aceitar",
+    "acceptStale": "Aceitar mesmo assim",
+    "discard": "Descartar"
+  },
   "ai": {
     "open": "Enviar para IA",
     "target": "Onde a IA deve rodar?",

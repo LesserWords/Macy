@@ -455,7 +455,7 @@ dc exec -T db psql -U owner -d macy_restore_scratch -c "$ROW_COUNT_SQL"
 
 ## Data retention and LGPD user anonymisation (M4-06, ADR-024, F20 AC7–AC8)
 
-- **Nightly retention purge (`macy purge`):** Runs under the least-privilege `retention` database role (`RETENTION_DATABASE_URL`, pre-configured in `compose.prod.yaml`). Deletes `llm_payloads` `>90` days (retaining `usage_ledger`), nulls `documents.extracted_text` + stamps `text_purged_at` `>365` days (retaining metadata/hash), deletes `delivered`/`dead` `webhook_deliveries` `>30` days, and deletes `events` `>24` months:
+- **Nightly retention purge (`macy purge`):** Runs under the least-privilege `retention` database role (`RETENTION_DATABASE_URL`, pre-configured in `compose.prod.yaml`). Deletes `llm_payloads` `>90` days (retaining `usage_ledger`), nulls `documents.extracted_text` + stamps `text_purged_at` `>365` days (retaining metadata/hash), deletes `delivered`/`dead` `webhook_deliveries` `>30` days, deletes `events` `>24` months, and deletes `ai_proposals` `>90` days (open-chat AI edits; `anonymise-user` also clears the notes a user wrote):
 
   ```sh
   dc run --rm --no-deps studio macy purge
