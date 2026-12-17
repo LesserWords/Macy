@@ -6660,7 +6660,7 @@ def _execute_publish_draft(
             schema_mod.generate_schema(
                 "Article",
                 draft=content_draft,
-                brand={"name": (db.get_workspace(conn, workspace_id=workspace_id) or {})["name"]},
+                brand={"name": db.get_workspace(conn, workspace_id=workspace_id)["name"]},  # type: ignore[index]
                 locale=locale,
             )
             if has_hero

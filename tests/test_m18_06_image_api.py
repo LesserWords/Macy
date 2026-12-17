@@ -10,7 +10,7 @@ import pytest
 from psycopg.types.json import Jsonb
 from starlette.testclient import TestClient
 
-from engine import db, services
+from engine import db, safe_http, services
 from engine.mcp.errors import MCPErrorCode
 from engine.mcp.server import create_mcp_server
 from tests.test_m15_03_draft_studio_api import _bed, _login
@@ -25,9 +25,15 @@ SLOTS = [
 
 @pytest.fixture(autouse=True)
 def _public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """cdn.example.com resolves to a public IP; literal IPs keep the real check.
+
+    Patching `socket.getaddrinfo` would also send the DB connection to that IP.
+    """
+    real = safe_http.resolve_and_validate_host
     monkeypatch.setattr(
-        "engine.safe_http.socket.getaddrinfo",
-        lambda *_a, **_k: [(2, 1, 6, "", ("93.184.216.34", 0))],
+        safe_http,
+        "resolve_and_validate_host",
+        lambda host: ["93.184.216.34"] if host == "cdn.example.com" else real(host),
     )
 
 
