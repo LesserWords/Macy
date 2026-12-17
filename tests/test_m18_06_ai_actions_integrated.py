@@ -207,6 +207,70 @@ def test_run_refuses_non_editable_draft(db_conn: psycopg.Connection[Any], status
     assert _ledger_rows(db_conn, ws_id) == rows
 
 
+def test_run_refuses_an_older_revision(db_conn: psycopg.Connection[Any]) -> None:
+    """#205: an older revision stays editable by status, but Accept could never save it."""
+    bed = _bed(db_conn)
+    ws_id = bed["workspace_id"]
+    row = db.get_draft(db_conn, workspace_id=ws_id, draft_id=bed["draft_id"])
+    assert row is not None
+    db.create_next_draft_revision(
+        db_conn,
+        workspace_id=ws_id,
+        brief_id=row["brief_id"],
+        prompt_version=row["prompt_version"],
+        schema_version=row["schema_version"],
+        payload=row["payload"],
+        claims=[],
+        status="revision",
+        revision=row["revision"] + 1,
+    )
+    rows = _ledger_rows(db_conn, ws_id)
+
+    with pytest.raises(ValueError, match="not the latest revision"):
+        _run(db_conn, bed, confirm_unknown_cost=True, llm_adapter=_NoCallLLM())
+
+    assert _ledger_rows(db_conn, ws_id) == rows
+
+
+def test_save_race_after_the_read_is_a_conflict(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#205: a body saved between the read and the guarded UPDATE gives DraftChanged (409)."""
+    bed = _bed(db_conn)
+    ws_id, draft_id = bed["workspace_id"], bed["draft_id"]
+    row = db.get_draft(db_conn, workspace_id=ws_id, draft_id=draft_id)
+    assert row is not None
+    base_sha = hashlib.sha256(str(row["payload"]["body_md"]).encode("utf-8")).hexdigest()
+    other = "# Outro editor\n\nSalvou durante o Aceitar."
+    read_draft = db.get_draft
+
+    def read_then_other_save(conn: psycopg.Connection[Any], **kwargs: Any) -> Any:
+        current = read_draft(conn, **kwargs)
+        conn.execute(
+            "UPDATE drafts SET payload = payload || jsonb_build_object('body_md', %s::text)"
+            " WHERE workspace_id = %s AND id = %s",
+            (other, ws_id, draft_id),
+        )
+        return current
+
+    monkeypatch.setattr(db, "get_draft", read_then_other_save)
+    with pytest.raises(Exception) as raised:  # noqa: PT011 - the type is the assertion below
+        services.edit_draft(
+            db_conn,
+            workspace_id=ws_id,
+            draft_id=draft_id,
+            user_id=bed["editor"]["user_id"],
+            changes={"body_md": PROPOSED_BODY},
+            expected_body_sha256=base_sha,
+        )
+    monkeypatch.undo()
+
+    assert type(raised.value) is services.DraftChanged
+    saved = db.get_draft(db_conn, workspace_id=ws_id, draft_id=draft_id)
+    assert saved is not None
+    assert saved["payload"]["body_md"] == other
+
+
 @pytest.mark.parametrize("target", ["chat", "elsewhere"])
 def test_run_needs_a_server_target(db_conn: psycopg.Connection[Any], target: str) -> None:
     """The integrated and local targets run here; chat runs in the member's chat app."""
