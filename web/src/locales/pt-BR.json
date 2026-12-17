@@ -706,6 +706,8 @@
     }
   },
   "images": {
+    "badId": "Este espaço tem um ID inválido, por isso não pode ser alterado aqui.",
+    "copyFailed": "Não foi possível copiar. Selecione o prompt e copie à mão.",
     "slotLabel": "Espaço de imagem: {{id}}",
     "purpose": {
       "hero": "Imagem de capa",

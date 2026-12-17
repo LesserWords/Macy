@@ -26,6 +26,7 @@ export interface ImageSlotCardProps {
 
 // Same rules as the server (ADR-048): text only while editable; an asset also once approved.
 const TEXT_STATUSES = ["draft", "pass", "revision", "reject"];
+const SLOT_ID = /^[a-z0-9-]{1,32}$/;
 const input = "mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body text-on-surface";
 
 const isHttps = (value: string) => {
@@ -43,11 +44,14 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave }: ImageSlo
   const [editing, setEditing] = useState(false);
   const [alt, setAlt] = useState(slot.alt_text);
   const [prompt, setPrompt] = useState(slot.prompt);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const assetOk = TEXT_STATUSES.includes(status) || status === "approved";
   const textOk = TEXT_STATUSES.includes(status);
-  const assetWhy = readOnlyReason ?? (assetOk ? undefined : t("images.statusLocked"));
-  const textWhy = readOnlyReason ?? (!assetOk ? t("images.statusLocked") : textOk ? undefined : t("images.textLocked"));
+  // Slot ids come from model output: only a plain id may reach the route.
+  const badId = SLOT_ID.test(slot.id) ? undefined : t("images.badId");
+  const assetWhy = readOnlyReason ?? badId ?? (assetOk ? undefined : t("images.statusLocked"));
+  const textWhy =
+    readOnlyReason ?? badId ?? (!assetOk ? t("images.statusLocked") : textOk ? undefined : t("images.textLocked"));
   const textId = `slot-${slot.id}-why`;
   const assetId = assetWhy === textWhy ? textId : `slot-${slot.id}-asset-why`;
   const textChanges: SlotChanges = {
@@ -56,8 +60,12 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave }: ImageSlo
   };
 
   const copy = async () => {
-    await navigator.clipboard.writeText(slot.prompt);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(slot.prompt);
+      setCopied("ok");
+    } catch {
+      setCopied("failed");
+    }
   };
   const saveAsset = async () => {
     const value = asset.trim();
@@ -126,7 +134,7 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave }: ImageSlo
           {t("images.copyPrompt")}
         </button>
         <span role="status" className="text-meta text-on-surface-muted">
-          {copied ? t("images.copied") : ""}
+          {copied === "ok" ? t("images.copied") : copied === "failed" ? t("images.copyFailed") : ""}
         </span>
         {!editing && (
           <button

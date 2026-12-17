@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefO
 import { useTranslation } from "react-i18next";
 import { findingAnchor, locateAnchor, type Anchor } from "../lib/anchors";
 import type { ApiError } from "../lib/api";
+import { parseDocument } from "../lib/mdparse";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark } from "../lib/status";
@@ -240,8 +241,9 @@ export function DraftStudio({
   ];
   const slots = d.image_slots ?? [];
   // A hero sits at the top and a marked slot at its marker; the rest (social, unmarked) live in the Images tab.
-  const inText = (slot: ImageSlot) =>
-    slot.purpose === "hero" || (slot.purpose !== "social" && d.body_md.includes(`<!-- macy:image ${slot.id} -->`));
+  // Same parser as the reading view, so a marker counts only where Studio draws it.
+  const markerIds = new Set(parseDocument(d.body_md, d.title).blocks.flatMap((b) => (b.kind === "marker" ? [b.id] : [])));
+  const inText = (slot: ImageSlot) => slot.purpose === "hero" || (slot.purpose !== "social" && markerIds.has(slot.id));
   const slotCard = (slot: ImageSlot) => (
     <ImageSlotCard key={slot.id} slot={slot} status={d.status} readOnlyReason={readOnlyReason} onSave={onSlotSave} />
   );
@@ -439,7 +441,14 @@ export function DraftStudio({
           <p className="text-meta text-on-surface-muted">
             {t("images.deliveredOf", { delivered: slots.filter((x) => x.asset_url).length, count: slots.length })}
           </p>
-          {slots.filter((x) => !inText(x)).map(slotCard)}
+          {slots
+            .filter((x) => !inText(x))
+            .map((x) => (
+              <div key={x.id}>
+                {slotCard(x)}
+                {x.purpose !== "social" && <p className="text-meta text-query">{t("anchors.notFound")}</p>}
+              </div>
+            ))}
           {slots.some(inText) && (
             <ul className="space-y-2">
               {slots.filter(inText).map((x) => (

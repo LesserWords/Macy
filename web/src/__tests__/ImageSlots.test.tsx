@@ -156,4 +156,42 @@ describe("image slots in Draft Studio", () => {
     const reason = within(hero).getByText("Images cannot be changed in this status.");
     expect(input.getAttribute("aria-describedby")).toContain(reason.id);
   });
+
+  it("draws a marker with extra spaces once, in place", () => {
+    const data = draft();
+    data.draft.body_md = "# Guide\n\nIntro line.\n\n<!--   macy:image   chart  -->\n\nAfter line.";
+    renderStudio(data);
+    expect(screen.getAllByRole("region", { name: "Image slot: chart" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("tab", { name: "Images" }));
+    expect(screen.getAllByRole("region", { name: "Image slot: chart" })).toHaveLength(1);
+  });
+
+  it("lists an inline slot without a marker in the Images tab as not found in the text", () => {
+    for (const body of ["# Guide\n\nIntro line.", "# Guide\n\n```\n<!-- macy:image chart -->\n```\n\nAfter."]) {
+      const data = draft("pass", [SLOTS[1]]);
+      data.draft.body_md = body;
+      const { unmount } = render(
+        <DraftStudio data={data} error={null} onSave={vi.fn()} onCheck={vi.fn()} onApprove={vi.fn()} onPublish={vi.fn()} onSlotSave={vi.fn()} />,
+      );
+      fireEvent.click(screen.getByRole("tab", { name: "Images" }));
+      expect(slot("chart")).toBeInTheDocument();
+      expect(screen.getByText("Not found in the text")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("does not let a slot with an unsafe id reach the route", () => {
+    const onSlotSave = renderStudio(draft("pass", [{ ...SLOTS[0], id: "../x" }]));
+    const hero = screen.getByRole("region", { name: "Image slot: ../x" });
+    expect(within(hero).getByLabelText("Asset delivered (https address)")).toBeDisabled();
+    expect(within(hero).getByText("This slot has an invalid ID, so it cannot be changed here.")).toBeInTheDocument();
+    expect(onSlotSave).not.toHaveBeenCalled();
+  });
+
+  it("says so when the prompt cannot be copied", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+    renderStudio(draft());
+    fireEvent.click(within(slot("hero")).getByRole("button", { name: "Copy prompt" }));
+    expect(await within(slot("hero")).findByText(/Could not copy/)).toBeInTheDocument();
+  });
 });

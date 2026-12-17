@@ -438,7 +438,7 @@ export function App() {
       onSave: (changes: Record<string, string>) => void save(changes),
       onAiAccept: saveFromDialog,
       onSlotSave: (slotId: string, changes: Record<string, string>) =>
-        run(`/image-slots/${slotId}`, "PUT", changes)(),
+        run(`/image-slots/${encodeURIComponent(slotId)}`, "PUT", changes)(),
       proposals,
       onProposalAccept: (id: string, confirmStale: boolean) =>
         void run(`/ai-proposals/${id}/accept`, "POST", { confirm_stale: confirmStale })(),

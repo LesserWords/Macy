@@ -1133,7 +1133,10 @@ def test_j_studio_m18_06_run_options_and_rerun(studio: tuple[str, dict[str, Any]
 
 
 def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None:
-    """M18-06 S8b (#137): an editor delivers a hero image on a `pass` draft; Gate 2 state stays."""
+    """M18-06 S8b (#137): an editor delivers a hero image on a `pass` draft; Gate 2 state stays.
+
+    Needs real DNS: the server resolves the host of the asset URL (SSRF check).
+    """
     base, users = studio
     url = "https://example.com/hero.webp"
     slots = [
@@ -1143,8 +1146,9 @@ def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None
     ]
     with psycopg.connect(users["db_url"]) as conn:
         conn.execute(
-            "UPDATE drafts SET payload = payload || %s WHERE id = %s",
-            (Jsonb({"image_slots": slots}), users["draft_id"]),
+            "UPDATE drafts SET payload = jsonb_set(payload || %s, '{body_md}',"
+            " to_jsonb((payload->>'body_md') || %s::text)) WHERE id = %s",
+            (Jsonb({"image_slots": slots}), "\n\n<!-- macy:image chart -->\n", users["draft_id"]),
         )
         conn.commit()
 
@@ -1162,6 +1166,7 @@ def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None
         browser, page = _open_varejo_draft(p, base, users["editor"])
         hero = page.get_by_role("region", name="Image slot: hero")
         expect(hero).to_be_visible()
+        expect(page.get_by_role("region", name="Image slot: chart")).to_be_visible()
         hero.get_by_label("Asset delivered (https address)").fill(url)
         hero.get_by_role("button", name="Save asset").click()
         expect(hero.get_by_text("Asset delivered", exact=True)).to_be_visible()

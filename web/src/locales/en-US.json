@@ -706,6 +706,8 @@
     }
   },
   "images": {
+    "badId": "This slot has an invalid ID, so it cannot be changed here.",
+    "copyFailed": "Could not copy. Select the prompt and copy it by hand.",
     "slotLabel": "Image slot: {{id}}",
     "purpose": {
       "hero": "Hero image",
