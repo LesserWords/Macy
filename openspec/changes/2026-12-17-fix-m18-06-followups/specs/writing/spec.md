@@ -24,4 +24,4 @@ Draft Studio SHALL let an editor send a `change_request` scoped to one passage: 
 - **WHEN** an editor selects a sentence in the reading view and clicks **Change selected text**
 - **THEN** Send to AI opens on **Make a change I describe** with that passage, and the preview and run payloads carry it
 - **Slice:** S10
-- **Tests:** `web/src/__tests__/SendToAI.test.tsx`, `web/src/__tests__/anchors.test.ts`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_passage_picker`
+- **Tests:** `web/src/__tests__/DraftStudio.test.tsx`, `web/src/__tests__/SendToAI.test.tsx`, `web/src/__tests__/anchors.test.ts`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_passage_picker`
