@@ -138,4 +138,37 @@ describe("DraftStudio", () => {
     expect(banner).not.toHaveTextContent("USD");
     expect(banner).not.toHaveTextContent("Traceback");
   });
+
+  it("offers Change this passage only on a finding whose quote is in the text (#200)", () => {
+    const quoted = (quote: string) => ({ criterion: "tone", severity: "minor", detail: "x", quote });
+    renderStudio({
+      checklist: {
+        ...DRAFT.checklist,
+        findings: [quoted("The market grew 8% in Q3."), quoted("Gone sentence."), { criterion: "length", severity: "minor", detail: "Too long" }],
+      },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
+    const buttons = screen.getAllByRole("button", { name: "Change this passage" });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    const ai = screen.getByRole("dialog", { name: "Send to AI" });
+    expect(within(ai).getByLabelText("What should the AI do?")).toHaveValue("change_request");
+    expect(within(ai).getByRole("region", { name: "Passage" })).toHaveTextContent("The market grew 8% in Q3.");
+  });
+
+  it("offers Change selected text for a selection in the article, not while editing (#200)", () => {
+    renderStudio();
+    const reading = document.querySelector(".reading")!;
+    const range = document.createRange();
+    range.selectNodeContents(reading.querySelector("mark")!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.mouseUp(reading);
+    fireEvent.click(screen.getByRole("button", { name: "Change selected text" }));
+    const ai = screen.getByRole("dialog", { name: "Send to AI" });
+    expect(within(ai).getByRole("region", { name: "Passage" })).toHaveTextContent("The market grew 8% in Q3.");
+    fireEvent.click(within(ai).getByRole("button", { name: "Discard" }));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    expect(screen.queryByRole("button", { name: "Change selected text" })).toBeNull();
+  });
 });

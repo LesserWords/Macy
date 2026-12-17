@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentText, findingAnchor, locateAnchor, resolveAnchor } from "../lib/anchors";
+import { documentText, findingAnchor, locateAnchor, passageAnchor, resolveAnchor, selectionPassage } from "../lib/anchors";
 import { plainInline } from "../lib/mdparse";
 
 const BODY = "# Guide\n\nOur customers love it.\nPrices rose 8%.\n\n<!-- macy:image chart-1 -->\n\nOur customers love it.";
@@ -94,5 +94,52 @@ describe("reader text keeps unmatched Markdown characters (M18-06 S2 re-review)"
     const body = "Cafe\u0301 com leite.\n\n<!-- macy:image hero-1 -->";
     const hit = locateAnchor(body, { kind: "marker", id: "hero-1" });
     expect(hit && body.slice(hit.start, hit.end)).toBe("<!-- macy:image hero-1 -->");
+  });
+});
+
+describe("selected passage (#200)", () => {
+  it("counts the same text ahead of the selection as its occurrence", () => {
+    expect(passageAnchor(" Our customers love it. ", "Guide Our customers love it. Prices rose 8%. ")).toEqual({
+      text: "Our customers love it.",
+      occurrence: 1,
+    });
+    expect(passageAnchor("Prices rose 8%.", "Guide Our customers love it. ")).toEqual({ text: "Prices rose 8%.", occurrence: 0 });
+  });
+
+  it("gives nothing for an empty selection", () => {
+    expect(passageAnchor("  ", "Guide")).toBeNull();
+  });
+});
+
+describe("selection in the article (#200)", () => {
+  function article(html: string) {
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    document.body.append(root);
+    return root;
+  }
+  const textOf = (root: Element, selector: string) => root.querySelector(selector)?.firstChild as Text;
+
+  it("skips labels and slot cards and splits blocks, so the occurrence matches the draft", () => {
+    const body = "# Guide\n\nPrices rose\n8%.\n\n<!-- macy:image c -->\n\nPrices rose 8%.";
+    const root = article(
+      '<p><mark>Prices rose</mark><sup>1</sup></p><p>8%.</p><div data-skip-quote>Prices rose 8%.</div><p id="b">Prices rose 8%.</p>',
+    );
+    const range = document.createRange();
+    range.selectNodeContents(textOf(root, "#b"));
+    const passage = selectionPassage(root, range);
+    expect(passage).toEqual({ text: "Prices rose 8%.", occurrence: 1 });
+    const hit = locateAnchor(body, { kind: "quote", ...passage! }, "Guide");
+    expect(hit && documentText(body, "Guide").slice(hit.start, hit.end)).toBe("Prices rose 8%.");
+    expect(hit?.start).toBe(documentText(body, "Guide").lastIndexOf("Prices rose 8%."));
+  });
+
+  it("leaves a label out of a selection that crosses it", () => {
+    const root = article('<p id="a"><mark>Sales grew.</mark><sup>2</sup> Then fell.</p>');
+    const p = root.querySelector("#a")!;
+    const range = document.createRange();
+    range.setStart(textOf(root, "mark"), 6);
+    range.setEnd(p.lastChild!, 6);
+    expect(selectionPassage(root, range)).toEqual({ text: "grew. Then", occurrence: 0 });
   });
 });

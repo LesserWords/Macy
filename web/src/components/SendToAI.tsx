@@ -6,6 +6,8 @@ import { LineDiff } from "./LineDiff";
 export type AiKind = "apply_findings" | "change_request" | "improve" | "simplify" | "seo_optimize" | "adapt_brand";
 export type FindingRef = { source: "quality" | "review"; index: number };
 export type AiField = "title" | "meta_description" | "body_md";
+/** A passage of the draft as the reader sees it; `occurrence` picks the n-th match (ADR-048). */
+export type PassageRef = { text: string; occurrence: number };
 
 export interface AiPreview {
   prompt_text: string;
@@ -47,8 +49,8 @@ export interface SendToAIProps {
   onRun?: (action: AiRunInput) => Promise<AiRunResult>;
   /** The workspace has a local AI app (`llm_local`); without it Local AI stays off. */
   localAvailable?: boolean;
-  /** Opens the dialog on Apply findings with these findings (Ask AI to Fix); `seq` reopens it. */
-  request?: { findings: FindingRef[]; seq: number };
+  /** Opens the dialog on Apply findings with these findings (Ask AI to Fix), or on Change request for `passage`; `seq` reopens it. */
+  request?: { findings: FindingRef[]; seq: number; passage?: PassageRef };
 }
 
 const KINDS: AiKind[] = ["apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"];

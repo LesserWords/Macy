@@ -445,3 +445,66 @@ describe("Send to AI, local target (M18-06 S5)", () => {
     );
   });
 });
+
+describe("Send to AI, passage (#200)", () => {
+  const passage = { text: "Old line.", occurrence: 0 };
+  const ask = (extra: Partial<SendToAIProps> = {}, p = passage) =>
+    renderDialogClosed({ request: { findings: [], seq: 1, passage: p }, ...extra });
+
+  function renderDialogClosed(extra: Partial<SendToAIProps>) {
+    const props = {
+      draft: DRAFT,
+      findings: [{ source: "quality" as const, index: 0 }],
+      claims: [] as string[],
+      dirty: false,
+      onPreview: vi.fn().mockResolvedValue(PREVIEW),
+      onAccept: vi.fn(),
+      ...extra,
+    };
+    render(<SendToAI {...props} />);
+    return { props, dialog: screen.getByRole("dialog", { name: "Send to AI" }) };
+  }
+
+  it("opens on Change request with the passage and sends it", async () => {
+    const { props, dialog } = ask();
+    expect(within(dialog).getByLabelText("What should the AI do?")).toHaveValue("change_request");
+    expect(within(dialog).getByRole("region", { name: "Passage" })).toHaveTextContent("Old line.");
+    fireEvent.change(within(dialog).getByLabelText("What should change?"), { target: { value: "shorter" } });
+    await openPreview(dialog);
+    expect(props.onPreview).toHaveBeenCalledWith({ kind: "change_request", instructions: "shorter", findings: [], passage });
+  });
+
+  it("refuses a passage that is not in the text", () => {
+    const { props, dialog } = ask({}, { text: "A line that is gone.", occurrence: 0 });
+    fireEvent.change(within(dialog).getByLabelText("What should change?"), { target: { value: "shorter" } });
+    expect(within(dialog).getByText("This passage is no longer in the text. Choose it again.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Preview prompt" })).toBeDisabled();
+    expect(props.onPreview).not.toHaveBeenCalled();
+  });
+
+  it("lets a viewer preview a passage change", async () => {
+    const { props, dialog } = ask({ readOnlyReason: "Viewers can read drafts but not change them." });
+    fireEvent.change(within(dialog).getByLabelText("What should change?"), { target: { value: "shorter" } });
+    await openPreview(dialog);
+    expect(props.onPreview).toHaveBeenCalledWith(expect.objectContaining({ passage }));
+  });
+
+  it("runs the integrated target on the passage", async () => {
+    const onRun = vi.fn().mockResolvedValue({ proposal: { title: "Guide", meta_description: "", body_md: "# Guide\n\nNew." }, base_body_sha256: "a" });
+    const { dialog } = ask({ onRun });
+    fireEvent.change(within(dialog).getByLabelText("What should change?"), { target: { value: "shorter" } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Integrated/ }));
+    await openPreview(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run now" }));
+    await waitFor(() => expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ kind: "change_request", passage, target: "integrated" })));
+  });
+
+  it("goes back to the whole draft", async () => {
+    const { props, dialog } = ask();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Whole draft" }));
+    expect(within(dialog).queryByRole("region", { name: "Passage" })).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("What should change?"), { target: { value: "shorter" } });
+    await openPreview(dialog);
+    expect(props.onPreview).toHaveBeenCalledWith({ kind: "change_request", instructions: "shorter", findings: [] });
+  });
+});

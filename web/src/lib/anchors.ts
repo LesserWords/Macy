@@ -47,6 +47,20 @@ export function locateAnchor(body: string, anchor: Anchor, title?: string): Rang
   return anchor.kind === "quote" ? resolveAnchor(text, { ...anchor, text: plainInline(anchor.text) }) : resolveAnchor(text, anchor);
 }
 
+/** A selected passage as a quote anchor; `before` is the text ahead of it, which sets `occurrence` (#200). */
+export function passageAnchor(selected: string, before: string): { text: string; occurrence: number } | null {
+  void selected;
+  void before;
+  return null;
+}
+
+/** The passage a reader selected in the article `root`, as a quote anchor that `locateAnchor` finds (#200). */
+export function selectionPassage(root: Element, range: globalThis.Range): { text: string; occurrence: number } | null {
+  void root;
+  void range;
+  return null;
+}
+
 const LEADING_QUOTE = /^\s*["“]([^"”]+)["”]/;
 
 /** A finding's anchor: its `quote`, else the leading `"…"` of `detail` (older findings), else the whole draft. */

@@ -489,6 +489,58 @@ def _open_varejo_draft(p: Playwright, base: str, email: str) -> tuple[Browser, P
     return browser, page
 
 
+def test_j_studio_m18_06_passage_picker(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S3c (#200): a finding's passage opens Send to AI on Change request for it."""
+    base, users = studio
+    _seed_many_findings(users["db_url"], uuid.UUID(users["workspace_id"]))
+    with sync_playwright() as p:
+        browser, page = _open_varejo_draft(p, base, users["editor"])
+        panel = page.get_by_role("complementary", name="Notes")
+        panel.get_by_role("tab", name="Findings").click()
+        first = panel.get_by_role("listitem").filter(has_text="Say which catalogue")
+        first.get_by_role("button", name="Change this passage").click()
+        dialog = page.get_by_role("dialog", name="Send to AI")
+        expect(dialog.get_by_role("region", name="Passage")).to_contain_text(PASSAGE)
+        dialog.get_by_label("What should change?").fill("Name the training")
+        with page.expect_request(lambda r: r.url.endswith("/ai-actions/preview")) as sent:
+            dialog.get_by_role("button", name="Preview prompt").click()
+        body = sent.value.post_data_json
+        expect(dialog.get_by_role("textbox", name="Prompt")).to_have_value(
+            re.compile(re.escape(PASSAGE))
+        )
+        axe = _serious_axe_violations(page, "Send to AI passage")
+        dialog.get_by_role("button", name="Discard").click()
+        # A text selection in the article opens the same scoped change request.
+        page.evaluate(
+            """text => {
+                const node = [...document.querySelectorAll("article .reading *")]
+                    .flatMap(el => [...el.childNodes])
+                    .find(n => n.nodeType === 3 && n.textContent.includes(text));
+                const start = node.textContent.indexOf(text);
+                const range = document.createRange();
+                range.setStart(node, start);
+                range.setEnd(node, start + text.length);
+                getSelection().removeAllRanges();
+                getSelection().addRange(range);
+                node.parentElement.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+            }""",
+            SECOND_PASSAGE,
+        )
+        page.get_by_role("button", name="Change selected text").click()
+        expect(dialog.get_by_role("region", name="Passage")).to_contain_text(SECOND_PASSAGE)
+        dialog.get_by_label("What should change?").fill("Shorter")
+        with page.expect_request(lambda r: r.url.endswith("/ai-actions/preview")) as picked:
+            dialog.get_by_role("button", name="Preview prompt").click()
+        selection = picked.value.post_data_json
+        browser.close()
+
+    assert body is not None
+    assert body["passage"] == {"text": PASSAGE, "occurrence": 0}
+    assert selection is not None
+    assert selection["passage"] == {"text": SECOND_PASSAGE, "occurrence": 0}
+    assert axe == []
+
+
 def test_j_studio_m18_06_send_to_ai_dialog(studio: tuple[str, dict[str, Any]]) -> None:
     """M18-06 S3b (#132): an editor previews, pastes and accepts; the draft is `draft` again."""
     base, users = studio
