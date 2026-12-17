@@ -54,10 +54,3 @@ def test_draft_action_rejects_brief_kind(db_conn: psycopg.Connection[Any]) -> No
                 target="integrated",
                 confirm_unknown_cost=True,
             )
-
-
-def test_brief_actions_need_editorial_pipeline(db_conn: psycopg.Connection[Any]) -> None:
-    """With `editorial-pipeline` off, every brief service fails before a call."""
-    from tests.test_m18_06_brief import test_m18_06_brief_actions_need_editorial_pipeline as case
-
-    case(db_conn)

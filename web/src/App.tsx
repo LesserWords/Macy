@@ -372,7 +372,7 @@ export function App() {
   /** Brief panel calls (M18-06 S9): the plain-language error shows in the panel, not the page banner. */
   function briefApi(workspaceId: string, draftId: string): BriefTabApi | undefined {
     const brief = studio?.brief;
-    if (!brief) return undefined;
+    if (!brief || !home?.enabled_capabilities.includes("editorial-pipeline")) return undefined;
     const post = async <T,>(path: string, body: Record<string, unknown>) => {
       try {
         return await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });

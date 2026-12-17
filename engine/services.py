@@ -5667,6 +5667,26 @@ def _check_ai_action_cost(
     )
 
 
+def _check_idea_run_cap(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any], estimate: Mapping[str, Any]
+) -> None:
+    """The brief and the draft are metered on the idea's run, so its run cap applies too."""
+    ws_id = params["workspace_id"]
+    opp = db.get_opportunity_context(
+        conn, workspace_id=ws_id, opportunity_id=params["opportunity_id"]
+    )
+    run = db.get_run(conn, workspace_id=ws_id, run_id=opp["run_id"]) if opp else None
+    if run is not None:
+        budget.check_run_budget(
+            conn,
+            workspace_id=ws_id,
+            run_id=run["id"],
+            run_cap_usd=Decimal(str(run["run_cap_usd"])),
+            estimated_cost=Decimal(estimate["cost_usd"] or 0) * AI_ACTION_COST_MARGIN,
+            move_to_blocked=False,
+        )
+
+
 def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]) -> dict[str, Any]:
     from engine import llm as llm_mod
     from engine.production import rewrite as rewrite_mod
@@ -6122,6 +6142,7 @@ def _execute_build_brief_ai_action(
         "version": row["version"],
         "research_depth": depth,
         "search_costs_included": False,
+        "prompt_is_estimate": True,
     }
     stored = json.dumps(row["payload"], ensure_ascii=False)
     action["estimate"] = _ai_action_estimate(
@@ -6153,7 +6174,9 @@ def build_brief_ai_action(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Preview of a brief AI action: prompt, estimate and budget; no search, no LLM (ADR-047).
 
-    Search API costs of a regeneration are not in the estimate (`search_costs_included`).
+    The prompt is an estimate only (`prompt_is_estimate`): it is built from the documents the
+    brief cites, while a run searches and reads evidence again. Search API costs of a
+    regeneration are not in the estimate (`search_costs_included`).
     """
     del user_id
     params = {
@@ -6176,9 +6199,12 @@ def _execute_run_brief_ai_action(
         msg = "Only the integrated target runs here"
         raise ValueError(msg)
     action = _execute_build_brief_ai_action(conn, params)
-    _check_ai_action_cost(conn, params, action["estimate"])
     row = db.get_brief(conn, workspace_id=params["workspace_id"], brief_id=params["brief_id"])
     assert row is not None  # noqa: S101 - the build step found it
+    _check_ai_action_cost(conn, params, action["estimate"])
+    _check_idea_run_cap(
+        conn, {**params, "opportunity_id": row["opportunity_id"]}, action["estimate"]
+    )
     payload = row["payload"]
     revise = action["kind"] == "revise_brief"
     brief = _execute_generate_brief(
@@ -6243,6 +6269,27 @@ def run_brief_ai_action(  # noqa: PLR0913
         return _execute_run_brief_ai_action(managed_conn, params)
 
 
+def _check_draft_revision_left(
+    conn: psycopg.Connection[Any], ws_id: uuid.UUID, brief_row: Mapping[str, Any]
+) -> None:
+    """Writing counts as a draft revision of the idea; refuse before the writer would."""
+    from engine.production import writer as writer_mod
+
+    latest = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=brief_row["id"])
+    opp_max = db.get_max_draft_revision_for_opportunity(
+        conn, workspace_id=ws_id, opportunity_id=brief_row["opportunity_id"]
+    )
+    next_revision = max(
+        0 if latest is None else int(latest["revision"]) + 1, 0 if opp_max is None else opp_max + 1
+    )
+    if next_revision > writer_mod.MAX_DRAFT_REVISION:
+        msg = (
+            f"This idea has used all {writer_mod.MAX_DRAFT_REVISION + 1} draft versions; "
+            "Write draft would add another"
+        )
+        raise ValueError(msg)
+
+
 def _execute_preview_write_draft(
     conn: psycopg.Connection[Any], params: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -6250,6 +6297,7 @@ def _execute_preview_write_draft(
 
     ws_id = params["workspace_id"]
     row = _latest_approved_brief(conn, params)
+    _check_draft_revision_left(conn, ws_id, row)
     template, _ = writer_mod.get_write_prompt_and_version()
     stored = json.dumps(row["payload"], ensure_ascii=False)
     return {
@@ -6287,6 +6335,11 @@ def _execute_write_brief_draft(
 ) -> dict[str, Any]:
     preview = _execute_preview_write_draft(conn, params)
     _check_ai_action_cost(conn, params, preview["estimate"])
+    row = db.get_brief(conn, workspace_id=params["workspace_id"], brief_id=params["brief_id"])
+    assert row is not None  # noqa: S101 - the preview found it
+    _check_idea_run_cap(
+        conn, {**params, "opportunity_id": row["opportunity_id"]}, preview["estimate"]
+    )
     return {"draft": _execute_write_draft(conn, params), "estimate": preview["estimate"]}
 
 
@@ -6320,6 +6373,19 @@ def write_brief_draft(  # noqa: PLR0913
         return _execute_write_brief_draft(managed_conn, params)
 
 
+def _execute_get_draft_brief_ref(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> dict[str, Any]:
+    draft = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+    if draft is None:
+        msg = f"Draft {draft_id} not found"
+        raise LookupError(msg)
+    brief = db.get_brief(conn, workspace_id=workspace_id, brief_id=draft["brief_id"])
+    assert brief is not None  # noqa: S101 - a composite FK ties the draft to its brief
+    return {"id": brief["id"], "opportunity_id": brief["opportunity_id"]}
+
+
+@_authorized
 def get_draft_brief_ref(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6327,28 +6393,12 @@ def get_draft_brief_ref(
     draft_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """The brief a draft came from and whether it is the idea's latest version (M18-06 S9)."""
-    if conn is None:
-        with db.get_connection() as managed_conn:
-            return get_draft_brief_ref(
-                managed_conn, workspace_id=workspace_id, draft_id=draft_id, user_id=user_id
-            )
-    require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    draft = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
-    if draft is None:
-        msg = f"Draft {draft_id} not found"
-        raise LookupError(msg)
-    brief = db.get_brief(conn, workspace_id=workspace_id, brief_id=draft["brief_id"])
-    assert brief is not None  # noqa: S101 - a composite FK ties the draft to its brief
-    latest = db.get_latest_brief_for_opportunity(
-        conn, workspace_id=workspace_id, opportunity_id=brief["opportunity_id"]
-    )
-    return {
-        "id": brief["id"],
-        "opportunity_id": brief["opportunity_id"],
-        "version": brief["version"],
-        "latest": latest is not None and latest["id"] == brief["id"],
-    }
+    """The brief a draft came from, so the Studio can open its idea's Brief tab (M18-06 S9)."""
+    del user_id
+    if conn is not None:
+        return _execute_get_draft_brief_ref(conn, workspace_id, draft_id)
+    with db.get_connection() as managed_conn:
+        return _execute_get_draft_brief_ref(managed_conn, workspace_id, draft_id)
 
 
 def get_draft(

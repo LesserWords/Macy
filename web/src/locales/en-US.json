@@ -122,7 +122,7 @@
       "not_tracked": "Estimated cost: the cost is not tracked for your AI app."
     },
     "searchNotIncluded": "Search costs are not included in this estimate.",
-    "writeScope": "The estimate covers writing only. The quality check is a separate step.",
+    "writeScope": "The estimate covers writing only, from the brief text; the writer adds brand and evidence context, so the real cost can be higher. Writing adds one draft version. The quality check is a separate step.",
     "budgetLeft": "{{amount}} left this month.",
     "confirmUnknown": "Send without an estimate",
     "createVersion": "Create new version",

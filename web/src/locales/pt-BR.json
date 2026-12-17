@@ -122,7 +122,7 @@
       "not_tracked": "Custo estimado: o custo não é registrado no seu app de IA."
     },
     "searchNotIncluded": "Os custos de busca não entram nesta estimativa.",
-    "writeScope": "A estimativa cobre só a escrita. A verificação de qualidade é outra etapa.",
+    "writeScope": "A estimativa cobre só a escrita, a partir do texto do briefing; o redator soma marca e evidências, então o custo real pode ser maior. Escrever cria uma nova versão do rascunho. A verificação de qualidade é outra etapa.",
     "budgetLeft": "Restam {{amount}} neste mês.",
     "confirmUnknown": "Enviar sem estimativa",
     "createVersion": "Criar nova versão",

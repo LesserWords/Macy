@@ -122,14 +122,21 @@ describe("BriefPanel", () => {
       expect(button.disabled).toBe(true);
       expect(button.getAttribute("aria-describedby")).toContain(reason.id);
     }
+    for (const control of [screen.getByLabelText(/depth/i), screen.getByLabelText(/notes/i)]) {
+      expect((control as HTMLInputElement).disabled).toBe(true);
+    }
     expect(within(screen.getByRole("heading", { name: "Brief" }).parentElement as HTMLElement).getByText("Version 2 of 2")).toBeTruthy();
   });
 
   it("pt-BR has every brief key en-US has", async () => {
     const en = (await import("../locales/en-US.json")).default as Record<string, Record<string, unknown>>;
     const pt = (await import("../locales/pt-BR.json")).default as Record<string, Record<string, unknown>>;
-    expect(Object.keys(en.brief ?? {}).length).toBeGreaterThan(10);
-    expect(Object.keys(pt.brief ?? {}).sort()).toEqual(Object.keys(en.brief ?? {}).sort());
+    const flat = (o: unknown, prefix = ""): string[] =>
+      Object.entries(o as Record<string, unknown>).flatMap(([k, v]) =>
+        v !== null && typeof v === "object" ? flat(v, `${prefix}${k}.`) : [`${prefix}${k}`],
+      );
+    expect(flat(en.brief).length).toBeGreaterThan(10);
+    expect(flat(pt.brief).sort()).toEqual(flat(en.brief).sort());
   });
 });
 

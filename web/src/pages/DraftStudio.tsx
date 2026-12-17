@@ -40,7 +40,7 @@ export interface StudioDraft {
   publication: Record<string, unknown> | null;
   has_publisher: boolean;
   /** The brief this draft was written from (M18-06 S9). */
-  brief?: { id: string; opportunity_id: string; version: number; latest: boolean };
+  brief?: { id: string; opportunity_id: string };
   /** US$ strings: the run that wrote the draft, and later costs tagged to this draft. */
   cost?: { run_usd: string; draft_usd: string };
 }

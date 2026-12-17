@@ -144,7 +144,13 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
       <div className="space-y-2 border-t border-rule pt-3">
         <label className="block">
           {t("brief.depth")}
-          <select value={depth} onChange={(e) => setDepth(e.target.value as BriefDepth | "")} className={field}>
+          <select
+            value={depth}
+            onChange={(e) => setDepth(e.target.value as BriefDepth | "")}
+            className={field}
+            disabled={readOnlyReason !== undefined}
+            aria-describedby={readOnlyReason ? reasonId : undefined}
+          >
             <option value="">{t("ideas.brief.default")}</option>
             {DEPTHS.map((d) => (
               <option key={d} value={d}>
@@ -166,7 +172,14 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
       <div className="space-y-2">
         <label className="block">
           {t("brief.notes")}
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className={field} />
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={3}
+            className={field}
+            disabled={readOnlyReason !== undefined}
+            aria-describedby={readOnlyReason ? reasonId : undefined}
+          />
         </label>
         {!trimmed && (
           <p id={notesReasonId} className="text-meta text-on-surface-muted">

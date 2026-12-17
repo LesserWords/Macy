@@ -200,25 +200,31 @@ def test_m18_06_brief_estimate_without_history(db_conn: psycopg.Connection[Any])
     assert est["tokens_out"] == math.ceil(Decimal(math.ceil(len(stored) / 4)) * Decimal("1.1"))
 
 
-def test_m18_06_brief_preview_needs_the_brand_profile(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    bed = _bed(db_conn)
-    monkeypatch.setattr(db, "get_current_brand_profile", lambda *a, **k: None)
+def test_m18_06_brief_prompt_needs_the_idea_and_brand(db_conn: psycopg.Connection[Any]) -> None:
+    """A brief row read against a workspace that does not hold its idea is refused."""
+    from engine.strategy.brief import build_brief_action_prompt
+
+    bed, other = _bed(db_conn), _bed(db_conn)
     with pytest.raises(ValueError, match="brand profile"):
-        _preview(db_conn, bed)
+        build_brief_action_prompt(
+            db_conn,
+            workspace_id=other["workspace_id"],
+            brief_row=bed["brief_row"],
+            revision_findings=[],
+        )
+
+
+def test_m18_06_brief_preview_is_labelled_an_estimate(db_conn: psycopg.Connection[Any]) -> None:
+    """The prompt is built from cited documents only, so the preview says it is an estimate."""
+    assert _preview(db_conn, _bed(db_conn))["prompt_is_estimate"] is True
 
 
 def test_m18_06_brief_draft_ref(db_conn: psycopg.Connection[Any]) -> None:
-    """The draft names its brief; after a regeneration the old version is not the latest."""
+    """The draft names its brief and idea; a stranger and a missing draft are refused."""
     bed = _bed(db_conn)
     args = {"workspace_id": bed["workspace_id"], "user_id": bed["viewer"]["user_id"]}
     ref = services.get_draft_brief_ref(db_conn, draft_id=bed["draft_id"], **args)
-    assert (ref["version"], ref["latest"]) == (1, True)
-    _run(db_conn, bed)
-    assert (
-        services.get_draft_brief_ref(db_conn, draft_id=bed["draft_id"], **args)["latest"] is False
-    )
+    assert ref == {"id": bed["brief_row"]["id"], "opportunity_id": bed["opportunity"]["id"]}
     with pytest.raises(LookupError):
         services.get_draft_brief_ref(db_conn, draft_id=uuid.uuid4(), **args)
     with pytest.raises(PermissionError):
@@ -500,6 +506,63 @@ def test_m18_06_brief_write_checks_the_monthly_cap(db_conn: psycopg.Connection[A
         services.write_brief_draft(db_conn, llm_adapter=_NoCallLLM(), **_ids(bed))
 
 
+def test_m18_06_brief_write_stops_at_the_revision_limit(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    """Each write is a draft revision; the third extra one is refused with a plain reason."""
+    bed = _bed(db_conn)
+    ids = _ids(bed)
+    for _ in range(2):
+        services.write_brief_draft(
+            db_conn, confirm_unknown_cost=True, llm_adapter=FakeLLM(), offline=True, **ids
+        )
+    drafts = _count(db_conn, "drafts", bed["workspace_id"])
+
+    with pytest.raises(ValueError, match="draft versions"):
+        services.preview_write_draft(db_conn, **ids)
+    with pytest.raises(ValueError, match="draft versions"):
+        services.write_brief_draft(
+            db_conn, confirm_unknown_cost=True, llm_adapter=_NoCallLLM(), **ids
+        )
+
+    assert _count(db_conn, "drafts", bed["workspace_id"]) == drafts
+
+
+def _cap_the_run(db_conn: psycopg.Connection[Any], bed: dict[str, Any]) -> None:
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "UPDATE runs SET run_cap_usd = 0.000001 WHERE workspace_id = %s",
+            (bed["workspace_id"],),
+        )
+    _paid_rows(db_conn, bed["workspace_id"], "brief", (100,))
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "UPDATE usage_ledger SET run_id = (SELECT id FROM runs WHERE workspace_id = %s)"
+            " WHERE workspace_id = %s",
+            (bed["workspace_id"], bed["workspace_id"]),
+        )
+    db_conn.commit()
+
+
+def test_m18_06_brief_actions_obey_the_run_cap_of_the_idea(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    """Brief and write actions are metered on the idea's run, so its run cap refuses first."""
+    bed = _bed(db_conn)
+    _cap_the_run(db_conn, bed)
+    ws_id = bed["workspace_id"]
+    briefs, drafts = _count(db_conn, "briefs", ws_id), _count(db_conn, "drafts", ws_id)
+
+    with pytest.raises(budget.BudgetCapReached):
+        _run(db_conn, bed, llm_adapter=_NoCallLLM())
+    with pytest.raises(budget.BudgetCapReached):
+        services.write_brief_draft(
+            db_conn, confirm_unknown_cost=True, llm_adapter=_NoCallLLM(), **_ids(bed)
+        )
+
+    assert (_count(db_conn, "briefs", ws_id), _count(db_conn, "drafts", ws_id)) == (briefs, drafts)
+
+
 # ---------- routes ----------
 
 
@@ -666,8 +729,6 @@ def test_m18_06_brief_draft_studio_names_its_brief(
     assert out["brief"] == {
         "id": str(bed["brief_row"]["id"]),
         "opportunity_id": str(bed["opportunity"]["id"]),
-        "version": 1,
-        "latest": True,
     }
 
 

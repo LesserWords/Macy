@@ -988,7 +988,9 @@ def build_brief_action_prompt(
     ]
     input_payload = _prepare_brief_input(
         _BriefPromptContext(
-            opportunity=_opportunity_summary(opp_ctx, _resolve_opp_funnel_stage(opp_ctx, None)),
+            opportunity=_opportunity_summary(
+                opp_ctx, _resolve_opp_funnel_stage(opp_ctx, payload.get("funnel_stage"))
+            ),
             evidence_documents=[_format_evidence_doc(d) for d in docs if d is not None],
             keywords=brief_row["keywords"] or [],
             brand_profile_id=uuid.UUID(str(brand_row["id"])),
