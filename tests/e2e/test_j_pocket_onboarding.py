@@ -129,6 +129,15 @@ def test_j_pocket_setup_wizard_and_path_b_stateless_smoke(tmp_path: Path) -> Non
     assert "mode=stateless" in mcp_res.stderr or "mode=stateless" in mcp_res.stdout
 
 
+def _save_app(page: Page) -> None:
+    """#201: wait until the save lands, so **Test** never runs on the old config."""
+    with page.expect_response(
+        lambda r: r.request.method == "PUT" and r.url.endswith("/api/v1/admin/integrations/llm")
+    ) as saved:
+        page.get_by_role("button", name="Save app").click()
+    assert saved.value.ok
+
+
 @contextlib.contextmanager
 def _pocket_studio(tmp_path: Path) -> Iterator[tuple[str, Playwright]]:
     data_dir = tmp_path / "data"
@@ -157,7 +166,7 @@ def test_j_pocket_private_llm_host_needs_free_local(tmp_path: Path) -> None:
         page.locator("label", has_text="Service address (URL)").locator("input").fill(
             "http://10.255.0.1:11434/v1"
         )
-        page.get_by_role("button", name="Save app").click()
+        _save_app(page)
 
         row = (
             page.get_by_role("list", name="Connected apps")
@@ -168,7 +177,7 @@ def test_j_pocket_private_llm_host_needs_free_local(tmp_path: Path) -> None:
         expect(row).to_contain_text("Could not connect")
 
         page.locator("label", has_text="Free on a private").locator("input").check()
-        page.get_by_role("button", name="Save app").click()
+        _save_app(page)
         row.get_by_role("button", name="Test AI writing model").click()
         expect(row).to_contain_text("Connected")
         browser.close()
