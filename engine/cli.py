@@ -766,7 +766,8 @@ def _handle_purge(args: argparse.Namespace) -> int:
             f"{counts['llm_payloads_deleted']} llm_payloads deleted, "
             f"{counts['documents_text_purged']} documents text purged, "
             f"{counts['webhook_deliveries_deleted']} webhook_deliveries deleted, "
-            f"{counts['events_deleted']} events deleted"
+            f"{counts['events_deleted']} events deleted, "
+            f"{counts['ai_proposals_deleted']} ai_proposals deleted"
         )
         return 0
     except Exception as err:
@@ -780,7 +781,8 @@ def _handle_anonymise_user(args: argparse.Namespace) -> int:
         print(
             f"Anonymised user {res['user_id']} -> {res['anonymised_email']} "
             f"({res['memberships_removed']} membership(s) removed, "
-            f"{res['events_scrubbed']} event(s) scrubbed)"
+            f"{res['events_scrubbed']} event(s) scrubbed, "
+            f"{res['ai_proposals_scrubbed']} proposal note(s) cleared)"
         )
         return 0
     except Exception as err:

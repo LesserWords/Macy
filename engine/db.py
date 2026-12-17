@@ -4948,6 +4948,132 @@ def get_current_db_role(conn: psycopg.Connection[Any]) -> str:
         return str(row[0]) if row is not None else ""
 
 
+def insert_ai_proposal(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    proposed_by: uuid.UUID,
+    base_revision: int,
+    base_body_sha256: str,
+    body_md: str,
+    title: str | None,
+    meta_description: str | None,
+    note: str | None,
+) -> dict[str, Any]:
+    """Store a pending open-chat proposal for a draft of the workspace (M18-06 S15)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO ai_proposals (workspace_id, draft_id, proposed_by, base_revision,
+                                      base_body_sha256, body_md, title, meta_description, note)
+            VALUES (%(workspace_id)s, %(draft_id)s, %(proposed_by)s, %(base_revision)s,
+                    %(base_body_sha256)s, %(body_md)s, %(title)s, %(meta_description)s, %(note)s)
+            RETURNING *
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "proposed_by": proposed_by,
+                "base_revision": base_revision,
+                "base_body_sha256": base_body_sha256,
+                "body_md": body_md,
+                "title": title,
+                "meta_description": meta_description,
+                "note": note,
+            },
+        )
+        row = cur.fetchone()
+        if row is None:  # pragma: no cover
+            msg = "ai_proposals insert returned no row"
+            raise RuntimeError(msg)
+        return dict(row)
+
+
+def list_pending_ai_proposals(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """Pending proposals of one draft, oldest first."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT * FROM ai_proposals
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
+              AND status = 'pending'
+            ORDER BY created_at, id
+            """,
+            {"workspace_id": workspace_id, "draft_id": draft_id},
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def get_ai_proposal_for_update(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Lock one proposal of this workspace and draft; any other pair finds nothing."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT * FROM ai_proposals
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
+              AND id = %(proposal_id)s
+            FOR UPDATE
+            """,
+            {"workspace_id": workspace_id, "draft_id": draft_id, "proposal_id": proposal_id},
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
+def lock_draft(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> None:
+    """Row-lock a draft until the transaction ends, so a save cannot slip in between."""
+    conn.execute(
+        "SELECT 1 FROM drafts WHERE workspace_id = %(workspace_id)s AND id = %(draft_id)s"
+        " FOR UPDATE",
+        {"workspace_id": workspace_id, "draft_id": draft_id},
+    )
+
+
+def decide_ai_proposal(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    status: str,
+    decided_by: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Move a pending proposal to accepted or discarded; None when it was already decided."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE ai_proposals
+            SET status = %(status)s, decided_by = %(decided_by)s, decided_at = now()
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
+              AND id = %(proposal_id)s AND status = 'pending'
+            RETURNING *
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "proposal_id": proposal_id,
+                "status": status,
+                "decided_by": decided_by,
+            },
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
 def purge_expired_data(
     conn: psycopg.Connection[Any],
     *,
@@ -4961,6 +5087,7 @@ def purge_expired_data(
       - `documents.extracted_text`: set to NULL and `text_purged_at` stamped after 365 days
       - `webhook_deliveries` (`delivered` / `dead`): deleted after 30 days
       - `events`: deleted after 24 months (730 days)
+      - `ai_proposals`: deleted after 90 days (the proposed text is a copy of AI output)
     """
     cutoff_llm = now - timedelta(days=90)
     cutoff_docs = now - timedelta(days=365)
@@ -4968,6 +5095,16 @@ def purge_expired_data(
     cutoff_events = now - timedelta(days=730)
 
     with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM ai_proposals
+            WHERE (%(workspace_id)s::uuid IS NULL OR workspace_id = %(workspace_id)s)
+              AND created_at < %(cutoff_llm)s
+            """,
+            {"workspace_id": workspace_id, "cutoff_llm": cutoff_llm},
+        )
+        proposals_deleted = cur.rowcount
+
         cur.execute(
             """
             DELETE FROM llm_payloads p
@@ -5032,6 +5169,7 @@ def purge_expired_data(
         "documents_text_purged": docs_purged,
         "webhook_deliveries_deleted": deliveries_deleted,
         "events_deleted": events_deleted,
+        "ai_proposals_deleted": proposals_deleted,
     }
 
 
@@ -5068,6 +5206,15 @@ def anonymise_user_record(
             raise ValueError(msg)
 
         cur.execute(
+            """
+            UPDATE ai_proposals SET note = NULL
+            WHERE proposed_by = %(user_id)s AND note IS NOT NULL AND workspace_id IS NOT NULL
+            """,
+            {"user_id": user_id},
+        )
+        proposals_scrubbed = cur.rowcount
+
+        cur.execute(
             "SELECT anonymise_user_events(%(user_id)s) AS scrubbed",
             {"user_id": user_id},
         )
@@ -5079,6 +5226,7 @@ def anonymise_user_record(
         "anonymised_email": str(updated_user["email"]),
         "memberships_removed": memberships_removed,
         "events_scrubbed": events_scrubbed,
+        "ai_proposals_scrubbed": proposals_scrubbed,
     }
 
 

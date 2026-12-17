@@ -399,6 +399,21 @@ CREATE TABLE llm_payloads (                             -- debug bodies, purged 
 );
 ```
 
+`ai_proposals` (M18-06 S15, ADR-047): an edit an open chat sent over MCP, pending until an editor accepts or discards it.
+
+```sql
+CREATE TABLE ai_proposals (
+  workspace_id uuid NOT NULL, id uuid NOT NULL DEFAULT uuidv7(), draft_id uuid NOT NULL,
+  base_revision bigint NOT NULL, base_body_sha256 text NOT NULL,   -- what the chat read
+  body_md text NOT NULL, title text, meta_description text, note text,
+  status text NOT NULL DEFAULT 'pending',                          -- pending | accepted | discarded
+  proposed_by uuid NOT NULL REFERENCES users(id), decided_by uuid REFERENCES users(id),
+  decided_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, id),
+  FOREIGN KEY (workspace_id, draft_id) REFERENCES drafts (workspace_id, id) ON DELETE CASCADE
+);
+```
+
 ### 3.5 SEO & GEO audits, GSC cache, route monitors & rank tracking (M6-02, M6-03)
 
 ```sql
@@ -498,6 +513,7 @@ Every transition writes an `events` row in the same transaction.
 | `documents.extracted_text` | 365 days | Set to NULL, `text_purged_at` stamped; title, URL, dates and hash stay |
 | `webhook_deliveries` (delivered/dead) | 30 days | Deleted |
 | `events` | 24 months | Deleted by the retention role |
+| `ai_proposals` | 90 days | Deleted by the retention role; `anonymise-user` sets the `note` of the user's proposals to NULL |
 | `keyword_cache` | 30 days fresh | Refetched on next use |
 | `gsc_url_inspection_cache` | 12 hours fresh | Refetched on next URL inspection |
 | Users | While a member | On deletion request: email and name anonymised; `actor_user_id` kept as an opaque id (LGPD Art. 18) |
