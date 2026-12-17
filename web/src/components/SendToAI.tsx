@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../lib/api";
+import { locateAnchor } from "../lib/anchors";
 import { LineDiff } from "./LineDiff";
 
 export type AiKind = "apply_findings" | "change_request" | "improve" | "simplify" | "seo_optimize" | "adapt_brand";
 export type FindingRef = { source: "quality" | "review"; index: number };
 export type AiField = "title" | "meta_description" | "body_md";
+/** A passage of the draft as the reader sees it; `occurrence` picks the n-th match (ADR-048). */
+export type PassageRef = { text: string; occurrence: number };
 
 export interface AiPreview {
   prompt_text: string;
@@ -18,6 +21,7 @@ export interface AiActionInput {
   kind: AiKind;
   instructions?: string;
   findings: FindingRef[];
+  passage?: PassageRef;
 }
 
 export type AiRunInput = AiActionInput & { target: "integrated" | "local"; confirm_unknown_cost: boolean };
@@ -47,8 +51,8 @@ export interface SendToAIProps {
   onRun?: (action: AiRunInput) => Promise<AiRunResult>;
   /** The workspace has a local AI app (`llm_local`); without it Local AI stays off. */
   localAvailable?: boolean;
-  /** Opens the dialog on Apply findings with these findings (Ask AI to Fix); `seq` reopens it. */
-  request?: { findings: FindingRef[]; seq: number };
+  /** Opens the dialog on Apply findings with these findings (Ask AI to Fix), or on Change request for `passage`; `seq` reopens it. */
+  request?: { findings: FindingRef[]; seq: number; passage?: PassageRef };
 }
 
 const KINDS: AiKind[] = ["apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"];
@@ -104,17 +108,21 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   const [confirmed, setConfirmed] = useState(false);
   // Findings chosen by Ask AI to Fix; `null` sends every finding of the draft.
   const [picked, setPicked] = useState<FindingRef[] | null>(null);
+  // The passage a change request is scoped to (#200); `null` sends the whole draft.
+  const [passage, setPassage] = useState<PassageRef | null>(null);
   // The kind and target of the answer on screen, for the accepted edit's `ai_action`.
   const [source, setSource] = useState<AiAcceptMeta["ai_action"] | null>(null);
   const promptBox = useRef<HTMLTextAreaElement>(null);
   const chosen = picked ?? findings;
+  const scoped = kind === "change_request" ? passage : null;
   const integratedOff = onRun === undefined ? t("ai.notAvailable") : readOnlyReason;
   const localOff = onRun === undefined || !localAvailable ? t("ai.notAvailable") : readOnlyReason;
 
   useEffect(() => {
     if (!request) return;
-    setKind("apply_findings");
+    setKind(request.passage ? "change_request" : "apply_findings");
     setPicked(request.findings);
+    setPassage(request.passage ?? null);
     setPreview(null);
     setOpen(true);
   }, [request]);
@@ -136,6 +144,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
     setCopied(null);
     setBaseSha(null);
     setPicked(null);
+    setPassage(null);
     setConfirmed(false);
     setSource(null);
   };
@@ -149,6 +158,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
         kind,
         instructions: instructions.trim() || undefined,
         findings: kind === "apply_findings" ? chosen.slice(0, MAX_FINDINGS) : [],
+        ...(scoped ? { passage: scoped } : {}),
       });
       setPreview(next);
       setBaseSha(next.base_body_sha256);
@@ -178,6 +188,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
         kind,
         instructions: instructions.trim() || undefined,
         findings: kind === "apply_findings" ? chosen.slice(0, MAX_FINDINGS) : [],
+        ...(scoped ? { passage: scoped } : {}),
         target: target === "local" ? "local" : "integrated",
         confirm_unknown_cost: target === "integrated" && confirmed,
       });
@@ -211,7 +222,14 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
       setSaving(false);
     }
   };
-  const missing = kind === "change_request" && !instructions.trim() ? t("ai.needInstructions") : kind === "apply_findings" && chosen.length === 0 ? t("ai.noFindings") : null;
+  const gone = scoped !== null && locateAnchor(draft.body_md, { kind: "quote", ...scoped }, draft.title) === null;
+  const missing = gone
+    ? t("ai.passageGone")
+    : kind === "change_request" && !instructions.trim()
+      ? t("ai.needInstructions")
+      : kind === "apply_findings" && chosen.length === 0
+        ? t("ai.noFindings")
+        : null;
   const removedClaims = changes
     ? claims.filter((c) => draft.body_md.includes(c) && !(changes.body_md ?? draft.body_md).includes(c))
     : [];
@@ -286,6 +304,15 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
               ))}
             </select>
           </label>
+          {scoped && (
+            <section aria-label={t("ai.passage")} className="mt-2 rounded-sm bg-surface-sunk p-2 text-sm">
+              <p className="text-label font-semibold">{t("ai.passage")}</p>
+              <blockquote className="mt-1">{scoped.text}</blockquote>
+              <button type="button" className="btn mt-2" onClick={() => { setPassage(null); setPreview(null); }}>
+                {t("ai.wholeDraft")}
+              </button>
+            </section>
+          )}
           {kind === "apply_findings" && <p className="mt-1 text-meta text-on-surface-muted">{t("ai.findingsUsed", { count: Math.min(chosen.length, MAX_FINDINGS) })}</p>}
           <label className="mt-3 block text-label">
             {t(kind === "change_request" ? "ai.instructionsChange" : "ai.instructions")}

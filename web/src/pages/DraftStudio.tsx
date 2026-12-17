@@ -2,7 +2,7 @@ import { CircleAlert, CircleCheck, Pencil, BookOpen } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { BriefTab, type BriefTabApi } from "../components/BriefPanel";
-import { findingAnchor, locateAnchor, type Anchor } from "../lib/anchors";
+import { findingAnchor, locateAnchor, selectionPassage, type Anchor } from "../lib/anchors";
 import type { ApiError } from "../lib/api";
 import { parseDocument } from "../lib/mdparse";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
@@ -19,6 +19,7 @@ import {
   type AiRunInput,
   type AiRunResult,
   type FindingRef,
+  type PassageRef,
 } from "../components/SendToAI";
 
 type EditableField = "title" | "meta_description" | "body_md";
@@ -211,8 +212,20 @@ export function DraftStudio({
   }, [d.title, d.meta_description, d.body_md]);
   const [editing, setEditing] = useState(false);
   // Ask AI to Fix opens Send to AI on Apply findings with these findings (ADR-047).
-  const [aiRequest, setAiRequest] = useState<{ findings: FindingRef[]; seq: number } | undefined>(undefined);
-  const askAi = (refs: FindingRef[]) => setAiRequest((prev) => ({ findings: refs, seq: (prev?.seq ?? 0) + 1 }));
+  const [aiRequest, setAiRequest] = useState<{ findings: FindingRef[]; seq: number; passage?: PassageRef } | undefined>(undefined);
+  const askAi = (refs: FindingRef[], passage?: PassageRef) =>
+    setAiRequest((prev) => ({ findings: refs, seq: (prev?.seq ?? 0) + 1, passage }));
+  const askPassage = (a: Anchor) => a.kind === "quote" && askAi([], { text: a.text, occurrence: a.occurrence ?? 0 });
+  // Text the reader selected in the article: Send to AI can change just that passage (#200).
+  const reading = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<PassageRef | null>(null);
+  const pickSelection = () => {
+    const sel = window.getSelection();
+    const el = reading.current;
+    if (!el || !sel || sel.isCollapsed || sel.rangeCount === 0 || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode))
+      return setSelected(null);
+    setSelected(selectionPassage(el, sel.getRangeAt(0)));
+  };
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
@@ -507,6 +520,11 @@ export function DraftStudio({
                       {t("studio.askAiFix")}
                     </button>
                   )}
+                  {onAiPreview && onAiAccept && f.anchor.kind === "quote" && found(f.anchor) && (
+                    <button type="button" onClick={() => askPassage(f.anchor)} className="btn">
+                      {t("studio.changePassage")}
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
@@ -622,6 +640,11 @@ export function DraftStudio({
           >
             {t("studio.publish")}
           </button>
+          {onAiPreview && onAiAccept && selected && !editing && (
+            <button type="button" onClick={() => askAi([], selected)} className="btn">
+              {t("studio.changeSelection")}
+            </button>
+          )}
           {onAiPreview && onAiAccept && (
             <SendToAI
               draft={{ title: d.title, meta_description: d.meta_description, body_md: d.body_md }}
@@ -691,14 +714,14 @@ export function DraftStudio({
               </h1>
               {d.meta_description && <p className="mt-2 max-w-[68ch] text-on-surface-muted">{d.meta_description}</p>}
               {slots.filter((x) => x.purpose === "hero").map(slotCard)}
-              <div className="reading prose-reader mt-6 text-on-surface">
+              <div ref={reading} onMouseUp={pickSelection} onKeyUp={pickSelection} className="reading prose-reader mt-6 text-on-surface">
                 <Markdown
                   source={d.body_md}
                   title={d.title}
                   marks={marks}
                   renderMarker={(id) => {
                     const slot = slots.find((x) => x.id === id && x.purpose !== "hero" && x.purpose !== "social");
-                    return slot ? slotCard(slot) : null;
+                    return slot ? <div data-skip-quote>{slotCard(slot)}</div> : null;
                   }}
                 />
               </div>

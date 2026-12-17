@@ -43,3 +43,9 @@
 
 - [x] **S9. Runbook rules from the M18-06 close-out (#220)**
   - Docs only: checklist item 15 (`MODIFIED` headers, 500 characters), the `stack-smoke` port 443 flake, an archive dry run before the close-out PR, `agy` surveys in the brief, and §6.4 procedural docs.
+
+- [x] **S10. Send to AI change request on one passage (#200)**
+  - **Red:** `web/src/__tests__/SendToAI.test.tsx`, `web/src/__tests__/anchors.test.ts`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_passage_picker`.
+  - **Green:** `web/src/lib/anchors.ts` (`passageAnchor`), `web/src/components/SendToAI.tsx`, `web/src/pages/DraftStudio.tsx`, locales; user guide; `F15` AC12.
+  - **As built:** the server already accepted `passage` (S3a); this slice adds the Studio picker only. Claim quotes get no button: a claim is changed through its finding or a selection. A selection needs a mouse or caret browsing; the finding button works from the keyboard.
+  - **Verify:** `npm --prefix web test`; `uv run pytest tests/e2e/test_marketing_studio_e2e.py -k passage_picker`.
