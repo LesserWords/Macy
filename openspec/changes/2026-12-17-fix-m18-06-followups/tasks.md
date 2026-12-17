@@ -28,3 +28,7 @@
   - **Red:** `tests/test_m18_06_llm_local.py`.
   - **Green:** `engine/cli.py` (no direct `set_workspace_integration`); developer guide. `test_cli_integrations_set_and_rotate_key` now gives its user the `admin` role.
   - **Verify:** `uv run pytest tests/test_m18_06_llm_local.py tests/test_integrations.py`.
+
+- [x] **S6. Live e2e dispatch tests the staging variable (#215)**
+  - **Red:** `tests/test_h1_07_docs_and_ci_sync.py::test_release_live_e2e_tests_the_staging_variable`.
+  - **Green:** `.github/workflows/e2e-live.yml` (`staging_url` default `''`); `docs/runbook.md` release steps 4 and 5.
