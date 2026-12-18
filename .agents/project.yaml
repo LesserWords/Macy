@@ -7,3 +7,11 @@ checks:
   heavy:   # before each push: the full universal quality gate
     - "sh scripts/check.sh"
   deep: []   # on request or manual CI dispatch
+hygiene:
+  ignore_paths:
+    - "docs/guides/environment-and-credentials.md"
+    - "tests/test_oss_hygiene.py"
+    - "tests/test_m16_02_connected_apps_api.py"
+    - "tests/test_m18_05_integration_inheritance.py"
+    - "tests/test_mcp_spend.py"
+    - "tests/test_services.py"

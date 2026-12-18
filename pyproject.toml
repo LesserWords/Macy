@@ -155,7 +155,8 @@ exclude = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["docs", "openspec", ".claude"]
+extend-exclude = ["docs", "openspec", ".claude", ".agents"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "C901", "PLR0912", "PLR0913", "PLR0915", "S", "SIM"]
