@@ -2,7 +2,8 @@
 
 1. Every `#### Scenario` in a started OpenSpec change (any ticked task) has a
    `- **Tests:**` line whose `tests/<file>.py::<test>` IDs exist. A scenario with a
-   `- **Slice:** S<n>` line is checked only once that slice is ticked in `tasks.md`.
+   `- **Slice:** S<n>` line is checked only once that slice is ticked in `tasks.md`
+   (on any of its lines). A `Slice:` line that names no slice of `tasks.md` fails.
 2. Every ADR `macy-claims` block matches Compose and the engine:
    `containers.<tier>` = services without `profiles`;
    `remote_mcp_default.<tier>` = `remote-mcp` in the tier's default capabilities.
@@ -23,7 +24,7 @@ _TEST_ID = re.compile(r"(tests/[\w/.-]+\.py)::(test_\w+)")
 _CLAIMS = re.compile(r"```macy-claims\n(.*?)```", re.DOTALL)
 _ENV_DEFAULT = re.compile(r"\$\{\w+:-([^}]*)\}")
 _TASK_SLICE = re.compile(r"^\s*- \[([ x])\] \*\*(S\d+[a-z]?)\b", re.MULTILINE)
-_SLICE = re.compile(r"\*\*Slice:\*\*\s*(S\d+[a-z]?)\b")
+_SLICE = re.compile(r"^\s*- \*\*Slice:\*\*\s*(S\d+[a-z]?)\b", re.MULTILINE)
 
 
 def _missing_test(root: Path, path: str, name: str) -> bool:
@@ -40,20 +41,22 @@ def scenario_violations(root: Path) -> list[str]:
         plan = tasks.read_text(encoding="utf-8") if tasks.is_file() else ""
         if "- [x]" not in plan:
             continue  # proposed, not started
-        slices = dict((sid, box) for box, sid in _TASK_SLICE.findall(plan))
+        found = _TASK_SLICE.findall(plan)
+        known = {sid for _, sid in found}
+        ticked = {sid for box, sid in found if box == "x"}  # #223: any ticked line counts
         for spec in sorted(change.glob("specs/**/spec.md")):
             text = spec.read_text(encoding="utf-8")
             for block in re.split(r"^#### Scenario", text, flags=re.MULTILINE)[1:]:
                 block = re.split(r"^#{1,4} ", block, maxsplit=1, flags=re.MULTILINE)[0]
                 title = block.splitlines()[0].strip(": ")
                 owner = _SLICE.search(block)
-                if owner and owner.group(1) not in slices:
+                if owner and owner.group(1) not in known:
                     out.append(
                         f"{spec.relative_to(root).as_posix()} › {title}: unknown slice "
                         f"{owner.group(1)} (no `- [ ] **{owner.group(1)}.` in tasks.md)"
                     )
                     continue
-                if owner and slices[owner.group(1)] != "x":
+                if owner and owner.group(1) not in ticked:
                     continue  # its slice is not built yet
                 slice_note = f" (slice {owner.group(1)})" if owner else ""
                 where = f"{spec.relative_to(root).as_posix()} › {title}{slice_note}"
