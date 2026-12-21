@@ -5,7 +5,7 @@
 # Usage:
 #   sh scripts/test-db.sh --port 45432        # start, migrate, print TEST_DATABASE_URL
 #   sh scripts/test-db.sh --port 45432 down   # remove the project and its volume
-#   eval "$(sh scripts/test-db.sh --port 45432)"   # export it into this shell
+#   out="$(sh scripts/test-db.sh --port 45432)" && eval "$out"   # export it; stop on failure
 set -eu
 
 usage() {
@@ -29,7 +29,9 @@ while [ $# -gt 0 ]; do
         *) usage ;;
     esac
 done
-case "$PORT" in '' | *[!0-9]*) usage ;; esac
+# 1-65535, no leading zero (it would name a second project for the same port).
+case "$PORT" in '' | 0* | *[!0-9]* | ??????*) usage ;; esac
+[ "$PORT" -le 65535 ] || usage
 if [ "$PORT" -eq 5432 ]; then
     echo "test-db: refusing port 5432: it belongs to the dev database (macy-db-1)" >&2
     exit 2
