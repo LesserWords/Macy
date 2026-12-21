@@ -2,6 +2,8 @@ name: ci
 
 on:
   pull_request:
+    # ready_for_review re-runs the jobs that drafts skip.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main, dev]
 
@@ -16,6 +18,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,6 +48,8 @@ jobs:
             artifacts/jscpd/jscpd-report.json
 
   test:
+    needs: check
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -88,6 +93,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -103,6 +109,7 @@ jobs:
 
   openspec-validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -112,6 +119,7 @@ jobs:
 
   compose-config:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - name: Validate compose.yaml
@@ -167,7 +175,10 @@ jobs:
   stack-smoke:
     # H2-02 (#43): boot the deployed shapes and probe ADR-041 routes.
     # Green since H1-04 (#38); H2-07 makes this a required check.
+    needs: check
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       DOMAIN: localhost
       COMPOSE_PROJECT_NAME: macy-smoke
@@ -214,8 +225,10 @@ jobs:
 
   red-evidence:
     # H2-06 / ADR-043: new tests must fail at the PR's `test(red):` commit. Squash-merge hides it.
-    if: github.event_name == 'pull_request'
+    needs: check
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       HYPOTHESIS_PROFILE: ci
       TEST_DATABASE_URL: postgres://app:app_secret@localhost:5432/macy_test?sslmode=disable
@@ -234,6 +247,7 @@ jobs:
 
   squawk:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
