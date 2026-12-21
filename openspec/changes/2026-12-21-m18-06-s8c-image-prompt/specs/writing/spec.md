@@ -36,9 +36,9 @@ The `image_prompt` draft action SHALL take a `slot_id` of the latest revision, l
 
 #### Scenario: Preview names the slot and its passage
 - **WHEN** a member previews `image_prompt` for an `inline` slot
-- **THEN** the input has the slot and the text around its marker, a `hero` slot gets the whole body, and an unknown or missing `slot_id` is refused
+- **THEN** the input has the slot and the text around its marker, a `hero` slot or a marker with no text next to it gets the whole body, and an unknown or missing `slot_id` is refused
 - **Slice:** S1
-- **Tests:** `tests/test_m18_06_image_prompt.py::test_image_prompt_preview_assembles_the_slot`, `tests/test_m18_06_image_prompt.py::test_image_prompt_needs_a_known_slot`
+- **Tests:** `tests/test_m18_06_image_prompt.py::test_image_prompt_preview_assembles_the_slot`, `tests/test_m18_06_image_prompt.py::test_image_prompt_needs_a_known_slot`, `tests/test_m18_06_image_prompt.py::test_slot_passage_falls_back_to_the_body`
 
 #### Scenario: Spend is checked before the call and recorded after it
 - **WHEN** an editor runs `image_prompt` on the integrated target with unknown cost, near the monthly cap, and within it, then on the local target

@@ -5516,7 +5516,8 @@ def update_image_slot(  # noqa: PLR0913
     `asset_url` alone keeps the status (also on 'approved'); `alt_text` or `prompt` follow the
     inline-edit rules and return the draft to 'draft'. An accepted `image_prompt` result
     passes `ai_action`, stored in the event as unverified client metadata, and
-    `base_prompt_sha256`: a slot prompt saved since raises `DraftChanged` (#211).
+    `base_prompt_sha256` (the run's `base_body_sha256`): a slot prompt saved since raises
+    `DraftChanged` (#211).
     """
     params = {
         "workspace_id": workspace_id,
