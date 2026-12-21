@@ -3,7 +3,7 @@
 **Status:** Done (M3-01 AC1–AC5 delivered in PR #29) · **Milestone:** M3 · **Plan items:** M3-01 · **ADRs:** 004, 005, 015, 049 · **OpenSpec capability:** `keywords`
 
 ## User story
-As an owner, each approved topic comes with search-demand and search-intent data for my market, so articles target terms people actually search for. The zero-key `autocomplete` default gives real phrases with estimated demand (`is_estimate`); real volume needs `gsc` or `dataforseo` (`ADR-049`).
+As an owner, each approved topic comes with search-demand and search-intent data for my market, so articles target terms people actually search for. The zero-key `autocomplete` default gives real phrases with estimated demand (`is_estimate`); measured demand needs `gsc` (planned; impressions for queries your site ranks for) or `dataforseo` (market volume) (`ADR-049`).
 
 ## Scope
 - In:
