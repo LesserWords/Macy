@@ -2,7 +2,7 @@
 
 **Goal:** decide, from results fixed in advance, whether a Jev-verified claim judge is worth building into the pocket add-on.
 
-**Spec and key results:** [OpenSpec change](../../openspec/changes/2026-11-10-claim-judge-jev-cascade/proposal.md) · **Decision record:** [ADR-026](../adr/ADR-026-claim-judge-decision-models.md) · **Budget:** US$5 live spend
+**Spec and key results:** [OpenSpec change](../../openspec/changes/archive/2026-11-10-claim-judge-jev-cascade/proposal.md) · **Decision record:** [ADR-026](../adr/ADR-026-claim-judge-decision-models.md) · **Budget:** US$5 live spend
 
 | PR | Delivers | Key results | Status |
 |---|---|---|---|
