@@ -38,6 +38,7 @@ from engine.contracts import (
     ContentDraft,
     CrawlConfig,
     DraftClaim,
+    ImagePromptProposal,
     ImageSlot,
     PublishedContent,
     PublishError,
@@ -5315,6 +5316,9 @@ def _edit_event_payload(
         if kind not in DRAFT_AI_ACTION_KINDS or target not in AI_ACTION_TARGETS:
             msg = "ai_action needs a draft action kind and a target"
             raise ValueError(msg)
+        if kind == "image_prompt":
+            msg = "image_prompt results are saved with update_image_slot"
+            raise ValueError(msg)
         payload["ai_action"] = {"kind": kind, "target": target, "unverified": True}
     return payload
 
@@ -5424,14 +5428,38 @@ def _image_slot_changes(params: dict[str, Any]) -> dict[str, str]:
     return changes
 
 
+def _slot_event_payload(params: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
+    """Slot event payload; a chat proposal or an AI action it came from is named (#211)."""
+    payload = {"draft_id": str(params["draft_id"]), "slot_id": params["slot_id"]}
+    payload["fields"] = sorted(changes)
+    if params.get("proposal_id"):
+        return payload | {"proposal_id": str(params["proposal_id"]), "target": "chat"}
+    ai_action = params.get("ai_action")
+    if ai_action is None:
+        return payload
+    if (
+        ai_action.get("kind") != "image_prompt"
+        or ai_action.get("target") not in AI_ACTION_TARGETS
+        or "prompt" not in changes
+    ):
+        msg = "ai_action on an image slot needs kind image_prompt, a target and a new prompt"
+        raise ValueError(msg)
+    kind, target = ai_action["kind"], ai_action["target"]
+    return payload | {"ai_action": {"kind": kind, "target": target, "unverified": True}}
+
+
 def _execute_update_image_slot(
     conn: psycopg.Connection[Any], params: dict[str, Any]
 ) -> dict[str, Any]:
     workspace_id, draft_id, slot_id = params["workspace_id"], params["draft_id"], params["slot_id"]
     changes = _image_slot_changes(params)
+    _slot_event_payload(params, changes)  # refuse a bad ai_action before any write
     text_edit = any(k in changes for k in _IMAGE_SLOT_TEXT_FIELDS)
     allowed = db.EDITABLE_DRAFT_STATUSES if text_edit else (*db.EDITABLE_DRAFT_STATUSES, "approved")
+    base_sha = params.get("base_prompt_sha256")
     with conn.transaction():
+        if base_sha is not None:  # #211: no save may land between the check and the write
+            db.lock_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
         current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
         if current is None:
             msg = f"Draft {draft_id} not found"
@@ -5442,6 +5470,8 @@ def _execute_update_image_slot(
         if current["status"] not in allowed:
             msg = f"Draft {draft_id} in status '{current['status']}' cannot be edited"
             raise ValueError(msg)
+        if base_sha is not None and _slot_prompt_sha256(current["payload"], slot_id) != base_sha:
+            raise DraftChanged(f"The prompt of slot '{slot_id}' changed after the AI read it")
         updated = db.update_image_slot_payload(
             conn,
             workspace_id=workspace_id,
@@ -5461,7 +5491,7 @@ def _execute_update_image_slot(
             event_type="draft.edited" if text_edit else "draft.image_asset_set",
             entity_type="draft",
             entity_id=draft_id,
-            payload={"draft_id": str(draft_id), "slot_id": slot_id, "fields": sorted(changes)},
+            payload=_slot_event_payload(params, changes),
             actor_user_id=params["user_id"],
         )
     return updated
@@ -5478,11 +5508,16 @@ def update_image_slot(  # noqa: PLR0913
     asset_url: str | None = None,
     alt_text: str | None = None,
     prompt: str | None = None,
+    ai_action: Mapping[str, Any] | None = None,
+    base_prompt_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Change one image slot of the latest draft revision (M18-06 S8a, ADR-048).
 
     `asset_url` alone keeps the status (also on 'approved'); `alt_text` or `prompt` follow the
-    inline-edit rules and return the draft to 'draft'.
+    inline-edit rules and return the draft to 'draft'. An accepted `image_prompt` result
+    passes `ai_action`, stored in the event as unverified client metadata, and
+    `base_prompt_sha256` (the run's `base_body_sha256`): a slot prompt saved since raises
+    `DraftChanged` (#211).
     """
     params = {
         "workspace_id": workspace_id,
@@ -5492,6 +5527,8 @@ def update_image_slot(  # noqa: PLR0913
         "asset_url": asset_url,
         "alt_text": alt_text,
         "prompt": prompt,
+        "ai_action": ai_action,
+        "base_prompt_sha256": base_prompt_sha256,
     }
     if conn is not None:
         return _execute_update_image_slot(conn, params)
@@ -5506,6 +5543,7 @@ DRAFT_AI_ACTION_KINDS = (
     "simplify",
     "seo_optimize",
     "adapt_brand",
+    "image_prompt",
 )
 AI_INSTRUCTIONS_MAX = 4_000  # same cap as the REST route
 _BRAND_RULE_KEYS = ("voice", "prohibited_claims", "prohibited_phrases", "cta_rules")
@@ -5550,6 +5588,14 @@ def _ai_action_findings(
     return picked
 
 
+def _ai_action_instructions(params: Mapping[str, Any]) -> str:
+    instructions = (params.get("instructions") or "").strip()
+    if len(instructions) > AI_INSTRUCTIONS_MAX:
+        msg = f"Instructions are longer than {AI_INSTRUCTIONS_MAX} characters"
+        raise ValueError(msg)
+    return str(instructions)
+
+
 def _ai_action_extra(
     conn: psycopg.Connection[Any],
     ctx: Mapping[str, Any],
@@ -5560,10 +5606,7 @@ def _ai_action_extra(
         "brand_rules": {k: params["brand"].get(k) for k in _BRAND_RULE_KEYS},
         "brief_summary": {k: brief.get(k) for k in _BRIEF_SUMMARY_KEYS},
     }
-    instructions = (params.get("instructions") or "").strip()
-    if len(instructions) > AI_INSTRUCTIONS_MAX:
-        msg = f"Instructions are longer than {AI_INSTRUCTIONS_MAX} characters"
-        raise ValueError(msg)
+    instructions = _ai_action_instructions(params)
     if params["kind"] == "change_request" and not instructions:
         msg = "Say what to change"
         raise ValueError(msg)
@@ -5608,15 +5651,16 @@ def _ai_action_envelope(
 def _assemble_draft_ai_action(
     conn: psycopg.Connection[Any], params: dict[str, Any]
 ) -> dict[str, Any]:
-    """One assembly for every target: rewrite template + JSON input from the saved draft."""
-    from engine.production import rewrite as rewrite_mod
-
+    """One assembly for every target: template + JSON input from the saved draft."""
     kind = params["kind"]
     if kind in BRIEF_AI_ACTION_KINDS:
         msg = f"'{kind}' is a brief action: use build_brief_ai_action"
         raise ValueError(msg)
     if kind not in DRAFT_AI_ACTION_KINDS:
         msg = f"Unknown draft AI action '{kind}'. Use one of: {', '.join(DRAFT_AI_ACTION_KINDS)}"
+        raise ValueError(msg)
+    if (kind == "image_prompt") != (params.get("slot_id") is not None):
+        msg = "image_prompt needs a slot_id; other actions take no slot_id"
         raise ValueError(msg)
     ws_id = params["workspace_id"]
     ctx = db.get_draft_evaluation_context(conn, workspace_id=ws_id, draft_id=params["draft_id"])
@@ -5625,6 +5669,61 @@ def _assemble_draft_ai_action(
         raise LookupError(msg)
     brand_row = db.get_current_brand_profile(conn, workspace_id=ws_id)
     params["brand"] = brand_row["payload"] if brand_row else ctx["brand_payload"]
+    action = (
+        _image_prompt_action(ctx, params)
+        if kind == "image_prompt"
+        else _rewrite_action(conn, ctx, params)
+    )
+    return {
+        "base_revision": ctx["revision"],
+        "base_body_sha256": _body_sha256(ctx["draft_payload"]),
+        **action,
+    }
+
+
+def _find_image_slot(payload: Mapping[str, Any], slot_id: str) -> dict[str, Any]:
+    slot = next((s for s in payload.get("image_slots") or [] if s.get("id") == slot_id), None)
+    if slot is None:
+        msg = f"Image slot '{slot_id}' not found"
+        raise LookupError(msg)
+    return dict(slot)
+
+
+def _image_prompt_action(ctx: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
+    """`image_prompt`: one slot, the passage at its marker and the brand voice (#211)."""
+    from engine.production import image_prompt as image_mod
+
+    draft = ctx["draft_payload"]
+    input_payload = image_mod.build_image_prompt_input(
+        slot=_find_image_slot(draft, params["slot_id"]),
+        body_md=str(draft.get("body_md", "")),
+        draft_title=str(draft.get("title", "")),
+        brand_voice=params["brand"].get("voice"),
+        locale=str(ctx["campaign_locale"]),
+        instructions=_ai_action_instructions(params),
+    )
+    template, version = image_mod.get_image_prompt_prompt_and_version()
+    return {
+        "kind": "image_prompt",
+        "slot_id": params["slot_id"],
+        # The text the AI read is the slot prompt: proposals check it for staleness.
+        "base_body_sha256": _slot_prompt_sha256(draft, params["slot_id"]),
+        **_ai_action_envelope(
+            template_id="image_prompt",
+            prompt_version=version,
+            template=template,
+            input_payload=input_payload,
+            output_schema=ImagePromptProposal.model_json_schema(),
+        ),
+    }
+
+
+def _rewrite_action(
+    conn: psycopg.Connection[Any], ctx: Mapping[str, Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    from engine.production import rewrite as rewrite_mod
+
+    kind = params["kind"]
     extra = _ai_action_extra(conn, ctx, params)
     adapt = kind == "adapt_brand"
     input_payload = rewrite_mod.build_rewrite_input(
@@ -5650,8 +5749,6 @@ def _assemble_draft_ai_action(
             input_payload=input_payload,
             output_schema=ContentDraft.model_json_schema(),
         ),
-        "base_revision": ctx["revision"],
-        "base_body_sha256": _body_sha256(ctx["draft_payload"]),
     }
 
 
@@ -5715,6 +5812,12 @@ def _monthly_budget_view(conn: psycopg.Connection[Any], workspace_id: uuid.UUID)
     }
 
 
+def _answer_json(action: Mapping[str, Any]) -> str:
+    """What the answer is as long as: the slot for `image_prompt`, else the draft."""
+    about = action["input"]["slot" if action["kind"] == "image_prompt" else "draft"]
+    return json.dumps(about, ensure_ascii=False)
+
+
 def _execute_build_ai_action(
     conn: psycopg.Connection[Any], params: dict[str, Any]
 ) -> dict[str, Any]:
@@ -5723,7 +5826,7 @@ def _execute_build_ai_action(
         conn,
         workspace_id=params["workspace_id"],
         prompt_text=action["prompt_text"],
-        draft_json=json.dumps(action["input"]["draft"], ensure_ascii=False),
+        draft_json=_answer_json(action),
     )
     action["budget"] = _monthly_budget_view(conn, params["workspace_id"])
     return action
@@ -5740,11 +5843,13 @@ def build_ai_action(  # noqa: PLR0913
     instructions: str | None = None,
     passage: Mapping[str, Any] | None = None,
     findings: Sequence[Mapping[str, Any]] | None = None,
+    slot_id: str | None = None,
 ) -> dict[str, Any]:
     """Send to AI preview of a draft action: prompt, estimate and budget; no LLM call (ADR-047).
 
     Any member may preview and copy the prompt; the result is accepted only through
-    `edit_draft` (editor and above), so nothing here changes the draft or spends.
+    `edit_draft`, or `update_image_slot` for `image_prompt` (editor and above), so nothing
+    here changes the draft or spends.
     """
     params = {
         "workspace_id": workspace_id,
@@ -5753,6 +5858,7 @@ def build_ai_action(  # noqa: PLR0913
         "instructions": instructions,
         "passage": passage,
         "findings": findings,
+        "slot_id": slot_id,
     }
     del user_id
     if conn is not None:
@@ -5804,9 +5910,6 @@ def _check_idea_run_cap(
 
 
 def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]) -> dict[str, Any]:
-    from engine import llm as llm_mod
-    from engine.production import rewrite as rewrite_mod
-
     local = params["target"] == "local"
     if params["target"] not in ("integrated", "local"):
         msg = "Only the integrated and local targets run here; the open chat runs in your own app"
@@ -5831,30 +5934,48 @@ def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]
             conn,
             workspace_id=ws_id,
             prompt_text=action["prompt_text"],
-            draft_json=json.dumps(action["input"]["draft"], ensure_ascii=False),
+            draft_json=_answer_json(action),
         )
         _check_ai_action_cost(conn, params, estimate)
-    template, _ = rewrite_mod.get_rewrite_prompt_and_version()
-    result = llm_mod.structured_call(
+    out = {
+        "kind": action["kind"],
+        "target": params["target"],
+        "proposal": _ai_action_call(conn, params, action),
+        "base_body_sha256": action["base_body_sha256"],
+        "estimate": estimate,
+    }
+    return out | ({"slot_id": action["slot_id"]} if "slot_id" in action else {})
+
+
+def _ai_action_call(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any], action: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The one LLM call of a run; it writes the `usage_ledger` row with the template tag."""
+    from engine import llm as llm_mod
+    from engine.production import image_prompt as image_mod
+    from engine.production import rewrite as rewrite_mod
+
+    image = action["kind"] == "image_prompt"
+    local = params["target"] == "local"
+    template = (
+        image_mod.get_image_prompt_prompt_and_version()
+        if image
+        else rewrite_mod.get_rewrite_prompt_and_version()
+    )[0]
+    answer = llm_mod.structured_call(
         stage="write",
-        model_cls=ContentDraft,
+        model_cls=ImagePromptProposal if image else ContentDraft,
         prompt=template,
         input=action["input"],
-        workspace_id=ws_id,
+        workspace_id=params["workspace_id"],
         conn=conn,
         plugin=None if local else params["llm_adapter"],
         reasoning_effort="high",
         prompt_version=action["prompt_version"],
-        entity=("draft", draft_id),
+        entity=("draft", params["draft_id"]),
         port="llm_local" if local else "llm",
-    )
-    return {
-        "kind": action["kind"],
-        "target": params["target"],
-        "proposal": {f: getattr(result, f) for f in EDITABLE_DRAFT_FIELDS},
-        "base_body_sha256": action["base_body_sha256"],
-        "estimate": estimate,
-    }
+    ).model_dump()
+    return answer if image else {f: answer[f] for f in EDITABLE_DRAFT_FIELDS}
 
 
 @_authorized
@@ -5871,13 +5992,15 @@ def run_ai_action(  # noqa: PLR0913
     findings: Sequence[Mapping[str, Any]] | None = None,
     confirm_unknown_cost: bool = False,
     llm_adapter: LLMPort | None = None,
+    slot_id: str | None = None,
 ) -> dict[str, Any]:
     """Run a draft AI action on the integrated `llm` and return a proposal (ADR-047).
 
     The draft, its revision and status stay as they are: the member accepts the proposal
-    through `edit_draft`. Before any call: the draft must be editable, the estimate must be
-    known or `confirm_unknown_cost` set, and month spend + 1.5 x the estimate must stay
-    under the monthly cap (ADR-016). The call writes one `usage_ledger` row.
+    through `edit_draft` (`update_image_slot` for `image_prompt`). Before any call: the draft
+    must be editable, the estimate must be known or `confirm_unknown_cost` set, and month
+    spend + 1.5 x the estimate must stay under the monthly cap (ADR-016). The call writes
+    one `usage_ledger` row.
     """
     params = {
         "workspace_id": workspace_id,
@@ -5889,6 +6012,7 @@ def run_ai_action(  # noqa: PLR0913
         "findings": findings,
         "confirm_unknown_cost": confirm_unknown_cost,
         "llm_adapter": llm_adapter,
+        "slot_id": slot_id,
     }
     del user_id
     if conn is not None:
@@ -5903,12 +6027,23 @@ MAX_PENDING_PROPOSALS = 20
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
+def _slot_prompt_sha256(payload: Mapping[str, Any], slot_id: str) -> str:
+    slots: list[dict[str, Any]] = payload.get("image_slots") or []
+    slot = next((s for s in slots if s.get("id") == slot_id), {})
+    return hashlib.sha256(str(slot.get("prompt", "")).encode("utf-8")).hexdigest()
+
+
 def _is_stale(row: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
-    """The proposal was written against another revision or body (#207: list and accept)."""
-    return bool(
-        row["base_revision"] != current["revision"]
-        or row["base_body_sha256"] != _body_sha256(current["payload"])
+    """The proposal was written against another revision or body (#207: list and accept).
+
+    For `image_prompt` the hash is of the slot prompt the chat read, not the body (#211).
+    """
+    base = (
+        _slot_prompt_sha256(current["payload"], row["slot_id"])
+        if row.get("kind") == "image_prompt"
+        else _body_sha256(current["payload"])
     )
+    return bool(row["base_revision"] != current["revision"] or row["base_body_sha256"] != base)
 
 
 def _proposal_view(row: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
@@ -5951,6 +6086,30 @@ def _check_proposal_input(params: Mapping[str, Any]) -> None:
     if not _SHA256_HEX.fullmatch(str(params["base_body_sha256"])):
         msg = "base_body_sha256 must be a SHA-256 hex digest"
         raise ValueError(msg)
+    _check_proposal_kind(params)
+
+
+PROPOSAL_KINDS = ("draft_edit", "image_prompt")
+IMAGE_PROMPT_MAX = 4_000  # same cap as the REST image slot route
+
+
+def _check_proposal_kind(params: Mapping[str, Any]) -> None:
+    """An `image_prompt` proposal is a new prompt for one slot, in `body_md` (#211)."""
+    kind = params["kind"]
+    if kind not in PROPOSAL_KINDS:
+        msg = f"Unknown proposal kind '{kind}'. Use one of: {', '.join(PROPOSAL_KINDS)}"
+        raise ValueError(msg)
+    if (kind == "image_prompt") != (params["slot_id"] is not None):
+        msg = "An image_prompt proposal needs a slot_id; a draft edit takes no slot_id"
+        raise ValueError(msg)
+    if kind == "draft_edit":
+        return
+    if params["title"] or params["meta_description"]:
+        msg = "An image_prompt proposal has no title or meta_description"
+        raise ValueError(msg)
+    if len(params["body_md"]) > IMAGE_PROMPT_MAX:
+        msg = f"An image prompt is longer than {IMAGE_PROMPT_MAX} characters"
+        raise ValueError(msg)
 
 
 def _execute_propose_draft_edit(
@@ -5963,6 +6122,8 @@ def _execute_propose_draft_edit(
         msg = f"Draft in status '{current['status']}' cannot take proposals"
         raise ValueError(msg)
     _require_latest_revision(conn, current)  # #221: accept could never save it
+    if params["slot_id"] is not None:
+        _find_image_slot(current["payload"], params["slot_id"])
     pending = db.list_pending_ai_proposals(
         conn, workspace_id=params["workspace_id"], draft_id=params["draft_id"]
     )
@@ -5982,6 +6143,8 @@ def _execute_propose_draft_edit(
         title=(params["title"] or "").strip() or None,
         meta_description=(params["meta_description"] or "").strip() or None,
         note=(params["note"] or "").strip() or None,
+        kind=params["kind"],
+        slot_id=params["slot_id"],
     )
     return _proposal_view(row, current)
 
@@ -5999,8 +6162,13 @@ def propose_draft_edit(  # noqa: PLR0913
     title: str | None = None,
     meta_description: str | None = None,
     note: str | None = None,
+    kind: str = "draft_edit",
+    slot_id: str | None = None,
 ) -> dict[str, Any]:
-    """Store an open-chat proposal; never edits the draft or decides a gate (ADR-047)."""
+    """Store an open-chat proposal; never edits the draft or decides a gate (ADR-047).
+
+    `kind="image_prompt"` stores a new prompt for `slot_id` in `body_md` (#211).
+    """
     params = {
         "workspace_id": workspace_id,
         "draft_id": draft_id,
@@ -6011,6 +6179,8 @@ def propose_draft_edit(  # noqa: PLR0913
         "title": title,
         "meta_description": meta_description,
         "note": note,
+        "kind": kind,
+        "slot_id": slot_id,
     }
     if conn is not None:
         return _execute_propose_draft_edit(conn, params)
@@ -6032,7 +6202,8 @@ def list_ai_proposals(
     def _run(c: psycopg.Connection[Any]) -> list[dict[str, Any]]:
         current = _require_draft_row(c, workspace_id, draft_id)
         rows = db.list_pending_ai_proposals(c, workspace_id=workspace_id, draft_id=draft_id)
-        return [_proposal_view(r, current) for r in rows]
+        # ponytail: slot proposals stay out of the Studio inbox until it draws them (#211 S2).
+        return [_proposal_view(r, current) for r in rows if r["kind"] != "image_prompt"]
 
     if conn is not None:
         return _run(conn)
@@ -6064,6 +6235,19 @@ def _execute_accept_ai_proposal(
         db.decide_ai_proposal(
             conn, proposal_id=proposal_id, status="accepted", decided_by=params["user_id"], **ids
         )
+        if row["kind"] == "image_prompt":  # #211: a slot edit, under the slot's own rules
+            return _execute_update_image_slot(
+                conn,
+                {
+                    **ids,
+                    "user_id": params["user_id"],
+                    "slot_id": row["slot_id"],
+                    "asset_url": None,
+                    "alt_text": None,
+                    "prompt": row["body_md"],
+                    "proposal_id": proposal_id,
+                },
+            )
         changes = {
             k: row[k] for k in ("title", "meta_description", "body_md") if row.get(k) is not None
         }
