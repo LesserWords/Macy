@@ -285,6 +285,22 @@ def test_chain_open_rows_are_not_cached_when_a_later_step_failed(
     assert _cache_providers(db_conn, term) == set()
 
 
+def test_chain_answer_after_a_failed_step_is_not_cached(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    term = f"lentes depois {uuid.uuid4().hex[:6]}"
+    ws_id = seed_workspace(db_conn)
+    FakeSearchConsole(monkeypatch, query_status=503)
+    FakeAutocomplete(monkeypatch, {term: ["lentes de contato", "lentes coloridas"]})
+    chain = _chain(providers=["gsc", "autocomplete"])
+
+    (kw,) = _lookup(chain, db_conn, ws_id, [term])
+    _cached(db_conn, chain, ws_id, term)
+
+    assert (kw.source, kw.cacheable) == ("autocomplete", False)
+    assert _cache_providers(db_conn, term) == set()
+
+
 def test_chain_raises_an_unsupported_locale(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
