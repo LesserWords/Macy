@@ -551,3 +551,51 @@ def test_list_proposals_of_a_missing_draft_is_not_found(db_conn: psycopg.Connect
             draft_id=uuid.uuid4(),
             user_id=bed["editor"]["user_id"],
         )
+
+
+def test_propose_on_an_older_revision_is_refused(db_conn: psycopg.Connection[Any]) -> None:
+    """#221: accept could never save a proposal on an older revision, so none is stored."""
+    bed = _bed(db_conn)
+    row = db.get_draft(db_conn, workspace_id=bed["workspace_id"], draft_id=bed["draft_id"])
+    assert row is not None
+    db.create_next_draft_revision(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        brief_id=row["brief_id"],
+        prompt_version=row["prompt_version"],
+        schema_version=row["schema_version"],
+        payload=row["payload"],
+        claims=[],
+        status="revision",
+        revision=row["revision"] + 1,
+    )
+    stored = None
+    with pytest.raises(ValueError, match="not the latest revision"):
+        stored = _propose(db_conn, bed)
+    assert stored is None
+    assert _list(db_conn, bed) == []
+
+
+def test_accept_that_loses_the_save_race_gets_the_proposal_hint(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#221: the 409 tells the user to reload and compare, not to run an AI action again."""
+    from engine.api.app import create_api_app
+
+    bed = _bed(db_conn)
+    prop = _propose(db_conn, bed)
+    ws_id = str(bed["workspace_id"])
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setattr(db, "update_draft_payload", lambda *a, **k: None)
+    with TestClient(create_api_app()) as client:
+        hdrs = _login(client, bed["editor"]["email"])
+        res = client.post(
+            f"/api/v1/drafts/{bed['draft_id']}/ai-proposals/{prop['id']}/accept",
+            headers=hdrs,
+            json={"workspace_id": ws_id},
+        )
+    assert res.status_code == 409
+    assert res.json()["code"] == "DRAFT_CHANGED"
+    assert res.json()["recovery_hint"] == (
+        "Reload the draft, compare it with the proposal and accept it again."
+    )
