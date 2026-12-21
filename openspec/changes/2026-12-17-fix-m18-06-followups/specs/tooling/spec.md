@@ -24,4 +24,10 @@ The system SHALL check a scenario that has a `- **Slice:** S<n>` line only when 
 - **WHEN** S1 is ticked, S2 is not, and only an S2 scenario names a missing test
 - **THEN** `check_traceability.py` passes; when an S1 scenario names a missing test, it fails and names slice S1
 - **Slice:** S2
-- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_check_skips_scenarios_of_unticked_slices`, `tests/test_h2_05_traceability.py::test_scenario_with_an_unknown_slice_fails`
+- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_check_skips_scenarios_of_unticked_slices`, `tests/test_h2_05_traceability.py::test_a_slice_listed_twice_counts_as_ticked_when_any_line_is`
+
+#### Scenario: Unknown slice fails
+- **WHEN** a scenario has a `- **Slice:** S9` line and `tasks.md` has no S9 box
+- **THEN** `check_traceability.py` fails and names the unknown slice S9
+- **Slice:** S2
+- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_with_an_unknown_slice_fails`

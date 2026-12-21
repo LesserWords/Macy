@@ -99,7 +99,7 @@ Run every item. Paste the checklist with results into the PR body.
 | 3 | DB tests run locally against a `*_test` database only. Prefer a throwaway stack (`docker compose -p <name>`) over the shared dev stack. Run `scripts/red_evidence.py` with `TEST_DATABASE_URL` set: without it, DB tests fail on the conftest guard, which counts as red evidence. After a red e2e run, rebuild the web bundle (`npm --prefix web run build`) before `check.sh`: e2e tests serve the last build. e2e journeys leave rows in the test DB, so recreate it before a full run (#225). | A wrong column name reached CI because no DB test ran locally. A red check without a DB passed on the wrong failure. A stale red build failed a green e2e test, and leftover global sources failed a DB test (#226). |
 | 4 | `diff-cover --fail-under=100` passes locally. Every new branch has a test, including deny cases (viewer, other workspace, not found, old revision). | Coverage gaps failed CI after the push. |
 | 5 | Test fixtures patch the narrowest seam (for example `safe_http.resolve_and_validate_host`), never a global such as `socket.getaddrinfo`. | A global DNS patch broke every DB connection in one test module. |
-| 6 | Add `- **Slice:** S<n>` and `- **Tests:**` lines to this slice's own scenarios, tick the slice box, and run `uv run python scripts/check_traceability.py`. The check skips scenarios of unticked slices and names the slice of each failure. | Ticking one box made the check demand tests of unbuilt slices. |
+| 6 | Add `- **Slice:** S<n>` and `- **Tests:**` lines to this slice's own scenarios, tick the slice box, and run `uv run python scripts/check_traceability.py`. The check skips scenarios of unticked slices and names the slice of each failure. A `Slice:` line that names no slice of `tasks.md` fails. | Ticking one box made the check demand tests of unbuilt slices. |
 | 7 | User-facing slices add one e2e journey step with an axe check, and restore any shared state they change. | Reviews asked for missing journey steps. |
 | 8 | Disabled controls show their reason as visible text linked with `aria-describedby`. Errors inside a modal show inside the modal. | Reasons hidden in `title`; errors hidden behind the modal backdrop. |
 | 9 | New strings exist in `pt-BR` and `en-US`, with `_one`/`_other` keys for counts. | Missing plural keys. |
@@ -132,7 +132,7 @@ Run every item. Paste the checklist with results into the PR body.
 | Fails before repo code runs (registry auth, rate limit) | Re-run once. If it fails again, file a CI issue. |
 | Fails only in a known flaky test | Re-run once. Link the flaky-test issue in the PR. |
 | `stack-smoke` fails with "address already in use" on host port 443 while it boots the Team stack (`caddy` in `infra/compose.team.yaml`) | Known runner flake. Re-run once (#214). |
-| Fails in `check_traceability` | Read the slice named in the failure. A scenario without a `- **Slice:**` line is checked as soon as any box is ticked. |
+| Fails in `check_traceability` | Read the slice named in the failure. A scenario without a `- **Slice:**` line is checked as soon as any box is ticked. An unknown slice fails: add its box to `tasks.md` or fix the `Slice:` line. |
 | Any other failure | Treat it as real. Send the log lines to the session. |
 
 ### 6.3 Close-out PR
