@@ -200,10 +200,12 @@ class GSCAnalyticsSource:
             "dimensions": list(dimensions or ["page"]),
             "rowLimit": row_limit,
         }
-        if page_filter:
-            body["dimensionFilterGroups"] = [
-                {"filters": [{"dimension": "page", "expression": page_filter}]}
-            ]
+        all_filters = [
+            *([{"dimension": "page", "expression": page_filter}] if page_filter else []),
+            *(filters or []),
+        ]
+        if all_filters:
+            body["dimensionFilterGroups"] = [{"filters": all_filters}]
         resp = safe_http.safe_request(
             "POST",
             f"{GSC_API_BASE}/sites/{encoded_site}/searchAnalytics/query",

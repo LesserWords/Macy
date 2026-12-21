@@ -108,6 +108,21 @@
       "outline": "Outline",
       "research_depth": "Research depth"
     },
+    "keywords": {
+      "title": "Keywords",
+      "keyword": "Keyword",
+      "source": "Source",
+      "value": "Data",
+      "sources": {
+        "gsc": "Search Console",
+        "autocomplete": "Autocomplete",
+        "dataforseo": "DataForSEO",
+        "unknown": "Unknown"
+      },
+      "impressions": "{{value}} impressions (28 days)",
+      "estimate": "{{value}} estimate",
+      "volume": "{{value}} search volume"
+    },
     "depth": "Research depth",
     "regenerate": "Regenerate",
     "notes": "Notes for the revision",

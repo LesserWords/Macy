@@ -265,6 +265,7 @@ def _item_to_keyword_data(term: str, item: dict[str, Any] | None) -> KeywordData
             cpc_usd=cpc,
             intent=intent,
             is_estimate=False,
+            source="dataforseo",
         )
     return KeywordData(
         keyword=term,
@@ -273,6 +274,7 @@ def _item_to_keyword_data(term: str, item: dict[str, Any] | None) -> KeywordData
         cpc_usd=0.0,
         intent="informational",
         is_estimate=True,
+        source="dataforseo",
     )
 
 

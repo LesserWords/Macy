@@ -365,11 +365,12 @@ def test_prescore_lookup_returns_the_source(
 ) -> None:
     ws_id, camp_id, _user = _seed_test_workspace_and_campaign(db_conn)
     run_id = _seed_test_run(db_conn, workspace_id=ws_id, campaign_id=camp_id)
-    FakeAutocomplete(monkeypatch, {"lentes": ["lentes online"]})
+    term = f"lentes mensais {uuid.uuid4().hex[:6]}"
+    FakeAutocomplete(monkeypatch, {term: [f"{term} online"]})
 
     hit = score._lookup_prescore_keyword_data(
         db_conn,
-        {"payload": {"headline": "lentes"}},
+        {"payload": {"headline": term}},
         keyword_provider=AutocompleteKeywordProvider(),
         workspace_id=ws_id,
         run_id=run_id,

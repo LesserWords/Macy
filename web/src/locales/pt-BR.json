@@ -108,6 +108,21 @@
       "outline": "Roteiro",
       "research_depth": "Profundidade da pesquisa"
     },
+    "keywords": {
+      "title": "Palavras-chave",
+      "keyword": "Palavra-chave",
+      "source": "Fonte",
+      "value": "Dado",
+      "sources": {
+        "gsc": "Search Console",
+        "autocomplete": "Autocompletar",
+        "dataforseo": "DataForSEO",
+        "unknown": "Desconhecida"
+      },
+      "impressions": "{{value}} impressões (28 dias)",
+      "estimate": "{{value}} estimativa",
+      "volume": "{{value}} volume de busca"
+    },
     "depth": "Profundidade da pesquisa",
     "regenerate": "Gerar de novo",
     "notes": "Notas para a revisão",
