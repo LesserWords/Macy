@@ -127,13 +127,10 @@ def _vitest_verdict(report: dict[str, Any], files: list[str]) -> tuple[bool, lis
     return failed, bad
 
 
-def _run_vitest(repo: str, tree: Path, files: list[str]) -> tuple[bool, list[str]]:
+def _run_vitest(tree: Path, files: list[str]) -> tuple[bool, list[str]]:
     """Typecheck and run red web files: (some failed, failures that are no evidence)."""
     web = tree / "web"
-    installed = Path(repo, "web", "node_modules").resolve()
-    if installed.is_dir():
-        (web / "node_modules").symlink_to(installed, target_is_directory=True)
-    elif _node(web, "npm", "ci").returncode:
+    if not (web / "node_modules").is_dir() and _node(web, "npm", "ci").returncode:
         return False, ["web (npm ci failed)"]
     types = _node(web, "npx", "--no-install", "tsc", "--noEmit")
     errors = [f"web/{line}" for line in types.stdout.splitlines() if "error TS" in line]
@@ -163,10 +160,13 @@ def _run_red_tests(repo: str, sha: str, files: list[str]) -> tuple[bool, list[st
     with tempfile.TemporaryDirectory() as tmp:
         tree = Path(tmp) / "red"
         _git(repo, "worktree", "add", "-q", "--detach", str(tree), sha)
+        installed = Path(repo, "web", "node_modules").resolve()
+        if installed.is_dir() and (tree / "web").is_dir():  # reuse; Python tests may need it too
+            (tree / "web" / "node_modules").symlink_to(installed, target_is_directory=True)
         try:
             failed, bad = _run_pytest(tree, tmp, python) if python else (False, [])
             if web:
-                web_failed, web_bad = _run_vitest(repo, tree, web)
+                web_failed, web_bad = _run_vitest(tree, web)
                 failed, bad = failed or web_failed, bad + web_bad
         finally:
             _git(repo, "worktree", "remove", "--force", str(tree))
