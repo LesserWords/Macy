@@ -33,7 +33,7 @@ The system SHALL provide a `gsc` plugin implementing `KeywordProviderPort` under
 - **Tests:** `tests/test_gsc_keywords.py::test_gsc_unmapped_locale_is_refused`
 
 ### Requirement: Keyword provider chain
-The system SHALL provide a `chain` plugin implementing `KeywordProviderPort` under `macy.keyword_provider`. It tries the providers named in `providers` in order (default `gsc`, `autocomplete`, `dataforseo`) and asks each step only for the terms that earlier steps had no data for (`ADR-049`). It passes `conn`, `workspace_id`, `run_id` and `stage` to each step. A budget error and `UnsupportedLocale` propagate. A step that raises `ValueError`, `SafeHTTPError`, `OSError` or `GSCAuthError` sends its terms to the next step.
+The system SHALL provide a `chain` plugin implementing `KeywordProviderPort` under `macy.keyword_provider`. It tries the providers in `providers` in order (default `gsc`, `autocomplete`, `dataforseo`), asking each only for terms left without data, and passes `conn`, `workspace_id`, `run_id` and `stage` on (`ADR-049`). A budget error and `UnsupportedLocale` propagate. `ValueError`, `SafeHTTPError`, `OSError` and `GSCAuthError` hand the terms to the next step.
 
 #### Scenario: A term without Search Console data falls through to autocomplete
 - **WHEN** Search Console has data for one term and none for another
