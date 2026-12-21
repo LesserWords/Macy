@@ -29,6 +29,7 @@
 - [ ] UI strings translated in pt-BR and en-US (only if UI changed)
 - [ ] Docs updated: feature status, ADR if a decision changed, runbook if ops changed
 - [ ] PR ≤ ~400 changed lines excluding tests/fixtures (else split)
+- [ ] Issue named with `Closes #n` or `Part of #n`; a merge into `dev` does not close it, so the merger closes it by hand ([runbook §6.1](../docs/guides/milestone-delivery-runbook.md#61-orchestrator-review-and-merge))
 
 ### Code review
 - [ ] (agent-authored PRs) `macy-code-reviewer` ran on this branch, or its invariant list was applied by hand; every `block`/`high` finding fixed or answered here

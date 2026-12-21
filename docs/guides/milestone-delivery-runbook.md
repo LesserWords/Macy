@@ -122,8 +122,9 @@ Run every item. Paste the checklist with results into the PR body.
 4. Merge only when the verdict is `ready for owner merge` and all required checks are green on the same SHA.
 5. The owner merges (see [runbook.md](../runbook.md)). The orchestrator merges only under the owner's standing approval for the run, with `gh pr merge <n> --squash --admin --match-head-commit <sha>`.
 6. File one follow-up issue for every open `medium` finding before you close the issue.
-7. Close the issue, remove the worktree, delete the branch and archive the session.
-8. Tell every other open session that `dev` moved and which hotspots changed.
+7. Close each issue the PR completes by hand: `gh issue close <n> --comment "Fixed in #<pr> on dev."`. GitHub runs `Closes #n` only on a merge into the default branch (`main`), so a merge into `dev` closes nothing (#245).
+8. Remove the worktree, delete the branch and archive the session.
+9. Tell every other open session that `dev` moved and which hotspots changed.
 
 ### 6.2 Verification and Troubleshooting: CI failures
 
