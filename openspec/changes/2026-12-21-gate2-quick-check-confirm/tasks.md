@@ -13,5 +13,5 @@
   - `web/src/pages/DraftStudio.tsx`, `web/src/locales/en-US.json`, `web/src/locales/pt-BR.json`; F15 AC10, user guide, J-STUDIO step.
   - **Verify:** `npm --prefix web test -- DraftStudioGate2`; `uv run pytest tests/e2e/test_marketing_studio_e2e.py::test_j_studio_quick_check_approve_asks_first`.
 
-- [ ] **4. Quality gate and review**
+- [x] **4. Quality gate and review**
   - **Verify:** `sh scripts/check.sh`; `macy-code-reviewer` verdict in the PR body.
