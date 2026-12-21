@@ -34,6 +34,8 @@ export interface AiAcceptMeta {
   base_body_sha256?: string;
   ai_action: { kind: AiKind; target: "integrated" | "local" | "chat" };
 }
+/** Sent with an accepted slot prompt: the hash of the prompt the AI read (#211). */
+export type SlotAcceptMeta = { base_prompt_sha256?: string; ai_action: AiAcceptMeta["ai_action"] };
 
 export interface SendToAIProps {
   draft: Record<AiField, string>;

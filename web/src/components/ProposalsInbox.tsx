@@ -9,6 +9,9 @@ export interface AiProposal {
   note: string | null;
   /** Made against an older revision or body than the saved one. */
   stale: boolean;
+  /** `image_prompt`: `body_md` is the new prompt of image slot `slot_id` (#211). */
+  kind?: "draft_edit" | "image_prompt";
+  slot_id?: string | null;
 }
 
 type Field = "title" | "meta_description" | "body_md";
@@ -17,6 +20,8 @@ const FIELDS: Field[] = ["title", "meta_description", "body_md"];
 interface ProposalsInboxProps {
   draft: Record<Field, string>;
   proposals: AiProposal[];
+  /** The draft's image slots, to diff a slot proposal against the saved prompt. */
+  slots?: { id: string; prompt: string }[];
   /** Set when this member may read but not accept or discard. */
   readOnlyReason?: string;
   onAccept: (id: string, confirmStale: boolean) => void;

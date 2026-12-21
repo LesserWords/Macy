@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import type { ImageSlot } from "../components/ImageSlots";
@@ -48,7 +48,46 @@ function renderStudio(data: StudioDraft, readOnlyReason?: string) {
   return onSlotSave;
 }
 
+const PREVIEW = {
+  prompt_text: "Write one image prompt.",
+  base_body_sha256: "",
+  estimate: { status: "estimated", cost_usd: "0.001000", calls: 1 },
+  budget: { monthly_cap_usd: "20.00", monthly_spend_usd: "0.00", monthly_remaining_usd: "20.00" },
+};
+
+async function sha(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function renderAi(data: StudioDraft, extra: Partial<Parameters<typeof DraftStudio>[0]> = {}, readOnlyReason?: string) {
+  const onAiSlotAccept = vi.fn().mockResolvedValue(true);
+  render(
+    <DraftStudio
+      data={data}
+      error={null}
+      onSave={vi.fn()}
+      onCheck={vi.fn()}
+      onApprove={vi.fn()}
+      onPublish={vi.fn()}
+      onSlotSave={vi.fn()}
+      onAiPreview={vi.fn().mockResolvedValue(PREVIEW)}
+      onAiAccept={vi.fn()}
+      onAiSlotAccept={onAiSlotAccept}
+      readOnlyReason={readOnlyReason}
+      {...extra}
+    />,
+  );
+  return onAiSlotAccept;
+}
+
 const slot = (id: string) => screen.getByRole("region", { name: `Image slot: ${id}` });
+
+function slotAiButton(id: string): HTMLElement {
+  const button = within(slot(id)).queryByRole("button", { name: "Send to AI" });
+  expect(button).not.toBeNull();
+  return button as HTMLElement;
+}
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -186,6 +225,65 @@ describe("image slots in Draft Studio", () => {
     expect(within(hero).getByLabelText("Asset delivered (https address)")).toBeDisabled();
     expect(within(hero).getByText("This slot has an invalid ID, so it cannot be changed here.")).toBeInTheDocument();
     expect(onSlotSave).not.toHaveBeenCalled();
+  });
+
+  it("sends a slot to AI and accepts the pasted prompt through the slot route", async () => {
+    const base = await sha("Sales chart");
+    const onAiPreview = vi.fn().mockResolvedValue({ ...PREVIEW, base_body_sha256: base });
+    const onAiSlotAccept = renderAi(draft(), { onAiPreview });
+    fireEvent.click(slotAiButton("chart"));
+    const dialog = await screen.findByRole("dialog", { name: "Send to AI" });
+    expect(within(dialog).queryByText("For image slot: chart")).not.toBeNull();
+    expect(within(dialog).queryByText("Write the image prompt")).not.toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
+    await waitFor(() => expect(onAiPreview).toHaveBeenCalled());
+    expect(onAiPreview.mock.calls[0][0]).toMatchObject({ kind: "image_prompt", slot_id: "chart", findings: [] });
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), {
+      target: { value: '```json\n{"prompt": "Line chart of sales"}\n```' },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    expect(within(dialog).queryByText("Line chart of sales")?.closest("ins")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    await waitFor(() =>
+      expect(onAiSlotAccept).toHaveBeenCalledWith("chart", "Line chart of sales", {
+        base_prompt_sha256: base,
+        ai_action: { kind: "image_prompt", target: "chat" },
+      }),
+    );
+  });
+
+  it("accepts an integrated image_prompt run", async () => {
+    const base = await sha("Sales chart");
+    const onAiRun = vi.fn().mockResolvedValue({ proposal: { prompt: "Flat bar chart" }, base_body_sha256: base, slot_id: "chart" });
+    const onAiSlotAccept = renderAi(draft(), { onAiRun });
+    fireEvent.click(slotAiButton("chart"));
+    const dialog = await screen.findByRole("dialog", { name: "Send to AI" });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Integrated AI app: runs inside Macy" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Run now" }));
+    await waitFor(() => expect(onAiRun).toHaveBeenCalled());
+    expect(onAiRun.mock.calls[0][0]).toMatchObject({ kind: "image_prompt", slot_id: "chart", target: "integrated" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Accept changes" }));
+    await waitFor(() =>
+      expect(onAiSlotAccept).toHaveBeenCalledWith("chart", "Flat bar chart", {
+        base_prompt_sha256: base,
+        ai_action: { kind: "image_prompt", target: "integrated" },
+      }),
+    );
+  });
+
+  it("disables Send to AI on a slot with the reason for a viewer and after approval", () => {
+    renderAi(draft(), {}, "Your role can read, not change.");
+    let button = within(slot("hero")).queryByRole("button", { name: "Send to AI" });
+    expect(button).not.toBeNull();
+    expect(button).toBeDisabled();
+    expect(button?.getAttribute("aria-describedby")).toBe(within(slot("hero")).getByText("Your role can read, not change.").id);
+    cleanup();
+    renderAi(draft("approved"));
+    button = within(slot("hero")).queryByRole("button", { name: "Send to AI" });
+    expect(button).toBeDisabled();
+    const reason = within(slot("hero")).getByText("Alt text and prompt cannot be changed after approval.");
+    expect(button?.getAttribute("aria-describedby")).toBe(reason.id);
   });
 
   it("says so when the prompt cannot be copied", async () => {

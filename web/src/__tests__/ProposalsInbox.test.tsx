@@ -40,6 +40,26 @@ describe("ProposalsInbox", () => {
     expect(onAccept).toHaveBeenCalledWith("p-2", true);
   });
 
+  it("shows a slot proposal as a diff of the slot prompt", () => {
+    const slotRow: AiProposal = { ...FRESH, id: "p-3", kind: "image_prompt", slot_id: "chart", body_md: "Line chart of sales", note: null };
+    const onAccept = vi.fn();
+    render(
+      <ProposalsInbox
+        draft={DRAFT}
+        slots={[{ id: "chart", prompt: "Sales chart" }]}
+        proposals={[slotRow]}
+        onAccept={onAccept}
+        onDiscard={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("Image prompt: chart")).not.toBeNull();
+    expect(screen.queryByText("Line chart of sales")?.closest("ins")).toBeTruthy();
+    expect(screen.queryByText("Sales chart")?.closest("del")).toBeTruthy();
+    expect(screen.queryByText("Body")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(onAccept).toHaveBeenCalledWith("p-3", false);
+  });
+
   it("discards, and disables both actions with the reason for a viewer", () => {
     const { onDiscard } = setup([FRESH]);
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));

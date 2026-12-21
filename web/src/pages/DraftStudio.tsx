@@ -20,6 +20,7 @@ import {
   type AiRunResult,
   type FindingRef,
   type PassageRef,
+  type SlotAcceptMeta,
 } from "../components/SendToAI";
 
 type EditableField = "title" | "meta_description" | "body_md";
@@ -84,6 +85,8 @@ interface DraftStudioProps {
   onAiPreview?: (action: AiActionInput) => Promise<AiPreview>;
   onAiAccept?: (changes: Partial<Record<AiField, string>>, meta?: AiAcceptMeta) => Promise<boolean>;
   onAiRun?: (action: AiRunInput) => Promise<AiRunResult>;
+  /** Send to AI on an image slot: save the accepted prompt through the slot route (#211). */
+  onAiSlotAccept?: (slotId: string, prompt: string, meta: SlotAcceptMeta) => Promise<boolean>;
   /** Brief panel: shown as a tab when set. */
   briefApi?: BriefTabApi;
   /** Stored open-chat proposals with their accept and discard handlers (S15). */
