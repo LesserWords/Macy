@@ -958,6 +958,7 @@ class FakeKeywordProvider:
                 difficulty=28.5,
                 cpc_usd=self.settings.default_cpc,
                 intent="informational",
+                source="fake",
             )
             for term in terms
         ]

@@ -326,7 +326,9 @@ def test_chain_cache_key_follows_the_dataforseo_step_being_on_or_off(
 
 def test_offline_brief_keywords_carry_a_source(db_conn: psycopg.Connection[Any]) -> None:
     env = _setup_approved_opportunity_env(
-        db_conn, "kw-offline", record_payload={"headline": "lentes offline", "summary": "Teste"}
+        db_conn,
+        "kw-offline",
+        record_payload={"headline": f"lentes offline {uuid.uuid4().hex[:6]}", "summary": "Teste"},
     )
 
     brief = services.generate_brief(

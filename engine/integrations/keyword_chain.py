@@ -12,7 +12,7 @@ from engine.contracts import KeywordData
 from engine.integrations.gsc import GSCAuthError
 from engine.integrations.gsc_keywords import GSCKeywordProvider
 from engine.integrations.ports import KeywordProviderPort
-from engine.integrations.registry import discover_plugins, get_plugin
+from engine.integrations.registry import UnsupportedLocale, discover_plugins, get_plugin
 from engine.safe_http import SafeHTTPError
 
 DEFAULT_PROVIDERS = ["gsc", "autocomplete", "dataforseo"]
@@ -59,18 +59,23 @@ class ChainKeywordProvider:
     def cache_scope(self, conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> str:
         """Name the site and the steps, so the cache key never crosses workspaces."""
         site = GSCKeywordProvider().cache_scope(conn, workspace_id)
-        return f"{site}|{','.join(self.settings.providers)}"
+        dfs = "on" if self._dataforseo_credentials() else "off"
+        return f"{site}|{','.join(self.settings.providers)}|dataforseo={dfs}"
+
+    def _dataforseo_credentials(self) -> tuple[str, str] | None:
+        login = self.settings.dataforseo_login.strip()
+        password = self.settings.dataforseo_password.get_secret_value().strip()
+        return (login, password) if login and password else None
 
     def _step(self, name: str) -> KeywordProviderPort | None:
         plugin_cls = get_plugin("keyword_provider", name)
         if name != "dataforseo":
             return plugin_cls()  # type: ignore[no-any-return]
-        login = self.settings.dataforseo_login.strip()
-        password = self.settings.dataforseo_password.get_secret_value().strip()
-        if not login or not password:
+        creds = self._dataforseo_credentials()
+        if creds is None:
             return None  # never fall back to the operator's environment keys
         return plugin_cls(  # type: ignore[no-any-return]
-            plugin_cls.Settings(api_login=login, api_password=SecretStr(password))
+            plugin_cls.Settings(api_login=creds[0], api_password=SecretStr(creds[1]))
         )
 
     def lookup(
@@ -82,6 +87,7 @@ class ChainKeywordProvider:
     ) -> list[KeywordData]:
         """Return the first step's data for each term; each step sees only the open terms."""
         answers: dict[str, KeywordData] = {}
+        failed = False
         pending = list(dict.fromkeys(terms))
         for name in self.settings.providers:
             step = self._step(name) if pending else None
@@ -89,11 +95,21 @@ class ChainKeywordProvider:
                 continue
             try:
                 rows = step.lookup(pending, locale, market, **kwargs)
+            except UnsupportedLocale:
+                raise
             except (ValueError, SafeHTTPError, OSError, GSCAuthError):
+                failed = True
                 continue
             answers.update({row.keyword: row for row in rows})
             pending = [t for t in pending if t not in answers or not _has_data(answers[t])]
-        return [
-            answers.get(term) or KeywordData(keyword=term, is_estimate=True, cacheable=False)
-            for term in terms
-        ]
+        # A failed step may have held the answer: a row still open is not worth caching.
+        return [_final_row(term, answers, failed=failed) for term in terms]
+
+
+def _final_row(term: str, answers: dict[str, KeywordData], *, failed: bool) -> KeywordData:
+    row = answers.get(term)
+    if row is None:
+        return KeywordData(keyword=term, is_estimate=True, cacheable=False)
+    if failed and not _has_data(row):
+        return row.model_copy(update={"cacheable": False})
+    return row

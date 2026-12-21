@@ -13,10 +13,10 @@ from typing import Any
 import psycopg
 from pydantic import BaseModel, ConfigDict
 
-from engine import db
+from engine import capabilities, db
 from engine.contracts import KeywordData
 from engine.integrations.autocomplete_keywords import MAX_PHRASES, _clean_phrase, _infer_intent
-from engine.integrations.gsc import GSCAnalyticsSource, GSCAuthError
+from engine.integrations.gsc import GSCAnalyticsSource, GSCAuthError, GSCQueryError
 from engine.integrations.registry import IntegrationMissing, UnsupportedLocale
 from engine.safe_http import SafeHTTPError
 
@@ -105,7 +105,7 @@ class GSCKeywordProvider:
         if source is None or conn is None or workspace_id is None:
             return _unavailable(terms)
         end = date.today()
-        start = end - timedelta(days=WINDOW_DAYS)
+        start = end - timedelta(days=WINDOW_DAYS - 1)
         results: list[KeywordData] = []
         for term in terms:
             filters = [
@@ -119,10 +119,11 @@ class GSCKeywordProvider:
                     dimensions=["query"],
                     row_limit=ROW_LIMIT,
                     filters=filters,
+                    strict=True,
                     conn=conn,
                     workspace_id=workspace_id,
                 )
-            except (GSCAuthError, SafeHTTPError, OSError):
+            except (GSCAuthError, GSCQueryError, SafeHTTPError, OSError):
                 return _unavailable(terms)
             results.append(_row_to_keyword_data(term, rows))
         return results
@@ -136,9 +137,18 @@ def _unavailable(terms: list[str]) -> list[KeywordData]:
 def _workspace_source(
     conn: psycopg.Connection[Any] | None, workspace_id: uuid.UUID | None
 ) -> GSCAnalyticsSource | None:
-    if conn is None or workspace_id is None:
+    if conn is None or workspace_id is None or not _route_monitors_on(conn, workspace_id):
         return None
     try:
-        return GSCAnalyticsSource.from_workspace_integration(conn, workspace_id=workspace_id)
+        source = GSCAnalyticsSource.from_workspace_integration(conn, workspace_id=workspace_id)
     except IntegrationMissing:
         return None
+    return source if source.is_configured() else None
+
+
+def _route_monitors_on(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> bool:
+    """Search Console belongs to the `route-monitors` capability: off means off (ADR-042)."""
+    config = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
+    raw = config.get("enabled_capabilities")
+    enabled = capabilities.normalize_enabled_capabilities(raw if isinstance(raw, list) else None)
+    return "route-monitors" in enabled

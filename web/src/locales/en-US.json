@@ -562,6 +562,12 @@
     }
   },
   "apps": {
+    "listField": {
+      "add": "Add {{field}}",
+      "addShort": "Add",
+      "remove": "Remove {{field}}",
+      "removeShort": "Remove"
+    },
     "title": "Connected Apps",
     "preset": "Quick setup",
     "applyPreset": "Apply preset",
