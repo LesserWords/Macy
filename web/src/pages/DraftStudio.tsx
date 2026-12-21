@@ -21,6 +21,7 @@ import {
   type FindingRef,
   type PassageRef,
   type SlotAcceptMeta,
+  type SlotRef,
 } from "../components/SendToAI";
 
 type EditableField = "title" | "meta_description" | "body_md";
@@ -194,6 +195,7 @@ export function DraftStudio({
   onAiPreview,
   onAiAccept,
   onAiRun,
+  onAiSlotAccept,
   briefApi,
   proposals = [],
   onProposalAccept,
@@ -217,9 +219,13 @@ export function DraftStudio({
   }, [d.title, d.meta_description, d.body_md]);
   const [editing, setEditing] = useState(false);
   // Ask AI to Fix opens Send to AI on Apply findings with these findings (ADR-047).
-  const [aiRequest, setAiRequest] = useState<{ findings: FindingRef[]; seq: number; passage?: PassageRef } | undefined>(undefined);
+  const [aiRequest, setAiRequest] = useState<
+    { findings: FindingRef[]; seq: number; passage?: PassageRef; slot?: SlotRef } | undefined
+  >(undefined);
   const askAi = (refs: FindingRef[], passage?: PassageRef) =>
     setAiRequest((prev) => ({ findings: refs, seq: (prev?.seq ?? 0) + 1, passage }));
+  const askSlot = (s: ImageSlot) =>
+    setAiRequest((prev) => ({ findings: [], seq: (prev?.seq ?? 0) + 1, slot: { id: s.id, prompt: s.prompt } }));
   const askPassage = (a: Anchor) => a.kind === "quote" && askAi([], { text: a.text, occurrence: a.occurrence ?? 0 });
   // Text the reader selected in the article: Send to AI can change just that passage (#200).
   const reading = useRef<HTMLDivElement>(null);
@@ -284,7 +290,14 @@ export function DraftStudio({
   const markerIds = new Set(parseDocument(d.body_md, d.title).blocks.flatMap((b) => (b.kind === "marker" ? [b.id] : [])));
   const inText = (slot: ImageSlot) => slot.purpose === "hero" || (slot.purpose !== "social" && markerIds.has(slot.id));
   const slotCard = (slot: ImageSlot) => (
-    <ImageSlotCard key={slot.id} slot={slot} status={d.status} readOnlyReason={readOnlyReason} onSave={onSlotSave} />
+    <ImageSlotCard
+      key={slot.id}
+      slot={slot}
+      status={d.status}
+      readOnlyReason={readOnlyReason}
+      onSave={onSlotSave}
+      onAskAi={onAiPreview && onAiAccept && onAiSlotAccept ? () => askSlot(slot) : undefined}
+    />
   );
   const found = (anchor: Anchor) => locateAnchor(d.body_md, anchor, d.title) !== null;
   const open = (e: MouseEvent<HTMLAnchorElement>, tabId: InspectorTab, target: string) => {
@@ -677,6 +690,7 @@ export function DraftStudio({
               onAccept={onAiAccept}
               onRun={onAiRun}
               localAvailable={data.has_llm_local}
+              onSlotAccept={onAiSlotAccept}
               request={aiRequest}
             />
           )}
@@ -691,6 +705,7 @@ export function DraftStudio({
         <ProposalsInbox
           draft={{ title: d.title, meta_description: d.meta_description, body_md: d.body_md }}
           proposals={proposals}
+          slots={slots}
           readOnlyReason={readOnlyReason}
           onAccept={onProposalAccept}
           onDiscard={onProposalDiscard}

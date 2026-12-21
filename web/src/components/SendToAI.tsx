@@ -4,11 +4,14 @@ import { ApiError } from "../lib/api";
 import { locateAnchor } from "../lib/anchors";
 import { LineDiff } from "./LineDiff";
 
-export type AiKind = "apply_findings" | "change_request" | "improve" | "simplify" | "seo_optimize" | "adapt_brand";
+export type AiKind = "apply_findings" | "change_request" | "improve" | "simplify" | "seo_optimize" | "adapt_brand" | "image_prompt";
 export type FindingRef = { source: "quality" | "review"; index: number };
 export type AiField = "title" | "meta_description" | "body_md";
 /** A passage of the draft as the reader sees it; `occurrence` picks the n-th match (ADR-048). */
 export type PassageRef = { text: string; occurrence: number };
+/** An image slot whose prompt the AI rewrites (`image_prompt`, #211). */
+export type SlotRef = { id: string; prompt: string };
+type Changes = Partial<Record<AiField | "prompt", string>>;
 
 export interface AiPreview {
   prompt_text: string;
@@ -22,11 +25,13 @@ export interface AiActionInput {
   instructions?: string;
   findings: FindingRef[];
   passage?: PassageRef;
+  slot_id?: string;
 }
 
 export type AiRunInput = AiActionInput & { target: "integrated" | "local"; confirm_unknown_cost: boolean };
 export interface AiRunResult {
-  proposal: Record<AiField, string>;
+  /** The draft fields, or `prompt` for `image_prompt`. */
+  proposal: Changes;
   base_body_sha256: string;
 }
 /** Sent with an accepted edit: the hash of the body the AI read, and the action (ADR-047). */
@@ -53,8 +58,10 @@ export interface SendToAIProps {
   onRun?: (action: AiRunInput) => Promise<AiRunResult>;
   /** The workspace has a local AI app (`llm_local`); without it Local AI stays off. */
   localAvailable?: boolean;
+  /** Saves an accepted slot prompt (PUT image-slots); resolves `false` or rejects when the save failed. */
+  onSlotAccept?: (slotId: string, prompt: string, meta: SlotAcceptMeta) => Promise<boolean>;
   /** Opens the dialog on Apply findings with these findings (Ask AI to Fix), or on Change request for `passage`; `seq` reopens it. */
-  request?: { findings: FindingRef[]; seq: number; passage?: PassageRef };
+  request?: { findings: FindingRef[]; seq: number; passage?: PassageRef; slot?: SlotRef };
 }
 
 const KINDS: AiKind[] = ["apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"];
@@ -62,13 +69,33 @@ const FIELDS: AiField[] = ["title", "meta_description", "body_md"];
 const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body text-on-surface";
 
 /** Fields that differ from the saved draft; a blank one is dropped (the server refuses it). */
-function changedFields(next: Partial<Record<AiField, string>>, draft: Record<AiField, string>): Partial<Record<AiField, string>> {
+function changedFields(next: Changes, draft: Record<AiField, string>): Changes {
   return Object.fromEntries(FIELDS.filter((f) => next[f]?.trim() && next[f] !== draft[f]).map((f) => [f, next[f]]));
 }
 
+/** The new slot prompt when it is set and differs from the saved one. */
+function promptChange(prompt: string | undefined, slot: SlotRef): Changes {
+  return prompt?.trim() && prompt !== slot.prompt ? { prompt } : {};
+}
+
+const unfence = (text: string) => text.trim().replace(/^```(?:json)?\s*\n/i, "").replace(/\n```$/, "");
+
+/** The answer is `{"prompt": …}` as JSON (optionally fenced) or the plain prompt. */
+function parsePrompt(text: string, slot: SlotRef): Changes {
+  const raw = unfence(text);
+  try {
+    const json: unknown = JSON.parse(raw);
+    const prompt = json && typeof json === "object" ? (json as Record<string, unknown>).prompt : undefined;
+    if (typeof prompt === "string") return promptChange(prompt, slot);
+  } catch {
+    // not JSON: the whole answer is the prompt
+  }
+  return promptChange(raw, slot);
+}
+
 /** The answer is a `ContentDraft` as JSON (optionally fenced) or plain Markdown for the body. */
-function parseAnswer(text: string, draft: Record<AiField, string>): Partial<Record<AiField, string>> {
-  const raw = text.trim().replace(/^```(?:json)?\s*\n/i, "").replace(/\n```$/, "");
+function parseAnswer(text: string, draft: Record<AiField, string>): Changes {
+  const raw = unfence(text);
   let next: Partial<Record<AiField, string>> = { body_md: raw };
   try {
     const json: unknown = JSON.parse(raw);
@@ -90,7 +117,7 @@ async function sha256(text: string): Promise<string | null> {
 const MAX_FINDINGS = 50; // the API accepts at most 50 finding references
 
 /** Send to AI dialog (M18-06 S3b/S4, ADR-047): preview, then copy and paste back or run inside Macy; diff, accept. */
-export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept, onRun, localAvailable, request }: SendToAIProps) {
+export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept, onRun, localAvailable, onSlotAccept, request }: SendToAIProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -101,7 +128,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   const [pending, setPending] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [answer, setAnswer] = useState("");
-  const [changes, setChanges] = useState<Partial<Record<AiField, string>> | null>(null);
+  const [changes, setChanges] = useState<Changes | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // Hash of the saved body the last preview read; it outlives the preview until the dialog closes.
@@ -112,6 +139,8 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   const [picked, setPicked] = useState<FindingRef[] | null>(null);
   // The passage a change request is scoped to (#200); `null` sends the whole draft.
   const [passage, setPassage] = useState<PassageRef | null>(null);
+  // The image slot an `image_prompt` run rewrites (#211); `null` works on the draft.
+  const [slot, setSlot] = useState<SlotRef | null>(null);
   // The kind and target of the answer on screen, for the accepted edit's `ai_action`.
   const [source, setSource] = useState<AiAcceptMeta["ai_action"] | null>(null);
   const promptBox = useRef<HTMLTextAreaElement>(null);
@@ -122,9 +151,10 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
 
   useEffect(() => {
     if (!request) return;
-    setKind(request.passage ? "change_request" : "apply_findings");
+    setKind(request.slot ? "image_prompt" : request.passage ? "change_request" : "apply_findings");
     setPicked(request.findings);
     setPassage(request.passage ?? null);
+    setSlot(request.slot ?? null);
     setPreview(null);
     setOpen(true);
   }, [request]);
@@ -149,6 +179,8 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
     setPassage(null);
     setConfirmed(false);
     setSource(null);
+    setSlot(null);
+    setKind((k) => (k === "image_prompt" ? "improve" : k));
   };
   const reason = (err: unknown) =>
     err instanceof ApiError ? t(`studio.errors.${err.code}`, { defaultValue: err.message }) : err instanceof Error ? err.message : String(err);
@@ -161,6 +193,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
         instructions: instructions.trim() || undefined,
         findings: kind === "apply_findings" ? chosen.slice(0, MAX_FINDINGS) : [],
         ...(scoped ? { passage: scoped } : {}),
+        ...(slot ? { slot_id: slot.id } : {}),
       });
       setPreview(next);
       setBaseSha(next.base_body_sha256);
@@ -191,12 +224,13 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
         instructions: instructions.trim() || undefined,
         findings: kind === "apply_findings" ? chosen.slice(0, MAX_FINDINGS) : [],
         ...(scoped ? { passage: scoped } : {}),
+        ...(slot ? { slot_id: slot.id } : {}),
         target: target === "local" ? "local" : "integrated",
         confirm_unknown_cost: target === "integrated" && confirmed,
       });
       // The server read the saved body: its hash, not the preview's, guards Accept.
       setBaseSha(out.base_body_sha256);
-      setChanges(changedFields(out.proposal, draft));
+      setChanges(slot ? promptChange(out.proposal.prompt, slot) : changedFields(out.proposal, draft));
       setSource({ kind, target: target === "local" ? "local" : "integrated" });
     } catch (err) {
       setError(reason(err));
@@ -204,20 +238,21 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
       setPending(false);
     }
   };
-  const accept = async (picked: Partial<Record<AiField, string>>) => {
+  const accept = async (picked: Changes) => {
     setError(null);
     setSaving(true);
     try {
-      const now = baseSha === null ? null : await sha256(draft.body_md);
+      const now = baseSha === null ? null : await sha256(slot ? slot.prompt : draft.body_md);
       if (now !== null && now !== baseSha) {
         setError(t("ai.stale"));
         return;
       }
-      const meta: AiAcceptMeta = {
-        ...(baseSha === null ? {} : { base_body_sha256: baseSha }),
-        ai_action: source ?? { kind, target: "chat" },
-      };
-      if ((await onAccept(picked, meta)) !== false) close();
+      const ai_action = source ?? { kind, target: "chat" as const };
+      const saved =
+        slot && onSlotAccept
+          ? await onSlotAccept(slot.id, picked.prompt ?? "", { ...(baseSha === null ? {} : { base_prompt_sha256: baseSha }), ai_action })
+          : await onAccept(picked, { ...(baseSha === null ? {} : { base_body_sha256: baseSha }), ai_action });
+      if (saved !== false) close();
     } catch (err) {
       setError(reason(err));
     } finally {
@@ -288,24 +323,31 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
               );
             })}
           </fieldset>
-          <label className="mt-3 block text-label">
-            {t("ai.action")}
-            <select
-              value={kind}
-              onChange={(e) => {
-                setKind(e.target.value as AiKind);
-                setPreview(null);
-                setChanges(null);
-              }}
-              className={field}
-            >
-              {KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {t(`ai.kinds.${k}`)}
-                </option>
-              ))}
-            </select>
-          </label>
+          {slot ? (
+            <>
+              <p className="mt-3 text-label font-semibold">{t("ai.kinds.image_prompt")}</p>
+              <p className="text-meta text-on-surface-muted">{t("ai.forSlot", { id: slot.id })}</p>
+            </>
+          ) : (
+            <label className="mt-3 block text-label">
+              {t("ai.action")}
+              <select
+                value={kind}
+                onChange={(e) => {
+                  setKind(e.target.value as AiKind);
+                  setPreview(null);
+                  setChanges(null);
+                }}
+                className={field}
+              >
+                {KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {t(`ai.kinds.${k}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {scoped && (
             <section aria-label={t("ai.passage")} className="mt-2 rounded-sm bg-surface-sunk p-2 text-sm">
               <p className="text-label font-semibold">{t("ai.passage")}</p>
@@ -387,13 +429,13 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                   className={`${field} font-mono text-sm`}
                 />
               </label>
-              <p className="text-meta text-on-surface-muted">{t("ai.pasteHint")}</p>
+              <p className="text-meta text-on-surface-muted">{t(slot ? "ai.pasteHintSlot" : "ai.pasteHint")}</p>
               <button
                 type="button"
                 className="btn mt-2"
                 disabled={answer.trim() === ""}
                 onClick={() => {
-                  setChanges(parseAnswer(answer, draft));
+                  setChanges(slot ? parsePrompt(answer, slot) : parseAnswer(answer, draft));
                   setSource({ kind, target: "chat" });
                 }}
               >
@@ -408,6 +450,12 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                 <p>{t("ai.noChanges")}</p>
               ) : (
                 <>
+                  {slot && changes.prompt !== undefined && (
+                    <div>
+                      <p className="text-label font-semibold">{t("images.prompt")}</p>
+                      <LineDiff before={slot.prompt} after={changes.prompt} />
+                    </div>
+                  )}
                   {FIELDS.filter((f) => changes[f] !== undefined).map((f) => (
                     <div key={f}>
                       <p className="text-label font-semibold">{t(`studio.fields.${f}`)}</p>

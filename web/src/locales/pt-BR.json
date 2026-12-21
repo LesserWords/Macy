@@ -139,7 +139,8 @@
     "stale": "Baseada em uma versão anterior",
     "accept": "Aceitar",
     "acceptStale": "Aceitar mesmo assim",
-    "discard": "Descartar"
+    "discard": "Descartar",
+    "slotPrompt": "Prompt da imagem: {{id}}"
   },
   "ai": {
     "open": "Enviar para IA",
@@ -156,7 +157,8 @@
       "improve": "Melhorar o rascunho",
       "simplify": "Simplificar a linguagem",
       "seo_optimize": "Melhorar para busca",
-      "adapt_brand": "Adaptar à marca"
+      "adapt_brand": "Adaptar à marca",
+      "image_prompt": "Escrever o prompt da imagem"
     },
     "findingsUsed_one": "{{count}} apontamento vai junto com o prompt.",
     "findingsUsed_other": "{{count}} apontamentos vão junto com o prompt.",
@@ -198,7 +200,9 @@
     "stale": "O rascunho mudou depois da prévia. Veja o prompt de novo para a IA ler o texto salvo.",
     "acceptNote": "Aceitar salva as mudanças como uma edição. O rascunho volta para rascunho e precisa de nova verificação; você ainda decide na revisão.",
     "accept": "Aceitar mudanças",
-    "discard": "Descartar"
+    "discard": "Descartar",
+    "forSlot": "Para o espaço de imagem: {{id}}",
+    "pasteHintSlot": "Cole a resposta em JSON ou só o novo prompt."
   },
   "studio": {
     "queueTitle": "Rascunhos para revisar",

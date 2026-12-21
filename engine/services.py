@@ -6202,8 +6202,7 @@ def list_ai_proposals(
     def _run(c: psycopg.Connection[Any]) -> list[dict[str, Any]]:
         current = _require_draft_row(c, workspace_id, draft_id)
         rows = db.list_pending_ai_proposals(c, workspace_id=workspace_id, draft_id=draft_id)
-        # ponytail: slot proposals stay out of the Studio inbox until it draws them (#211 S2).
-        return [_proposal_view(r, current) for r in rows if r["kind"] != "image_prompt"]
+        return [_proposal_view(r, current) for r in rows]
 
     if conn is not None:
         return _run(conn)
