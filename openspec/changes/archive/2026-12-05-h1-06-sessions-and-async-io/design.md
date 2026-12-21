@@ -1,6 +1,6 @@
 # Design — `H1-06` Session & Async I/O Hardening
 
-> **Reference:** [H1 plan](../../../docs/plans/H1.md#h1-06) · [ADR-040](../../../docs/adr/ADR-040-unified-identity-and-oauth-authorization-server.md) §2 · issue #38
+> **Reference:** [H1 plan](../../../../docs/plans/H1.md#h1-06) · [ADR-040](../../../../docs/adr/ADR-040-unified-identity-and-oauth-authorization-server.md) §2 · issue #38
 
 ```mermaid
 flowchart LR

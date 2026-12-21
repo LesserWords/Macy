@@ -1,6 +1,6 @@
 # Design — `H2-05` Spec & ADR Traceability
 
-> **Reference:** [H2 plan](../../../docs/plans/H2.md#h2-05) · [ADR-038](../../../docs/adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../../../docs/adr/ADR-039-turnkey-team-deployment.md) · issue #43
+> **Reference:** [H2 plan](../../../../docs/plans/H2.md#h2-05) · [ADR-038](../../../../docs/adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../../../../docs/adr/ADR-039-turnkey-team-deployment.md) · issue #43
 
 ```mermaid
 flowchart LR

@@ -1,6 +1,6 @@
 # Design — `H1-02` Central RBAC Action Policy
 
-> **Reference:** [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [H1 Plan](../../../docs/plans/H1.md#h1-02)
+> **Reference:** [ADR-037](../../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [H1 Plan](../../../../docs/plans/H1.md#h1-02)
 
 ```mermaid
 flowchart LR

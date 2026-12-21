@@ -53,16 +53,6 @@ The system SHALL store and read the 30-day `keyword_cache` under the plugin name
 - **THEN** the input sent to the LLM holds `related_queries` with those phrases
 - **Tests:** `tests/test_keyword_defects.py::test_brief_prompt_input_carries_the_phrases`
 
-## MODIFIED Requirements
-
-### Requirement: Zero-key autocomplete keyword estimator plugin
-The system SHALL provide an `autocomplete` plugin implementing `KeywordProviderPort` registered under `macy.keyword_provider`, retrieving autocomplete keyword suggestions via `safe_http`, respecting the 30-day `keyword_cache` and `UnsupportedLocale`, and marking all returned `KeywordData` rows with `is_estimate=True` (`ADR-031`, `F22 AC7`). Each row SHALL carry the suggested phrases in `related_queries`. Its volume and difficulty are heuristics from the suggestion count and are never exact.
-
-#### Scenario: Autocomplete provider marks unbacked keyword suggestions as estimates
-- **WHEN** `autocomplete` looks up terms for `pt-BR`/`BR` without paid keyword volume metrics
-- **THEN** it returns `KeywordData` rows with `is_estimate=True` and the suggested phrases in `related_queries`, while caching results for 30 days
-- **Tests:** `tests/test_keyword_defects.py::test_autocomplete_returns_the_suggested_phrases`
-
 ### Requirement: Autocomplete phrases are bounded and sanitised
 The `autocomplete` plugin SHALL keep at most 10 phrases per term, drop phrases longer than 100 characters, replace control and newline characters with spaces, and drop items that are not text. The endpoint can be set per workspace, and the phrases reach the brief prompt.
 
@@ -90,3 +80,13 @@ The `autocomplete` plugin SHALL keep at most 10 phrases per term, drop phrases l
 - **WHEN** the migration runs
 - **THEN** no `keyword_cache` row stays under `dataforseo` (rows from a custom endpoint carried no marker)
 - **Tests:** `tests/test_keyword_defects.py::test_migration_drops_every_row_cached_under_dataforseo`
+
+## MODIFIED Requirements
+
+### Requirement: Zero-key autocomplete keyword estimator plugin
+The system SHALL provide an `autocomplete` plugin implementing `KeywordProviderPort` registered under `macy.keyword_provider`, retrieving autocomplete keyword suggestions via `safe_http`, respecting the 30-day `keyword_cache` and `UnsupportedLocale`, and marking all returned `KeywordData` rows with `is_estimate=True` (`ADR-031`, `F22 AC7`). Each row SHALL carry the suggested phrases in `related_queries`. Its volume and difficulty are heuristics from the suggestion count and are never exact.
+
+#### Scenario: Autocomplete provider marks unbacked keyword suggestions as estimates
+- **WHEN** `autocomplete` looks up terms for `pt-BR`/`BR` without paid keyword volume metrics
+- **THEN** it returns `KeywordData` rows with `is_estimate=True` and the suggested phrases in `related_queries`, while caching results for 30 days
+- **Tests:** `tests/test_keyword_defects.py::test_autocomplete_returns_the_suggested_phrases`

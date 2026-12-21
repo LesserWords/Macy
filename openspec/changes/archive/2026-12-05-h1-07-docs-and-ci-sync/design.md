@@ -1,6 +1,6 @@
 # Design — `H1-07` Docs & Web CI Sync
 
-> **Reference:** [H1 plan](../../../docs/plans/H1.md#h1-07) · [ADR-036](../../../docs/adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-039](../../../docs/adr/ADR-039-turnkey-team-deployment.md) · issue #38
+> **Reference:** [H1 plan](../../../../docs/plans/H1.md#h1-07) · [ADR-036](../../../../docs/adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-039](../../../../docs/adr/ADR-039-turnkey-team-deployment.md) · issue #38
 
 - The ADR-039 test counts `services` in `infra/compose.team.yaml` and checks that the Tier 2 row names each one, so the table fails CI when the stack changes.
 - The web job uses `setup-node` npm cache keyed on `web/package-lock.json`; no new tooling.

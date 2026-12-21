@@ -1,6 +1,6 @@
 # Design — `H2-06` Threat Model, Red-Commit Evidence & Milestone Exit Review
 
-> **Reference:** [ADR-043](../../../docs/adr/ADR-043-red-commit-evidence.md) · [H2 plan](../../../docs/plans/H2.md#h2-06) · issue #43
+> **Reference:** [ADR-043](../../../../docs/adr/ADR-043-red-commit-evidence.md) · [H2 plan](../../../../docs/plans/H2.md#h2-06) · issue #43
 
 ```mermaid
 flowchart LR

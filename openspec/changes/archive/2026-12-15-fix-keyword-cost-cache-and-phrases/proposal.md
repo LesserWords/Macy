@@ -1,6 +1,6 @@
 # Proposal
 
-**Plan Item:** none — defects found while writing [ADR-049](../../../docs/adr/ADR-049-keyword-data-source.md) (issue #129)
+**Plan Item:** none — defects found while writing [ADR-049](../../../../docs/adr/ADR-049-keyword-data-source.md) (issue #129)
 **Features:** `F09`, `F11`, `F17`
 **ADRs:** `ADR-016`, `ADR-031`, `ADR-049`
 

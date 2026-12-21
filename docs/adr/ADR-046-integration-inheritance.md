@@ -3,7 +3,7 @@
 **Status:** Accepted (owner approved scope 2026-12-15) · **Date:** 2026-12-15 · **Deciders:** Product owner
 **Related:** features `F01`, `F05`, `F17`, `F19`, `ADR-008`, `ADR-009`, `ADR-016`, `ADR-037`, `ADR-042`
 
-> **Reference:** [ADR-008](ADR-008-user-configured-integrations.md) · [ADR-009](ADR-009-multi-workspace-foundations.md) · [F05](../features/F05-integrations-management.md) · [M18-05 change](../../openspec/changes/2026-12-15-m18-05-integration-inheritance/proposal.md)
+> **Reference:** [ADR-008](ADR-008-user-configured-integrations.md) · [ADR-009](ADR-009-multi-workspace-foundations.md) · [F05](../features/F05-integrations-management.md) · [M18-05 change](../../openspec/changes/archive/2026-12-15-m18-05-integration-inheritance/proposal.md)
 
 ## Context
 `ADR-009` isolates each workspace, and `ADR-008` stores each workspace's keys encrypted in `workspace_integrations`. An owner with one workspace per brand enters the same OpenRouter key in each one. Copies drift, and a rotation must touch every workspace.

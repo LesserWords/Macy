@@ -235,6 +235,16 @@ While the database has zero workspaces, Studio SHALL show a 3-step wizard (Accou
 - **THEN** setup is refused and stays needed; a later setup whose website cannot be read still finishes and reports `seed_error`
 - **Tests:** `tests/test_m16_02_onboarding_api.py::test_first_boot_wizard_needs_a_password`
 
+#### Scenario: Docker or LAN AI address sets free_local
+- **WHEN** a person picks `local_ollama` and enters a non-loopback address (or none) and ticks **Free on a private (LAN) address**
+- **THEN** setup stores `free_local = true` in the `llm` settings and Connected apps **Test** is OK; the box is hidden for a loopback address and `free_local` is stored as `false` when it is not sent
+- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_stores_free_local_only_when_sent`, `tests/e2e/test_j_pocket_onboarding.py::test_j_pocket_wizard_free_local_makes_docker_host_test_ok`, `web/src/__tests__/OnboardingWizard.test.tsx`
+
+#### Scenario: Presets whose LLM does not take free_local ignore it
+- **WHEN** setup posts `free_local = true` with a preset whose LLM plugin is not `ollama` or `openai_compat` (for example `pro_cloud`)
+- **THEN** setup succeeds and `free_local` is not stored in the `llm` settings; a preset with an `ollama` or `openai_compat` LLM keeps it (#197)
+- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_ignores_free_local_without_a_local_llm`, `tests/test_m16_02_onboarding_api.py::test_setup_keeps_free_local_for_any_preset_with_a_local_llm`, `tests/test_m16_02_onboarding_api.py::test_setup_reads_the_preset_name_as_presets_do`
+
 ### Requirement: Faster Gate 1 triage in Content Ideas
 Content Ideas SHALL show each idea's headline, summary, angle, keyword, funnel stage, source link, publication date (marked when not verified), and a **Why this score?** list of the six criteria with score and evidence, and SHALL let a member decide many ideas quickly: **Approve recommended** approves every idea the API flags `is_recommended`, selected ideas approve or skip in one action, and `J`/`K` move focus while `A` approves and `S` skips the focused idea (`F09`, `F10`, `M17-01`).
 
@@ -502,3 +512,81 @@ Controls SHALL be disabled with a reason when the role cannot use them (`M18-06`
 - **WHEN** a `viewer` opens the inbox
 - **THEN** the list loads and **Accept** and **Discard** are disabled with the reason; the API refuses with `PERMISSION_DENIED`
 - **Tests:** `web/src/__tests__/ProposalsInbox.test.tsx`, `tests/test_m18_06_ai_proposals.py::test_viewer_cannot_discard`
+
+### Requirement: Studio keeps screen and unsaved work
+`web/` SHALL give each screen and each settings panel its own path, SHALL restore the screen from the path on load and on Back, and SHALL keep unsaved Campaign changes when the user changes screen. `engine/api` SHALL serve `index.html` for an unknown path that has no file extension and is outside `/api/` (`M18-03`).
+
+#### Scenario: Reload keeps the screen
+- **WHEN** a member opens `/configuracoes/fontes` directly or reloads it
+- **THEN** the API returns `index.html` and Studio shows Settings with the Sources panel open
+- **Tests:** `tests/test_m18_03_spa_fallback.py::test_screen_paths_serve_the_studio_but_api_and_files_still_404`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_03_ux_review_fixes`, `web/src/__tests__/Routes.test.ts`
+
+#### Scenario: Unknown API path stays an API error
+- **WHEN** a client requests an unknown `/api/` path
+- **THEN** the API returns `404` and not `index.html`
+- **Tests:** `tests/test_m18_03_spa_fallback.py::test_screen_paths_serve_the_studio_but_api_and_files_still_404`
+
+#### Scenario: Campaign changes survive a tab change
+- **WHEN** an admin ticks a day in Campaign, opens another screen, and comes back
+- **THEN** the day stays ticked and the form shows **Unsaved changes** until Save
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_03_ux_review_fixes`, `web/src/__tests__/CampaignBrandSettings.test.tsx`
+
+### Requirement: Studio shows readiness and true app status
+`web/` SHALL show a readiness checklist (sources, brand voice, apps, run) on Home with the per-run cap next to the run button. Connected Apps SHALL count verified apps, SHALL show each app state as a word, an icon, and a colour with the last test time, and SHALL offer **Test all** (`M18-03`).
+
+#### Scenario: Home shows what is missing before a run
+- **WHEN** a workspace has no sources and no brand voice
+- **THEN** Home marks both steps as not done with a link to each panel and shows the per-run cap
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_03_ux_review_fixes`, `web/src/__tests__/Home.test.tsx`
+
+#### Scenario: App status does not contradict itself
+- **WHEN** one of six apps passed its last test and five are not tested
+- **THEN** the Settings tile says **1 of 6 verified** and each app shows its own state and last test time
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_03_ux_review_fixes`, `web/src/__tests__/ConnectedApps.test.tsx`
+
+### Requirement: Studio is visually and verbally consistent
+`web/` SHALL use one primary button style, one content width, and one title size on every screen; SHALL show pointer cursors on enabled buttons; SHALL translate plugin field titles and options; SHALL avoid `Gate 1` and `RBAC` in UI text; and SHALL set `<html lang>` to the UI language (`M18-03`).
+
+#### Scenario: Language attribute follows the UI
+- **WHEN** the user switches the UI to `pt-BR`
+- **THEN** `document.documentElement.lang` is `pt-BR`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_03_ux_review_fixes`, `web/src/__tests__/i18n.test.ts`
+
+### Requirement: Connect AI opens as a modal over the current screen
+`web/` SHALL open Connect AI as a modal dialog over the current screen without changing the screen or its state. The dialog SHALL take focus, SHALL close on `Escape`, on a click outside, and on **Close**, and SHALL dim the background. It SHALL warn when the MCP address has another origin than Studio, and when the MCP host is a loopback address that cloud AI services cannot reach (`M18-04`).
+
+#### Scenario: Connect AI keeps the screen behind it
+- **WHEN** a member opens Connect AI from Site & SEO Health and closes it with `Escape`
+- **THEN** Site & SEO Health and its path stay, and focus was inside the dialog while it was open
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_04_feedback_and_clarity`, `web/src/__tests__/ConnectAI.test.tsx`
+
+#### Scenario: Connect AI warns about a local MCP address
+- **WHEN** the MCP address is `https://localhost/mcp` and Studio runs on another origin
+- **THEN** Connect AI shows the origin mismatch and says that cloud AI services cannot reach `localhost`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_04_feedback_and_clarity`, `web/src/__tests__/ConnectAI.test.tsx`
+
+### Requirement: Studio explains state and next steps
+`web/` SHALL use short menu labels, SHALL offer the languages in a menu, SHALL say why a disabled Campaign **Save** is disabled, SHALL mark required Sources fields and show errors next to them, SHALL link empty Ideas and Drafts screens to the previous step, and SHALL show Features as switches that confirm each change (`M18-04`).
+
+#### Scenario: Menu and language stay readable
+- **WHEN** a member opens Studio in `pt-BR`
+- **THEN** the menu says Ideias, Rascunhos, SEO, and Configurações, and a language menu lists Português (BR) and English (US)
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_04_feedback_and_clarity`, `web/src/__tests__/Home.test.tsx`
+
+#### Scenario: Forms explain what is missing
+- **WHEN** an admin opens Campaign with no day picked, or saves a Source with no name
+- **THEN** Campaign says to pick at least one day, and Sources shows the error next to the name field
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_04_feedback_and_clarity`, `web/src/__tests__/CampaignBrandSettings.test.tsx`, `web/src/__tests__/SourcesSettings.test.tsx`
+
+#### Scenario: Empty screens point to the previous step and switches confirm
+- **WHEN** Ideas is empty, or an admin turns a feature on
+- **THEN** Ideas offers a link to Runs, and the Features switch confirms **Turned on**
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_04_feedback_and_clarity`, `web/src/__tests__/UsabilityPolish.test.tsx`, `web/src/__tests__/AdminSettings.test.tsx`
+
+### Requirement: Approving a Quick-check-only draft asks for confirmation
+`web/` SHALL ask for one explicit confirmation before it sends the approval of a Gate 2 draft that has no rubric score (it passed only the free Quick check), from **Approve** and from **Approve & next**. The dialog SHALL say that the draft has no AI review. A scored draft SHALL keep the one-click approval.
+
+#### Scenario: Editor approves a Quick-check-only draft
+- **WHEN** an editor chooses **Approve** or **Approve & next** on a draft with no rubric score
+- **THEN** a dialog **Approve without AI review?** opens and nothing is sent; **Approve anyway** sends the approval once, **Cancel** sends nothing
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_quick_check_approve_asks_first`, `web/src/__tests__/DraftStudioGate2.test.tsx`

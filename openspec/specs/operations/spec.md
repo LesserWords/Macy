@@ -320,3 +320,60 @@ When `BACKUP_S3_URI` is set, `scripts/backup.sh` SHALL upload each verified dump
 - **WHEN** the deployment omits `WWW-Authenticate` on the `401` or omits HSTS
 - **THEN** the script names the missing header and exits `1`
 - **Tests:** `tests/test_m17_02_railway_config.py::test_check_oauth_fails_without_www_authenticate_or_hsts`
+
+### Requirement: Team stack serves the ADR-041 topology
+The Team and production stacks SHALL run a `studio` uvicorn service, Caddy SHALL route `/api/*`, `/oauth/*`, `/studio/*`, and authorization-server metadata to `studio:8000` and `/mcp*` plus protected-resource metadata to `mcp:8765`, and the Team stack SHALL enable `remote-mcp` by default (`ADR-039`, `ADR-041`, `F20`).
+
+#### Scenario: Caddy routes
+- **WHEN** the Caddyfile is read
+- **THEN** each ADR-041 path maps to its service and the catch-all maps to `app:8501`
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_caddy_routes_follow_adr_041`
+
+#### Scenario: Deployed smoke
+- **WHEN** CI boots the Team stack
+- **THEN** `scripts/stack_smoke.py team` passes
+- **Tests:** `tests/test_h2_02_stack_smoke.py::test_team_probes_pass_on_adr_041_topology`
+
+### Requirement: Containers are ready to serve after boot
+The worker service SHALL run the polling loop (`--worker`), the Team `app` and Pocket `macy` services SHALL apply migrations before Streamlit starts, and Pocket `mcp` SHALL start after `macy` is healthy (`ADR-030`, `F20`).
+
+#### Scenario: Worker loop
+- **WHEN** the stack starts
+- **THEN** the worker runs `python -m engine --worker`
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_stacks_run_studio_and_a_polling_worker`
+
+#### Scenario: Pocket MCP after migrations
+- **WHEN** Pocket starts with `--profile mcp`
+- **THEN** `mcp` connects as role `app` after `macy` applied migrations, and `scripts/stack_smoke.py pocket` passes
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_pocket_mcp_waits_for_migrated_database`, `tests/test_h2_02_stack_smoke.py::test_pocket_probes_require_health_and_challenge`
+
+### Requirement: CI boots the deployed Compose shapes and verifies route ownership
+CI SHALL boot the Team stack and the Pocket `--profile mcp` stack, SHALL fail when any service is not healthy, and SHALL fail when a public route is not answered by the service that `ADR-041` assigns to it (`ADR-039`, `F20`).
+
+#### Scenario: Misrouted Studio route is reported
+- **WHEN** Caddy sends `/oauth/*`, `/api/*`, or `/studio/` to Streamlit
+- **THEN** `scripts/stack_smoke.py team` names each misrouted probe and exits non-zero
+- **Tests:** `tests/test_h2_02_stack_smoke.py::test_team_probes_name_every_misrouted_service_today`
+
+#### Scenario: MCP that does not boot is reported
+- **WHEN** the `mcp` container restarts or does not answer `POST /mcp` with `401` and `WWW-Authenticate`
+- **THEN** the boot or probe step fails and the job prints the service logs
+- **Tests:** `tests/test_h2_02_stack_smoke.py::test_pocket_probes_require_health_and_challenge`, `tests/test_h2_02_stack_smoke.py::test_unreachable_stack_reports_connection_failure`
+
+#### Scenario: ADR-041 topology passes
+- **WHEN** every route is answered by its `ADR-041` service
+- **THEN** all probes pass and the script exits zero
+- **Tests:** `tests/test_h2_02_stack_smoke.py::test_team_probes_pass_on_adr_041_topology`
+
+### Requirement: Branch protection requires every CI job
+The runbook SHALL give one branch-protection payload for `dev` and `main` that requires every job in `.github/workflows/ci.yml`, one approving review, and blocks force-push and deletion. A test SHALL fail when the payload checks and the CI jobs differ (`ADR-019`, `F20`).
+
+#### Scenario: New CI job without a required check
+- **WHEN** a job is added to `ci.yml` but not to the runbook payload
+- **THEN** `test_required_checks_match_ci_jobs` fails
+- **Tests:** `tests/test_h2_07_branch_protection.py::test_required_checks_match_ci_jobs`
+
+#### Scenario: Protection settings
+- **WHEN** the owner applies the payload
+- **THEN** merges need 1 review and green, up-to-date checks; force-push and deletion are blocked
+- **Tests:** `tests/test_h2_07_branch_protection.py::test_protection_needs_review_and_blocks_force_push_and_deletion`, `tests/test_h2_07_branch_protection.py::test_runbook_gives_commands_for_dev_and_main`

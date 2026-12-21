@@ -1,6 +1,6 @@
 # Design — `H2-04` Abuse-Case Contract Harness
 
-> **Reference:** [H2 plan](../../../docs/plans/H2.md#h2-04) · [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-042](../../../docs/adr/ADR-042-capability-enforcement-in-services.md) · issue #43
+> **Reference:** [H2 plan](../../../../docs/plans/H2.md#h2-04) · [ADR-037](../../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-042](../../../../docs/adr/ADR-042-capability-enforcement-in-services.md) · issue #43
 
 ```mermaid
 flowchart LR

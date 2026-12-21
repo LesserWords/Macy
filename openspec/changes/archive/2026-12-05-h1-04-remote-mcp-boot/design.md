@@ -1,6 +1,6 @@
 # Design — `H1-04` Remote MCP Boot
 
-> **Reference:** [ADR-040](../../../docs/adr/ADR-040-unified-identity-and-oauth-authorization-server.md) · [ADR-041](../../../docs/adr/ADR-041-studio-serving-topology.md) · [H1 plan](../../../docs/plans/H1.md#h1-04) · issue #38
+> **Reference:** [ADR-040](../../../../docs/adr/ADR-040-unified-identity-and-oauth-authorization-server.md) · [ADR-041](../../../../docs/adr/ADR-041-studio-serving-topology.md) · [H1 plan](../../../../docs/plans/H1.md#h1-04) · issue #38
 
 ```mermaid
 flowchart LR
