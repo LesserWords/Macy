@@ -226,6 +226,16 @@ export function DraftStudio({
       return setSelected(null);
     setSelected(selectionPassage(el, sel.getRangeAt(0)));
   };
+  // A click outside the article clears the selection without a mouseup inside it (#224).
+  useEffect(() => {
+    const dropGone = () => {
+      const sel = window.getSelection();
+      const el = reading.current;
+      if (!sel || sel.isCollapsed || !el?.contains(sel.anchorNode)) setSelected(null);
+    };
+    document.addEventListener("selectionchange", dropGone);
+    return () => document.removeEventListener("selectionchange", dropGone);
+  }, []);
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
@@ -646,7 +656,8 @@ export function DraftStudio({
             {t("studio.publish")}
           </button>
           {onAiPreview && onAiAccept && selected && !editing && (
-            <button type="button" onClick={() => askAi([], selected)} className="btn">
+            // Keep the selection on mousedown, so the selectionchange guard (#224) leaves the button.
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => askAi([], selected)} className="btn">
               {t("studio.changeSelection")}
             </button>
           )}
