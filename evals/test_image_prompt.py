@@ -106,7 +106,69 @@ def test_checker_accepts_known_good_answers() -> None:
         assert_image_prompt_meets_rules(case["good_answer"], case)
 
 
+_EXTRA_GOOD_ANSWERS = [
+    (
+        "inline-en-US",
+        '{"prompt": "Flat illustration, clinic reception desk, tablet, soft daylight, teal '
+        'palette, 3:2, no people, no text."}',
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Fotografia editorial, vitrine ótica, armações alinhadas, luz natural, '
+        'tons neutros, 4:3, sem pessoas, sem texto."}',
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Photo of a clinic desk with a pineapple on the counter in daylight, '
+        'no text."}',
+    ),
+]
+
+
+@pytest.mark.parametrize(("case_id", "answer"), _EXTRA_GOOD_ANSWERS)
+def test_checker_accepts_extra_good_answers(case_id: str, answer: str) -> None:
+    assert_image_prompt_meets_rules(answer, _case(case_id))
+
+
 _BAD_ANSWERS = [
+    (
+        "inline-en-US",
+        '{"prompt": "Photo of a clinic desk with a sign that says Open now, in soft daylight."}',
+        "unquoted text",
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Vitrine de ótica com uma placa escrita Promoção na porta, com luz natural."}',
+        "unquoted text",
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Option 1: a clinic desk in daylight. Option 2: a waiting room with a '
+        'tablet."}',
+        "several options",
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Opção 1: uma vitrine de ótica com luz natural. Opção 2: uma bancada com '
+        'armações."}',
+        "several options",
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "1. A clinic desk with a tablet in daylight\\n2. A waiting room with a sofa"}',
+        "several options",
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Two variations of a clinic desk with a tablet in soft daylight."}',
+        "several options",
+    ),
+    (
+        "hero-pt-BR",
+        '{"prompt": "Imagem de capa de uma ótica com um painel da campanha de Pele, '
+        'em luz suave."}',
+        "Pel",
+    ),
     ("inline-en-US", "not json", "valid JSON"),
     ("inline-en-US", '["a"]', "JSON object"),
     ("inline-en-US", '{"prompt": ""}', "empty"),
