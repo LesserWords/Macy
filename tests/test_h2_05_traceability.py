@@ -117,6 +117,20 @@ def test_scenario_check_skips_scenarios_of_unticked_slices(
     assert all("slice S1" in problem for problem in problems)
 
 
+def test_a_slice_listed_twice_counts_as_ticked_when_any_line_is(tmp_path: Path) -> None:
+    """#223: a duplicate unticked S1 line does not hide the S1 scenarios."""
+    _change(tmp_path, tests="")
+    change = tmp_path / "openspec" / "changes" / "2026-01-01-demo"
+    plan = "- [x] **S1. Built**\n- [ ] **S1. Listed again**\n- [ ] **S2. Later**\n"
+    (change / "tasks.md").write_text(plan, "utf-8")
+    (change / "specs" / "tooling" / "spec.md").write_text(
+        SLICED_SPEC.format(s1_test="test_missing"), encoding="utf-8"
+    )
+    problems = scenario_violations(tmp_path)
+    assert len(problems) == 1
+    assert "slice S1" in problems[0]
+
+
 def test_scenario_with_an_unknown_slice_fails(tmp_path: Path) -> None:
     """#213 review: a `Slice:` line that names no slice in tasks.md fails, not skips."""
     _change(tmp_path, tests="")
