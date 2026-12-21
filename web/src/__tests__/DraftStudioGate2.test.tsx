@@ -141,6 +141,7 @@ describe("DraftStudio Gate 2 (M18-06 S6)", () => {
   it("sends nothing when the quick-check approval is cancelled (#229)", () => {
     const { onApprove } = renderStudio({ checklist: { ...DRAFT.checklist, score: null } });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApprove).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "Approve without AI review?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onApprove).not.toHaveBeenCalled();

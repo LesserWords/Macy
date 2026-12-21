@@ -333,7 +333,7 @@ export function DraftStudio({
   };
   useModal(dialog, confirming);
   useModal(declineDialog, declining);
-  useModal(approveDialog, approveAsk !== null);
+  useModal(approveDialog, approveAsk !== null && d.status === "pass");
   const pub = data.publication;
   const pubUrl = pub?.status === "published" && typeof pub.url === "string" ? pub.url : null;
   const pubDate = typeof pub?.published_at === "string" ? new Date(pub.published_at) : null;
@@ -805,7 +805,7 @@ export function DraftStudio({
         </dialog>
       )}
 
-      {approveAsk && (
+      {approveAsk && d.status === "pass" && (
         <dialog
           ref={approveDialog}
           aria-labelledby="approve-quick-title"

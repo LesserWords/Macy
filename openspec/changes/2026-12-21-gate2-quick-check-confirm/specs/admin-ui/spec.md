@@ -8,9 +8,4 @@
 #### Scenario: Editor approves a Quick-check-only draft
 - **WHEN** an editor chooses **Approve** or **Approve & next** on a draft with no rubric score
 - **THEN** a dialog **Approve without AI review?** opens and nothing is sent; **Approve anyway** sends the approval once, **Cancel** sends nothing
-- **Tests:** `web/src/__tests__/DraftStudioGate2.test.tsx`
-
-#### Scenario: Editor approves a scored draft
-- **WHEN** an editor chooses **Approve** on a draft with a rubric score
-- **THEN** the approval is sent at once, with no dialog
-- **Tests:** `web/src/__tests__/DraftStudioGate2.test.tsx`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_quick_check_approve_asks_first`, `web/src/__tests__/DraftStudioGate2.test.tsx`

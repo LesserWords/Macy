@@ -1,7 +1,7 @@
 # Proposal
 
 **Plan Item:** none — owner decision tracked in #229
-**Features:** `F16`
+**Features:** `F15`
 **ADRs:** none
 
 ## Why
