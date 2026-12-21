@@ -53,7 +53,11 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             status_code=409,
             code="DRAFT_CHANGED",
             user_message="Someone saved this draft after the AI read it.",
-            recovery_hint="Run the action again so the AI reads the saved text.",
+            recovery_hint=(
+                "Reload the draft, compare it with the proposal and accept it again."
+                if isinstance(exc, services.ProposalDraftChanged)  # #221: a chat proposal
+                else "Run the action again so the AI reads the saved text."
+            ),
         )
     if isinstance(exc, ActiveRunExistsError):
         return PlainAPIError(

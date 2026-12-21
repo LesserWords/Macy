@@ -5289,6 +5289,10 @@ class DraftChanged(Exception):  # noqa: N818 - reads as the conflict it reports
     """The saved body is not the one an AI action read: Accept would overwrite an edit."""
 
 
+class ProposalDraftChanged(DraftChanged):
+    """The draft was saved after an open-chat proposal was checked (#221)."""
+
+
 def _body_sha256(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(str(payload.get("body_md", "")).encode("utf-8")).hexdigest()
 
@@ -5351,7 +5355,8 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
             ),
         )
         if updated is None and expected_sha is not None:  # #205: saved or revised since read
-            raise DraftChanged(f"Draft {draft_id} changed after the AI read it")
+            conflict = ProposalDraftChanged if params.get("proposal_id") else DraftChanged
+            raise conflict(f"Draft {draft_id} changed after the AI read it")
         if updated is None:
             msg = f"Draft {draft_id} is not the latest revision"
             raise ValueError(msg)
@@ -5947,6 +5952,12 @@ def _execute_propose_draft_edit(
     current = _require_draft_row(conn, params["workspace_id"], params["draft_id"])
     if current["status"] not in db.EDITABLE_DRAFT_STATUSES:  # #207: could never be accepted
         msg = f"Draft in status '{current['status']}' cannot take proposals"
+        raise ValueError(msg)
+    latest = db.get_latest_draft_for_brief(
+        conn, workspace_id=params["workspace_id"], brief_id=current["brief_id"]
+    )
+    if latest is None or latest["id"] != current["id"]:  # #221: accept could never save it
+        msg = f"Draft {params['draft_id']} is not the latest revision; open the latest one"
         raise ValueError(msg)
     pending = db.list_pending_ai_proposals(
         conn, workspace_id=params["workspace_id"], draft_id=params["draft_id"]
