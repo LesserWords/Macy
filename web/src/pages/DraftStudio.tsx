@@ -226,6 +226,16 @@ export function DraftStudio({
       return setSelected(null);
     setSelected(selectionPassage(el, sel.getRangeAt(0)));
   };
+  // A click outside the article clears the selection without a mouseup inside it (#224).
+  useEffect(() => {
+    const dropGone = () => {
+      const sel = window.getSelection();
+      const el = reading.current;
+      if (!sel || sel.isCollapsed || !el?.contains(sel.anchorNode)) setSelected(null);
+    };
+    document.addEventListener("selectionchange", dropGone);
+    return () => document.removeEventListener("selectionchange", dropGone);
+  }, []);
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("facts");
   const [confirming, setConfirming] = useState(false);
