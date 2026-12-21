@@ -139,6 +139,17 @@ def test_squawk_and_compose_config_configured() -> None:
     assert "squawk:" in ci_yml or "squawk" in ci_yml, "ci.yml must run squawk"
 
 
+def test_ci_concurrency_never_cancels_push_runs() -> None:
+    """Superseded PR runs cancel; each push run has its own group, so dev/main runs finish."""
+    import yaml
+
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    assert ci["concurrency"] == {
+        "group": "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+        "cancel-in-progress": True,
+    }
+
+
 def test_compose_prod_mcp_isolation_and_healthcheck() -> None:
     """Verify opt-in MCP topology, Caddy /mcp* routing, and prod hardening invariants (M5-06)."""
     import yaml
