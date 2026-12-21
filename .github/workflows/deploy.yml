@@ -188,7 +188,7 @@ jobs:
       (startsWith(github.ref, 'refs/tags/v') ||
       (github.event_name == 'workflow_dispatch' && inputs.target == 'production'))
     runs-on: ubuntu-latest
-    # Above the step limits plus a rollback: a job timeout cancels, so `failure()` would skip it.
+    # Above deploy, smoke and a rollback together: a job timeout cancels, so `failure()` would skip it.
     timeout-minutes: 75
     environment: production
     env:
@@ -232,8 +232,8 @@ jobs:
           ssh prod "mkdir -p '$REMOTE_DIR'"
           ssh prod "tar xzf - -C '$REMOTE_DIR'" < bundle.tgz
 
+      # No step limit: it would kill only the ssh client, and the rollback would race the remote deploy.sh.
       - name: Deploy production stack
-        timeout-minutes: 20
         env:
           IMAGE: ${{ needs.build-prod.outputs.image }}
           TAG: ${{ needs.build-prod.outputs.tag }}
