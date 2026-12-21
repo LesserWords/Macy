@@ -266,6 +266,15 @@ def setup_status() -> dict[str, Any]:
     }
 
 
+# LLM plugins whose settings take `free_local` (`engine/integrations/openai_compat.py`, #197).
+_FREE_LOCAL_LLMS = frozenset({"ollama", "openai_compat"})
+
+
+def _preset_llm(preset_name: str) -> str | None:
+    presets = services.list_integration_presets()
+    return next((p["ports"].get("llm") for p in presets if p["name"] == preset_name), None)
+
+
 @router.post("/setup")
 def setup(payload: SetupRequest, response: Response) -> dict[str, Any]:
     """Create the first admin and workspace on an empty database, then sign the admin in."""
@@ -273,7 +282,7 @@ def setup(payload: SetupRequest, response: Response) -> dict[str, Any]:
     settings: dict[str, Any] = {}
     if payload.llm_base_url.strip():
         settings["base_url"] = payload.llm_base_url.strip()
-    if payload.free_local and payload.preset_name == "local_ollama":
+    if payload.free_local and _preset_llm(payload.preset_name) in _FREE_LOCAL_LLMS:
         settings["free_local"] = True
     if settings:
         llm["settings"] = settings
