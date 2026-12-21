@@ -414,8 +414,12 @@ def _edit_passage_away(page: Page, panel: Locator) -> None:
     edited = "Revise o mix de lentes por loja."
     body.fill(body.input_value().replace(PASSAGE, edited))
     page.get_by_role("button", name="Save changes").click()
-    page.get_by_role("button", name="Back to reading").click()
-    # #240: the save remounts Draft Studio (new status), which resets the Notes tab.
+    # #240: the save remounts Draft Studio (new status): editing ends and the Notes tab resets.
+    # The remount can land before or after this point, so handle both button states.
+    back = page.get_by_role("button", name="Back to reading")
+    expect(back.or_(page.get_by_role("button", name="Edit text"))).to_be_visible()
+    if back.is_visible():
+        back.click()
     # The reading view shows the saved text only after that remount. Use innerText:
     # textContent already holds it while the edit textarea is still in the article.
     expect(page.get_by_role("article")).to_contain_text(edited, use_inner_text=True)
