@@ -16,6 +16,6 @@ The system SHALL send a priced LLM request only with a connection and a workspac
 - **Tests:** `tests/test_spend_caps.py::test_with_prompt_helper_writes_one_ledger_row`, `tests/test_spend_caps.py::test_with_prompt_helper_is_refused_at_the_monthly_cap`, `tests/test_spend_caps.py::test_with_prompt_helper_refuses_a_run_outside_the_workspace`
 
 #### Scenario: Stateless adapt with a priced LLM
-- **WHEN** stateless adapt runs with `offline=False`, from the service or the CLI
-- **THEN** `UnmeteredLLMCall` is raised (the CLI exits 1) and no request is sent
-- **Tests:** `tests/test_spend_caps.py::test_stateless_adapt_refuses_a_priced_llm`, `tests/test_spend_caps.py::test_cli_stateless_adapt_refuses_a_priced_llm`
+- **WHEN** stateless adapt runs with `offline=False`, from the service, the CLI or the stateless MCP tool
+- **THEN** `UnmeteredLLMCall` is raised (the CLI exits 1, MCP returns `INVALID_STATE`) and no request is sent
+- **Tests:** `tests/test_spend_caps.py::test_stateless_adapt_refuses_a_priced_llm`, `tests/test_spend_caps.py::test_cli_stateless_adapt_refuses_a_priced_llm`, `tests/test_spend_caps.py::test_stateless_mcp_adapt_refuses_a_priced_llm`

@@ -10188,7 +10188,7 @@ def _extract_source_url_map(
     return {str(k): str(v).strip() for k, v in raw_map.items() if str(v).strip()}
 
 
-def _resolve_stateless_llm_adapter(*, offline: bool) -> Any:
+def _resolve_stateless_llm_adapter(*, offline: bool) -> LLMPort:
     """Stateless adapt runs only on the free fake LLM: no workspace for caps (ADR-016)."""
     if not offline:
         from engine.llm import UnmeteredLLMCall

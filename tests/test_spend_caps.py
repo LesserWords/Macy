@@ -629,6 +629,7 @@ def _stateless_sources(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[
     )
     src_file = tmp_path / "source.md"
     src_file.write_text(_sample_markdown_with_source(), encoding="utf-8")
+    # A priced OpenRouter stand-in: proves no request is sent (and was sent before #194).
     adapter = _PricedFakeLLM()
     priced = MagicMock(side_effect=lambda _settings: adapter)
     priced.Settings = openrouter_mod.OpenRouterLLM.Settings
@@ -665,3 +666,22 @@ def test_cli_stateless_adapt_refuses_a_priced_llm(
     assert code == 1
     assert "workspace" in capsys.readouterr().err
     assert adapter.sent == 0
+
+
+def test_stateless_mcp_adapt_refuses_a_priced_llm(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine.mcp.server import create_mcp_server
+    from tests.test_mcp_research_gate1 import _call_mcp_tool
+
+    (src_file, fixture), adapter = _stateless_sources(tmp_path, monkeypatch)
+    bundle = create_mcp_server(stateless=True, transport="stdio")
+    args = {
+        "workspace_id": "00000000-0000-4000-8000-000000000001",
+        "file_path": str(src_file),
+        "brand_fixture": str(fixture),
+        "industry_pack": "specialty-retail",
+    }
+    assert _call_mcp_tool(bundle, "macy_adapt_draft", args)["error"] == "INVALID_STATE"
+    assert adapter.sent == 0
+    assert _call_mcp_tool(bundle, "macy_adapt_draft", {**args, "offline": True})["stateless"]
