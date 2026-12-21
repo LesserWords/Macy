@@ -139,6 +139,15 @@ describe("DraftStudio", () => {
     expect(banner).not.toHaveTextContent("Traceback");
   });
 
+  it("gives only the server's hint when a proposal accept loses the save race (#221)", () => {
+    const hint = "Reload the draft, compare it with the proposal and accept it again.";
+    renderStudio({}, new ApiError(409, "DRAFT_CHANGED", "Someone saved this draft after the AI read it.", hint));
+    const banner = screen.getByRole("alert");
+    expect(banner).toHaveTextContent("Someone saved this draft after the AI read it.");
+    expect(banner).toHaveTextContent(hint);
+    expect(banner).not.toHaveTextContent("Run the action again");
+  });
+
   it("offers Change this passage only on a finding whose quote is in the text (#200)", () => {
     const quoted = (quote: string) => ({ criterion: "tone", severity: "minor", detail: "x", quote });
     renderStudio({

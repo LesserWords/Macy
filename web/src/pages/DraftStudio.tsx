@@ -120,9 +120,11 @@ function studioFindings(data: StudioDraft) {
 function ErrorBanner({ error }: { error: ApiError }) {
   const { t } = useTranslation();
   const known = KNOWN_ERRORS.includes(error.code);
+  // #221: both accept paths send their own hint for DRAFT_CHANGED; the banner shows it.
+  const key = error.code === "DRAFT_CHANGED" ? "DRAFT_CHANGED_SAVED" : error.code;
   return (
     <div role="alert" className="rounded-lg border border-query bg-query-soft p-4 text-sm text-amber-900">
-      <p className="font-medium">{known ? t(`studio.errors.${error.code}`) : error.message}</p>
+      <p className="font-medium">{known ? t(`studio.errors.${key}`) : error.message}</p>
       {error.recoveryHint && <p className="mt-1">{error.recoveryHint}</p>}
     </div>
   );

@@ -5289,6 +5289,10 @@ class DraftChanged(Exception):  # noqa: N818 - reads as the conflict it reports
     """The saved body is not the one an AI action read: Accept would overwrite an edit."""
 
 
+class ProposalDraftChanged(DraftChanged):
+    """The draft was saved after an open-chat proposal was checked (#221)."""
+
+
 def _body_sha256(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(str(payload.get("body_md", "")).encode("utf-8")).hexdigest()
 
@@ -5351,7 +5355,8 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
             ),
         )
         if updated is None and expected_sha is not None:  # #205: saved or revised since read
-            raise DraftChanged(f"Draft {draft_id} changed after the AI read it")
+            conflict = ProposalDraftChanged if params.get("proposal_id") else DraftChanged
+            raise conflict(f"Draft {draft_id} changed after the AI read it")
         if updated is None:
             msg = f"Draft {draft_id} is not the latest revision"
             raise ValueError(msg)
@@ -5911,6 +5916,15 @@ def _proposal_view(row: Mapping[str, Any], current: Mapping[str, Any]) -> dict[s
     return {k: v for k, v in row.items() if k != "proposed_by"} | {"stale": _is_stale(row, current)}
 
 
+def _require_latest_revision(conn: psycopg.Connection[Any], draft: dict[str, Any]) -> None:
+    latest = db.get_latest_draft_for_brief(
+        conn, workspace_id=draft["workspace_id"], brief_id=draft["brief_id"]
+    )
+    if latest is None or latest["id"] != draft["id"]:
+        msg = f"Draft {draft['id']} is not the latest revision; open the latest one"
+        raise ValueError(msg)
+
+
 def _require_draft_row(
     conn: psycopg.Connection[Any], workspace_id: uuid.UUID, draft_id: uuid.UUID
 ) -> dict[str, Any]:
@@ -5948,6 +5962,7 @@ def _execute_propose_draft_edit(
     if current["status"] not in db.EDITABLE_DRAFT_STATUSES:  # #207: could never be accepted
         msg = f"Draft in status '{current['status']}' cannot take proposals"
         raise ValueError(msg)
+    _require_latest_revision(conn, current)  # #221: accept could never save it
     pending = db.list_pending_ai_proposals(
         conn, workspace_id=params["workspace_id"], draft_id=params["draft_id"]
     )
@@ -6041,6 +6056,7 @@ def _execute_accept_ai_proposal(
         # Lock the draft so no save lands between the stale check and the write.
         db.lock_draft(conn, **ids)
         current = _require_draft_row(conn, ids["workspace_id"], ids["draft_id"])
+        _require_latest_revision(conn, current)  # #221: discard it, it can never be saved
         if not params["confirm_stale"] and _is_stale(row, current):
             msg = "The draft changed after this proposal was made; confirm to apply it anyway"
             raise AiProposalConflict(msg)

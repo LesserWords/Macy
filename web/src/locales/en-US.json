@@ -256,6 +256,7 @@
       "BUDGET_CAP_EXCEEDED": "You reached your spending limit.",
       "PERMISSION_DENIED": "Your role cannot do this.",
       "NOT_FOUND": "This draft is no longer available.",
+      "DRAFT_CHANGED_SAVED": "Someone saved this draft after the AI read it.",
       "DRAFT_CHANGED": "Someone saved this draft after the AI read it. Run the action again so the AI reads the saved text."
     },
     "approve": "Approve",
