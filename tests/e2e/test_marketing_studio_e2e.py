@@ -431,6 +431,35 @@ def _edit_passage_away(page: Page, panel: Locator) -> None:
     expect(lost.get_by_role("button", name="Show in text")).to_have_count(0)
 
 
+def _assert_wheel_stays_in_panel(wide: Page, panel: Locator) -> None:
+    # #257: wheel with the page pinned but still able to scroll down (the panel is pinned
+    # from 107px, the page ends at 120px) and the panel at its top: a leaked wheel moves the
+    # page, a kept one grows only the panel.
+    wide.evaluate("window.scrollTo({top: 110, behavior: 'instant'})")
+    panel.evaluate("el => { el.scrollTop = 0; }")
+    wide.wait_for_function(
+        "el => el.scrollTop === 0 && el.getBoundingClientRect().bottom <= window.innerHeight",
+        arg=panel.element_handle(),
+    )
+    box = panel.bounding_box()
+    assert box is not None
+    scroll_y = wide.evaluate("window.scrollY")
+    assert scroll_y > 0 and wide.evaluate(
+        "window.scrollY + window.innerHeight < document.documentElement.scrollHeight"
+    )
+    title = wide.get_by_role("heading", level=1).first.bounding_box()
+    # Scrolling over the panel scrolls the panel, not the text beside it.
+    wide.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    wide.mouse.wheel(0, 200)
+    wide.wait_for_function(
+        "([el, y]) => el.scrollTop > 0 || window.scrollY !== y",
+        arg=[panel.element_handle(), scroll_y],
+    )
+    assert wide.evaluate("window.scrollY") == scroll_y
+    assert panel.evaluate("el => el.scrollTop") > 0
+    assert wide.get_by_role("heading", level=1).first.bounding_box() == title
+
+
 def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> None:
     """M18-06 S1 (#130): Draft Studio notes panel stays in view; drawer on narrow screens."""
     base, users = studio
@@ -472,12 +501,7 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         )
         box = panel.bounding_box()
         assert box is not None and box["y"] >= 0 and box["y"] + box["height"] <= 900
-        title = wide.get_by_role("heading", level=1).first.bounding_box()
-        # Scrolling over the panel scrolls the panel, not the text beside it.
-        wide.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        wide.mouse.wheel(0, 2000)
-        wide.wait_for_function("el => el.scrollTop > 0", arg=panel.element_handle())
-        assert wide.get_by_role("heading", level=1).first.bounding_box() == title
+        _assert_wheel_stays_in_panel(wide, panel)
 
         _edit_passage_away(wide, panel)
 
