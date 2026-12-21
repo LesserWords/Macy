@@ -477,10 +477,15 @@ def _register_propose_draft_edit_tool(bundle: MCPBundleProtocol) -> None:
         title: str | None = None,
         meta_description: str | None = None,
         note: str | None = None,
+        kind: str = "draft_edit",
+        slot_id: str | None = None,
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Store an AI edit as a proposal for an editor to accept; the draft stays unchanged."""
+        """Store an AI edit as a proposal for an editor to accept; the draft stays unchanged.
+
+        `kind="image_prompt"` with `slot_id` sends a new prompt for that image slot as body_md.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -500,6 +505,8 @@ def _register_propose_draft_edit_tool(bundle: MCPBundleProtocol) -> None:
                     title=title,
                     meta_description=meta_description,
                     note=note,
+                    kind=kind,
+                    slot_id=slot_id,
                 )
             )
 

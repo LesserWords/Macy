@@ -385,6 +385,12 @@ class ImageSlot(BaseModel):
     asset_url: SkipJsonSchema[str | None] = None
 
 
+class ImagePromptProposal(BaseModel):
+    """Send to AI `image_prompt` answer: a new prompt for one image slot (M18-06 S8c, ADR-048)."""
+
+    prompt: str
+
+
 class ImageSlotLimits(BaseModel):
     """Format-pack bounds for the number of image slots in a draft."""
 

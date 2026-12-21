@@ -260,7 +260,13 @@ class WorkspaceRequest(BaseModel):
 
 
 AiActionKind = Literal[
-    "apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"
+    "apply_findings",
+    "change_request",
+    "improve",
+    "simplify",
+    "seo_optimize",
+    "adapt_brand",
+    "image_prompt",
 ]
 
 
@@ -318,6 +324,7 @@ class AiActionRequest(WorkspaceRequest):
     instructions: str | None = Field(default=None, max_length=4_000)
     passage: AiActionPassage | None = None
     findings: list[AiActionFindingRef] = Field(default_factory=list, max_length=50)
+    slot_id: str | None = Field(default=None, max_length=200)
 
 
 class AcceptProposalRequest(WorkspaceRequest):
@@ -523,6 +530,7 @@ def preview_ai_action(
         instructions=payload.instructions,
         passage=payload.passage.model_dump() if payload.passage else None,
         findings=[ref.model_dump() for ref in payload.findings],
+        slot_id=payload.slot_id,
     )
 
 
@@ -543,6 +551,7 @@ def run_ai_action(
         passage=payload.passage.model_dump() if payload.passage else None,
         findings=[ref.model_dump() for ref in payload.findings],
         confirm_unknown_cost=payload.confirm_unknown_cost,
+        slot_id=payload.slot_id,
     )
 
 

@@ -125,6 +125,7 @@ class AiActionPromptRequest:
     instructions: str | None = None
     passage: dict[str, Any] | None = None
     findings: tuple[dict[str, Any], ...] = ()
+    slot_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,8 @@ class ProposeDraftEditRequest:
     title: str | None = None
     meta_description: str | None = None
     note: str | None = None
+    kind: str = "draft_edit"
+    slot_id: str | None = None
 
 
 @dataclass(frozen=True)

@@ -2003,8 +2003,11 @@ CREATE TABLE public.ai_proposals (
     decided_by uuid REFERENCES public.users(id),
     decided_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    kind text DEFAULT 'draft_edit'::text NOT NULL,
+    slot_id text,
     PRIMARY KEY (workspace_id, id),
-    FOREIGN KEY (workspace_id, draft_id) REFERENCES public.drafts(workspace_id, id) ON DELETE CASCADE
+    FOREIGN KEY (workspace_id, draft_id) REFERENCES public.drafts(workspace_id, id) ON DELETE CASCADE,
+    CONSTRAINT ai_proposals_kind_slot_check CHECK (((kind = ANY (ARRAY['draft_edit'::text, 'image_prompt'::text])) AND ((kind = 'image_prompt'::text) = (slot_id IS NOT NULL))))
 );
 
 ALTER TABLE public.ai_proposals OWNER TO owner;

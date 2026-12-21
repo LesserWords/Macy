@@ -399,13 +399,14 @@ CREATE TABLE llm_payloads (                             -- debug bodies, purged 
 );
 ```
 
-`ai_proposals` (M18-06 S15, ADR-047): an edit an open chat sent over MCP, pending until an editor accepts or discards it.
+`ai_proposals` (M18-06 S15, ADR-047): an edit an open chat sent over MCP, pending until an editor accepts or discards it. A `kind = 'image_prompt'` row (S8c, #211) holds a new prompt for `slot_id` in `body_md`; it is accepted through `update_image_slot`.
 
 ```sql
 CREATE TABLE ai_proposals (
   workspace_id uuid NOT NULL, id uuid NOT NULL DEFAULT uuidv7(), draft_id uuid NOT NULL,
   base_revision bigint NOT NULL, base_body_sha256 text NOT NULL,   -- what the chat read
   body_md text NOT NULL, title text, meta_description text, note text,
+  kind text NOT NULL DEFAULT 'draft_edit', slot_id text,          -- image_prompt rows name a slot
   status text NOT NULL DEFAULT 'pending',                          -- pending | accepted | discarded
   proposed_by uuid NOT NULL REFERENCES users(id), decided_by uuid REFERENCES users(id),
   decided_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),

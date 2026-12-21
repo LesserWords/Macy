@@ -271,8 +271,10 @@ def test_image_prompt_deny_cases(db_conn: psycopg.Connection[Any]) -> None:
 
 
 def _propose(conn: psycopg.Connection[Any], bed: dict[str, Any], **over: Any) -> dict[str, Any]:
+    current = db.get_draft(conn, workspace_id=bed["workspace_id"], draft_id=bed["draft_id"])
+    assert current is not None
     args: dict[str, Any] = {
-        "base_revision": 1,
+        "base_revision": current["revision"],
         "base_body_sha256": _sha(BODY),
         "body_md": NEW_PROMPT,
         "kind": "image_prompt",
@@ -293,9 +295,7 @@ def test_image_prompt_proposal_is_accepted_as_a_slot_edit(
 ) -> None:
     """The inbox accepts an `image_prompt` proposal through `update_image_slot` only."""
     bed = _slot_bed(db_conn)
-    revision = db.get_draft(db_conn, workspace_id=bed["workspace_id"], draft_id=bed["draft_id"])
-    assert revision is not None
-    row = _propose(db_conn, bed, base_revision=revision["revision"])
+    row = _propose(db_conn, bed)
     assert (row.get("kind"), row.get("slot_id"), row["stale"]) == ("image_prompt", "chart", False)
 
     out = services.accept_ai_proposal(
@@ -312,6 +312,7 @@ def test_image_prompt_proposal_is_accepted_as_a_slot_edit(
     events = db.list_events(db_conn, workspace_id=bed["workspace_id"], event_type="draft.edited")
     assert events[0]["payload"]["slot_id"] == "chart"
     assert events[0]["payload"]["fields"] == ["prompt"]
+    assert events[0]["payload"]["proposal_id"] == str(row["id"])
     assert events[0]["actor_user_id"] == bed["editor"]["user_id"]
 
 
@@ -327,6 +328,8 @@ def test_image_prompt_proposal_input_rules(db_conn: psycopg.Connection[Any]) -> 
         _propose(db_conn, bed, slot_id="nope")
     with pytest.raises(ValueError, match="kind"):
         _propose(db_conn, bed, kind="other")
+    with pytest.raises(ValueError, match="longer than 4000"):
+        _propose(db_conn, bed, body_md="x" * 4_001)
     plain = _propose(db_conn, bed, kind="draft_edit", slot_id=None, body_md="# New body")
     assert (plain.get("kind"), plain.get("slot_id")) == ("draft_edit", None)
 
@@ -430,3 +433,18 @@ def test_rest_image_prompt_preview_and_viewer_run(
             json={**body, "target": "integrated", "confirm_unknown_cost": True},
         )
         assert (run.status_code, run.json().get("code")) == (403, "PERMISSION_DENIED")
+
+
+def test_body_edit_cannot_claim_image_prompt(db_conn: psycopg.Connection[Any]) -> None:
+    """An `image_prompt` result is never saved as a body edit, even if the client says so."""
+    bed = _slot_bed(db_conn)
+    with pytest.raises(ValueError, match="update_image_slot"):
+        services.edit_draft(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=bed["draft_id"],
+            user_id=bed["editor"]["user_id"],
+            changes={"body_md": NEW_PROMPT},
+            ai_action={"kind": "image_prompt", "target": "integrated"},
+        )
+    assert _payload(db_conn, bed)["body_md"] == BODY

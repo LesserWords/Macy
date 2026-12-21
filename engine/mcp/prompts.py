@@ -77,11 +77,12 @@ def register_prompts(bundle: MCPBundleProtocol) -> None:
         instructions: str = "",
         passage: str = "",
         findings: str = "",
+        slot_id: str = "",
     ) -> str:
         """Render the Send to AI prompt of a draft action; answer with macy_propose_draft_edit.
 
         `passage` is a JSON object {text, occurrence}; `findings` a JSON list of
-        {source: "quality" | "review", index}.
+        {source: "quality" | "review", index}; `slot_id` names the slot of `image_prompt`.
         """
         try:
             ws_uuid, draft_uuid, actor = resolve_draft_bundle_access(
@@ -96,17 +97,22 @@ def register_prompts(bundle: MCPBundleProtocol) -> None:
                     instructions=instructions or None,
                     passage=_json_arg(passage, "passage", dict),
                     findings=tuple(_json_arg(findings, "findings", list) or ()),
+                    slot_id=slot_id or None,
                 )
             )
         except Exception as exc:
             raise_sdk_mcp_error(exc, mcp_tool="prompt:macy_ai_action", workspace_id=workspace_id)
+        answer = (
+            f"kind=image_prompt, slot_id={slot_id} and the new prompt as body_md"
+            if kind == "image_prompt"
+            else "the result as body_md (add title and meta_description when you changed them)"
+        )
         return (
             f"{action['prompt_text']}\n\n---\n"
             "When you have the new text, call the MCP tool `macy_propose_draft_edit` with "
             f"workspace_id={ws_uuid}, draft_id={draft_uuid}, "
             f"base_revision={action['base_revision']}, "
-            f"base_body_sha256={action['base_body_sha256']} and the result as body_md "
-            "(add title and meta_description when you changed them). Macy stores a proposal; "
+            f"base_body_sha256={action['base_body_sha256']}, {answer}. Macy stores a proposal; "
             "an editor accepts it in Draft Studio. It never edits the draft by itself."
         )
 

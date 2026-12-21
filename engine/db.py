@@ -5044,15 +5044,19 @@ def insert_ai_proposal(  # noqa: PLR0913
     title: str | None,
     meta_description: str | None,
     note: str | None,
+    kind: str = "draft_edit",
+    slot_id: str | None = None,
 ) -> dict[str, Any]:
-    """Store a pending open-chat proposal for a draft of the workspace (M18-06 S15)."""
+    """Store a pending open-chat proposal for a draft of the workspace (M18-06 S15, S8c)."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
             INSERT INTO ai_proposals (workspace_id, draft_id, proposed_by, base_revision,
-                                      base_body_sha256, body_md, title, meta_description, note)
+                                      base_body_sha256, body_md, title, meta_description, note,
+                                      kind, slot_id)
             VALUES (%(workspace_id)s, %(draft_id)s, %(proposed_by)s, %(base_revision)s,
-                    %(base_body_sha256)s, %(body_md)s, %(title)s, %(meta_description)s, %(note)s)
+                    %(base_body_sha256)s, %(body_md)s, %(title)s, %(meta_description)s, %(note)s,
+                    %(kind)s, %(slot_id)s)
             RETURNING *
             """,
             {
@@ -5065,6 +5069,8 @@ def insert_ai_proposal(  # noqa: PLR0913
                 "title": title,
                 "meta_description": meta_description,
                 "note": note,
+                "kind": kind,
+                "slot_id": slot_id,
             },
         )
         row = cur.fetchone()

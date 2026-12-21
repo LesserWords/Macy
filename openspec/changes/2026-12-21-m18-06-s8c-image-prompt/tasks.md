@@ -1,0 +1,13 @@
+# Tasks — `M18-06` S8c (#211)
+
+## Vertical Slices (`Red → Green → Refactor`)
+
+- [x] **S1. Service, spend, proposals, MCP and REST.** Part of #211.
+  - **Red:** `tests/test_m18_06_image_prompt.py` (preview, spend, local, deny cases, slot proposals, MCP, REST).
+  - **Green:** `image_prompt` kind, `prompts/image_prompt.md`, `engine/production/image_prompt.py`, migration `20261221000001_ai_proposal_kind.sql`, MCP and REST arguments.
+  - **Verify:** `uv run pytest tests/test_m18_06_image_prompt.py`.
+  - **Eval:** none. The output is a suggestion that an editor accepts by hand, and no eval suite covers image slots yet; an eval case is a follow-up.
+
+- [ ] **S2. Studio.** Closes #211 (by hand, after merge into `dev`).
+  - **Red:** `web/src/__tests__/ImageSlots.test.tsx` accepts an `image_prompt` result; an e2e journey step with axe.
+  - **Green:** **Send to AI** on each `ImageSlotCard`, disabled with a visible reason; paste-back; inbox rows accepted through the slot route; `admin-ui` spec delta.
