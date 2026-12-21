@@ -467,15 +467,19 @@ def test_m18_06_sitemap_slow_drip_meets_the_deadline(
     monkeypatch: pytest.MonkeyPatch,
     web: tuple[dict[str, bytes], list[str]],
 ) -> None:
-    monkeypatch.setattr(
-        safe_http, "_execute_request", lambda req, **_: _DripResp(_urlset(f"{ROOT}/a"))
-    )
+    fetch_started: list[float] = []
+
+    def _drip(req: Any, **_: Any) -> _DripResp:
+        fetch_started.append(time.monotonic())
+        return _DripResp(_urlset(f"{ROOT}/a"))
+
+    monkeypatch.setattr(safe_http, "_execute_request", _drip)
     monkeypatch.setattr(sitemap, "DEADLINE_SECONDS", 0.3)
-    started = time.monotonic()
     resp = _import(team, monkeypatch, ROOT)
     assert resp.status_code == 502, resp.text
     assert resp.json()["code"] == "SITEMAP_FETCH_FAILED"
-    assert time.monotonic() - started < 1.5
+    # From the first fetch: app import, startup and login are not under the deadline (#254).
+    assert time.monotonic() - fetch_started[0] < 1.5
 
 
 def test_m18_06_sitemap_title_scan_is_bounded() -> None:
