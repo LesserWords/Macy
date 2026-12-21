@@ -258,6 +258,7 @@ Code `[x](nope.md)` is skipped.
 ```
 [ref]: ../absent.md
 [sec](b.md#part) [abs](/root.md) [mail](mailto:a@b.c)
+[^1]: A footnote, not a link.
 """
 
 

@@ -32,7 +32,7 @@ _SLICE = re.compile(r"^\s*- \*\*Slice:\*\*\s*(S\d+[a-z]?)\b", re.MULTILINE)
 _REQUIREMENT = re.compile(r"^### Requirement:(.*)$", re.MULTILINE)
 _MODIFIED = re.compile(r"^## MODIFIED Requirements\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 _INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)")
-_REF_LINK = re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)")
+_REF_LINK = re.compile(r"^\s*\[[^\]^][^\]]*\]:\s*(\S+)")  # not a footnote `[^1]:`
 _CODE_SPAN = re.compile(r"`[^`]*`")
 _EXTERNAL = re.compile(r"^([a-zA-Z][\w+.-]*:|#|/)")  # URL scheme, in-page anchor, absolute path
 
@@ -137,10 +137,9 @@ def _headers(text: str) -> list[str]:
 def modified_header_violations(root: Path) -> list[str]:
     """`MODIFIED` requirement headers of open changes that the main spec does not have."""
     out: list[str] = []
+    # The glob reaches only open changes: archived ones sit one level deeper.
     for delta in sorted((root / "openspec" / "changes").glob("*/specs/*/spec.md")):
         change = delta.parents[2]
-        if change.name == "archive":
-            continue
         modified = _MODIFIED.search(delta.read_text(encoding="utf-8"))
         main = root / "openspec" / "specs" / delta.parent.name / "spec.md"
         known = set(_headers(main.read_text(encoding="utf-8"))) if main.is_file() else set()
@@ -156,11 +155,11 @@ def modified_header_violations(root: Path) -> list[str]:
 def tracked_markdown(root: Path) -> list[str]:
     """Repo-relative paths of the `.md` files that git tracks."""
     return subprocess.run(  # noqa: S603 - fixed argv
-        ["git", "-C", str(root), "ls-files", "*.md"],  # noqa: S607
+        ["git", "-C", str(root), "ls-files", "-z", "*.md"],  # noqa: S607
         check=True,
         capture_output=True,
-        text=True,
-    ).stdout.splitlines()
+        encoding="utf-8",
+    ).stdout.split("\0")[:-1]
 
 
 def _broken_targets(folder: Path, line: str) -> list[str]:
