@@ -312,7 +312,10 @@ def write_draft_with_prompt(  # noqa: PLR0913
         _call_write_llm(
             prompt=system_prompt,
             input=input_payload,
-            plugin=llm_adapter,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            conn=conn,
+            plugin=llm.metered_adapter(conn, workspace_id, llm_adapter, run_id),
             prompt_version=prompt_ver,
             model=model,
         ),

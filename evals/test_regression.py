@@ -466,6 +466,7 @@ def _run_write_regression_cases(
             brand_version=1,
             locale=locale,
             llm_adapter=adapter,
+            **(ledger or {}),
         )
         valid_doc_ids = {str(d["id"]) for d in case["evidence_documents"]}
         assert_draft_meets_regression_spec(
@@ -747,21 +748,17 @@ def test_evaluate_cases_score_good_and_bad_drafts() -> None:
 @pytest.mark.eval
 def test_live_regression_cases_evaluate() -> None:
     """Run evaluation regression cases 6-7 against live LLM when OPENROUTER_API_KEY set."""
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
-
-    from pydantic import SecretStr
-
-    from engine import quality
     from engine.integrations.fakes import FakeLLM
-    from engine.integrations.openrouter import OpenRouterLLM
+
+    with _live_openrouter() as (eval_adapter, ledger):
+        _run_live_evaluate_cases(FakeLLM(), eval_adapter, ledger)
+
+
+def _run_live_evaluate_cases(writer_adapter: Any, eval_adapter: Any, ledger: Any) -> None:
+    from engine import quality
 
     cases = load_brief_regression_cases()
     brand_profile, _, pinned_brand_id = _load_seed_brand_for_regression(include_prohibited=True)
-    writer_adapter = FakeLLM()
-    eval_adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-
     for case in cases:
         locale = case["campaign"]["locale"]
         brief_model, _, evidence = _generate_case_draft_bundle(
@@ -776,6 +773,7 @@ def test_live_regression_cases_evaluate() -> None:
             locale=locale,
             funnel_stage=case["opportunity"]["funnel_stage"],
             llm_adapter=eval_adapter,
+            **ledger,
         )
         assert good_report.verdict == "PASS", f"{case['id']}: {good_report.findings}"
 
@@ -789,6 +787,7 @@ def test_live_regression_cases_evaluate() -> None:
                 locale=locale,
                 funnel_stage=case["opportunity"]["funnel_stage"],
                 llm_adapter=eval_adapter,
+                **ledger,
             )
             assert bad_report.verdict in {"REVISION", "REJECT"}, (
                 f"Live evaluator passed known-bad draft {case['id']}:{label}"
@@ -824,16 +823,8 @@ def _rewrite_eval_draft() -> ContentDraft:
 @pytest.mark.eval
 def test_live_rewrite_apply_findings_and_change_request() -> None:
     """M18-06 S3: the two Send to AI modes change only the passage asked and keep sources."""
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
-
-    from pydantic import SecretStr
-
-    from engine.integrations.openrouter import OpenRouterLLM
     from engine.production import rewrite
 
-    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
     finding = {
         "criterion": "clarity_and_structure",
         "severity": "minor",
@@ -847,15 +838,20 @@ def test_live_rewrite_apply_findings_and_change_request() -> None:
             "passage": {"text": _REWRITE_PASSAGE, "occurrence": 0},
         },
     }
-    for mode, extra in extras.items():
-        out = rewrite.rewrite_draft(
-            _rewrite_eval_draft(),
-            mode=mode,
-            primary_keyword="gestão de estoque em óticas",
-            locale="pt-BR",
-            extra=extra,
-            llm_adapter=adapter,
-        )
+    with _live_openrouter() as (adapter, ledger):
+        outs = {
+            mode: rewrite.rewrite_draft(
+                _rewrite_eval_draft(),
+                mode=mode,
+                primary_keyword="gestão de estoque em óticas",
+                locale="pt-BR",
+                extra=extra,
+                llm_adapter=adapter,
+                **ledger,
+            )
+            for mode, extra in extras.items()
+        }
+    for mode, out in outs.items():
         assert _REWRITE_PASSAGE not in out.body_md, mode
         assert _REWRITE_KEEP in out.body_md, mode
         facts = {str(c.source_id) for c in out.claims if c.kind == "fact"}

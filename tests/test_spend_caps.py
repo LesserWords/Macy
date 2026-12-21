@@ -138,7 +138,9 @@ def test_only_the_fake_llm_runs_without_a_price() -> None:
     assert _Wrapper.calls == 0
 
 
-def test_llm_plugin_discovery_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_llm_plugin_discovery_is_cached(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from engine.integrations import registry
 
     real = registry.discover_plugins
@@ -149,9 +151,10 @@ def test_llm_plugin_discovery_is_cached(monkeypatch: pytest.MonkeyPatch) -> None
         return real(port)
 
     monkeypatch.setattr(registry, "discover_plugins", _counting)
+    ws_id = _workspace(db_conn)
     _llm_plugin_classes.cache_clear()
-    _call(_openrouter("0.001"))
-    _call(_openrouter("0.001"))
+    _call(_openrouter("0.001"), db_conn, workspace_id=ws_id)
+    _call(_openrouter("0.001"), db_conn, workspace_id=ws_id)
     assert scans[0] == 1
 
 
