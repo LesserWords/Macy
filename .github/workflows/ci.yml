@@ -2,7 +2,7 @@ name: ci
 
 on:
   pull_request:
-    # ready_for_review re-runs the jobs that drafts skip.
+    # ready_for_review re-runs the jobs that drafts skip (a skipped required check counts as passed).
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main, dev]
@@ -49,7 +49,7 @@ jobs:
 
   test:
     needs: check
-    if: github.event.pull_request.draft != true
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -176,7 +176,7 @@ jobs:
     # H2-02 (#43): boot the deployed shapes and probe ADR-041 routes.
     # Green since H1-04 (#38); H2-07 makes this a required check.
     needs: check
-    if: github.event.pull_request.draft != true
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
