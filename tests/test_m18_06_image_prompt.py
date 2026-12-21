@@ -146,7 +146,7 @@ def test_image_prompt_preview_assembles_the_slot(db_conn: psycopg.Connection[Any
     assert out["input"]["draft_title"] == before["title"]
     assert out["input"]["instructions"] == "Use the brand teal."
     assert set(out["output_schema"]["properties"]) == {"prompt"}
-    assert out["base_body_sha256"] == _sha(BODY)
+    assert out["base_body_sha256"] == _sha("P chart")
     assert out["estimate"]["status"] in {"unknown", "not_tracked"}
     hero = _preview(db_conn, bed, slot_id="hero")
     assert hero["input"]["passage"] == BODY
@@ -180,7 +180,7 @@ def test_image_prompt_run_returns_a_prompt_and_writes_one_ledger_row(
         "chart",
     )
     assert out["proposal"] == {"prompt": NEW_PROMPT}
-    assert out["base_body_sha256"] == _sha(BODY)
+    assert out["base_body_sha256"] == _sha("P chart")
     assert fake.inputs[0]["slot"]["id"] == "chart"
     version = _preview(db_conn, bed)["prompt_version"]
     assert _ledger(db_conn, ws_id) == [*rows, ("write", version)]
@@ -275,7 +275,7 @@ def _propose(conn: psycopg.Connection[Any], bed: dict[str, Any], **over: Any) ->
     assert current is not None
     args: dict[str, Any] = {
         "base_revision": current["revision"],
-        "base_body_sha256": _sha(BODY),
+        "base_body_sha256": _sha("P chart"),
         "body_md": NEW_PROMPT,
         "kind": "image_prompt",
         "slot_id": "chart",
@@ -399,15 +399,20 @@ def test_mcp_image_prompt_round_trip(
         },
     )
     assert out["ok"] is True
-    listed = services.list_ai_proposals(
+    stored = db.list_pending_ai_proposals(
+        db_conn, workspace_id=bed["workspace_id"], draft_id=bed["draft_id"]
+    )
+    assert [(p["kind"], p["slot_id"], p["body_md"]) for p in stored] == [
+        ("image_prompt", "chart", NEW_PROMPT)
+    ]
+    # Until Studio draws slot proposals (#211 S2), the inbox leaves them out.
+    inbox = services.list_ai_proposals(
         db_conn,
         workspace_id=bed["workspace_id"],
         draft_id=bed["draft_id"],
         user_id=bed["editor"]["user_id"],
     )
-    assert [(p.get("kind"), p.get("slot_id"), p["body_md"]) for p in listed] == [
-        ("image_prompt", "chart", NEW_PROMPT)
-    ]
+    assert inbox == []
     assert _payload(db_conn, bed)["image_slots"] == SLOTS
 
 
@@ -448,3 +453,107 @@ def test_body_edit_cannot_claim_image_prompt(db_conn: psycopg.Connection[Any]) -
             ai_action={"kind": "image_prompt", "target": "integrated"},
         )
     assert _payload(db_conn, bed)["body_md"] == BODY
+
+
+def _accept(conn: psycopg.Connection[Any], bed: dict[str, Any], proposal_id: Any) -> Any:
+    return services.accept_ai_proposal(
+        conn,
+        workspace_id=bed["workspace_id"],
+        draft_id=bed["draft_id"],
+        user_id=bed["editor"]["user_id"],
+        proposal_id=proposal_id,
+    )
+
+
+def test_slot_proposal_is_stale_when_the_slot_prompt_changed(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    """A human edit of the slot prompt makes the proposal stale; a body edit does not."""
+    bed = _slot_bed(db_conn)
+    edited = _propose(db_conn, bed)
+    services.update_image_slot(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        draft_id=bed["draft_id"],
+        user_id=bed["editor"]["user_id"],
+        slot_id="chart",
+        prompt="Human prompt",
+    )
+    with pytest.raises(services.AiProposalConflict, match="confirm"):
+        _accept(db_conn, bed, edited["id"])
+    assert _payload(db_conn, bed)["image_slots"][1]["prompt"] == "Human prompt"
+
+    fresh = _propose(db_conn, bed, base_body_sha256=_sha("Human prompt"))
+    services.edit_draft(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        draft_id=bed["draft_id"],
+        user_id=bed["editor"]["user_id"],
+        changes={"body_md": BODY + "\n\nNovo parágrafo."},
+    )
+    out = _accept(db_conn, bed, fresh["id"])
+    assert out["payload"]["image_slots"][1]["prompt"] == NEW_PROMPT
+
+
+def test_slot_edit_records_an_unverified_ai_action(db_conn: psycopg.Connection[Any]) -> None:
+    """Accepting a run result names the action in `draft.edited`; bad metadata is refused."""
+    bed = _slot_bed(db_conn)
+
+    def _set(**kw: Any) -> dict[str, Any]:
+        return services.update_image_slot(
+            db_conn,
+            workspace_id=bed["workspace_id"],
+            draft_id=bed["draft_id"],
+            user_id=bed["editor"]["user_id"],
+            slot_id="chart",
+            **kw,
+        )
+
+    for bad, change in (
+        ({"kind": "improve", "target": "integrated"}, {"prompt": NEW_PROMPT}),
+        ({"kind": "image_prompt", "target": "elsewhere"}, {"prompt": NEW_PROMPT}),
+        ({"kind": "image_prompt", "target": "local"}, {"alt_text": "Other alt"}),
+    ):
+        with pytest.raises(ValueError, match="ai_action"):
+            _set(ai_action=bad, **change)
+    assert _payload(db_conn, bed)["image_slots"] == SLOTS
+
+    _set(prompt=NEW_PROMPT, ai_action={"kind": "image_prompt", "target": "local"})
+
+    events = db.list_events(db_conn, workspace_id=bed["workspace_id"], event_type="draft.edited")
+    assert events[0]["payload"]["ai_action"] == {
+        "kind": "image_prompt",
+        "target": "local",
+        "unverified": True,
+    }
+    assert events[0]["actor_user_id"] == bed["editor"]["user_id"]
+
+
+def test_rest_slot_put_passes_the_ai_action(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine.api.app import create_api_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    bed = _slot_bed(db_conn)
+    ws_id, draft_id = str(bed["workspace_id"]), str(bed["draft_id"])
+    with TestClient(create_api_app()) as client:
+        hdrs = _login(client, bed["editor"]["email"])
+        resp = client.put(
+            f"/api/v1/drafts/{draft_id}/image-slots/chart",
+            headers=hdrs,
+            json={
+                "workspace_id": ws_id,
+                "prompt": NEW_PROMPT,
+                "ai_action": {"kind": "image_prompt", "target": "integrated"},
+            },
+        )
+        assert resp.status_code == 200
+        bad = client.post(
+            f"/api/v1/drafts/{draft_id}/ai-actions/preview",
+            headers=hdrs,
+            json={"workspace_id": ws_id, **IMG, "slot_id": "Bad Slot!"},
+        )
+        assert bad.status_code == 422
+    events = db.list_events(db_conn, workspace_id=bed["workspace_id"], event_type="draft.edited")
+    assert events[0]["payload"]["ai_action"]["target"] == "integrated"

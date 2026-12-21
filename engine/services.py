@@ -5428,11 +5428,32 @@ def _image_slot_changes(params: dict[str, Any]) -> dict[str, str]:
     return changes
 
 
+def _slot_event_payload(params: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
+    """Slot event payload; a chat proposal or an AI action it came from is named (#211)."""
+    payload = {"draft_id": str(params["draft_id"]), "slot_id": params["slot_id"]}
+    payload["fields"] = sorted(changes)
+    if params.get("proposal_id"):
+        return payload | {"proposal_id": str(params["proposal_id"]), "target": "chat"}
+    ai_action = params.get("ai_action")
+    if ai_action is None:
+        return payload
+    if (
+        ai_action.get("kind") != "image_prompt"
+        or ai_action.get("target") not in AI_ACTION_TARGETS
+        or "prompt" not in changes
+    ):
+        msg = "ai_action on an image slot needs kind image_prompt, a target and a new prompt"
+        raise ValueError(msg)
+    kind, target = ai_action["kind"], ai_action["target"]
+    return payload | {"ai_action": {"kind": kind, "target": target, "unverified": True}}
+
+
 def _execute_update_image_slot(
     conn: psycopg.Connection[Any], params: dict[str, Any]
 ) -> dict[str, Any]:
     workspace_id, draft_id, slot_id = params["workspace_id"], params["draft_id"], params["slot_id"]
     changes = _image_slot_changes(params)
+    _slot_event_payload(params, changes)  # refuse a bad ai_action before any write
     text_edit = any(k in changes for k in _IMAGE_SLOT_TEXT_FIELDS)
     allowed = db.EDITABLE_DRAFT_STATUSES if text_edit else (*db.EDITABLE_DRAFT_STATUSES, "approved")
     with conn.transaction():
@@ -5465,12 +5486,7 @@ def _execute_update_image_slot(
             event_type="draft.edited" if text_edit else "draft.image_asset_set",
             entity_type="draft",
             entity_id=draft_id,
-            payload={"draft_id": str(draft_id), "slot_id": slot_id, "fields": sorted(changes)}
-            | (
-                {"proposal_id": str(params["proposal_id"]), "target": "chat"}
-                if params.get("proposal_id")
-                else {}
-            ),
+            payload=_slot_event_payload(params, changes),
             actor_user_id=params["user_id"],
         )
     return updated
@@ -5487,11 +5503,13 @@ def update_image_slot(  # noqa: PLR0913
     asset_url: str | None = None,
     alt_text: str | None = None,
     prompt: str | None = None,
+    ai_action: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Change one image slot of the latest draft revision (M18-06 S8a, ADR-048).
 
     `asset_url` alone keeps the status (also on 'approved'); `alt_text` or `prompt` follow the
-    inline-edit rules and return the draft to 'draft'.
+    inline-edit rules and return the draft to 'draft'. An accepted `image_prompt` result
+    passes `ai_action`, stored in the event as unverified client metadata (#211).
     """
     params = {
         "workspace_id": workspace_id,
@@ -5501,6 +5519,7 @@ def update_image_slot(  # noqa: PLR0913
         "asset_url": asset_url,
         "alt_text": alt_text,
         "prompt": prompt,
+        "ai_action": ai_action,
     }
     if conn is not None:
         return _execute_update_image_slot(conn, params)
@@ -5647,9 +5666,9 @@ def _assemble_draft_ai_action(
         else _rewrite_action(conn, ctx, params)
     )
     return {
-        **action,
         "base_revision": ctx["revision"],
         "base_body_sha256": _body_sha256(ctx["draft_payload"]),
+        **action,
     }
 
 
@@ -5678,6 +5697,8 @@ def _image_prompt_action(ctx: Mapping[str, Any], params: Mapping[str, Any]) -> d
     return {
         "kind": "image_prompt",
         "slot_id": params["slot_id"],
+        # The text the AI read is the slot prompt: proposals check it for staleness.
+        "base_body_sha256": _slot_prompt_sha256(draft, params["slot_id"]),
         **_ai_action_envelope(
             template_id="image_prompt",
             prompt_version=version,
@@ -5997,12 +6018,23 @@ MAX_PENDING_PROPOSALS = 20
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
+def _slot_prompt_sha256(payload: Mapping[str, Any], slot_id: str) -> str:
+    slots: list[dict[str, Any]] = payload.get("image_slots") or []
+    slot = next((s for s in slots if s.get("id") == slot_id), {})
+    return hashlib.sha256(str(slot.get("prompt", "")).encode("utf-8")).hexdigest()
+
+
 def _is_stale(row: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
-    """The proposal was written against another revision or body (#207: list and accept)."""
-    return bool(
-        row["base_revision"] != current["revision"]
-        or row["base_body_sha256"] != _body_sha256(current["payload"])
+    """The proposal was written against another revision or body (#207: list and accept).
+
+    For `image_prompt` the hash is of the slot prompt the chat read, not the body (#211).
+    """
+    base = (
+        _slot_prompt_sha256(current["payload"], row["slot_id"])
+        if row.get("kind") == "image_prompt"
+        else _body_sha256(current["payload"])
     )
+    return bool(row["base_revision"] != current["revision"] or row["base_body_sha256"] != base)
 
 
 def _proposal_view(row: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
@@ -6161,7 +6193,8 @@ def list_ai_proposals(
     def _run(c: psycopg.Connection[Any]) -> list[dict[str, Any]]:
         current = _require_draft_row(c, workspace_id, draft_id)
         rows = db.list_pending_ai_proposals(c, workspace_id=workspace_id, draft_id=draft_id)
-        return [_proposal_view(r, current) for r in rows]
+        # ponytail: slot proposals stay out of the Studio inbox until it draws them (#211 S2).
+        return [_proposal_view(r, current) for r in rows if r["kind"] != "image_prompt"]
 
     if conn is not None:
         return _run(conn)

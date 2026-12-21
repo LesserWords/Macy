@@ -388,7 +388,7 @@ class ImageSlot(BaseModel):
 class ImagePromptProposal(BaseModel):
     """Send to AI `image_prompt` answer: a new prompt for one image slot (M18-06 S8c, ADR-048)."""
 
-    prompt: str
+    prompt: str = Field(min_length=1, max_length=4_000)
 
 
 class ImageSlotLimits(BaseModel):

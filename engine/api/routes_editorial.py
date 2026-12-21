@@ -324,7 +324,7 @@ class AiActionRequest(WorkspaceRequest):
     instructions: str | None = Field(default=None, max_length=4_000)
     passage: AiActionPassage | None = None
     findings: list[AiActionFindingRef] = Field(default_factory=list, max_length=50)
-    slot_id: str | None = Field(default=None, max_length=200)
+    slot_id: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,32}$")
 
 
 class AcceptProposalRequest(WorkspaceRequest):
@@ -346,6 +346,7 @@ class ImageSlotRequest(WorkspaceRequest):
     asset_url: str | None = Field(default=None, max_length=2_048)
     alt_text: str | None = Field(default=None, max_length=500)
     prompt: str | None = Field(default=None, max_length=4_000)
+    ai_action: AiActionMeta | None = None
 
 
 def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:

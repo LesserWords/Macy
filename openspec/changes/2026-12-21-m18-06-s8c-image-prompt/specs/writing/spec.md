@@ -25,9 +25,9 @@ Image slots SHALL change only through `services.update_image_slot` (REST, MCP, C
 
 #### Scenario: Image prompt from AI is accepted as a slot edit
 - **WHEN** an editor accepts an `image_prompt` result or open-chat proposal on a slot of a `pass` draft
-- **THEN** it is saved with `update_image_slot(prompt=…)`, the body is unchanged, the draft returns to `draft`, and the same accept on an `approved` draft is refused
+- **THEN** it is saved with `update_image_slot(prompt=…)` and an `unverified` `ai_action` or the `proposal_id` in `draft.edited`, the body is unchanged, the draft returns to `draft`, and the same accept on an `approved` draft or through `PATCH /drafts/{id}` is refused
 - **Slice:** S1
-- **Tests:** `tests/test_m18_06_image_api.py::test_image_prompt_accept_uses_slot_rules`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_is_accepted_as_a_slot_edit`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_on_approved_draft_is_refused`
+- **Tests:** `tests/test_m18_06_image_api.py::test_image_prompt_accept_uses_slot_rules`, `tests/test_m18_06_image_prompt.py::test_slot_edit_records_an_unverified_ai_action`, `tests/test_m18_06_image_prompt.py::test_rest_slot_put_passes_the_ai_action`, `tests/test_m18_06_image_prompt.py::test_body_edit_cannot_claim_image_prompt`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_is_accepted_as_a_slot_edit`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_on_approved_draft_is_refused`
 
 ## ADDED Requirements
 
@@ -54,6 +54,6 @@ The `image_prompt` draft action SHALL take a `slot_id` of the latest revision, l
 
 #### Scenario: Open-chat proposal for a slot
 - **WHEN** an open chat renders `macy_ai_action` with `kind=image_prompt` and calls `macy_propose_draft_edit` with `kind=image_prompt` and the slot
-- **THEN** a pending proposal with that kind and slot is stored, the draft is unchanged, and a proposal with a bad kind, a title or an unknown slot is refused
+- **THEN** a pending proposal with that kind and slot is stored, the draft is unchanged, a proposal with a bad kind, a title or an unknown slot is refused, and Accept needs a confirmation when the slot prompt changed since
 - **Slice:** S1
-- **Tests:** `tests/test_m18_06_image_prompt.py::test_mcp_image_prompt_round_trip`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_input_rules`
+- **Tests:** `tests/test_m18_06_image_prompt.py::test_mcp_image_prompt_round_trip`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_input_rules`, `tests/test_m18_06_image_prompt.py::test_slot_proposal_is_stale_when_the_slot_prompt_changed`
