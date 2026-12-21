@@ -59,7 +59,7 @@ The system SHALL provide a `chain` plugin implementing `KeywordProviderPort` und
 - **AND** a term answered after an earlier step failed or gave an uncached row is not cached, so the earlier step is asked again next time
 - **AND** a term for which every step was skipped or failed is an uncached estimate with volume `0`
 - **AND** the failed step is logged once by its name and error class, never the error message
-- **Tests:** `tests/test_keyword_chain.py::test_chain_step_error_sends_its_terms_to_the_next_step`, `tests/test_keyword_chain.py::test_chain_logs_a_failed_step_without_its_message`, `tests/test_keyword_chain.py::test_chain_answer_after_a_failed_step_is_not_cached`, `tests/test_keyword_chain.py::test_chain_without_any_working_step_returns_an_uncached_estimate`, `tests/test_keyword_chain.py::test_chain_open_rows_are_not_cached_when_a_later_step_failed`
+- **Tests:** `tests/test_keyword_chain.py::test_chain_step_error_sends_its_terms_to_the_next_step`, `tests/test_keyword_chain.py::test_chain_logs_a_failed_step_without_its_message`, `tests/test_keyword_chain.py::test_chain_logs_a_failing_search_console_step`, `tests/test_keyword_chain.py::test_chain_answer_after_a_failed_step_is_not_cached`, `tests/test_keyword_chain.py::test_chain_without_any_working_step_returns_an_uncached_estimate`, `tests/test_keyword_chain.py::test_chain_open_rows_are_not_cached_when_a_later_step_failed`
 
 #### Scenario: An unsupported locale is raised, not swallowed
 - **WHEN** the chain looks up a term for `fr-FR`

@@ -6,6 +6,7 @@ queries that contain the term in the last 28 days. `difficulty` and `cpc_usd` st
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -26,6 +27,7 @@ GSC_COUNTRY_MAP: dict[tuple[str, str], str] = {
 }
 WINDOW_DAYS = 28
 ROW_LIMIT = 25
+_log = logging.getLogger(__name__)
 
 
 def map_gsc_country(locale: str, market: str) -> str:
@@ -129,7 +131,11 @@ class GSCKeywordProvider:
                     conn=conn,
                     workspace_id=workspace_id,
                 )
-            except (GSCAuthError, GSCQueryError, SafeHTTPError, OSError):
+            except (GSCAuthError, GSCQueryError, SafeHTTPError, OSError) as exc:
+                # Class only: a message can carry response text or credentials.
+                _log.warning(
+                    "keyword step gsc failed (%s); no data for its terms", type(exc).__name__
+                )
                 return _unavailable(terms)
             results.append(_row_to_keyword_data(term, rows))
         return results
