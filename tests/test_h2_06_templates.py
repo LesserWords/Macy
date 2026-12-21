@@ -118,3 +118,79 @@ def test_trailer_exempts_refactor_prs(repo: Path) -> None:
     message = "refactor: rename helper (#1)\n\nRed-Evidence: not-applicable (rename only)"
     _commit(repo, message, {"tests/test_new.py": PASSING})
     assert _run(repo) == 0
+
+
+NODE_MODULES = ROOT / "web" / "node_modules"
+WEB_TEST = "web/src/a.test.ts"
+WEB_PASSING = (
+    'import { expect, test } from "vitest";\n\ntest("ok", () => {\n  expect(1).toBe(1);\n});\n'
+)
+WEB_FAILING = WEB_PASSING.replace("toBe(1)", "toBe(2)")
+WEB_TSCONFIG = (
+    '{"compilerOptions": {"strict": true, "target": "ES2022", "module": "ESNext",'
+    ' "moduleResolution": "bundler", "noEmit": true, "types": []}, "include": ["src"]}\n'
+)
+
+
+def _web_failing(statement: str, *, imports: str = "") -> str:
+    """A web test that runs `statement`, then fails on `expect`."""
+    head = f'import {{ expect, test }} from "vitest";\n{imports}\n'
+    return f'{head}\ntest("ok", () => {{\n  {statement}\n  expect(1).toBe(2);\n}});\n'
+
+
+needs_node = pytest.mark.skipif(not NODE_MODULES.is_dir(), reason="run `npm --prefix web ci`")
+
+
+@pytest.fixture
+def web_repo(repo: Path) -> Path:
+    """A PR branch with a minimal Vitest project that reuses this checkout's node_modules."""
+    _commit(
+        repo,
+        "chore: web project",
+        {
+            ".gitignore": "node_modules\n",  # a symlink, so no trailing slash
+            "web/package.json": '{"private": true, "type": "module"}\n',
+            "web/tsconfig.json": WEB_TSCONFIG,
+        },
+    )
+    (repo / "web" / "node_modules").symlink_to(NODE_MODULES, target_is_directory=True)
+    return repo
+
+
+@needs_node
+def test_red_commit_with_failing_web_assertion_passes(web_repo: Path) -> None:
+    """#244: a Vitest red test that fails on `expect` is red evidence."""
+    _commit(web_repo, "test(red): add web check (#1)", {WEB_TEST: WEB_FAILING})
+    _commit(web_repo, "feat: make it pass (#1)", {WEB_TEST: WEB_PASSING})
+    assert red_evidence.check(str(web_repo), "base") is None
+
+
+@needs_node
+def test_red_commit_whose_web_tests_pass_fails(web_repo: Path) -> None:
+    """#244: web tests are checked too, so a passing web red test is no evidence."""
+    _commit(web_repo, "test(red): add web check (#1)", {WEB_TEST: WEB_PASSING})
+    assert red_evidence.check(str(web_repo), "base") == (
+        "no `test(red):` commit has new or changed tests that fail at that commit"
+    )
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("body", "kind"),
+    [
+        (_web_failing("const n: number = 'x';"), "TS2322"),
+        (_web_failing("", imports='import { x } from "./missing";'), "TS2307"),
+        (_web_failing("(undefined as unknown as () => void)();"), "TypeError"),
+        (_web_failing("// @ts-expect-error: no such name\n  missingName();"), "ReferenceError"),
+    ],
+)
+def test_red_commit_failing_web_test_on_a_type_or_runtime_error_fails(
+    web_repo: Path, body: str, kind: str
+) -> None:
+    """#244: a TypeScript error, a `TypeError` or a `ReferenceError` is no web red evidence."""
+    _commit(web_repo, "test(red): add web check (#1)", {WEB_TEST: body})
+    _commit(web_repo, "feat: make it pass (#1)", {WEB_TEST: WEB_PASSING})
+    reason = red_evidence.check(str(web_repo), "base")
+    assert reason is not None
+    assert "a.test.ts" in reason
+    assert kind in reason
