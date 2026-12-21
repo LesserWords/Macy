@@ -235,6 +235,36 @@ def _quick_check(page: Page) -> None:
     expect(full).to_be_hidden()
 
 
+def test_j_studio_quick_check_approve_asks_first(studio: tuple[str, dict[str, Any]]) -> None:
+    """#229: approving a draft that only had the free Quick check asks for confirmation first."""
+    base, users = studio
+    # The state a passing Quick check leaves: Gate 2 with a deterministic report and no score.
+    with psycopg.connect(users["db_url"]) as conn:
+        conn.execute(
+            "UPDATE quality_reports SET score = NULL, evaluator_model = 'deterministic',"
+            " prompt_version = 'deterministic:v1' WHERE draft_id = %s",
+            (users["draft_id"],),
+        )
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US")
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        expect(page.get_by_text("Quick check only — no AI review")).to_be_visible()
+        approve = page.get_by_role("button", name="Approve", exact=True)
+        approve.click()
+        dialog = page.get_by_role("dialog", name="Approve without AI review?")
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).to_be_hidden()
+        expect(approve).to_be_visible()
+        approve.click()
+        dialog.get_by_role("button", name="Approve anyway").click()
+        expect(approve).to_be_hidden()
+        browser.close()
+
+
 def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]) -> None:
     base, users = studio
     page_errors: list[str] = []

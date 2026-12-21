@@ -127,4 +127,42 @@ describe("DraftStudio Gate 2 (M18-06 S6)", () => {
     expect(decline).toHaveAttribute("title", "Viewers can read drafts but not change them.");
     expect(screen.getByRole("button", { name: "Re-verify claims" })).toBeDisabled();
   });
+
+  it("asks before approving a draft that only had the quick check (#229)", () => {
+    const { onApprove } = renderStudio({ checklist: { ...DRAFT.checklist, score: null } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApprove).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Approve without AI review?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve anyway" }));
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog", { name: "Approve without AI review?" })).toBeNull();
+  });
+
+  it("sends nothing when the quick-check approval is cancelled (#229)", () => {
+    const { onApprove } = renderStudio({ checklist: { ...DRAFT.checklist, score: null } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApprove).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Approve without AI review?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Approve without AI review?" })).toBeNull();
+  });
+
+  it("asks before approve and next on a quick-check-only draft (#229)", () => {
+    const onApproveNext = vi.fn();
+    const { onApprove } = renderStudio({ checklist: { ...DRAFT.checklist, score: null } }, { nextCount: 2, onApproveNext });
+    fireEvent.click(screen.getByRole("button", { name: "Approve & next (2)" }));
+    expect(onApproveNext).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Approve without AI review?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve anyway" }));
+    expect(onApproveNext).toHaveBeenCalledTimes(1);
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it("approves a scored draft in one click (#229)", () => {
+    const { onApprove } = renderStudio();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });

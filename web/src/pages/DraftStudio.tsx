@@ -236,11 +236,14 @@ export function DraftStudio({
   const [jump, setJump] = useState<string | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [declining, setDeclining] = useState(false);
+  // A draft with no rubric score passed only the free quick check: approving it asks first (#229).
+  const [approveAsk, setApproveAsk] = useState<(() => void) | null>(null);
   const [declineNote, setDeclineNote] = useState("");
   const [verifyAsk, setVerifyAsk] = useState<VerifyPreview | null>(null);
   const [verdicts, setVerdicts] = useState<Record<string, string>>({});
   const wide = useWide();
   const declineDialog = useRef<HTMLDialogElement>(null);
+  const approveDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const notesButton = useRef<HTMLButtonElement>(null);
@@ -249,6 +252,7 @@ export function DraftStudio({
   const canPublish = data.has_publisher && (d.status === "approved" || d.status === "published");
   const sourced = data.claims.filter((c) => c.document_url).length;
   const score = data.checklist.score;
+  const approve = (send: () => void) => (score === null ? setApproveAsk(() => send) : send());
   const mark = draftMark(d.status);
   const findings = studioFindings(data);
   const findingRefs: FindingRef[] = [
@@ -329,6 +333,7 @@ export function DraftStudio({
   };
   useModal(dialog, confirming);
   useModal(declineDialog, declining);
+  useModal(approveDialog, approveAsk !== null && d.status === "pass");
   const pub = data.publication;
   const pubUrl = pub?.status === "published" && typeof pub.url === "string" ? pub.url : null;
   const pubDate = typeof pub?.published_at === "string" ? new Date(pub.published_at) : null;
@@ -619,7 +624,7 @@ export function DraftStudio({
           {d.status === "pass" && (
             <button
               type="button"
-              onClick={onApprove}
+              onClick={() => approve(onApprove)}
               className={`btn ${nextCount > 0 && onApproveNext ? "" : "btn-primary"}`}
               {...blocked}
             >
@@ -627,7 +632,7 @@ export function DraftStudio({
             </button>
           )}
           {d.status === "pass" && nextCount > 0 && onApproveNext && (
-            <button type="button" onClick={onApproveNext} className="btn btn-primary" {...blocked}>
+            <button type="button" onClick={() => approve(onApproveNext)} className="btn btn-primary" {...blocked}>
               {t("studio.approveNext", { count: nextCount })}
             </button>
           )}
@@ -795,6 +800,38 @@ export function DraftStudio({
               className="btn btn-primary"
             >
               {t("studio.declineYes")}
+            </button>
+          </div>
+        </dialog>
+      )}
+
+      {approveAsk && d.status === "pass" && (
+        <dialog
+          ref={approveDialog}
+          aria-labelledby="approve-quick-title"
+          onCancel={(e) => {
+            e.preventDefault();
+            setApproveAsk(null);
+          }}
+          className="m-auto w-full max-w-sm rounded-lg bg-surface p-5 text-on-surface shadow-[0_12px_32px_rgb(24_33_43/0.14)] backdrop:bg-on-surface/40"
+        >
+          <p id="approve-quick-title" className="font-semibold">
+            {t("studio.approveQuickTitle")}
+          </p>
+          <p className="mt-2 text-sm">{t("studio.approveQuickBody")}</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" onClick={() => setApproveAsk(null)} className="btn">
+              {t("studio.cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setApproveAsk(null);
+                approveAsk();
+              }}
+              className="btn btn-primary"
+            >
+              {t("studio.approveQuickYes")}
             </button>
           </div>
         </dialog>
