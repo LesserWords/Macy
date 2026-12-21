@@ -1,0 +1,177 @@
+"""Regression eval for prompts/image_prompt.md (#252): the rules the prompt gives its answer.
+
+Offline tests check the fixtures and the checker. The live test runs every case through the
+same prompt, input builder and adapter call as the `image_prompt` Send to AI kind.
+"""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from engine.production.image_prompt import (
+    build_image_prompt_input,
+    get_image_prompt_prompt_and_version,
+)
+from evals.test_regression import _live_openrouter
+
+CASES_FILE = Path(__file__).parent / "cases" / "image_prompt.yaml"
+
+
+def load_image_prompt_cases() -> list[dict[str, Any]]:
+    """Load the six image_prompt cases (not `case_*.yaml`: the scoring loader globs that)."""
+    return list(yaml.safe_load(CASES_FILE.read_text(encoding="utf-8"))["cases"])
+
+
+def assert_image_prompt_meets_rules(answer_json: str, case: dict[str, Any]) -> None:
+    """Check one answer against the rules of prompts/image_prompt.md."""
+
+
+def _build_input(case: dict[str, Any]) -> dict[str, Any]:
+    return build_image_prompt_input(
+        slot=case["slot"],
+        body_md=case["body_md"],
+        draft_title=case["draft_title"],
+        brand_voice=case["brand_voice"],
+        locale=case["locale"],
+        instructions=None,
+    )
+
+
+def _case(case_id: str) -> dict[str, Any]:
+    return next(c for c in load_image_prompt_cases() if c["id"] == case_id)
+
+
+def test_image_prompt_case_fixtures_validity() -> None:
+    cases = load_image_prompt_cases()
+    assert len(cases) == 6
+    assert len({c["id"] for c in cases}) == 6
+    assert {(c["slot"]["purpose"], c["locale"]) for c in cases} == {
+        (purpose, locale)
+        for purpose in ("inline", "diagram", "hero")
+        for locale in ("pt-BR", "en-US")
+    }
+    for case in cases:
+        payload = _build_input(case)
+        assert payload["locale"] == case["locale"]
+        assert payload["slot"]["prompt"] == case["slot"]["prompt"]
+        assert len(case["forbidden"]) == 2
+        for term in case["forbidden"]:
+            assert term in payload["passage"], f"{case['id']}: {term} not in the passage"
+        assert json.loads(json.dumps(payload)) == payload
+    template, version = get_image_prompt_prompt_and_version()
+    assert "Return JSON only" in template
+    assert version.startswith("image_prompt.md:")
+
+
+def test_checker_accepts_known_good_answers() -> None:
+    for case in load_image_prompt_cases():
+        assert_image_prompt_meets_rules(case["good_answer"], case)
+
+
+_BAD_ANSWERS = [
+    ("inline-en-US", "not json", "valid JSON"),
+    ("inline-en-US", '["a"]', "JSON object"),
+    ("inline-en-US", '{"prompt": ""}', "empty"),
+    ("inline-en-US", '{"prompt": "A bright clinic desk.", "alt": "Desk"}', "exactly one key"),
+    ("inline-en-US", '{"image": "A bright clinic desk."}', "exactly one key"),
+    (
+        "inline-en-US",
+        '{"prompt": ' + json.dumps("A photo of the desk and a wall. " * 20) + "}",
+        "600",
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Foto de uma recepção de clínica com um tablet, luz natural e uma sala de '
+        'espera ao fundo, sem pessoas."}',
+        "language",
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Photo of an optical store window with frames on the shelves, in soft '
+        'daylight, with no people."}',
+        "language",
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Photo of a desk with a sign that says \\"Open now\\" in soft daylight."}',
+        "quote",
+    ),
+    (
+        "hero-pt-BR",
+        '{"prompt": "Imagem de capa com uma placa escrita \\u201cEstoque\\u201d em uma ótica, '
+        'com luz suave."}',
+        "quote",
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Photo of a clinic desk with an Apple Watch on the counter, in daylight."}',
+        "Apple",
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Foto de uma vitrine de ótica com a campanha de NEYMAR em um painel, com '
+        'luz natural."}',
+        "Neymar",
+    ),
+    (
+        "diagram-en-US",
+        '{"prompt": "Diagram of an invoice flow in the style of a QuickBooks screen, with '
+        'boxes and arrows."}',
+        "QuickBooks",
+    ),
+]
+
+
+@pytest.mark.parametrize(("case_id", "answer", "reason"), _BAD_ANSWERS)
+def test_checker_rejects_bad_answers(case_id: str, answer: str, reason: str) -> None:
+    with pytest.raises(AssertionError, match=reason):
+        assert_image_prompt_meets_rules(answer, _case(case_id))
+
+
+def test_checker_allows_quotes_in_a_diagram() -> None:
+    case = _case("diagram-pt-BR")
+    assert '\\"' in case["good_answer"]
+    assert_image_prompt_meets_rules(case["good_answer"], case)
+
+
+def _ledger_total(ledger: dict[str, Any]) -> Decimal:
+    row = (
+        ledger["conn"]
+        .execute(
+            "SELECT COALESCE(SUM(cost_usd), 0) FROM usage_ledger WHERE workspace_id = %s",
+            (ledger["workspace_id"],),
+        )
+        .fetchone()
+    )
+    return Decimal(row[0])
+
+
+@pytest.mark.eval
+def test_live_image_prompt_cases() -> None:
+    """Run the six cases through the real prompt and adapter; print the run cost (#252)."""
+    from engine import llm as llm_mod
+    from engine.contracts import ImagePromptProposal
+
+    template, version = get_image_prompt_prompt_and_version()
+    with _live_openrouter() as (adapter, ledger):
+        before = _ledger_total(ledger)
+        for case in load_image_prompt_cases():
+            answer = llm_mod.structured_call(
+                stage="write",
+                model_cls=ImagePromptProposal,
+                prompt=template,
+                input=_build_input(case),
+                workspace_id=ledger["workspace_id"],
+                conn=ledger["conn"],
+                plugin=adapter,
+                reasoning_effort="high",
+                prompt_version=version,
+            )
+            assert_image_prompt_meets_rules(answer.model_dump_json(), case)
+        print(f"image_prompt live eval cost: ${_ledger_total(ledger) - before} USD (6 cases)")
