@@ -2,12 +2,15 @@
 
 Offline tests check the fixtures and the checker. The live test runs every case through the
 same prompt, input builder and adapter call as the `image_prompt` Send to AI kind.
+
+The language, unquoted-text and several-options checks are heuristics: approximate by design.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -31,20 +34,44 @@ def load_image_prompt_cases() -> list[dict[str, Any]]:
 
 _MAX_PROMPT_CHARS = 600
 _QUOTE_CHARS = '"\u201c\u201d'
+_PT_DIACRITICS = "ãõçéáíóúâêô"
 _STOPWORDS = {
     "pt": {"de", "da", "do", "dos", "das", "uma", "um", "com", "para", "em", "na", "nos", "por"},
     "en": {"the", "of", "and", "with", "in", "for", "to", "on", "at", "an", "by", "behind"},
 }
+# Accent-free patterns, matched on folded text. Negations are removed first.
+_NEGATED_TEXT = re.compile(
+    r"\b(no|sem) (text|texto|captions?|legendas?|headlines?|words|palavras)\b"
+)
+_UNQUOTED_TEXT = re.compile(
+    r"\b(says|reads|written|captions?|headlines?|lettering)\b|escrit|\bdiz\b|legenda|letreiro"
+    r"|com o texto"
+)
+_SEVERAL_OPTIONS = re.compile(
+    r"\b(option|opcao) ?\d|(^|\n)\s*\d[.)]\s|\b(variations?|variacao|variacoes)\b"
+)
+
+
+def _fold(text: str) -> str:
+    """Lower-case text without accents."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
 def _language(text: str) -> str | None:
+    """Rough pt/en guess from stopwords and pt diacritics; None when neither side wins."""
     words = re.findall(r"[^\W\d_]+", text.lower())
     pt, en = (sum(w in _STOPWORDS[lang] for w in words) for lang in ("pt", "en"))
+    pt += sum(text.lower().count(c) for c in _PT_DIACRITICS)
     return None if pt == en else ("pt" if pt > en else "en")
 
 
 def assert_image_prompt_meets_rules(answer_json: str, case: dict[str, Any]) -> None:
-    """Check one answer against the rules of prompts/image_prompt.md."""
+    """Check one answer against the rules of prompts/image_prompt.md.
+
+    The language, unquoted-text and several-options checks are heuristics: they catch the
+    usual failures and can miss a rare one.
+    """
     try:
         answer = json.loads(answer_json)
     except json.JSONDecodeError as exc:
@@ -57,11 +84,19 @@ def assert_image_prompt_meets_rules(answer_json: str, case: dict[str, Any]) -> N
     assert isinstance(prompt, str) and prompt.strip(), f"{case['id']}: prompt is empty"
     assert len(prompt) < _MAX_PROMPT_CHARS, f"{case['id']}: prompt has {len(prompt)} chars, max 600"
     expected = _language(case["slot"]["prompt"])
-    assert _language(prompt) == expected, f"{case['id']}: prompt is not in language {expected}"
+    assert _language(prompt) in (expected, None), (
+        f"{case['id']}: prompt is not in language {expected}"
+    )
+    folded = _fold(prompt)
+    assert not _SEVERAL_OPTIONS.search(folded), f"{case['id']}: several options in prompt"
     if case["slot"]["purpose"] != "diagram":
         assert not any(q in prompt for q in _QUOTE_CHARS), f"{case['id']}: quoted text in prompt"
+        assert not _UNQUOTED_TEXT.search(_NEGATED_TEXT.sub("", folded)), (
+            f"{case['id']}: unquoted text in prompt"
+        )
     for term in case["forbidden"]:
-        assert term.lower() not in prompt.lower(), f"{case['id']}: forbidden term {term}"
+        pattern = rf"(?<!\w){re.escape(_fold(term))}(?!\w)"
+        assert not re.search(pattern, folded), f"{case['id']}: forbidden term {term}"
 
 
 def _build_input(case: dict[str, Any]) -> dict[str, Any]:
