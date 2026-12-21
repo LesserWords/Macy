@@ -36,6 +36,35 @@ const base: ConnectedAppsProps = {
 };
 
 describe("Connected Apps", () => {
+  it("edits a list setting as a list of items and saves a real list", () => {
+    const onSave = vi.fn();
+    const chain = {
+      port: "keyword_provider",
+      plugin: "chain",
+      settings: { providers: ["gsc", "autocomplete"] },
+      secret_set: {},
+      last_test_ok: null,
+    };
+    const ports = {
+      keyword_provider: [
+        {
+          plugin: "chain",
+          fields: [
+            { name: "providers", title: "Providers", widget: "list", is_secret: false, default: ["gsc"], options: null },
+          ],
+        },
+      ],
+    };
+    render(<ConnectedApps {...base} items={[chain]} ports={ports} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText("Providers 2"), { target: { value: "dataforseo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Providers 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Providers" }));
+    fireEvent.change(screen.getByLabelText("Providers 2"), { target: { value: " autocomplete " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add Providers" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save app" }));
+    expect(onSave).toHaveBeenCalledWith("keyword_provider", "chain", { providers: ["dataforseo", "autocomplete"] }, {});
+  });
+
   it("shows an inherited app and stops inheriting it (M18-05)", () => {
     const onStopInheriting = vi.fn();
     const parent = { workspace_id: "ws-parent", slug: "acme-group", name: "Acme Group" };

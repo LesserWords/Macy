@@ -21,6 +21,7 @@ from engine.integrations.config import plugin_config, set_workspace_integration
 from engine.integrations.dataforseo import DataForSEOKeywordProvider
 from engine.integrations.gsc_keywords import GSCKeywordProvider
 from engine.integrations.keyword_chain import ChainKeywordProvider
+from engine.integrations.registry import UnsupportedLocale
 from engine.safe_http import SafeResponse
 from engine.seo import keywords_for, provider_name_for
 from engine.strategy import score
@@ -102,6 +103,34 @@ def test_chain_settings_hold_a_checked_provider_list() -> None:
     for bad in (["chain"], ["gsc", "bing"], ["gsc", "gsc"], []):
         with pytest.raises(ValidationError):
             ChainKeywordProvider.Settings(providers=bad)
+
+
+def test_chain_providers_are_a_list_setting_that_round_trips_through_save_integration(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    specs = {
+        f["name"]: f for f in services.extract_settings_field_specs(ChainKeywordProvider.Settings)
+    }
+    ws_id, user_id, _camp = _seed_workspace_campaign_owner(db_conn)
+    services.save_integration(
+        db_conn,
+        workspace_id=ws_id,
+        user_id=user_id,
+        port="keyword_provider",
+        plugin="chain",
+        settings={"providers": ["autocomplete", "gsc"]},
+        encryption_key=Fernet.generate_key().decode(),
+    )
+    stored = db.get_workspace_integration(db_conn, workspace_id=ws_id, port="keyword_provider")
+
+    assert (specs["providers"]["widget"], specs["providers"]["field_type"]) == ("list", "array")
+    assert specs["providers"]["default"] == ["gsc", "autocomplete", "dataforseo"]
+    assert (specs["dataforseo_login"]["widget"], specs["dataforseo_password"]["widget"]) == (
+        "text",
+        "password",
+    )
+    assert stored is not None
+    assert stored["settings"]["providers"] == ["autocomplete", "gsc"]
 
 
 # --- Order of the steps -----------------------------------------------------------------------
@@ -235,6 +264,81 @@ def test_chain_step_error_sends_its_terms_to_the_next_step(
     (kw,) = _lookup(_chain(**CREDS), db_conn, ws_id, ["lentes"])
 
     assert (kw.search_volume, kw.source) == (500, "dataforseo")
+
+
+def test_chain_open_rows_are_not_cached_when_a_later_step_failed(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    term = f"lentes abertas {uuid.uuid4().hex[:6]}"
+    ws_id = seed_workspace(db_conn)
+    FakeSearchConsole(monkeypatch)
+    FakeAutocomplete(monkeypatch, down=True)
+    chain = _chain(providers=["gsc", "autocomplete"])
+
+    (kw,) = _lookup(chain, db_conn, ws_id, [term])
+    _cached(db_conn, chain, ws_id, term)
+
+    assert (kw.search_volume, kw.is_estimate, kw.cacheable) == (0, True, False)
+    assert _cache_providers(db_conn, term) == set()
+
+
+def test_chain_raises_an_unsupported_locale(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws_id = seed_workspace(db_conn)
+    FakeSearchConsole(monkeypatch)
+    FakeAutocomplete(monkeypatch)
+
+    with pytest.raises(UnsupportedLocale):
+        ChainKeywordProvider().lookup(["lentes"], "fr-FR", "fr", conn=db_conn, workspace_id=ws_id)
+
+
+def test_chain_with_route_monitors_off_falls_through_to_autocomplete(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws_id = seed_workspace(db_conn)
+    gsc = FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 10)]})
+    FakeAutocomplete(monkeypatch, {"lentes": ["lentes online"]})
+    db.update_workspace_config(
+        db_conn, workspace_id=ws_id, config={"enabled_capabilities": ["core-compliance"]}
+    )
+
+    (kw,) = _lookup(_chain(), db_conn, ws_id, ["lentes"])
+
+    assert gsc.bodies == []
+    assert kw.source == "autocomplete"
+
+
+def test_chain_cache_key_follows_the_dataforseo_step_being_on_or_off(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    term = f"lentes chave {uuid.uuid4().hex[:6]}"
+    ws_id = seed_workspace(db_conn)
+    FakeSearchConsole(monkeypatch)
+    FakeAutocomplete(monkeypatch, {term: [f"{term} online"]})
+
+    _cached(db_conn, _chain(), ws_id, term)
+    _cached(db_conn, _chain(**CREDS), ws_id, term)
+    _cached(db_conn, _chain(dataforseo_login="chain-login"), ws_id, term)
+
+    assert len(_cache_providers(db_conn, term)) == 2
+
+
+def test_offline_brief_keywords_carry_a_source(db_conn: psycopg.Connection[Any]) -> None:
+    env = _setup_approved_opportunity_env(
+        db_conn, "kw-offline", record_payload={"headline": "lentes offline", "summary": "Teste"}
+    )
+
+    brief = services.generate_brief(
+        db_conn,
+        workspace_id=env["workspace_id"],
+        opportunity_id=env["opportunity"]["id"],
+        user_id=env["user_id"],
+        offline=True,
+    )
+
+    assert brief["keywords"] != []
+    assert {k["source"] for k in brief["keywords"]} == {"fake"}
 
 
 def test_chain_without_any_working_step_returns_an_uncached_estimate(
