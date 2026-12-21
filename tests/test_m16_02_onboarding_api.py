@@ -179,3 +179,22 @@ def test_setup_ignores_free_local_outside_local_ollama(monkeypatch: pytest.Monke
     """#170: `free_local` only applies to `local_ollama`; other presets ignore it."""
     settings = _setup_llm_settings(monkeypatch, {"free_local": True}, "pro_cloud")
     assert "free_local" not in settings
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+def test_setup_keeps_free_local_for_any_preset_with_a_local_llm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#197: the gate keys on the preset's LLM plugin, not on the name `local_ollama`."""
+    from engine.integrations import presets
+
+    compat = {
+        "name": "lan_compat",
+        "label": "LAN OpenAI-compatible",
+        "description": "Test preset",
+        "ports": {"llm": "openai_compat"},
+    }
+    monkeypatch.setitem(presets.INTEGRATION_PRESETS, "lan_compat", compat)
+    extra = {"llm_base_url": "http://192.168.1.20:8080/v1", "free_local": True}
+    settings = _setup_llm_settings(monkeypatch, extra, "lan_compat")
+    assert settings["free_local"] is True
