@@ -14,7 +14,7 @@ import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
 import type { BriefActionInput, BriefData, BriefPreview, BriefRunInput, BriefTabApi } from "./components/BriefPanel";
 import { DraftStudio, type StudioDraft, type VerifyPreview, type VerifyResult } from "./pages/DraftStudio";
 import type { AiProposal } from "./components/ProposalsInbox";
-import type { AiAcceptMeta, AiActionInput, AiPreview, AiRunInput, AiRunResult } from "./components/SendToAI";
+import type { AiAcceptMeta, AiActionInput, AiPreview, AiRunInput, AiRunResult, SlotAcceptMeta } from "./components/SendToAI";
 import { Home } from "./pages/Home";
 import { Join, type InviteInfo } from "./pages/Join";
 import { OnboardingWizard, type OnboardingWizardProps, type SetupAnswers } from "./pages/OnboardingWizard";
@@ -468,6 +468,8 @@ export function App() {
       onAiAccept: saveFromDialog,
       onSlotSave: (slotId: string, changes: Record<string, string>) =>
         run(`/image-slots/${encodeURIComponent(slotId)}`, "PUT", changes)(),
+      onAiSlotAccept: (slotId: string, prompt: string, meta: SlotAcceptMeta) =>
+        run(`/image-slots/${encodeURIComponent(slotId)}`, "PUT", { prompt, ...meta }, true)(),
       proposals,
       onProposalAccept: (id: string, confirmStale: boolean) =>
         void run(`/ai-proposals/${id}/accept`, "POST", { confirm_stale: confirmStale })(),

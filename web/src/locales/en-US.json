@@ -139,7 +139,8 @@
     "stale": "Based on an older version",
     "accept": "Accept",
     "acceptStale": "Accept anyway",
-    "discard": "Discard"
+    "discard": "Discard",
+    "slotPrompt": "Image prompt: {{id}}"
   },
   "ai": {
     "open": "Send to AI",
@@ -156,7 +157,8 @@
       "improve": "Improve the draft",
       "simplify": "Simplify the language",
       "seo_optimize": "Improve for search",
-      "adapt_brand": "Adapt to the brand"
+      "adapt_brand": "Adapt to the brand",
+      "image_prompt": "Write the image prompt"
     },
     "findingsUsed_one": "{{count}} finding goes with the prompt.",
     "findingsUsed_other": "{{count}} findings go with the prompt.",
@@ -198,7 +200,9 @@
     "stale": "The draft changed after the preview. Preview the prompt again so the AI reads the saved text.",
     "acceptNote": "Accepting saves the changes as an edit. The draft goes back to draft and needs a new check; you still decide at review.",
     "accept": "Accept changes",
-    "discard": "Discard"
+    "discard": "Discard",
+    "forSlot": "For image slot: {{id}}",
+    "pasteHintSlot": "Paste the JSON answer or just the new prompt."
   },
   "studio": {
     "queueTitle": "Drafts to review",

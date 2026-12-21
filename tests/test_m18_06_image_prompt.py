@@ -409,14 +409,16 @@ def test_mcp_image_prompt_round_trip(
     assert [(p["kind"], p["slot_id"], p["body_md"]) for p in stored] == [
         ("image_prompt", "chart", NEW_PROMPT)
     ]
-    # Until Studio draws slot proposals (#211 S2), the inbox leaves them out.
+    # The Studio inbox lists slot proposals with their kind and slot (#211 S2).
     inbox = services.list_ai_proposals(
         db_conn,
         workspace_id=bed["workspace_id"],
         draft_id=bed["draft_id"],
         user_id=bed["editor"]["user_id"],
     )
-    assert inbox == []
+    assert [(p["kind"], p["slot_id"], p["stale"]) for p in inbox] == [
+        ("image_prompt", "chart", False)
+    ]
     assert _payload(db_conn, bed)["image_slots"] == SLOTS
 
 

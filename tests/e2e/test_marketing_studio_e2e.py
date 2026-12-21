@@ -1308,13 +1308,8 @@ def test_j_studio_m18_06_brief_panel_viewer(studio: tuple[str, dict[str, Any]]) 
         browser.close()
 
 
-def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None:
-    """M18-06 S8b (#137): an editor delivers a hero image on a `pass` draft; Gate 2 state stays.
-
-    Needs real DNS: the server resolves the host of the asset URL (SSRF check).
-    """
-    base, users = studio
-    url = "https://example.com/hero.webp"
+def _add_image_slots(users: dict[str, Any]) -> None:
+    """Gives the seeded draft a hero, an inline slot with its marker and a social slot."""
     slots = [
         {"id": "hero", "purpose": "hero", "prompt": "Shop front at dawn", "alt_text": "Shop front"},
         {"id": "chart", "purpose": "inline", "prompt": "Sales chart", "alt_text": "Bars rise"},
@@ -1327,6 +1322,16 @@ def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None
             (Jsonb({"image_slots": slots}), "\n\n<!-- macy:image chart -->\n", users["draft_id"]),
         )
         conn.commit()
+
+
+def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S8b (#137): an editor delivers a hero image on a `pass` draft; Gate 2 state stays.
+
+    Needs real DNS: the server resolves the host of the asset URL (SSRF check).
+    """
+    base, users = studio
+    url = "https://example.com/hero.webp"
+    _add_image_slots(users)
 
     def saved() -> tuple[Any, ...]:
         with psycopg.connect(users["db_url"]) as conn:
@@ -1354,3 +1359,42 @@ def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None
 
     assert axe == []
     assert saved() == (status, url)
+
+
+def test_j_studio_m18_06_image_prompt(studio: tuple[str, dict[str, Any]]) -> None:
+    """M18-06 S8c (#211): an editor sends a slot to the open chat and accepts the new prompt."""
+    base, users = studio
+    new_prompt = "Flat bar chart of monthly store sales, teal bars"
+    _add_image_slots(users)
+
+    def saved() -> tuple[Any, ...]:
+        with psycopg.connect(users["db_url"]) as conn:
+            row = conn.execute(
+                "SELECT status, payload->'image_slots'->1->>'prompt' FROM drafts WHERE id = %s",
+                (users["draft_id"],),
+            ).fetchone()
+        assert row is not None
+        return row
+
+    with sync_playwright() as p:
+        browser, page = _open_varejo_draft(p, base, users["editor"])
+        chart = page.get_by_role("region", name="Image slot: chart")
+        ask = chart.get_by_role("button", name="Send to AI")
+        expect(ask).to_be_enabled()
+        ask.click()
+        dialog = page.get_by_role("dialog", name="Send to AI")
+        expect(dialog.get_by_text("For image slot: chart")).to_be_visible()
+        dialog.get_by_role("button", name="Preview prompt").click()
+        expect(dialog.get_by_role("textbox", name="Prompt")).to_have_value(
+            re.compile("Sales chart")
+        )
+        axe = _serious_axe_violations(page, "Send to AI image prompt")
+        dialog.get_by_label("Paste the AI's answer").fill(new_prompt)
+        dialog.get_by_role("button", name="Show changes").click()
+        dialog.get_by_role("button", name="Accept changes").click()
+        expect(dialog).to_be_hidden()
+        expect(chart.get_by_text(new_prompt)).to_be_visible()
+        browser.close()
+
+    assert axe == []
+    assert saved() == ("draft", new_prompt)

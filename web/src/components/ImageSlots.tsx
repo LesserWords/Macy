@@ -22,6 +22,8 @@ export interface ImageSlotCardProps {
   /** Set when this member cannot change the draft. */
   readOnlyReason?: string;
   onSave?: (slotId: string, changes: SlotChanges) => Promise<boolean> | void;
+  /** Opens Send to AI on this slot's prompt (#211); unset hides the button. */
+  onAskAi?: () => void;
 }
 
 // Same rules as the server (ADR-048): text only while editable; an asset also once approved.
@@ -37,7 +39,7 @@ const isHttps = (value: string) => {
   }
 };
 
-export function ImageSlotCard({ slot, status, readOnlyReason, onSave }: ImageSlotCardProps) {
+export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi }: ImageSlotCardProps) {
   const { t } = useTranslation();
   const [asset, setAsset] = useState(slot.asset_url ?? "");
   const [assetError, setAssetError] = useState(false);
@@ -145,6 +147,17 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave }: ImageSlo
             onClick={() => setEditing(true)}
           >
             {t("images.editText")}
+          </button>
+        )}
+        {onAskAi && (
+          <button
+            type="button"
+            className="btn"
+            disabled={textWhy !== undefined}
+            aria-describedby={textWhy ? textId : undefined}
+            onClick={onAskAi}
+          >
+            {t("ai.open")}
           </button>
         )}
       </div>

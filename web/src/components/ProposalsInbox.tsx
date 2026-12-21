@@ -9,6 +9,9 @@ export interface AiProposal {
   note: string | null;
   /** Made against an older revision or body than the saved one. */
   stale: boolean;
+  /** `image_prompt`: `body_md` is the new prompt of image slot `slot_id` (#211). */
+  kind?: "draft_edit" | "image_prompt";
+  slot_id?: string | null;
 }
 
 type Field = "title" | "meta_description" | "body_md";
@@ -17,6 +20,8 @@ const FIELDS: Field[] = ["title", "meta_description", "body_md"];
 interface ProposalsInboxProps {
   draft: Record<Field, string>;
   proposals: AiProposal[];
+  /** The draft's image slots, to diff a slot proposal against the saved prompt. */
+  slots?: { id: string; prompt: string }[];
   /** Set when this member may read but not accept or discard. */
   readOnlyReason?: string;
   onAccept: (id: string, confirmStale: boolean) => void;
@@ -24,7 +29,7 @@ interface ProposalsInboxProps {
 }
 
 /** Edits an open chat sent over MCP (M18-06 S15, ADR-047): diff, then accept once or discard. */
-export function ProposalsInbox({ draft, proposals, readOnlyReason, onAccept, onDiscard }: ProposalsInboxProps) {
+export function ProposalsInbox({ draft, proposals, slots = [], readOnlyReason, onAccept, onDiscard }: ProposalsInboxProps) {
   const { t } = useTranslation();
   if (proposals.length === 0) return null;
   const blocked = { disabled: readOnlyReason !== undefined, title: readOnlyReason };
@@ -39,12 +44,19 @@ export function ProposalsInbox({ draft, proposals, readOnlyReason, onAccept, onD
           <li key={p.id} className="space-y-2 border-t border-rule pt-3 text-sm">
             {p.stale && <p className="text-meta font-semibold text-query">{t("proposals.stale")}</p>}
             {p.note && <p>{p.note}</p>}
-            {FIELDS.filter((f) => p[f] !== null && p[f] !== draft[f]).map((f) => (
-              <div key={f}>
-                <p className="text-label font-semibold">{t(`studio.fields.${f}`)}</p>
-                <LineDiff before={draft[f]} after={p[f] ?? ""} />
+            {p.kind === "image_prompt" ? (
+              <div>
+                <p className="text-label font-semibold">{t("proposals.slotPrompt", { id: p.slot_id })}</p>
+                <LineDiff before={slots.find((s) => s.id === p.slot_id)?.prompt ?? ""} after={p.body_md} />
               </div>
-            ))}
+            ) : (
+              FIELDS.filter((f) => p[f] !== null && p[f] !== draft[f]).map((f) => (
+                <div key={f}>
+                  <p className="text-label font-semibold">{t(`studio.fields.${f}`)}</p>
+                  <LineDiff before={draft[f]} after={p[f] ?? ""} />
+                </div>
+              ))
+            )}
             <div className="flex flex-wrap gap-2">
               <button type="button" className="btn btn-primary" onClick={() => onAccept(p.id, p.stale)} {...blocked}>
                 {p.stale ? t("proposals.acceptStale") : t("proposals.accept")}
