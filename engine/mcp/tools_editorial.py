@@ -431,7 +431,10 @@ def _register_adapt_draft_tool(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Adapt an exported Markdown draft into another brand/persona by value (ADR-034)."""
+        """Adapt an exported Markdown draft into another brand/persona by value (ADR-034).
+
+        In stateless mode set `offline: true`: a priced LLM needs a workspace (ADR-016).
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = _authorize_draft_transfer(

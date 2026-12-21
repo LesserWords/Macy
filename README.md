@@ -115,7 +115,7 @@ Install the slim core extra (`[core]`) and run single-URL SEO/GEO audits, bounde
 ```sh
 macy audit https://example.com --stateless --json
 macy import-draft --file ./draft.md --format blog-short --stateless --json
-macy adapt-draft --file ./draft.md --stateless --brand-fixture seed_vertical.yaml --industry-pack b2b-saas --json
+macy adapt-draft --file ./draft.md --stateless --offline --brand-fixture seed_vertical.yaml --industry-pack b2b-saas --json
 macy mcp --transport stdio --stateless --check
 ```
 

@@ -350,10 +350,15 @@ def metered_adapter(
             msg = f"Run {run_id} is not in workspace {workspace_id}"
             raise UnmeteredLLMCall(msg)
         return adapter
+    _refuse_unmetered(adapter)
+    return adapter
+
+
+def _refuse_unmetered(adapter: LLMPort) -> None:
+    """Refuse a priced adapter that has no connection and workspace for caps and the ledger."""
     if getattr(adapter, "reports_real_cost", False) is True or _unit_cost(adapter) > 0:
         msg = f"Priced LLM call without a connection and workspace: {type(adapter).__name__}"
         raise UnmeteredLLMCall(msg)
-    return adapter
 
 
 def _resolve_non_openrouter_model(adapter: LLMPort, stage: str, explicit_model: str | None) -> str:
@@ -540,6 +545,8 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
     """
     start_time = time.perf_counter()
     adapter = _resolve_llm_adapter(conn, workspace_id, plugin, port)
+    if conn is None or workspace_id is None:
+        _refuse_unmetered(adapter)
     input_payload: dict[str, Any] | str = (
         input.model_dump()
         if isinstance(input, BaseModel)

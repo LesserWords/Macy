@@ -116,7 +116,7 @@ def rewrite_draft(  # noqa: PLR0913
         workspace_id=workspace_id,
         run_id=run_id,
         conn=conn,
-        plugin=resolved_llm,
+        plugin=llm.metered_adapter(conn, workspace_id, resolved_llm, run_id),
         reasoning_effort="high",
         prompt_version=prompt_ver,
         model=model,

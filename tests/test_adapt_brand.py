@@ -5,7 +5,6 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
 
 import psycopg
 import pytest
@@ -170,7 +169,7 @@ def test_adapt_draft_stateless_offline_and_openrouter_resolution(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """adapt_draft_stateless works cleanly zero-DB offline and resolves live OpenRouter env."""
+    """adapt_draft_stateless works zero-DB offline (a priced LLM is refused: test_spend_caps)."""
     fixture_file = tmp_path / "seed_vertical.yaml"
     fixture_file.write_text(
         yaml.safe_dump(_target_vertical_brand().model_dump(mode="json"), allow_unicode=True),
@@ -215,32 +214,6 @@ def test_adapt_draft_stateless_offline_and_openrouter_resolution(
     assert "Core Specialty ERP" in out["adapted_markdown"]
     assert "Core ERP" not in out["adapted_markdown"]
 
-    # Live adapter resolution guard when offline=False and OPENROUTER_API_KEY missing
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
-        services.adapt_draft_stateless(
-            markdown_text=src_md,
-            brand_fixture=fixture_file,
-            industry_pack="specialty-retail",
-            offline=False,
-        )
-
-    # Also test OPENROUTER_API_KEY adapter initialization path cleanly with FakeLLM stand-in
-    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test-key")
-    from engine.integrations import openrouter as openrouter_mod
-
-    fake_or = MagicMock(side_effect=lambda _settings: FakeLLM())
-    fake_or.Settings = openrouter_mod.OpenRouterLLM.Settings
-    monkeypatch.setattr(openrouter_mod, "OpenRouterLLM", fake_or)
-    out_live_cfg = services.adapt_draft_stateless(
-        markdown_text=src_md,
-        brand_fixture=fixture_file,
-        industry_pack="specialty-retail",
-        offline=False,
-        deterministic_only=True,
-    )
-    assert out_live_cfg["verdict"] == "PASS"
-
     # Non-mapping source_urls + missing source_urls fallback
     assert services._extract_source_url_map(file_path=None, markdown_text=None) == {}
     bad_map_md = "---\ntitle: T\nslug: s\nmeta_description: m\nsource_urls: invalid\n---\n\nBody\n"
@@ -276,6 +249,7 @@ def test_adapt_draft_for_workspace_unit_rebinds_claims_and_isolates_tenant(
     monkeypatch.setattr(services, "_authorize", lambda *_args, **_kwargs: "admin")
     monkeypatch.setattr(db, "record_usage", lambda *args, **kwargs: uuid.uuid4())
     monkeypatch.setattr(db, "record_llm_payload", lambda *args, **kwargs: None)
+    monkeypatch.setattr(db, "get_run", lambda conn, workspace_id, run_id: {"id": run_id})
     monkeypatch.setattr(
         db,
         "get_workspace",

@@ -319,7 +319,7 @@ macy mcp --transport stdio --stateless --check
 macy mcp --transport stdio --stateless
 ```
 
-Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft`, `macy_import_draft`, and `macy_adapt_draft` backed by `StatelessStoreAdapter`. Capability-disabled workspace tools automatically return `-32004 CAPABILITY_DISABLED`. The services check the same flag (`ADR-042`), so the Studio API and CLI refuse the same calls.
+Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft`, `macy_import_draft`, and `macy_adapt_draft` backed by `StatelessStoreAdapter`. Stateless `macy_adapt_draft` needs `offline: true`: a priced LLM needs a workspace for spend caps (`ADR-016`). Capability-disabled workspace tools automatically return `-32004 CAPABILITY_DISABLED`. The services check the same flag (`ADR-042`), so the Studio API and CLI refuse the same calls.
 
 ---
 

@@ -10188,23 +10188,19 @@ def _extract_source_url_map(
     return {str(k): str(v).strip() for k, v in raw_map.items() if str(v).strip()}
 
 
-def _resolve_stateless_llm_adapter(
-    *,
-    offline: bool,
-    model: str | None = None,
-) -> tuple[Any, str | None]:
-    if offline:
-        from engine.integrations.fakes import FakeLLM
+def _resolve_stateless_llm_adapter(*, offline: bool) -> LLMPort:
+    """Stateless adapt runs only on the free fake LLM: no workspace for caps (ADR-016)."""
+    if not offline:
+        from engine.llm import UnmeteredLLMCall
 
-        return FakeLLM(), model
-    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
-    if not api_key:
-        msg = "OPENROUTER_API_KEY is required when offline=False in stateless adaptation mode."
-        raise ValueError(msg)
-    from engine.integrations.openrouter import OpenRouterLLM
+        msg = (
+            "Stateless adapt runs only offline: a priced LLM needs a workspace for spend caps "
+            "and the usage ledger (ADR-016). Pass --offline, or adapt into a workspace."
+        )
+        raise UnmeteredLLMCall(msg)
+    from engine.integrations.fakes import FakeLLM
 
-    adapter = OpenRouterLLM(OpenRouterLLM.Settings(api_key=SecretStr(api_key), data_policy="allow"))
-    return adapter, model or "anthropic/claude-sonnet-5.5"
+    return FakeLLM()
 
 
 def _rebind_claims_for_target(
@@ -10278,7 +10274,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
     target_industry = config.resolve_industry_pack_dict(
         industry_pack or config.get_default_industry_pack()
     )
-    adapter, resolved_model = _resolve_stateless_llm_adapter(offline=offline, model=model)
+    adapter = _resolve_stateless_llm_adapter(offline=offline)
     adapted_draft = rewrite_mod.rewrite_draft(
         source_draft,
         mode="adapt_brand",
@@ -10287,7 +10283,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
         target_brand=target_brand,
         target_industry=target_industry,
         llm_adapter=adapter,
-        model=resolved_model,
+        model=model,
     )
     adapted_md = render_draft_markdown(adapted_draft, source_url_by_doc_id=source_urls)
     uniqueness_meta, rendered_md = _build_adaptation_summary(
@@ -10304,7 +10300,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
         primary_keyword=primary_keyword or adapted_draft.title,
         locale=locale,
         llm_adapter=adapter,
-        model=resolved_model,
+        model=model,
     )
     return {
         "stateless": True,

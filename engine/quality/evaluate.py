@@ -412,8 +412,8 @@ def _run_llm_rubric_call(  # noqa: PLR0913
         locale=locale,
         funnel_stage=funnel_stage,
     )
-    resolved_adapter = llm_adapter or (
-        FakeLLM() if conn is None else llm._resolve_llm_adapter(conn, workspace_id, None)
+    resolved_adapter = llm.metered_adapter(
+        conn, workspace_id, llm_adapter or (FakeLLM() if conn is None else None), run_id
     )
     raw_report: QualityReport = llm.structured_call(
         stage="evaluate",
@@ -442,6 +442,9 @@ def evaluate(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     llm_evaluator: EvaluatorFn | None = None,
     deterministic_only: bool = False,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
     **check_kwargs: Any,
 ) -> QualityReport:
     """Evaluate draft: run deterministic checks first, then isolated LLM rubric."""
@@ -496,6 +499,9 @@ def evaluate(  # noqa: PLR0913
         format_slug=fmt_slug,
         industry_slug=industry_slug,
         llm_adapter=llm_adapter,
+        conn=conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
         model=model,
     )
     return report

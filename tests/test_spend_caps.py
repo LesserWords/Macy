@@ -138,7 +138,9 @@ def test_only_the_fake_llm_runs_without_a_price() -> None:
     assert _Wrapper.calls == 0
 
 
-def test_llm_plugin_discovery_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_llm_plugin_discovery_is_cached(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from engine.integrations import registry
 
     real = registry.discover_plugins
@@ -149,9 +151,10 @@ def test_llm_plugin_discovery_is_cached(monkeypatch: pytest.MonkeyPatch) -> None
         return real(port)
 
     monkeypatch.setattr(registry, "discover_plugins", _counting)
+    ws_id = _workspace(db_conn)
     _llm_plugin_classes.cache_clear()
-    _call(_openrouter("0.001"))
-    _call(_openrouter("0.001"))
+    _call(_openrouter("0.001"), db_conn, workspace_id=ws_id)
+    _call(_openrouter("0.001"), db_conn, workspace_id=ws_id)
     assert scans[0] == 1
 
 
@@ -406,18 +409,91 @@ def _brief_with_prompt(adapter: Any, **ledger: Any) -> Any:
     )
 
 
-def _prompt_version(stage: str) -> str:
+def _seed_brand() -> dict[str, Any]:
+    from pathlib import Path
+
+    import yaml
+
+    return dict(yaml.safe_load(Path("fixtures/seed_example.yaml").read_text("utf-8")))
+
+
+_EVAL_DRAFT = {
+    "title": "Gestao de estoque otica na pratica",
+    "meta_description": (
+        "Aprenda gestao de estoque otica com rotina clara de indicadores e compras "
+        "para manter armacoes saudaveis sem capital parado na loja."
+    ),
+    "slug": "gestao-de-estoque-otica-pratica",
+    "body_md": (
+        "# Gestao de estoque otica na pratica\n\n"
+        "Aplicar gestao de estoque otica organiza compras semanais.\n\n"
+        "## Giro e cobertura\n\nAcompanhar o giro mensal evita excessos."
+    ),
+    "faq": [{"question": "O que acompanhar?", "answer": "Giro mensal de categorias."}],
+    "cta": {"headline": "Checklist", "body": "Baixe o checklist.", "button_text": "Baixar"},
+    "claims": [],
+}
+
+
+def _write_with_prompt(adapter: Any, **ledger: Any) -> Any:
+    from engine.production.writer import write_draft_with_prompt
+
+    brief = {
+        "topic": "Lentes",
+        "target_audience": "Gestores de otica",
+        "primary_keyword": "lentes",
+        "angle": "Guia",
+        "outline": ["Introducao"],
+        "required_facts": [],
+        "cta_goal": "Agendar visita",
+    }
+    return write_draft_with_prompt(
+        brief=brief,
+        evidence_documents=[],
+        brand_profile=_seed_brand(),
+        llm_adapter=adapter,
+        **ledger,
+    )
+
+
+def _rewrite_with_prompt(adapter: Any, **ledger: Any) -> Any:
+    from engine.production.rewrite import rewrite_draft
+
+    return rewrite_draft(_EVAL_DRAFT, primary_keyword="estoque", llm_adapter=adapter, **ledger)
+
+
+def _evaluate_with_prompt(adapter: Any, **ledger: Any) -> Any:
+    from engine.quality import evaluate
+
+    return evaluate(_EVAL_DRAFT, llm_adapter=adapter, **ledger)
+
+
+def _prompt_version(call: Any) -> str:
+    from engine.production.rewrite import get_rewrite_prompt_and_version
+    from engine.production.writer import get_write_prompt_and_version
+    from engine.quality.evaluate import get_evaluate_prompt_and_version
     from engine.strategy.brief import get_brief_prompt_and_version
     from engine.strategy.score import get_score_prompt_and_version
 
-    versions = {"score": get_score_prompt_and_version, "brief": get_brief_prompt_and_version}
-    return versions[stage]()[1]
+    versions = {
+        _score_with_prompt: get_score_prompt_and_version,
+        _brief_with_prompt: get_brief_prompt_and_version,
+        _write_with_prompt: get_write_prompt_and_version,
+        _rewrite_with_prompt: get_rewrite_prompt_and_version,
+        _evaluate_with_prompt: get_evaluate_prompt_and_version,
+    }
+    return versions[call]()[1]
 
 
 _WITH_PROMPT = [
     pytest.param(_score_with_prompt, "score", id="score"),
     pytest.param(_brief_with_prompt, "brief", id="brief"),
+    pytest.param(_write_with_prompt, "write", id="write"),
+    pytest.param(_rewrite_with_prompt, "write", id="rewrite"),
+    pytest.param(_evaluate_with_prompt, "evaluate", id="evaluate"),
 ]
+# Offline helpers that fall back to the free fake LLM when no adapter or connection is given.
+_FREE_BY_DEFAULT = {_rewrite_with_prompt, _evaluate_with_prompt}
 
 
 @pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
@@ -432,8 +508,11 @@ def test_with_prompt_helper_refuses_a_priced_call_without_a_ledger(
         call(adapter)
     with pytest.raises(UnmeteredLLMCall):  # a connection without a workspace
         call(adapter, conn=db_conn)
-    with pytest.raises(UnmeteredLLMCall):  # the default (provider-cost) adapter too
-        call(None)
+    if call in _FREE_BY_DEFAULT:
+        assert call(None) is not None
+    else:
+        with pytest.raises(UnmeteredLLMCall):  # the default (provider-cost) adapter too
+            call(None)
     assert adapter.sent == 0
     assert call(FakeLLM()) is not None  # a free fake call needs no ledger
 
@@ -496,7 +575,7 @@ def test_with_prompt_helper_writes_one_ledger_row(
     assert [
         (r["stage"], r["run_id"], r["vendor"], r["prompt_version"], Decimal(str(r["cost_usd"])))
         for r in rows
-    ] == [(stage, ws["run_id"], "custom", _prompt_version(stage), Decimal("0.02"))]
+    ] == [(stage, ws["run_id"], "custom", _prompt_version(call), Decimal("0.02"))]
 
 
 @pytest.mark.parametrize(("call", "stage"), _WITH_PROMPT)
@@ -509,3 +588,100 @@ def test_with_prompt_helper_records_a_call_without_a_run(
     assert [(r["stage"], r["run_id"], Decimal(str(r["cost_usd"]))) for r in rows] == [
         (stage, None, Decimal("0.02"))
     ]
+
+
+class _PricedIdeaLLM(_PricedFakeLLM):
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        self.sent += 1
+        return {"topic": "Lentes", "score": 90}
+
+
+def test_structured_call_refuses_a_priced_adapter_without_a_ledger(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    from engine.llm import UnmeteredLLMCall
+
+    adapter = _PricedIdeaLLM()
+    with pytest.raises(UnmeteredLLMCall):
+        _call(adapter)
+    with pytest.raises(UnmeteredLLMCall):  # a connection without a workspace
+        _call(adapter, db_conn)
+    assert adapter.sent == 0
+
+
+def _stateless_sources(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
+    from pathlib import Path
+
+    from engine import config
+    from engine.integrations import openrouter as openrouter_mod
+    from tests.test_m11_03_adapt_surfaces import (
+        _sample_markdown_with_source,
+        _write_vertical_fixture,
+    )
+
+    fixture = _write_vertical_fixture(tmp_path)
+    monkeypatch.setattr(
+        config,
+        "get_packs_roots",
+        lambda explicit_base=None: (
+            [tmp_path / "packs"] if explicit_base is None else [Path(explicit_base)]
+        ),
+    )
+    src_file = tmp_path / "source.md"
+    src_file.write_text(_sample_markdown_with_source(), encoding="utf-8")
+    # A priced OpenRouter stand-in: proves no request is sent (and was sent before #194).
+    adapter = _PricedFakeLLM()
+    priced = MagicMock(side_effect=lambda _settings: adapter)
+    priced.Settings = openrouter_mod.OpenRouterLLM.Settings
+    monkeypatch.setattr(openrouter_mod, "OpenRouterLLM", priced)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test-key")
+    return (src_file, fixture), adapter
+
+
+def test_stateless_adapt_refuses_a_priced_llm(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine.llm import UnmeteredLLMCall
+
+    (src_file, fixture), adapter = _stateless_sources(tmp_path, monkeypatch)
+    with pytest.raises(UnmeteredLLMCall, match="workspace"):
+        services.adapt_draft_stateless(
+            file_path=src_file,
+            brand_fixture=fixture,
+            industry_pack="specialty-retail",
+            offline=False,
+            deterministic_only=True,
+        )
+    assert adapter.sent == 0
+
+
+def test_cli_stateless_adapt_refuses_a_priced_llm(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from engine import cli
+
+    (src_file, fixture), adapter = _stateless_sources(tmp_path, monkeypatch)
+    argv = ["adapt-draft", "--file", str(src_file), "--stateless", "--deterministic-only"]
+    code = cli.main([*argv, "--brand-fixture", str(fixture), "--industry-pack", "specialty-retail"])
+    assert code == 1
+    assert "workspace" in capsys.readouterr().err
+    assert adapter.sent == 0
+
+
+def test_stateless_mcp_adapt_refuses_a_priced_llm(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine.mcp.server import create_mcp_server
+    from tests.test_mcp_research_gate1 import _call_mcp_tool
+
+    (src_file, fixture), adapter = _stateless_sources(tmp_path, monkeypatch)
+    bundle = create_mcp_server(stateless=True, transport="stdio")
+    args = {
+        "workspace_id": "00000000-0000-4000-8000-000000000001",
+        "file_path": str(src_file),
+        "brand_fixture": str(fixture),
+        "industry_pack": "specialty-retail",
+    }
+    assert _call_mcp_tool(bundle, "macy_adapt_draft", args)["error"] == "INVALID_STATE"
+    assert adapter.sent == 0
+    assert _call_mcp_tool(bundle, "macy_adapt_draft", {**args, "offline": True})["stateless"]
