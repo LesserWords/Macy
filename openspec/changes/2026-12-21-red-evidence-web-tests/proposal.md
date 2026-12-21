@@ -10,10 +10,11 @@
 
 ## What Changes
 
-- `red_evidence.py` also runs the web test files (`web/**/*.test.*`, `web/**/*.spec.*`) that each `test(red):` commit adds or changes.
+- `red_evidence.py` also runs the web test files (`web/src/**/*.test.*`, `web/src/**/*.spec.*`) that each `test(red):` commit adds or changes.
 - At that commit it first runs `tsc --noEmit` in `web/`: a TypeScript error is no red evidence.
 - Then it runs those files with Vitest: a file that fails to load, a `TypeError`, a `ReferenceError` or a `SyntaxError` is no red evidence. Any other failed test, such as a failed `expect`, counts.
-- It reuses `web/node_modules` of the checkout and runs `npm ci` only when that folder is missing. CI job `red-evidence` gets Node with the npm cache.
+- A PR that changes only web tests now needs a `test(red):` commit too, like `test_*.py` (owner decision).
+- It reuses `web/node_modules` of the checkout and runs `npm ci` only when that folder is missing. CI job `red-evidence` gets Node with the npm cache and installs web deps only when the PR touches `web/` or `tests/test_h2_06_templates.py` (owner decision).
 
 ## Out of Scope
 

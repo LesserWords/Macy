@@ -198,7 +198,6 @@ def test_red_commit_failing_web_test_on_a_type_or_runtime_error_fails(
     assert kind in reason
 
 
-@needs_node
 def test_web_only_pr_without_red_commit_fails(web_repo: Path) -> None:
     """#244: a PR that changes only a web test needs a `test(red):` commit too."""
     _commit(web_repo, "feat: add web check and code (#1)", {WEB_TEST: WEB_PASSING})
