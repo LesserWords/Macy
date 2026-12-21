@@ -339,6 +339,23 @@ def test_chain_logs_a_failed_step_without_its_message(
     ]
 
 
+def test_chain_logs_a_failing_search_console_step(
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ws_id = seed_workspace(db_conn)
+    FakeSearchConsole(monkeypatch, query_status=403)
+    FakeAutocomplete(monkeypatch, {"lentes": ["lentes online"]})
+
+    with caplog.at_level("WARNING"):
+        _lookup(_chain(providers=["gsc", "autocomplete"]), db_conn, ws_id, ["lentes"])
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "keyword step gsc failed (GSCQueryError); no data for its terms"
+    ]
+
+
 def test_chain_raises_a_misconfigured_step(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
