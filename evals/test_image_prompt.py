@@ -157,6 +157,36 @@ _EXTRA_GOOD_ANSWERS = [
         '{"prompt": "Photo of a clinic desk with a pineapple on the counter in daylight, '
         'no text."}',
     ),
+    (
+        "inline-en-US",
+        '{"prompt": "Editorial photo of a clinic reception desk with a tablet, soft daylight, '
+        'no people, no logos, no lettering."}',
+    ),
+    (
+        "hero-en-US",
+        '{"prompt": "Cover image of an optical store counter with frames lined up, soft morning '
+        'light, wide 16:9, without any text or captions."}',
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Fotografia de uma vitrine de ótica com armações alinhadas, luz natural, '
+        'sem pessoas, sem letreiros e sem logotipos."}',
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Fotografia de uma bancada de ótica em um escritório claro, com armações '
+        'alinhadas e luz natural."}',
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Photo of a clinic desk with subtle variations of teal in the walls, soft '
+        'daylight, no text."}',
+    ),
+    (
+        "hero-pt-BR",
+        '{"prompt": "Imagem de capa de uma ótica com armações em tons de pele e dourado, luz '
+        'suave, sem pessoas e sem texto."}',
+    ),
 ]
 
 
