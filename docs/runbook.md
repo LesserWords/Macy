@@ -292,6 +292,7 @@ Run it locally on free ports with an isolated project name:
 Protect `dev` and `main` with the same settings. Only the product owner changes repository settings; an agent session does not.
 
 - **Required checks:** every job in `ci.yml`: `check`, `test`, `web`, `openspec-validate`, `compose-config`, `stack-smoke`, `red-evidence`, `squawk`. The branch must be up to date with its base (`strict`).
+- **Draft PRs:** `test`, `stack-smoke` and `red-evidence` skip drafts, and a skipped required check counts as passed. They run when the PR is marked **Ready for review**; wait for that run before you merge.
 - **Reviews:** 1 approving review; a new push dismisses old approvals.
 - **No force-push and no deletion.**
 - **Admins:** `enforce_admins` is `false`. A sole maintainer cannot approve their own PR, so the owner merges with `gh pr merge --admin` after all checks pass.
