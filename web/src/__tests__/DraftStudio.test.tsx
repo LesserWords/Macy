@@ -171,4 +171,18 @@ describe("DraftStudio", () => {
     fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
     expect(screen.queryByRole("button", { name: "Change selected text" })).toBeNull();
   });
+
+  it("hides Change selected text once the selection is cleared outside the article (#224)", () => {
+    renderStudio();
+    const reading = document.querySelector(".reading")!;
+    const range = document.createRange();
+    range.selectNodeContents(reading.querySelector("mark")!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.mouseUp(reading);
+    expect(screen.getByRole("button", { name: "Change selected text" })).toBeInTheDocument();
+    window.getSelection()!.removeAllRanges();
+    fireEvent(document, new Event("selectionchange"));
+    expect(screen.queryByRole("button", { name: "Change selected text" })).toBeNull();
+  });
 });
