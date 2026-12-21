@@ -9,7 +9,7 @@
 - [x] **2. Red**
   - `web/src/__tests__/DraftStudioGate2.test.tsx` fails: Approve on a Quick-check-only draft calls `onApprove` with no dialog.
 
-- [ ] **3. Green**
+- [x] **3. Green**
   - `web/src/pages/DraftStudio.tsx`, `web/src/locales/en-US.json`, `web/src/locales/pt-BR.json`.
   - **Verify:** `npm --prefix web test -- DraftStudioGate2`.
 
