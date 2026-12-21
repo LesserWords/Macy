@@ -12,3 +12,6 @@
 
 - [x] **4. Quality gate and review**
   - **Verify:** `sh scripts/check.sh`; `macy-code-reviewer` verdict in the PR body.
+
+- [x] **5. #197: gate on the preset's LLM plugin**
+  - `engine/api/routes_auth.py`; tests `test_setup_keeps_free_local_for_any_preset_with_a_local_llm`, `test_setup_reads_the_preset_name_as_presets_do`.

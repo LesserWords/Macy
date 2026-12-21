@@ -198,3 +198,10 @@ def test_setup_keeps_free_local_for_any_preset_with_a_local_llm(
     extra = {"llm_base_url": "http://192.168.1.20:8080/v1", "free_local": True}
     settings = _setup_llm_settings(monkeypatch, extra, "lan_compat")
     assert settings["free_local"] is True
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+def test_setup_reads_the_preset_name_as_presets_do(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#197: a padded, mixed-case name finds its preset, as `presets.get_preset` reads it."""
+    settings = _setup_llm_settings(monkeypatch, {"free_local": True}, " Local_Ollama ")
+    assert settings["free_local"] is True
