@@ -11,6 +11,7 @@ import psycopg
 import pytest
 
 from engine import db
+from engine.contracts import KeywordData
 from engine.integrations.config import set_workspace_integration
 from engine.integrations.gsc_keywords import GSCKeywordProvider
 from engine.integrations.registry import UnsupportedLocale
@@ -77,6 +78,14 @@ def seed_workspace(conn: psycopg.Connection[Any], *, with_gsc: bool = True) -> u
     return ws_id
 
 
+def lookup_one(
+    conn: psycopg.Connection[Any], ws_id: uuid.UUID, term: str = "lentes"
+) -> KeywordData:
+    """Look one pt-BR term up in Brazil, as the brief does."""
+    (kw,) = GSCKeywordProvider().lookup([term], "pt-BR", "br", conn=conn, workspace_id=ws_id)
+    return kw
+
+
 def test_gsc_row_sums_the_impressions_of_the_matching_queries(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -112,7 +121,7 @@ def test_gsc_request_filters_by_query_and_country_over_28_days(
     ws_id = seed_workspace(db_conn)
     gsc = FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 5)]})
 
-    GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
+    lookup_one(db_conn, ws_id)
 
     today = date.today()
     assert gsc.bodies == [
@@ -183,7 +192,7 @@ def test_gsc_with_another_analytics_plugin_has_no_data(
     )
     gsc = FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 30)]})
 
-    (kw,) = GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
+    kw = lookup_one(db_conn, ws_id)
 
     assert gsc.bodies == []
     assert (kw.search_volume, kw.is_estimate) == (0, True)
@@ -195,7 +204,7 @@ def test_gsc_auth_failure_has_no_data_and_is_not_cached(
     ws_id = seed_workspace(db_conn)
     gsc = FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 30)]}, token_status=401)
 
-    (kw,) = GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
+    kw = lookup_one(db_conn, ws_id)
 
     assert gsc.bodies == []
     assert (kw.search_volume, kw.is_estimate, kw.cacheable) == (0, True, False)
@@ -209,7 +218,7 @@ def test_gsc_related_queries_are_clean_and_bounded(
     rows.append(row("lentes https://spam.example/x", 999))
     FakeSearchConsole(monkeypatch, {"lentes": rows})
 
-    (kw,) = GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
+    kw = lookup_one(db_conn, ws_id)
 
     assert kw.related_queries == [f"lentes {i}" for i in range(10)]
     assert kw.search_volume == 2133
@@ -221,7 +230,7 @@ def test_gsc_intent_follows_the_matching_queries(
     ws_id = seed_workspace(db_conn)
     FakeSearchConsole(monkeypatch, {"lentes": [row("comprar lentes", 50)]})
 
-    (kw,) = GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
+    kw = lookup_one(db_conn, ws_id)
 
     assert kw.intent == "transactional"
 
@@ -238,21 +247,6 @@ def test_gsc_unmapped_locale_is_refused(
         GSCKeywordProvider().lookup(["lentes"], "pt-BR", "us", conn=db_conn, workspace_id=ws_id)
 
 
-def test_gsc_window_is_exactly_28_days_including_today(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws_id = seed_workspace(db_conn)
-    gsc = FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 5)]})
-
-    GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
-
-    spans = [
-        (date.fromisoformat(b["endDate"]) - date.fromisoformat(b["startDate"])).days + 1
-        for b in gsc.bodies
-    ]
-    assert spans == [28]
-
-
 def test_gsc_row_without_credentials_has_no_data_and_is_not_cached(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -267,7 +261,7 @@ def test_gsc_row_without_credentials_has_no_data_and_is_not_cached(
     )
     gsc = FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 30)]})
 
-    (kw,) = GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
+    kw = lookup_one(db_conn, ws_id)
 
     assert gsc.bodies == []
     assert (kw.search_volume, kw.is_estimate, kw.cacheable) == (0, True, False)
@@ -280,7 +274,7 @@ def test_gsc_failed_query_has_no_data_and_is_not_cached(
     ws_id = seed_workspace(db_conn)
     FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 30)]}, query_status=status)
 
-    (kw,) = GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
+    kw = lookup_one(db_conn, ws_id)
 
     assert (kw.search_volume, kw.is_estimate, kw.cacheable) == (0, True, False)
 
@@ -294,7 +288,7 @@ def test_gsc_with_route_monitors_off_has_no_data(
         db_conn, workspace_id=ws_id, config={"enabled_capabilities": ["core-compliance"]}
     )
 
-    (kw,) = GSCKeywordProvider().lookup(["lentes"], "pt-BR", "br", conn=db_conn, workspace_id=ws_id)
+    kw = lookup_one(db_conn, ws_id)
 
     assert gsc.bodies == []
     assert (kw.search_volume, kw.is_estimate, kw.cacheable) == (0, True, False)

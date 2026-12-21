@@ -27,7 +27,7 @@ from engine.seo import keywords_for, provider_name_for
 from engine.strategy import score
 from tests.test_brief import _setup_approved_opportunity_env
 from tests.test_gsc_keywords import GSC_SETTINGS, FakeSearchConsole, row, seed_workspace
-from tests.test_keyword_defects import _brief_with_seeds, _cache_providers
+from tests.test_keyword_defects import _brief_with_seeds, _cache_providers, _ledger
 from tests.test_m12_01_theme_pool_discovery import _seed_workspace_campaign_owner
 from tests.test_seo import _seed_test_run, _seed_test_workspace_and_campaign
 
@@ -76,12 +76,18 @@ class FakeDataForSEO:
         return SafeResponse(status_code=200, headers={}, content=body)
 
 
+def _workspace_with_a_run_cap_of_5_cents(
+    conn: psycopg.Connection[Any],
+) -> tuple[uuid.UUID, uuid.UUID]:
+    ws_id, camp_id, _user = _seed_test_workspace_and_campaign(conn)
+    run_id = _seed_test_run(conn, workspace_id=ws_id, campaign_id=camp_id)
+    conn.execute("UPDATE runs SET run_cap_usd = 0.05 WHERE id = %s", (run_id,))
+    conn.commit()
+    return ws_id, run_id
+
+
 def _chain(**settings: Any) -> ChainKeywordProvider:
     return ChainKeywordProvider(ChainKeywordProvider.Settings(**settings))
-
-
-def _ledger(conn: psycopg.Connection[Any], ws_id: uuid.UUID) -> list[dict[str, Any]]:
-    return [r for r in db.list_usage(conn, workspace_id=ws_id) if r["vendor"] == "dataforseo"]
 
 
 def _lookup(
@@ -235,10 +241,7 @@ def test_chain_uses_dataforseo_with_its_own_credentials_and_ledgers_the_task(
 def test_chain_dataforseo_step_still_stops_at_the_run_cap(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ws_id, camp_id, _user = _seed_test_workspace_and_campaign(db_conn)
-    run_id = _seed_test_run(db_conn, workspace_id=ws_id, campaign_id=camp_id)
-    db_conn.execute("UPDATE runs SET run_cap_usd = 0.05 WHERE id = %s", (run_id,))
-    db_conn.commit()
+    ws_id, run_id = _workspace_with_a_run_cap_of_5_cents(db_conn)
     FakeSearchConsole(monkeypatch)
     FakeAutocomplete(monkeypatch)
     dfs = FakeDataForSEO(monkeypatch)

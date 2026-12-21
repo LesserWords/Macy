@@ -18,6 +18,7 @@ from standardwebhooks import Webhook
 from engine import safe_http
 from engine.contracts import ContentDraft, DraftClaim, PublishedContent, PublishRequest
 from engine.integrations.brave import BraveNewsSearch
+from engine.integrations.keyword_chain import ChainKeywordProvider
 from engine.integrations.openai_compat import UniversalOpenAILLM
 from engine.integrations.ports import (
     AnalyticsSourcePort,
@@ -240,7 +241,12 @@ def test_keyword_provider_contract_suite(
         "engine.safe_http.resolve_and_validate_host",
         lambda host: ["93.184.216.34"],
     )
-    adapter = cls()
+    # The chain only composes the other plugins, which have their own cassettes.
+    adapter = (
+        ChainKeywordProvider(ChainKeywordProvider.Settings(providers=["gsc"]))
+        if name == "chain"
+        else cls()
+    )
     assert isinstance(adapter, KeywordProviderPort)
     assert hasattr(cls, "Settings")
     adapter.healthcheck()

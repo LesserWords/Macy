@@ -14,7 +14,7 @@ The system SHALL provide a `gsc` plugin implementing `KeywordProviderPort` under
 #### Scenario: The request filters by query and country over 28 days
 - **WHEN** the provider looks up a term for `pt-BR`/`br` or `en-US`/`us`
 - **THEN** the Search Analytics request covers exactly 28 days, from 27 days ago through today, and filters `query` contains the term and `country` equals `bra` or `usa`
-- **Tests:** `tests/test_gsc_keywords.py::test_gsc_request_filters_by_query_and_country_over_28_days`, `tests/test_gsc_keywords.py::test_gsc_country_follows_the_market`, `tests/test_gsc_keywords.py::test_gsc_window_is_exactly_28_days_including_today`
+- **Tests:** `tests/test_gsc_keywords.py::test_gsc_request_filters_by_query_and_country_over_28_days`, `tests/test_gsc_keywords.py::test_gsc_country_follows_the_market`
 
 #### Scenario: A term the site has no data for is an estimate with no volume
 - **WHEN** Search Console returns no rows for a term
