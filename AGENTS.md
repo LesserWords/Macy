@@ -75,3 +75,6 @@ All Markdown files in `docs/` and `README.md` must follow the `documentation-and
 Rules shared by every repo that uses the agent kit:
 
 @.agents/rules/agent-kit.md
+
+**Override of "Delegate only reads" (owner decision, 2026-12-21):** this repo is `egress: open`, so a whole implementation task may run on the Antigravity harness when `agent-route route` returns `on agy`.
+The repo's tests, checks, quality gate and the independent heavy-model review stay on Claude. Read-only `agy -p` delegation stays read-only.
