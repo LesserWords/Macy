@@ -33,7 +33,7 @@ The system SHALL provide a `gsc` plugin implementing `KeywordProviderPort` under
 - **Tests:** `tests/test_gsc_keywords.py::test_gsc_unmapped_locale_is_refused`
 
 ### Requirement: Keyword provider chain
-The system SHALL provide a `chain` plugin implementing `KeywordProviderPort` under `macy.keyword_provider`. It tries the providers in `providers` in order (default `gsc`, `autocomplete`, `dataforseo`), asking each only for terms left without data, and passes `conn`, `workspace_id`, `run_id` and `stage` on (`ADR-049`). A budget error and `UnsupportedLocale` propagate. `ValueError`, `SafeHTTPError`, `OSError` and `GSCAuthError` hand the terms to the next step.
+The system SHALL provide a `chain` plugin implementing `KeywordProviderPort` under `macy.keyword_provider`. It tries the providers in `providers` in order (default `gsc`, `autocomplete`, `dataforseo`), asking each only for terms left without data, and passes `conn`, `workspace_id`, `run_id` and `stage` on (`ADR-049`). Budget errors, `UnsupportedLocale` and `IntegrationMisconfigured` propagate; `ValueError`, `SafeHTTPError`, `OSError` and `GSCAuthError` pass the terms on.
 
 #### Scenario: A term without Search Console data falls through to autocomplete
 - **WHEN** Search Console has data for one term and none for another
@@ -58,17 +58,20 @@ The system SHALL provide a `chain` plugin implementing `KeywordProviderPort` und
 - **AND** a term still without data after a step failed gets an uncached row, so nothing is cached while a step is down
 - **AND** a term answered after an earlier step failed or gave an uncached row is not cached, so the earlier step is asked again next time
 - **AND** a term for which every step was skipped or failed is an uncached estimate with volume `0`
-- **Tests:** `tests/test_keyword_chain.py::test_chain_step_error_sends_its_terms_to_the_next_step`, `tests/test_keyword_chain.py::test_chain_answer_after_a_failed_step_is_not_cached`, `tests/test_keyword_chain.py::test_chain_without_any_working_step_returns_an_uncached_estimate`, `tests/test_keyword_chain.py::test_chain_open_rows_are_not_cached_when_a_later_step_failed`
+- **AND** the failed step is logged once by its name and error class, never the error message
+- **Tests:** `tests/test_keyword_chain.py::test_chain_step_error_sends_its_terms_to_the_next_step`, `tests/test_keyword_chain.py::test_chain_logs_a_failed_step_without_its_message`, `tests/test_keyword_chain.py::test_chain_answer_after_a_failed_step_is_not_cached`, `tests/test_keyword_chain.py::test_chain_without_any_working_step_returns_an_uncached_estimate`, `tests/test_keyword_chain.py::test_chain_open_rows_are_not_cached_when_a_later_step_failed`
 
 #### Scenario: An unsupported locale is raised, not swallowed
 - **WHEN** the chain looks up a term for `fr-FR`
 - **THEN** `UnsupportedLocale` is raised
-- **Tests:** `tests/test_keyword_chain.py::test_chain_raises_an_unsupported_locale`
+- **AND** an `IntegrationMisconfigured` from a step is raised, so a refused endpoint fails the run (`ADR-031`)
+- **Tests:** `tests/test_keyword_chain.py::test_chain_raises_an_unsupported_locale`, `tests/test_keyword_chain.py::test_chain_raises_a_misconfigured_step`
 
 #### Scenario: The gsc step obeys the route-monitors capability
 - **WHEN** the workspace has the `route-monitors` capability off
 - **THEN** the gsc step has no data for any term and the chain falls through to the next step
-- **Tests:** `tests/test_keyword_chain.py::test_chain_with_route_monitors_off_falls_through_to_autocomplete`
+- **AND** with `route-monitors` off or no Search Console integration, the later step's answer is cached under the chain key
+- **Tests:** `tests/test_keyword_chain.py::test_chain_with_route_monitors_off_falls_through_to_autocomplete`, `tests/test_keyword_chain.py::test_chain_without_search_console_access_still_caches_the_later_answer`
 
 #### Scenario: The provider list is checked
 - **WHEN** `providers` names `chain`, a plugin that is not a `keyword_provider`, a repeat or nothing

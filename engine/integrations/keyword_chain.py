@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
@@ -12,10 +13,16 @@ from engine.contracts import KeywordData
 from engine.integrations.gsc import GSCAuthError
 from engine.integrations.gsc_keywords import GSCKeywordProvider
 from engine.integrations.ports import KeywordProviderPort
-from engine.integrations.registry import UnsupportedLocale, discover_plugins, get_plugin
+from engine.integrations.registry import (
+    IntegrationMisconfigured,
+    UnsupportedLocale,
+    discover_plugins,
+    get_plugin,
+)
 from engine.safe_http import SafeHTTPError
 
 DEFAULT_PROVIDERS = ["gsc", "autocomplete", "dataforseo"]
+_log = logging.getLogger(__name__)
 
 
 def _has_data(row: KeywordData) -> bool:
@@ -58,7 +65,8 @@ class ChainKeywordProvider:
 
     def cache_scope(self, conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> str:
         """Name the site and the steps, so the cache key never crosses workspaces."""
-        site = GSCKeywordProvider().cache_scope(conn, workspace_id)
+        gsc = GSCKeywordProvider()
+        site = gsc.cache_scope(conn, workspace_id) if gsc.available(conn, workspace_id) else ""
         dfs = "on" if self._dataforseo_credentials() else "off"
         return f"{site}|{','.join(self.settings.providers)}|dataforseo={dfs}"
 
@@ -67,7 +75,10 @@ class ChainKeywordProvider:
         password = self.settings.dataforseo_password.get_secret_value().strip()
         return (login, password) if login and password else None
 
-    def _step(self, name: str) -> KeywordProviderPort | None:
+    def _step(self, name: str, kwargs: dict[str, Any]) -> KeywordProviderPort | None:
+        if name == "gsc":  # no access is a skipped step, not a failure: later answers cache
+            gsc = GSCKeywordProvider()
+            return gsc if gsc.available(kwargs.get("conn"), kwargs.get("workspace_id")) else None
         plugin_cls = get_plugin("keyword_provider", name)
         if name != "dataforseo":
             return plugin_cls()  # type: ignore[no-any-return]
@@ -90,14 +101,20 @@ class ChainKeywordProvider:
         failed = False
         pending = list(dict.fromkeys(terms))
         for name in self.settings.providers:
-            step = self._step(name) if pending else None
+            step = self._step(name, kwargs) if pending else None
             if step is None:
                 continue
             try:
                 rows = step.lookup(pending, locale, market, **kwargs)
-            except UnsupportedLocale:
+            except (UnsupportedLocale, IntegrationMisconfigured):
                 raise
-            except (ValueError, SafeHTTPError, OSError, GSCAuthError):
+            except (ValueError, SafeHTTPError, OSError, GSCAuthError) as exc:
+                # Class only: a message can carry response text or credentials.
+                _log.warning(
+                    "keyword chain step %s failed (%s); trying the next step",
+                    name,
+                    type(exc).__name__,
+                )
                 failed = True
                 continue
             if failed:  # an earlier step may hold a better answer once it is back

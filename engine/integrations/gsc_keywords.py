@@ -88,6 +88,12 @@ class GSCKeywordProvider:
             return ""
         return str((row.get("settings") or {}).get("site_url", ""))
 
+    def available(
+        self, conn: psycopg.Connection[Any] | None, workspace_id: uuid.UUID | None
+    ) -> bool:
+        """True when the workspace has configured Search Console access and route-monitors on."""
+        return _workspace_source(conn, workspace_id) is not None
+
     def lookup(  # noqa: PLR0913
         self,
         terms: list[str],
