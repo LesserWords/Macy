@@ -207,13 +207,14 @@ When the PR touches auth, invites, tokens, OAuth, sessions, roles, or capabiliti
 
 - **Fast offline suite (requires a migrated `macy_test` database, `H2-01`):**
   ```sh
-  docker compose up -d db
-  docker compose exec db createdb -U owner macy_test
-  POSTGRES_DB=macy_test docker compose run --rm --no-deps migrate up
-  export TEST_DATABASE_URL="postgres://app:app_secret@127.0.0.1:5432/macy_test?sslmode=disable"
-  uv run pytest
+  out="$(sh scripts/test-db.sh --port 45432)" && eval "$out" && uv run pytest
+  sh scripts/test-db.sh --port 45432 down
   ```
-  Use `127.0.0.1`, not `localhost`: on some Windows hosts each `localhost` connection waits about 60 s.
+  1. Pick a free port from `1` to `65535`. The script refuses `5432`, the port of the dev database (`macy-db-1`).
+  2. The script starts the Compose project `macy-test-<port>`, creates `macy_test`, and runs the migrations.
+  3. It prints `export TEST_DATABASE_URL=...` with `127.0.0.1`. On some Windows hosts each `localhost` connection waits about 60 s.
+  4. The first line stops if the script fails, so `pytest` never runs against an old URL.
+  5. Run `down` to remove the project and its volume. Your dev stack stays as it is.
   <details>
   <summary>How the test database guard works</summary>
 
