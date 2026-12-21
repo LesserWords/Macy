@@ -187,6 +187,7 @@ class GSCAnalyticsSource:
         dimensions: Sequence[str] | None = None,
         row_limit: int = 250,
         page_filter: str | None = None,
+        filters: Sequence[dict[str, str]] | None = None,
         conn: psycopg.Connection[Any] | None = None,
         workspace_id: uuid.UUID | None = None,
     ) -> list[dict[str, Any]]:

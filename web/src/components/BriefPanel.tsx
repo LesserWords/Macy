@@ -5,8 +5,14 @@ export type BriefKind = "regenerate_brief" | "revise_brief";
 export type BriefDepth = "shallow" | "standard" | "deep";
 const DEPTHS: BriefDepth[] = ["shallow", "standard", "deep"];
 
+export interface BriefKeyword {
+  keyword: string;
+  search_volume: number;
+  is_estimate: boolean;
+  source?: string | null;
+}
 export interface BriefData {
-  brief: { id: string; version: number; payload: Record<string, unknown> };
+  brief: { id: string; version: number; payload: Record<string, unknown>; keywords?: BriefKeyword[] };
   versions: { id: string; version: number }[];
   draft_id: string | null;
 }
