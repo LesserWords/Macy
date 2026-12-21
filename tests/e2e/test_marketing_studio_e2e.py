@@ -411,10 +411,21 @@ def _edit_passage_away(page: Page, panel: Locator) -> None:
     """#217: edit the quoted sentence away and save; its finding stays, with no scroll link."""
     page.get_by_role("button", name="Edit text").click()
     body = page.get_by_label("Article body")
-    body.fill(body.input_value().replace(PASSAGE, "Revise o mix de lentes por loja."))
+    edited = "Revise o mix de lentes por loja."
+    body.fill(body.input_value().replace(PASSAGE, edited))
     page.get_by_role("button", name="Save changes").click()
-    page.get_by_role("button", name="Back to reading").click()
-    panel.get_by_role("tab", name="Findings").click()
+    # #240: the save remounts Draft Studio (new status): editing ends and the Notes tab resets.
+    # The remount can land before or after this point, so handle both button states.
+    back = page.get_by_role("button", name="Back to reading")
+    expect(back.or_(page.get_by_role("button", name="Edit text"))).to_be_visible()
+    if back.is_visible():
+        back.click()
+    # The reading view shows the saved text only after that remount. Use innerText:
+    # textContent already holds it while the edit textarea is still in the article.
+    expect(page.get_by_role("article")).to_contain_text(edited, use_inner_text=True)
+    findings_tab = panel.get_by_role("tab", name="Findings")
+    findings_tab.click()
+    expect(findings_tab).to_have_attribute("aria-selected", "true")
     lost = panel.get_by_role("listitem").filter(has_text="Say which catalogue")
     expect(lost.get_by_text("Not found in the text")).to_be_visible()
     expect(lost.get_by_role("button", name="Show in text")).to_have_count(0)
@@ -447,8 +458,18 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         expect(panel.locator("li[aria-current=true]")).to_contain_text("Say which catalogue")
         assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
         # Before the page scrolls the panel starts below the sticky bar; once it scrolls, it pins.
-        wide.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
-        wide.wait_for_function("() => window.scrollY > 0")
+        # #240: after one scrollTo the page was seen back at the top (suspected: a smooth scroll
+        # from the finding links still running). Each poll (one frame) scrolls to the bottom
+        # again unless the page is there and the panel fits; pass after 5 such frames in a row.
+        wide.wait_for_function(
+            "el => { const d = document.documentElement; const r = el.getBoundingClientRect();"
+            " const ok = Math.ceil(window.scrollY + window.innerHeight) >= d.scrollHeight"
+            " && r.top >= 0 && r.bottom <= window.innerHeight;"
+            " if (!ok) window.scrollTo(0, d.scrollHeight);"
+            " window.__settled = ok ? (window.__settled || 0) + 1 : 0;"
+            " return window.__settled >= 5; }",
+            arg=panel.element_handle(),
+        )
         box = panel.bounding_box()
         assert box is not None and box["y"] >= 0 and box["y"] + box["height"] <= 900
         title = wide.get_by_role("heading", level=1).first.bounding_box()
