@@ -347,6 +347,7 @@ class ImageSlotRequest(WorkspaceRequest):
     alt_text: str | None = Field(default=None, max_length=500)
     prompt: str | None = Field(default=None, max_length=4_000)
     ai_action: AiActionMeta | None = None
+    base_prompt_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 def _draft_view(draft: dict[str, Any]) -> dict[str, Any]:

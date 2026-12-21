@@ -27,7 +27,8 @@ def slot_passage(slot: Mapping[str, Any], body_md: str) -> str:
         return body_md
     at = blocks.index(marker)
     near = [blocks[i] for i in (at - 1, at + 1) if 0 <= i < len(blocks)]
-    return "\n\n".join(b for b in near if not b.startswith("<!-- macy:image "))
+    passage = "\n\n".join(b for b in near if not b.startswith("<!-- macy:image "))
+    return passage or body_md  # two markers in a row: no text of its own
 
 
 def build_image_prompt_input(  # noqa: PLR0913

@@ -5456,7 +5456,10 @@ def _execute_update_image_slot(
     _slot_event_payload(params, changes)  # refuse a bad ai_action before any write
     text_edit = any(k in changes for k in _IMAGE_SLOT_TEXT_FIELDS)
     allowed = db.EDITABLE_DRAFT_STATUSES if text_edit else (*db.EDITABLE_DRAFT_STATUSES, "approved")
+    base_sha = params.get("base_prompt_sha256")
     with conn.transaction():
+        if base_sha is not None:  # #211: no save may land between the check and the write
+            db.lock_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
         current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
         if current is None:
             msg = f"Draft {draft_id} not found"
@@ -5467,6 +5470,8 @@ def _execute_update_image_slot(
         if current["status"] not in allowed:
             msg = f"Draft {draft_id} in status '{current['status']}' cannot be edited"
             raise ValueError(msg)
+        if base_sha is not None and _slot_prompt_sha256(current["payload"], slot_id) != base_sha:
+            raise DraftChanged(f"The prompt of slot '{slot_id}' changed after the AI read it")
         updated = db.update_image_slot_payload(
             conn,
             workspace_id=workspace_id,
@@ -5504,12 +5509,14 @@ def update_image_slot(  # noqa: PLR0913
     alt_text: str | None = None,
     prompt: str | None = None,
     ai_action: Mapping[str, Any] | None = None,
+    base_prompt_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Change one image slot of the latest draft revision (M18-06 S8a, ADR-048).
 
     `asset_url` alone keeps the status (also on 'approved'); `alt_text` or `prompt` follow the
     inline-edit rules and return the draft to 'draft'. An accepted `image_prompt` result
-    passes `ai_action`, stored in the event as unverified client metadata (#211).
+    passes `ai_action`, stored in the event as unverified client metadata, and
+    `base_prompt_sha256`: a slot prompt saved since raises `DraftChanged` (#211).
     """
     params = {
         "workspace_id": workspace_id,
@@ -5520,6 +5527,7 @@ def update_image_slot(  # noqa: PLR0913
         "alt_text": alt_text,
         "prompt": prompt,
         "ai_action": ai_action,
+        "base_prompt_sha256": base_prompt_sha256,
     }
     if conn is not None:
         return _execute_update_image_slot(conn, params)

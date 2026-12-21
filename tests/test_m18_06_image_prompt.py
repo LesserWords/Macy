@@ -353,6 +353,10 @@ def test_image_prompt_proposal_on_approved_draft_is_refused(
             proposal_id=row["id"],
         )
     assert _payload(db_conn, bed)["image_slots"] == SLOTS
+    pending = db.list_pending_ai_proposals(
+        db_conn, workspace_id=bed["workspace_id"], draft_id=bed["draft_id"]
+    )
+    assert [(p["id"], p["status"]) for p in pending] == [(row["id"], "pending")]
 
 
 def test_mcp_image_prompt_round_trip(
@@ -557,3 +561,42 @@ def test_rest_slot_put_passes_the_ai_action(
         assert bad.status_code == 422
     events = db.list_events(db_conn, workspace_id=bed["workspace_id"], event_type="draft.edited")
     assert events[0]["payload"]["ai_action"]["target"] == "integrated"
+
+
+def test_run_result_accept_refuses_a_slot_prompt_saved_since(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run, a human edits the slot prompt, then Accept with the hash the AI read: 409."""
+    from engine.api.app import create_api_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    bed = _slot_bed(db_conn)
+    read = _run(db_conn, bed, confirm_unknown_cost=True, llm_adapter=_PromptLLM())
+    ws_id, draft_id = str(bed["workspace_id"]), str(bed["draft_id"])
+    accept = {
+        "workspace_id": ws_id,
+        "prompt": read["proposal"]["prompt"],
+        "ai_action": {"kind": "image_prompt", "target": "integrated"},
+        "base_prompt_sha256": read["base_body_sha256"],
+    }
+    with TestClient(create_api_app()) as client:
+        hdrs = _login(client, bed["editor"]["email"])
+        url = f"/api/v1/drafts/{draft_id}/image-slots/chart"
+        human = client.put(url, headers=hdrs, json={"workspace_id": ws_id, "prompt": "Human"})
+        assert human.status_code == 200
+        late = client.put(url, headers=hdrs, json=accept)
+        assert (late.status_code, late.json().get("code")) == (409, "DRAFT_CHANGED")
+        assert _payload(db_conn, bed)["image_slots"][1]["prompt"] == "Human"
+        fresh = client.put(url, headers=hdrs, json={**accept, "base_prompt_sha256": _sha("Human")})
+        assert fresh.status_code == 200
+    assert _payload(db_conn, bed)["image_slots"][1]["prompt"] == NEW_PROMPT
+
+
+def test_slot_passage_falls_back_to_the_body() -> None:
+    """A marker with only markers around it, or no marker at all, gets the whole body."""
+    from engine.production.image_prompt import slot_passage
+
+    body = "Intro.\n\n<!-- macy:image a -->\n\n<!-- macy:image b -->"
+    assert slot_passage({"id": "b", "purpose": "inline"}, body) == body
+    assert slot_passage({"id": "zz", "purpose": "diagram"}, body) == body
+    assert slot_passage({"id": "a", "purpose": "inline"}, body) == "Intro."

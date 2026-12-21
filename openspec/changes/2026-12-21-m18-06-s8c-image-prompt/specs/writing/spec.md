@@ -25,9 +25,9 @@ Image slots SHALL change only through `services.update_image_slot` (REST, MCP, C
 
 #### Scenario: Image prompt from AI is accepted as a slot edit
 - **WHEN** an editor accepts an `image_prompt` result or open-chat proposal on a slot of a `pass` draft
-- **THEN** it is saved with `update_image_slot(prompt=…)` and an `unverified` `ai_action` or the `proposal_id` in `draft.edited`, the body is unchanged, the draft returns to `draft`, and the same accept on an `approved` draft or through `PATCH /drafts/{id}` is refused
+- **THEN** it is saved with `update_image_slot(prompt=…)` and an `unverified` `ai_action` or the `proposal_id` in `draft.edited`, the body is unchanged, the draft returns to `draft`, and the same accept on an `approved` draft, through `PATCH /drafts/{id}`, or with the hash of a slot prompt saved since is refused
 - **Slice:** S1
-- **Tests:** `tests/test_m18_06_image_api.py::test_image_prompt_accept_uses_slot_rules`, `tests/test_m18_06_image_prompt.py::test_slot_edit_records_an_unverified_ai_action`, `tests/test_m18_06_image_prompt.py::test_rest_slot_put_passes_the_ai_action`, `tests/test_m18_06_image_prompt.py::test_body_edit_cannot_claim_image_prompt`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_is_accepted_as_a_slot_edit`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_on_approved_draft_is_refused`
+- **Tests:** `tests/test_m18_06_image_api.py::test_image_prompt_accept_uses_slot_rules`, `tests/test_m18_06_image_prompt.py::test_slot_edit_records_an_unverified_ai_action`, `tests/test_m18_06_image_prompt.py::test_rest_slot_put_passes_the_ai_action`, `tests/test_m18_06_image_prompt.py::test_body_edit_cannot_claim_image_prompt`, `tests/test_m18_06_image_prompt.py::test_run_result_accept_refuses_a_slot_prompt_saved_since`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_is_accepted_as_a_slot_edit`, `tests/test_m18_06_image_prompt.py::test_image_prompt_proposal_on_approved_draft_is_refused`
 
 ## ADDED Requirements
 
