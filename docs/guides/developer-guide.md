@@ -208,9 +208,10 @@ When the PR touches auth, invites, tokens, OAuth, sessions, roles, or capabiliti
   docker compose up -d db
   docker compose exec db createdb -U owner macy_test
   POSTGRES_DB=macy_test docker compose run --rm --no-deps migrate up
-  export TEST_DATABASE_URL="postgres://app:app_secret@localhost:5432/macy_test?sslmode=disable"
+  export TEST_DATABASE_URL="postgres://app:app_secret@127.0.0.1:5432/macy_test?sslmode=disable"
   uv run pytest
   ```
+  Use `127.0.0.1`, not `localhost`: on some Windows hosts each `localhost` connection waits about 60 s.
   <details>
   <summary>How the test database guard works</summary>
 

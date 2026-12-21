@@ -11,8 +11,9 @@ permissions:
   contents: read
   pull-requests: read
 
+# PR runs cancel superseded runs. Each push run has its own group, so dev/main runs always finish.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:

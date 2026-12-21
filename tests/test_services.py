@@ -101,7 +101,7 @@ def test_import_linter_forbids_cli_direct_db_access() -> None:
     import shutil
 
     cli_path = Path("engine/cli.py")
-    orig_content = cli_path.read_text(encoding="utf-8")
+    orig_content = cli_path.read_bytes()  # bytes: write_text makes CRLF on Windows
 
     lint_bin = shutil.which("lint-imports") or "lint-imports"
     try:
@@ -114,7 +114,7 @@ def test_import_linter_forbids_cli_direct_db_access() -> None:
         )
         assert result.returncode != 0, "lint-imports must fail when engine/cli.py imports engine.db"
     finally:
-        cli_path.write_text(orig_content, encoding="utf-8")
+        cli_path.write_bytes(orig_content)
 
 
 def test_add_workspace_owner_service_and_audit(db_conn: psycopg.Connection) -> None:
