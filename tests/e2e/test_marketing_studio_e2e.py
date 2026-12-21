@@ -458,14 +458,16 @@ def test_j_studio_m18_06_reading_layout(studio: tuple[str, dict[str, Any]]) -> N
         expect(panel.locator("li[aria-current=true]")).to_contain_text("Say which catalogue")
         assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
         # Before the page scrolls the panel starts below the sticky bar; once it scrolls, it pins.
-        # #240: a smooth scroll from the finding links can still run and pull the page back up
-        # after one scrollTo. Poll: pass only if the page stayed at the bottom since the last poll
-        # and the panel fits; otherwise scroll to the bottom again.
+        # #240: after one scrollTo the page was seen back at the top (suspected: a smooth scroll
+        # from the finding links still running). Each poll (one frame) scrolls to the bottom
+        # again unless the page is there and the panel fits; pass after 5 such frames in a row.
         wide.wait_for_function(
             "el => { const d = document.documentElement; const r = el.getBoundingClientRect();"
             " const ok = Math.ceil(window.scrollY + window.innerHeight) >= d.scrollHeight"
             " && r.top >= 0 && r.bottom <= window.innerHeight;"
-            " if (!ok) window.scrollTo(0, d.scrollHeight); return ok; }",
+            " if (!ok) window.scrollTo(0, d.scrollHeight);"
+            " window.__settled = ok ? (window.__settled || 0) + 1 : 0;"
+            " return window.__settled >= 5; }",
             arg=panel.element_handle(),
         )
         box = panel.bounding_box()
