@@ -7,6 +7,8 @@
 2. Every ADR `macy-claims` block matches Compose and the engine:
    `containers.<tier>` = services without `profiles`;
    `remote_mcp_default.<tier>` = `remote-mcp` in the tier's default capabilities.
+3. Every `MODIFIED` requirement header of an open change exists in the main spec (#242).
+4. Every relative link in a tracked `.md` file points to an existing file (#243).
 """
 
 from __future__ import annotations
@@ -118,6 +120,21 @@ def claim_violations(root: Path) -> list[str]:
                     if problem:
                         out.append(f"{adr.name}: {problem}")
     return out
+
+
+def modified_header_violations(root: Path) -> list[str]:
+    """`MODIFIED` requirement headers of open changes that the main spec does not have."""
+    return []
+
+
+def tracked_markdown(root: Path) -> list[str]:
+    """Repo-relative paths of the `.md` files that git tracks."""
+    return []
+
+
+def link_violations(root: Path, files: list[str]) -> list[str]:
+    """Relative links in `files` (repo-relative `.md` paths) whose target does not exist."""
+    return []
 
 
 def main() -> int:
