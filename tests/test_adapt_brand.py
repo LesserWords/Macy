@@ -249,6 +249,7 @@ def test_adapt_draft_for_workspace_unit_rebinds_claims_and_isolates_tenant(
     monkeypatch.setattr(services, "_authorize", lambda *_args, **_kwargs: "admin")
     monkeypatch.setattr(db, "record_usage", lambda *args, **kwargs: uuid.uuid4())
     monkeypatch.setattr(db, "record_llm_payload", lambda *args, **kwargs: None)
+    monkeypatch.setattr(db, "get_run", lambda conn, workspace_id, run_id: {"id": run_id})
     monkeypatch.setattr(
         db,
         "get_workspace",

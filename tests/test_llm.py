@@ -16,6 +16,7 @@ from pydantic import SecretStr, ValidationError
 from engine import db
 from engine.contracts import Opportunity
 from engine.integrations.fakes import FakeLLM
+from tests.test_llm_cost_and_key_scope import _openrouter_completion
 
 
 def _sample_opportunity_dict() -> dict[str, Any]:
@@ -379,7 +380,7 @@ def test_structured_call_fake_adapter_exhausted_retries_raises() -> None:
         )
 
 
-def test_structured_call_openrouter_without_db_and_with_reasoning() -> None:
+def test_structured_call_openrouter_with_reasoning(db_conn: psycopg.Connection[Any]) -> None:
     from engine.integrations.openrouter import OpenRouterLLM
     from engine.llm import _extract_cost_and_tokens, structured_call
 
@@ -392,20 +393,20 @@ def test_structured_call_openrouter_without_db_and_with_reasoning() -> None:
     )
 
     mock_opp = Opportunity.model_validate(_sample_opportunity_dict())
-    raw_completion = MagicMock()
-    raw_completion.usage = None
-    raw_completion.id = None
     mock_instructor.chat.completions.create_with_completion.return_value = (
         mock_opp,
-        raw_completion,
+        _openrouter_completion("0.001"),
     )
 
-    # Call without DB connection and with custom reasoning effort
+    # Call with custom reasoning effort (a priced call needs a workspace: ADR-016, #194)
+    ws_id, _ = _setup_test_workspace_and_run(db_conn, "reason")
     res = structured_call(
         stage="research",
         model_cls=Opportunity,
         prompt="Analyze research",
         input={"some": "input"},
+        conn=db_conn,
+        workspace_id=ws_id,
         plugin=adapter,
         reasoning_effort="medium",
     )
@@ -424,7 +425,7 @@ def test_structured_call_openrouter_without_db_and_with_reasoning() -> None:
     assert str_opp.title == "Myopia Prevention in Schools"
 
     # _extract_cost_and_tokens with usage missing: unknown cost, never US$ 0 (ADR-016)
-    cost, in_t, out_t, c_t, gen = _extract_cost_and_tokens(raw_completion)
+    cost, in_t, out_t, c_t, gen = _extract_cost_and_tokens(MagicMock(usage=None, id=None))
     assert cost is None
     assert in_t == 0 and out_t == 0 and c_t == 0 and gen is None
 
@@ -516,7 +517,7 @@ def _adapter_failing_instructor() -> tuple[Any, MagicMock]:
     mock_client = MagicMock()
     mock_instructor = MagicMock()
     mock_instructor.chat.completions.create_with_completion.side_effect = RuntimeError("refused")
-    response = MagicMock()
+    response = _openrouter_completion("0.001")
     response.choices[0].message.content = json.dumps(_sample_opportunity_dict())
     mock_client.chat.completions.create.return_value = response
     adapter = OpenRouterLLM(
@@ -528,27 +529,45 @@ def _adapter_failing_instructor() -> tuple[Any, MagicMock]:
 
 
 def test_structured_call_fallback_warns_and_returns_result(
-    caplog: pytest.LogCaptureFixture,
+    db_conn: psycopg.Connection[Any], caplog: pytest.LogCaptureFixture
 ) -> None:
     from engine.llm import structured_call
 
     adapter, _ = _adapter_failing_instructor()
+    ws_id, _ = _setup_test_workspace_and_run(db_conn, "warn")
 
     with caplog.at_level("WARNING", logger="engine.llm"):
         opp = structured_call(
-            stage="score", model_cls=Opportunity, prompt="Score", input="x", plugin=adapter
+            stage="score",
+            model_cls=Opportunity,
+            prompt="Score",
+            input="x",
+            conn=db_conn,
+            workspace_id=ws_id,
+            plugin=adapter,
         )
 
     assert opp.title == "Myopia Prevention in Schools"
     assert "RuntimeError" in caplog.text
 
 
-def test_structured_call_fallback_warns_with_response_schema_in_request() -> None:
+def test_structured_call_fallback_warns_with_response_schema_in_request(
+    db_conn: psycopg.Connection[Any],
+) -> None:
     from engine.llm import structured_call
 
     adapter, mock_client = _adapter_failing_instructor()
+    ws_id, _ = _setup_test_workspace_and_run(db_conn, "schema")
 
-    structured_call(stage="score", model_cls=Opportunity, prompt="Score", input="x", plugin=adapter)
+    structured_call(
+        stage="score",
+        model_cls=Opportunity,
+        prompt="Score",
+        input="x",
+        conn=db_conn,
+        workspace_id=ws_id,
+        plugin=adapter,
+    )
 
     sent = mock_client.chat.completions.create.call_args.kwargs["messages"]
     assert '"funnel_stage"' in sent[-1]["content"]
