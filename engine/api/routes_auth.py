@@ -271,8 +271,9 @@ _FREE_LOCAL_LLMS = frozenset({"ollama", "openai_compat"})
 
 
 def _preset_llm(preset_name: str) -> str | None:
+    name = preset_name.strip().lower()  # as `presets.get_preset` reads it
     presets = services.list_integration_presets()
-    return next((p["ports"].get("llm") for p in presets if p["name"] == preset_name), None)
+    return next((p["ports"].get("llm") for p in presets if p["name"] == name), None)
 
 
 @router.post("/setup")

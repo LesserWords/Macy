@@ -175,8 +175,8 @@ def test_setup_stores_free_local_only_when_sent(
 
 
 @pytest.mark.usefixtures("isolated_empty_db")
-def test_setup_ignores_free_local_outside_local_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
-    """#170: `free_local` only applies to `local_ollama`; other presets ignore it."""
+def test_setup_ignores_free_local_without_a_local_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#170, #197: a preset whose LLM does not take `free_local` (`pro_cloud`) ignores it."""
     settings = _setup_llm_settings(monkeypatch, {"free_local": True}, "pro_cloud")
     assert "free_local" not in settings
 

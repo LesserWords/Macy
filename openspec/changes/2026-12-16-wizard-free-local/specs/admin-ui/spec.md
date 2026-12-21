@@ -23,4 +23,4 @@ While the database has zero workspaces, Studio SHALL show a 3-step wizard (Accou
 #### Scenario: Presets whose LLM does not take free_local ignore it
 - **WHEN** setup posts `free_local = true` with a preset whose LLM plugin is not `ollama` or `openai_compat` (for example `pro_cloud`)
 - **THEN** setup succeeds and `free_local` is not stored in the `llm` settings; a preset with an `ollama` or `openai_compat` LLM keeps it (#197)
-- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_ignores_free_local_outside_local_ollama`, `tests/test_m16_02_onboarding_api.py::test_setup_keeps_free_local_for_any_preset_with_a_local_llm`
+- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_ignores_free_local_without_a_local_llm`, `tests/test_m16_02_onboarding_api.py::test_setup_keeps_free_local_for_any_preset_with_a_local_llm`
