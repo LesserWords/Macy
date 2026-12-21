@@ -260,3 +260,88 @@ The MCP server SHALL register `macy_set_image_asset(workspace_id, draft_id, slot
 - **WHEN** an editor's chat client calls `macy_set_image_asset` with an `https` URL for an existing slot
 - **THEN** the slot has the URL and the draft status is unchanged
 - **Tests:** `tests/test_m18_06_image_api.py::test_mcp_set_image_asset`
+
+### Requirement: OAuth issuer comes from the public HTTPS origin
+The system SHALL use `MCP_PUBLIC_URL`, else `https://$DOMAIN`, as the OAuth issuer, SHALL turn OAuth off when neither is set, and SHALL stop startup when the issuer is plain `http://` on a non-loopback host (`ADR-041`, `F21`).
+
+#### Scenario: Domain-derived issuer
+- **WHEN** only `DOMAIN=macy.example.com` is set
+- **THEN** the issuer is `https://macy.example.com`
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_issuer_comes_from_public_https_origin`
+
+#### Scenario: No public origin
+- **WHEN** neither `MCP_PUBLIC_URL` nor `DOMAIN` is set
+- **THEN** MCP answers `/mcp` with a plain `Bearer` challenge and serves no OAuth metadata
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_mcp_app_without_issuer_uses_tokens_only`
+
+#### Scenario: Plain HTTP issuer
+- **WHEN** `MCP_PUBLIC_URL` is `http://macy.example.com`
+- **THEN** startup stops with an HTTPS error
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_plain_http_public_url_stops_startup`
+
+### Requirement: Studio API is the authorization server; MCP is the resource server
+The Studio API SHALL serve `/.well-known/oauth-authorization-server` and the OAuth endpoints under `/oauth/*`, and the MCP app SHALL serve only `/mcp`, `/healthz`, and RFC 9728 metadata that names the Studio issuer (`ADR-040`, `F21`).
+
+#### Scenario: Authorization-server metadata
+- **WHEN** a client reads `/.well-known/oauth-authorization-server` from Studio
+- **THEN** the registration, authorization, and token endpoints are under `<issuer>/oauth/`
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_studio_api_is_the_authorization_server`
+
+#### Scenario: MCP serves no authorization endpoints
+- **WHEN** a client calls `/register` or the authorization-server metadata on the MCP app
+- **THEN** the MCP app does not serve it
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_mcp_app_is_resource_server_only`
+
+### Requirement: Production starts with per-user tokens only
+The `streamable-http` server SHALL start in staging and production without `MCP_AUTH_TOKEN`, and SHALL still require `MCP_ACTOR_EMAIL` when a static token is set (`ADR-038`, `F21`).
+
+#### Scenario: No static token
+- **WHEN** `APP_ENV=production` and `MCP_AUTH_TOKEN` is unset
+- **THEN** startup succeeds and only per-user tokens authenticate
+- **Tests:** `tests/test_h1_04_remote_mcp_boot.py::test_production_boots_with_per_user_auth_only`
+
+### Requirement: Format slug is validated before any read or LLM call
+The system SHALL accept only the slug of a known format pack as `format_slug` in `macy_import_draft` and `macy_adapt_draft`. The check SHALL run in the services, before any file read or LLM call, so MCP, CLI and HTTP share it. The pack loader SHALL refuse a pack slug that does not match `[a-z0-9-]+` or that resolves outside the packs directory.
+
+#### Scenario: Unsafe or unknown format slug
+- **WHEN** `format_slug` is `../x`, `/etc`, `..\x` or the slug of no format pack
+- **THEN** the service raises `ValueError` and MCP returns `INVALID_STATE`, before any file read or LLM call
+- **Tests:** `tests/test_format_slug_validation.py::test_import_external_draft_refuses_bad_format_slug`, `tests/test_format_slug_validation.py::test_adapt_draft_for_workspace_refuses_bad_format_slug`, `tests/test_format_slug_validation.py::test_stateless_mcp_tools_refuse_bad_format_slug`
+
+#### Scenario: Pack loader refuses a path outside the packs directory
+- **WHEN** a pack slug traverses out of the packs directory or resolves outside it through a symlink
+- **THEN** `load_format_pack` raises `PackValidationError` and `compute_pack_version` ignores the slug
+- **Tests:** `tests/test_format_slug_validation.py::test_load_format_pack_refuses_path_outside_packs_dir`, `tests/test_format_slug_validation.py::test_load_format_pack_refuses_symlink_resolving_outside_packs_dir`, `tests/test_format_slug_validation.py::test_compute_pack_version_ignores_format_slug_outside_packs_dir`
+
+### Requirement: Proposals use one stale rule and need an editable draft
+Accepting a proposal SHALL apply the stale rule of the proposal list: a `base_revision` or `base_body_sha256` that differs from the saved draft needs `confirm_stale: true`. `macy_propose_draft_edit` SHALL refuse a draft whose status is not editable (`approved`, `evaluating`, `published`, `declined`), because its proposals could never be accepted (#207).
+
+#### Scenario: Proposal stale only by revision
+- **WHEN** an editor accepts a proposal whose body hash matches but whose `base_revision` differs, without `confirm_stale`
+- **THEN** the accept fails with a conflict and the proposal stays pending; with `confirm_stale: true` it is saved
+- **Slice:** S4
+- **Tests:** `tests/test_m18_06_ai_proposals.py::test_accept_of_a_proposal_stale_by_revision_needs_confirm`
+
+#### Scenario: Proposal on a locked draft
+- **WHEN** a chat client proposes an edit to an `approved`, `evaluating`, `published` or `declined` draft
+- **THEN** it is refused and nothing is stored
+- **Slice:** S4
+- **Tests:** `tests/test_m18_06_ai_proposals.py::test_propose_on_a_locked_draft_is_refused`
+
+### Requirement: Proposals need the latest revision
+`macy_propose_draft_edit` and accept SHALL refuse a draft that is not the latest revision of its brief, because the proposal could never be saved. An accept whose guarded save still refuses the save race SHALL return `409 DRAFT_CHANGED` with a hint to reload the draft, compare it with the proposal and accept again (#221).
+
+#### Scenario: Proposal on an older revision
+- **WHEN** a chat client proposes an edit to a draft that has a newer revision
+- **THEN** it is refused and nothing is stored
+- **Tests:** `tests/test_m18_06_ai_proposals.py::test_propose_on_an_older_revision_is_refused`
+
+#### Scenario: Accept after a newer revision
+- **WHEN** an editor accepts a pending proposal after a newer revision of the draft was created
+- **THEN** the accept is refused as not the latest revision, even with `confirm_stale`, and the proposal stays pending
+- **Tests:** `tests/test_m18_06_ai_proposals.py::test_accept_after_a_newer_revision_is_refused`
+
+#### Scenario: Guarded save refuses an accept
+- **WHEN** the guarded save of an accept matches no row (the draft changed under it)
+- **THEN** the API returns `409 DRAFT_CHANGED` with the proposal hint, and the proposal stays pending
+- **Tests:** `tests/test_m18_06_ai_proposals.py::test_accept_that_loses_the_save_race_gets_the_proposal_hint`

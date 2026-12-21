@@ -1,6 +1,6 @@
 # Design — `H1-01` Invite Redemption Authenticates Existing Accounts
 
-> **Reference:** [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [H1 Plan](../../../docs/plans/H1.md#h1-01)
+> **Reference:** [ADR-037](../../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [H1 Plan](../../../../docs/plans/H1.md#h1-01)
 
 ```mermaid
 flowchart TD

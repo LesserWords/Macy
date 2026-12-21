@@ -1,6 +1,6 @@
 # Design — `H2-03` Security-Stub Guard
 
-> **Reference:** [H2 plan](../../../docs/plans/H2.md#h2-03) · [Developer guide](../../../docs/guides/developer-guide.md) · issue #43
+> **Reference:** [H2 plan](../../../../docs/plans/H2.md#h2-03) · [Developer guide](../../../../docs/guides/developer-guide.md) · issue #43
 
 ```mermaid
 flowchart LR

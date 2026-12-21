@@ -11,5 +11,5 @@
   - **Green:** `lookup_host`, `_checked_addresses`, pinned `httpcore2` network backend, `Settings.free_local`.
   - **Verify:** `uv run pytest tests/test_llm_transport_pinning.py tests/test_llm_cost_and_key_scope.py tests/test_zero_key_llm_adapters.py`.
 
-- [ ] **3. Quality gate and review**
+- [x] **3. Quality gate and review**
   - **Verify:** `sh scripts/check.sh`; `macy-code-reviewer` verdict in the PR body.

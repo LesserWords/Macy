@@ -13,5 +13,5 @@
   - `engine/llm.py`, `engine/strategy/score.py`, `engine/strategy/brief.py`, `evals/test_regression.py`.
   - **Verify:** `uv run pytest tests/test_spend_caps.py tests/test_scoring.py tests/test_brief.py evals/test_regression.py`.
 
-- [ ] **4. Quality gate and review**
+- [x] **4. Quality gate and review**
   - **Verify:** `sh scripts/check.sh`; `macy-code-reviewer` verdict in the PR body.

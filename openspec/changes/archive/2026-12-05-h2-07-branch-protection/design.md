@@ -1,6 +1,6 @@
 # Design — `H2-07` Branch Protection Runbook
 
-> **Reference:** [H2 plan](../../../docs/plans/H2.md#h2-07) · [Runbook](../../../docs/runbook.md) · issue #43
+> **Reference:** [H2 plan](../../../../docs/plans/H2.md#h2-07) · [Runbook](../../../../docs/runbook.md) · issue #43
 
 ```mermaid
 flowchart LR
