@@ -60,8 +60,10 @@ export interface SendToAIProps {
   localAvailable?: boolean;
   /** Saves an accepted slot prompt (PUT image-slots); resolves `false` or rejects when the save failed. */
   onSlotAccept?: (slotId: string, prompt: string, meta: SlotAcceptMeta) => Promise<boolean>;
-  /** Opens the dialog on Apply findings with these findings (Ask AI to Fix), or on Change request for `passage`; `seq` reopens it. */
-  request?: { findings: FindingRef[]; seq: number; passage?: PassageRef; slot?: SlotRef };
+  /** The saved image slots: slot mode diffs and hashes the live prompt, not the one at click time. */
+  slots?: SlotRef[];
+  /** Opens the dialog on Apply findings with these findings (Ask AI to Fix), or on Change request for `passage`, or on the image prompt of slot `slotId`; `seq` reopens it. */
+  request?: { findings: FindingRef[]; seq: number; passage?: PassageRef; slotId?: string };
 }
 
 const KINDS: AiKind[] = ["apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"];
@@ -117,7 +119,7 @@ async function sha256(text: string): Promise<string | null> {
 const MAX_FINDINGS = 50; // the API accepts at most 50 finding references
 
 /** Send to AI dialog (M18-06 S3b/S4, ADR-047): preview, then copy and paste back or run inside Macy; diff, accept. */
-export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept, onRun, localAvailable, onSlotAccept, request }: SendToAIProps) {
+export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept, onRun, localAvailable, onSlotAccept, slots = [], request }: SendToAIProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -140,7 +142,8 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   // The passage a change request is scoped to (#200); `null` sends the whole draft.
   const [passage, setPassage] = useState<PassageRef | null>(null);
   // The image slot an `image_prompt` run rewrites (#211); `null` works on the draft.
-  const [slot, setSlot] = useState<SlotRef | null>(null);
+  const [slotId, setSlotId] = useState<string | null>(null);
+  const slot = slotId === null ? null : (slots.find((s) => s.id === slotId) ?? null);
   // The kind and target of the answer on screen, for the accepted edit's `ai_action`.
   const [source, setSource] = useState<AiAcceptMeta["ai_action"] | null>(null);
   const promptBox = useRef<HTMLTextAreaElement>(null);
@@ -151,10 +154,10 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
 
   useEffect(() => {
     if (!request) return;
-    setKind(request.slot ? "image_prompt" : request.passage ? "change_request" : "apply_findings");
+    setKind(request.slotId ? "image_prompt" : request.passage ? "change_request" : "apply_findings");
     setPicked(request.findings);
     setPassage(request.passage ?? null);
-    setSlot(request.slot ?? null);
+    setSlotId(request.slotId ?? null);
     setPreview(null);
     setOpen(true);
   }, [request]);
@@ -179,8 +182,12 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
     setPassage(null);
     setConfirmed(false);
     setSource(null);
-    setSlot(null);
-    setKind((k) => (k === "image_prompt" ? "improve" : k));
+    setSlotId(null);
+    if (kind === "image_prompt") {
+      // Leave slot mode: the next toolbar open works on the draft, without the slot's instructions.
+      setKind("improve");
+      setInstructions("");
+    }
   };
   const reason = (err: unknown) =>
     err instanceof ApiError ? t(`studio.errors.${err.code}`, { defaultValue: err.message }) : err instanceof Error ? err.message : String(err);

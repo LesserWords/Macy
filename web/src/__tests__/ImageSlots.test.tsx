@@ -272,6 +272,48 @@ describe("image slots in Draft Studio", () => {
     );
   });
 
+  it("refuses a slot answer when the saved prompt changed since the preview", async () => {
+    const onAiPreview = vi.fn().mockResolvedValue({ ...PREVIEW, base_body_sha256: await sha("Older chart") });
+    const onAiSlotAccept = renderAi(draft(), { onAiPreview });
+    fireEvent.click(slotAiButton("chart"));
+    const dialog = await screen.findByRole("dialog", { name: "Send to AI" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
+    await waitFor(() => expect(onAiPreview).toHaveBeenCalled());
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "Line chart of sales" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept changes" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The draft changed after the preview.");
+    expect(onAiSlotAccept).not.toHaveBeenCalled();
+  });
+
+  it("says when the pasted prompt is the saved one", async () => {
+    renderAi(draft());
+    fireEvent.click(slotAiButton("chart"));
+    const dialog = await screen.findByRole("dialog", { name: "Send to AI" });
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "Sales chart" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+    expect(within(dialog).getByText("The answer matches the saved draft.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Accept changes" })).toBeNull();
+  });
+
+  it("leaves slot mode on close: the toolbar dialog works on the draft again", async () => {
+    const onAiPreview = vi.fn().mockResolvedValue(PREVIEW);
+    renderAi(draft(), { onAiPreview });
+    fireEvent.click(slotAiButton("chart"));
+    let dialog = await screen.findByRole("dialog", { name: "Send to AI" });
+    fireEvent.change(within(dialog).getByLabelText("Your instructions (optional)"), { target: { value: "Teal bars" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    const toolbar = screen.getAllByRole("button", { name: "Send to AI" }).find((b) => !b.closest("section[id^='slot-']"));
+    fireEvent.click(toolbar as HTMLElement);
+    dialog = await screen.findByRole("dialog", { name: "Send to AI" });
+    expect(within(dialog).queryByText("For image slot: chart")).toBeNull();
+    expect(within(dialog).getByRole("combobox", { name: "What should the AI do?" })).toHaveValue("improve");
+    expect(within(dialog).getByLabelText("Your instructions (optional)")).toHaveValue("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview prompt" }));
+    await waitFor(() => expect(onAiPreview).toHaveBeenCalled());
+    expect(onAiPreview.mock.calls[0][0]).not.toHaveProperty("slot_id");
+  });
+
   it("disables Send to AI on a slot with the reason for a viewer and after approval", () => {
     renderAi(draft(), {}, "Your role can read, not change.");
     let button = within(slot("hero")).queryByRole("button", { name: "Send to AI" });

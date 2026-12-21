@@ -21,7 +21,6 @@ import {
   type FindingRef,
   type PassageRef,
   type SlotAcceptMeta,
-  type SlotRef,
 } from "../components/SendToAI";
 
 type EditableField = "title" | "meta_description" | "body_md";
@@ -220,12 +219,12 @@ export function DraftStudio({
   const [editing, setEditing] = useState(false);
   // Ask AI to Fix opens Send to AI on Apply findings with these findings (ADR-047).
   const [aiRequest, setAiRequest] = useState<
-    { findings: FindingRef[]; seq: number; passage?: PassageRef; slot?: SlotRef } | undefined
+    { findings: FindingRef[]; seq: number; passage?: PassageRef; slotId?: string } | undefined
   >(undefined);
   const askAi = (refs: FindingRef[], passage?: PassageRef) =>
     setAiRequest((prev) => ({ findings: refs, seq: (prev?.seq ?? 0) + 1, passage }));
   const askSlot = (s: ImageSlot) =>
-    setAiRequest((prev) => ({ findings: [], seq: (prev?.seq ?? 0) + 1, slot: { id: s.id, prompt: s.prompt } }));
+    setAiRequest((prev) => ({ findings: [], seq: (prev?.seq ?? 0) + 1, slotId: s.id }));
   const askPassage = (a: Anchor) => a.kind === "quote" && askAi([], { text: a.text, occurrence: a.occurrence ?? 0 });
   // Text the reader selected in the article: Send to AI can change just that passage (#200).
   const reading = useRef<HTMLDivElement>(null);
@@ -691,6 +690,7 @@ export function DraftStudio({
               onRun={onAiRun}
               localAvailable={data.has_llm_local}
               onSlotAccept={onAiSlotAccept}
+              slots={slots}
               request={aiRequest}
             />
           )}
