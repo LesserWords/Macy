@@ -166,7 +166,7 @@ Implement LesserWords/Macy#<n> (<milestone> S<k>: <title>). This session handles
 9. Same failure twice: say so. The orchestrator escalates to <next rung>.
 ```
 
-When the route says `on agy`, follow the owner override in [AGENTS.md §5](../../AGENTS.md): Claude runs checklist items 3 to 6, 12 and 13.
+When the route says `on agy`, follow the owner override in [AGENTS.md §5](../../AGENTS.md): Claude runs the checks and reviews of checklist items 3, 4, 6 and 11 to 13.
 
 ---
 

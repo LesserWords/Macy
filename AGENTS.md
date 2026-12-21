@@ -76,6 +76,6 @@ Rules shared by every repo that uses the agent kit:
 
 @.agents/rules/agent-kit.md
 
-**Override of "Delegate only reads" (owner decision, 2026-12-21):** this repo is `egress: open`, so a whole implementation task may run on the Antigravity harness when `agent-route route` returns `on agy`.
+**Override of "Delegate only reads" (owner decision, 2026-12-21):** this repo is `egress: open`. A whole implementation task may run on the Antigravity harness when `agent-route route` returns `on agy`.
 There, `agy` may write code and tests and may commit.
 Claude runs the tests, checks, quality gate and independent heavy-model review. Read-only `agy -p` delegation stays read-only.
