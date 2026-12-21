@@ -4,6 +4,7 @@ Offline tests check the fixtures and the checker. The live test runs every case 
 same prompt, input builder and adapter call as the `image_prompt` Send to AI kind.
 
 The language, unquoted-text and several-options checks are heuristics: approximate by design.
+Known gaps: single quotes, "the word OPEN", "option A" and "Alternatively" are not caught.
 """
 
 from __future__ import annotations
@@ -40,22 +41,28 @@ _STOPWORDS = {
     "en": {"the", "of", "and", "with", "in", "for", "to", "on", "at", "an", "by", "behind"},
 }
 # Accent-free patterns, matched on folded text. Negations are removed first.
+_TEXT_NOUN = (
+    r"(?:text|texto|captions?|legendas?|headlines?|lettering|letreiros?|escrita|words|palavras)"
+)
 _NEGATED_TEXT = re.compile(
-    r"\b(no|sem) (text|texto|captions?|legendas?|headlines?|words|palavras)\b"
+    rf"\b(?:no visible|no|without any|without|sem nenhum|sem nenhuma|sem) {_TEXT_NOUN}"
+    rf"(?: (?:or|and|e|ou) {_TEXT_NOUN})*\b"
 )
 _UNQUOTED_TEXT = re.compile(
-    r"\b(says|reads|written|captions?|headlines?|lettering)\b|escrit|\bdiz\b|legenda|letreiro"
-    r"|com o texto"
+    r"\b(says|reads|written|captions?|headlines?|lettering)\b|\bescrit[oa]s?\b|\bdiz\b"
+    r"|legenda|letreiro|com o texto"
 )
 _SEVERAL_OPTIONS = re.compile(
-    r"\b(option|opcao) ?\d|(^|\n)\s*\d[.)]\s|\b(variations?|variacao|variacoes)\b"
+    r"\b(option|opcao) ?\d|(^|\n)\s*\d[.)]\s"
+    r"|\b(two|three|four|\d+) variations\b|\bvariations? (of|on) (the|this) (image|scene)\b"
+    r"|\b(duas|tres|quatro|\d+) variacoes\b|\bvariacao (da|desta) (imagem|cena)\b"
 )
 
 
 def _fold(text: str) -> str:
-    """Lower-case text without accents."""
+    """Text without accents."""
     decomposed = unicodedata.normalize("NFKD", text)
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
 def _language(text: str) -> str | None:
@@ -87,7 +94,8 @@ def assert_image_prompt_meets_rules(answer_json: str, case: dict[str, Any]) -> N
     assert _language(prompt) in (expected, None), (
         f"{case['id']}: prompt is not in language {expected}"
     )
-    folded = _fold(prompt)
+    plain = _fold(prompt)
+    folded = plain.casefold()
     assert not _SEVERAL_OPTIONS.search(folded), f"{case['id']}: several options in prompt"
     if case["slot"]["purpose"] != "diagram":
         assert not any(q in prompt for q in _QUOTE_CHARS), f"{case['id']}: quoted text in prompt"
@@ -95,8 +103,17 @@ def assert_image_prompt_meets_rules(answer_json: str, case: dict[str, Any]) -> N
             f"{case['id']}: unquoted text in prompt"
         )
     for term in case["forbidden"]:
-        pattern = rf"(?<!\w){re.escape(_fold(term))}(?!\w)"
-        assert not re.search(pattern, folded), f"{case['id']}: forbidden term {term}"
+        # An accented name is case-sensitive: `Pelé` must not reject "pele" (skin).
+        accented = _fold(term) != term
+        found = (
+            re.search(
+                rf"(?<!\w)(?:{re.escape(_fold(term))}|{re.escape(_fold(term.upper()))})(?!\w)",
+                plain,
+            )
+            if accented
+            else re.search(rf"(?<!\w){re.escape(term.casefold())}(?!\w)", folded)
+        )
+        assert not found, f"{case['id']}: forbidden term {term}"
 
 
 def _build_input(case: dict[str, Any]) -> dict[str, Any]:
