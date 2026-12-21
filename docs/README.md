@@ -5,7 +5,7 @@ The documents link to each other in a chain: the **PRD** sets what and why; each
 ```
 PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► OpenSpec capability specs (openspec/specs/)
       │                     │                                        │
-      └──► ADRs 001–039 ◄───┘  (every decision, linked both ways)     │
+      └──► ADRs 001–049 ◄───┘  (every decision, linked both ways)     │
                             │                                        ▼
                             └──► Plans M0–M17 ──► each PR = 1 OpenSpec change + step checks + universal checks
 ```
@@ -18,7 +18,7 @@ PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► Open
 | [runbook.md](runbook.md) | Staging & prod VPS setup, deploy, rollback, logs, backups, restore, retention purge, LGPD anonymisation | [runbook.md](runbook.md) |
 | [prd/](prd/MVP-PRD.md) | MVP PRD: problem, scope, success criteria, architecture, stack, process, risks, decisions log | [MVP-PRD.md](prd/MVP-PRD.md) |
 | [features/](features/README.md) | 23 feature specs (user story, scope, acceptance criteria (AC), data, interfaces, tests, dependencies) | [index](features/README.md) |
-| [adr/](adr/README.md) | 39 Architecture Decision Records (`001–035` accepted; `036–039` proposed) | [index](adr/README.md) |
+| [adr/](adr/README.md) | 49 Architecture Decision Records (48 accepted; `014` superseded by `036`) | [index](adr/README.md) |
 | [plans/](plans/README.md) | Delivery plan: PR workflow, universal checks, critical path, milestone files M0–M17 | [overview](plans/README.md) |
 | [architecture/](architecture/DATA-MODEL.md) | [DATA-MODEL.md](architecture/DATA-MODEL.md) (full schema), [TECH-RADAR.md](architecture/TECH-RADAR.md), [MVP-Product-Analysis.md](architecture/MVP-Product-Analysis.md) | [DATA-MODEL.md](architecture/DATA-MODEL.md) |
 | [../openspec/](../openspec/specs/) | Source-of-truth capability specs and archived PR change deltas | — |
@@ -39,7 +39,7 @@ PRD (what/why) ──► Features F01–F23 (acceptance criteria) ──► Open
 | Area | State |
 |---|---|
 | PRD | Baseline MVP specification ([MVP-PRD.md](prd/MVP-PRD.md)); pilot criteria §3 evaluated in M5-02 |
-| ADRs | 35 accepted (`ADR-001`–`035`) + 4 proposed (`ADR-036`–`039` for self-service marketing rollout & turnkey deployment) |
+| ADRs | 48 accepted + 1 superseded (`ADR-014` by `ADR-036`), `ADR-001`–`049` |
 | Features | `F01–F19`, `F21–F23` Done; `F20` (`M5-01`) verified locally/CI (live VPS awaiting external credentials) |
 | Plans | Remaining work order: [ROADMAP.md](plans/ROADMAP.md) (`H1` + `H2` hardening → `M15-03`). **M0–M12** complete (`v0.4.0`); **M13–M14** complete; **M15** complete (`v0.5.0`); `H1-01`–`H1-07` and `H2-01`–`H2-07` merged (branch protection: owner applies the runbook commands); **`M16`** ([M16.md](plans/M16.md)) and **`M17`** ([M17.md](plans/M17.md), post-rollout reading-first UX & Railway deployment check; `M17-01` done, #98; `M17-02` Railway done, #100) in progress; `M5-01a`–`M5-01c` hardening and `M5-02` pilot remaining |
 | Remaining before live pilot | Optionally complete `M5-01a`–`M5-01c` hardening PRs, provision production VPS `/opt/macy/prod/.env` & `PROD_*` secrets, push `v0.1.0` (`M5-01`), and run `M5-02` 4-week pilot |
