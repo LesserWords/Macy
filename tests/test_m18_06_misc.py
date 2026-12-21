@@ -320,12 +320,13 @@ def _three_search_sources(client: Any, hdrs: dict[str, str], ws: str) -> list[st
     return [_add_source(client, hdrs, ws, "site_search") for _ in range(3)]
 
 
-def _hide_global_sources(conn: psycopg.Connection[Any]) -> None:
+def _hide_global_sources(conn: psycopg.Connection[Any], ws: uuid.UUID) -> None:
     """A reused DB keeps the global sources e2e journeys seed (#225); they would use the cap.
 
-    The delete is never committed: the fixture closes the connection, which rolls it back.
+    The test's own workspace moves to a pack that no global source has, so Check all
+    lists only the workspace's sources. The shared sources stay as they are.
     """
-    conn.execute("DELETE FROM sources WHERE workspace_id IS NULL")
+    conn.execute("UPDATE workspaces SET industry_pack = 'no-shared-225' WHERE id = %s", (ws,))
 
 
 def test_check_all_checks_the_cap_before_each_paid_search(
@@ -350,7 +351,7 @@ def test_check_all_checks_the_cap_before_each_paid_search(
     db_conn.commit()
     with _client(monkeypatch) as client:
         _three_search_sources(client, _login(client, team["admin_email"]), str(ws))
-    _hide_global_sources(db_conn)
+    _hide_global_sources(db_conn, ws)
     search = _paid_search(monkeypatch, db_conn, ws)
     rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
     assert search.calls == 2
@@ -371,7 +372,7 @@ def test_check_all_refuses_paid_search_without_a_monthly_cap(
     ws = team["workspace_id"]
     with _client(monkeypatch) as client:
         _three_search_sources(client, _login(client, team["admin_email"]), str(ws))
-    _hide_global_sources(db_conn)
+    _hide_global_sources(db_conn, ws)
     search = _paid_search(monkeypatch, db_conn, ws)
     rows = services.verify_workspace_sources(db_conn, workspace_id=ws, user_id=team["admin"])
     assert search.calls == 0
