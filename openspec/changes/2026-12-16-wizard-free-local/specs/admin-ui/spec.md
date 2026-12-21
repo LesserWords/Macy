@@ -20,7 +20,7 @@ While the database has zero workspaces, Studio SHALL show a 3-step wizard (Accou
 - **THEN** setup stores `free_local = true` in the `llm` settings and Connected apps **Test** is OK; the box is hidden for a loopback address and `free_local` is stored as `false` when it is not sent
 - **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_stores_free_local_only_when_sent`, `tests/e2e/test_j_pocket_onboarding.py::test_j_pocket_wizard_free_local_makes_docker_host_test_ok`, `web/src/__tests__/OnboardingWizard.test.tsx`
 
-#### Scenario: Other presets ignore free_local
-- **WHEN** setup posts `free_local = true` with a preset other than `local_ollama` (for example `pro_cloud`)
-- **THEN** setup succeeds and `free_local` is not stored in the `llm` settings
-- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_ignores_free_local_outside_local_ollama`
+#### Scenario: Presets whose LLM does not take free_local ignore it
+- **WHEN** setup posts `free_local = true` with a preset whose LLM plugin is not `ollama` or `openai_compat` (for example `pro_cloud`)
+- **THEN** setup succeeds and `free_local` is not stored in the `llm` settings; a preset with an `ollama` or `openai_compat` LLM keeps it (#197)
+- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_ignores_free_local_without_a_local_llm`, `tests/test_m16_02_onboarding_api.py::test_setup_keeps_free_local_for_any_preset_with_a_local_llm`, `tests/test_m16_02_onboarding_api.py::test_setup_reads_the_preset_name_as_presets_do`
