@@ -180,7 +180,8 @@ describe("DraftStudio", () => {
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(range);
     fireEvent.mouseUp(reading);
-    expect(screen.getByRole("button", { name: "Change selected text" })).toBeInTheDocument();
+    // Pressing the button must not drop the selection first (#224).
+    expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Change selected text" }))).toBe(false);
     window.getSelection()!.removeAllRanges();
     fireEvent(document, new Event("selectionchange"));
     expect(screen.queryByRole("button", { name: "Change selected text" })).toBeNull();

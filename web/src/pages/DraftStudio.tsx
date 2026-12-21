@@ -656,7 +656,8 @@ export function DraftStudio({
             {t("studio.publish")}
           </button>
           {onAiPreview && onAiAccept && selected && !editing && (
-            <button type="button" onClick={() => askAi([], selected)} className="btn">
+            // Keep the selection on mousedown, so the selectionchange guard (#224) leaves the button.
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => askAi([], selected)} className="btn">
               {t("studio.changeSelection")}
             </button>
           )}
