@@ -256,6 +256,7 @@
       "BUDGET_CAP_EXCEEDED": "Você atingiu seu limite de gastos.",
       "PERMISSION_DENIED": "Seu papel não permite esta ação.",
       "NOT_FOUND": "Este rascunho não está mais disponível.",
+      "DRAFT_CHANGED_SAVED": "Alguém salvou este rascunho depois que a IA o leu.",
       "DRAFT_CHANGED": "Alguém salvou este rascunho depois que a IA o leu. Execute a ação de novo para a IA ler o texto salvo."
     },
     "approve": "Aprovar",
