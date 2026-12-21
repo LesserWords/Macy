@@ -122,6 +122,26 @@ def _cache_name(provider: KeywordProviderPort | None, provider_name: str | None)
     return "dataforseo" if provider is None else provider_name_for(provider)
 
 
+def _private_cache(
+    provider: KeywordProviderPort | None,
+    provider_name: str,
+    conn: psycopg.Connection[Any] | None,
+    workspace_id: uuid.UUID | None,
+) -> tuple[str, psycopg.Connection[Any] | None]:
+    """Key a provider that reads one workspace's private data (`cache_scope`) by that workspace.
+
+    `keyword_cache` has no `workspace_id`. Without a workspace such a provider gets no cache.
+    """
+    scope = getattr(provider, "cache_scope", None)
+    if scope is None:
+        return provider_name, conn
+    if conn is None or workspace_id is None:
+        return provider_name, None
+    raw = f"{workspace_id}|{scope(conn, workspace_id)}"
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    return f"{provider_name.split('@')[0]}@{digest}", conn
+
+
 def keywords_for(  # noqa: PLR0913
     opportunity: Opportunity | dict[str, Any] | list[str] | str,
     *,
@@ -138,15 +158,17 @@ def keywords_for(  # noqa: PLR0913
     raw_terms = extract_seed_terms(opportunity)
     if not raw_terms:
         return []
-    provider_name = _cache_name(provider, provider_name)
+    provider_name, cache_conn = _private_cache(
+        provider, _cache_name(provider, provider_name), conn, workspace_id
+    )
 
     norm_map = {term: normalize_keyword(term) for term in raw_terms}
     unique_norms = list(dict.fromkeys(norm_map.values()))
 
     cached_data: dict[str, dict[str, Any]] = {}
-    if conn is not None:
+    if cache_conn is not None:
         cached_data = db.get_fresh_keywords_from_cache(
-            conn,
+            cache_conn,
             provider=provider_name,
             locale=locale,
             market=market,
@@ -176,9 +198,9 @@ def keywords_for(  # noqa: PLR0913
             if kw_item.cacheable:
                 to_upsert.append({"keyword_norm": kw_norm, "data": kw_dict})
 
-        if conn is not None and to_upsert:
+        if cache_conn is not None and to_upsert:
             db.upsert_keyword_cache(
-                conn,
+                cache_conn,
                 provider=provider_name,
                 locale=locale,
                 market=market,

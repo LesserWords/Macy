@@ -6,12 +6,14 @@ from typing import Any
 from engine import config, contracts, db, services
 from engine.api import app as api_app
 from engine.api import routes_admin, routes_audit, routes_auth, routes_editorial, routes_mcp
+from engine.integrations import keyword_chain
 from engine.mcp import oauth as mcp_oauth
 
 _: Any = None
 
 # Pydantic contract attributes and validators
 _.validate_total = contracts.ScoringWeights.validate_total
+_._check_providers = keyword_chain.ChainKeywordProvider.Settings._check_providers
 _._adapt_starts_its_own_brief = routes_editorial.DraftImportRequest._adapt_starts_its_own_brief
 _.goal = contracts.CampaignConfig.goal
 _.cta_intensity_limits = contracts.CampaignConfig.cta_intensity_limits

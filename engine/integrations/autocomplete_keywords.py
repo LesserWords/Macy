@@ -131,6 +131,7 @@ class AutocompleteKeywordProvider:
                         intent="informational",
                         is_estimate=True,
                         cacheable=False,
+                        source="autocomplete",
                     )
                 )
                 continue
@@ -144,6 +145,7 @@ class AutocompleteKeywordProvider:
                     intent=_infer_intent(term, suggestions),
                     is_estimate=True,
                     related_queries=suggestions,
+                    source="autocomplete",
                 )
             )
         if failures and len(failures) == len(terms):

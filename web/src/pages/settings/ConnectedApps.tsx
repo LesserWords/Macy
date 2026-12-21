@@ -114,6 +114,37 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
       );
     if (f.widget === "number")
       return <input type="number" className={input} value={Number(value ?? 0)} onChange={(e) => set(Number(e.target.value))} />;
+    if (f.widget === "list") {
+      const items = Array.isArray(value) ? (value as unknown[]).map(String) : [];
+      const title = t(`apps.fields.${f.name}`, { defaultValue: f.title });
+      return (
+        <ul className="mt-1 space-y-1">
+          {items.map((item, index) => (
+            <li key={index} className="flex gap-2">
+              <input
+                className={input}
+                aria-label={`${title} ${index + 1}`}
+                value={item}
+                onChange={(e) => set(items.map((x, i) => (i === index ? e.target.value : x)))}
+              />
+              <button
+                type="button"
+                className="btn"
+                aria-label={t("apps.listField.remove", { field: `${title} ${index + 1}` })}
+                onClick={() => set(items.filter((_, i) => i !== index))}
+              >
+                {t("apps.listField.removeShort")}
+              </button>
+            </li>
+          ))}
+          <li>
+            <button type="button" className="btn" aria-label={t("apps.listField.add", { field: title })} onClick={() => set([...items, ""])}>
+              {t("apps.listField.addShort")}
+            </button>
+          </li>
+        </ul>
+      );
+    }
     if (f.widget === "json")
       return (
         <textarea
@@ -137,7 +168,15 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
       onSubmit={(e) => {
         e.preventDefault();
         const filled = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v.trim() !== ""));
-        onSave(port, plugin, values, filled);
+        const clean = Object.fromEntries(
+          Object.entries(values).map(([k, v]) => [
+            k,
+            fields.find((f) => f.name === k)?.widget === "list" && Array.isArray(v)
+              ? v.map((x) => String(x).trim()).filter(Boolean)
+              : v,
+          ]),
+        );
+        onSave(port, plugin, clean, filled);
         setSecrets({});
       }}
     >

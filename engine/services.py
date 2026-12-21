@@ -3238,6 +3238,8 @@ def _classify_field_widget(
         return "number", prop_type, False, None
     if prop_type == "object":
         return "json", "object", False, None
+    if prop_type == "array":
+        return "list", "array", False, None
     return "text", prop_type, False, None
 
 

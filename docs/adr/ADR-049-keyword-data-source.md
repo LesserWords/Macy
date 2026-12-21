@@ -89,12 +89,12 @@ Rejected: scraping Google (ToS), open-source tools (no volume data; per #129, un
 | Return suggestion phrases in `KeywordData.related_queries` (done; the count-derived volume stays, flagged `is_estimate`) | `engine/integrations/autocomplete_keywords.py` | ~25 lines + test |
 | Price DataForSEO per task, not per keyword | `engine/integrations/dataforseo.py` (`unit_cost_usd`, `total_cost`) | ~10 lines + test |
 | Cache the `deep` pre-score lookups (done); batching them into one task is a later saving | `engine/strategy/score.py` | ~20 lines + test |
-| `gsc` `keyword_provider` adapter (reuses `engine/integrations/gsc.py` auth) | New `engine/integrations/gsc_keywords.py`, entry point `macy.keyword_provider` | New plugin, own PR |
+| `gsc` `keyword_provider` adapter (reuses `engine/integrations/gsc.py` auth) | New `engine/integrations/gsc_keywords.py` (`gsc`) and `engine/integrations/keyword_chain.py` (`chain`), both under `macy.keyword_provider` | New plugins, own PR (`2026-12-21-gsc-keyword-chain`) |
 
 ## Action items
 - [x] Owner accepted this ADR on 2026-12-16 (#129).
 - [x] `2026-12-15-fix-keyword-cost-cache-and-phrases` — cache key, autocomplete phrases, DataForSEO per-task price, and pre-score cache, ledger and caps (one PR, red tests first).
-- [ ] `M-TBD` — `gsc` keyword adapter and fallback chain.
+- [ ] `2026-12-21-gsc-keyword-chain` — `gsc` keyword adapter and fallback chain. Tick after merge.
 - [x] Update [F11](../features/F11-keyword-research.md) and the [credentials guide](../guides/environment-and-credentials.md) after acceptance.
 
 ## Source check (2026-12-16)

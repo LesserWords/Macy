@@ -1258,7 +1258,25 @@ def test_j_studio_m18_06_brief_panel(studio: tuple[str, dict[str, Any]]) -> None
     """M18-06 S9 (#138): view the brief in Draft Studio, regenerate it deep, keep version 1."""
     base, users = studio
     count = "SELECT count(*), max(version) FROM briefs WHERE workspace_id = %s"
+    keywords = [
+        {
+            "keyword": "lentes de contato",
+            "search_volume": 12400,
+            "is_estimate": False,
+            "source": "gsc",
+        },
+        {
+            "keyword": "oculos de grau",
+            "search_volume": 150,
+            "is_estimate": True,
+            "source": "autocomplete",
+        },
+    ]
     with psycopg.connect(users["db_url"]) as conn:
+        conn.execute(
+            "UPDATE briefs SET keywords = %s WHERE workspace_id = %s",
+            (Jsonb(keywords), users["workspace_id"]),
+        )
         before = conn.execute(count, (users["workspace_id"],)).fetchone()
     assert before is not None
 
@@ -1272,6 +1290,11 @@ def test_j_studio_m18_06_brief_panel(studio: tuple[str, dict[str, Any]]) -> None
         panel = page.get_by_role("complementary", name="Notes")
         panel.get_by_role("tab", name="Brief").click()
         expect(panel.get_by_text(f"Version {before[1]} of {before[1]}")).to_be_visible()
+        table = panel.get_by_role("table", name="Keywords")
+        expect(table).to_contain_text("Search Console")
+        expect(table).to_contain_text("12,400 impressions (28 days)")
+        expect(table).to_contain_text("Autocomplete")
+        expect(table).to_contain_text("150 estimate")
         panel.get_by_label("Research depth").select_option("deep")
         panel.get_by_role("button", name="Regenerate").click()
         expect(panel.get_by_text("Search costs are not included in this estimate.")).to_be_visible()

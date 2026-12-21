@@ -30,6 +30,10 @@ class GSCAuthError(RuntimeError):
     """Raised when GSC service-account JWT exchange or OAuth2 refresh fails."""
 
 
+class GSCQueryError(RuntimeError):
+    """Raised by a strict Search Analytics query that Google answered with an error status."""
+
+
 def _b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
@@ -95,7 +99,7 @@ class GSCAnalyticsSource:
             merged.update(decrypt_secrets(raw_secrets, _resolve_keys(encryption_key)))
         return cls(cls.Settings.model_validate(merged))
 
-    def _is_configured(self) -> bool:
+    def is_configured(self) -> bool:
         if self.settings.auth_mode == "service_account":
             return bool(self.settings.service_account_json)
         return bool(
@@ -166,7 +170,7 @@ class GSCAnalyticsSource:
 
     def healthcheck(self) -> None:
         """Verify GSC connectivity when credentials exist; no-op on default unconfigured fake."""
-        if not self._is_configured():
+        if not self.is_configured():
             return
         token = self._acquire_access_token()
         resp = safe_http.safe_request(
@@ -187,6 +191,8 @@ class GSCAnalyticsSource:
         dimensions: Sequence[str] | None = None,
         row_limit: int = 250,
         page_filter: str | None = None,
+        filters: Sequence[dict[str, str]] | None = None,
+        strict: bool = False,
         conn: psycopg.Connection[Any] | None = None,
         workspace_id: uuid.UUID | None = None,
     ) -> list[dict[str, Any]]:
@@ -199,10 +205,12 @@ class GSCAnalyticsSource:
             "dimensions": list(dimensions or ["page"]),
             "rowLimit": row_limit,
         }
-        if page_filter:
-            body["dimensionFilterGroups"] = [
-                {"filters": [{"dimension": "page", "expression": page_filter}]}
-            ]
+        all_filters = [
+            *([{"dimension": "page", "expression": page_filter}] if page_filter else []),
+            *(filters or []),
+        ]
+        if all_filters:
+            body["dimensionFilterGroups"] = [{"filters": all_filters}]
         resp = safe_http.safe_request(
             "POST",
             f"{GSC_API_BASE}/sites/{encoded_site}/searchAnalytics/query",
@@ -210,6 +218,9 @@ class GSCAnalyticsSource:
             json_data=body,
             timeout=10.0,
         )
+        if strict and resp.status_code != 200:
+            msg = f"GSC Search Analytics returned HTTP {resp.status_code}"
+            raise GSCQueryError(msg)
         data = resp.json() if resp.status_code == 200 else {}
         return list(data.get("rows", [])) if isinstance(data, dict) else []
 
@@ -231,7 +242,7 @@ class GSCAnalyticsSource:
             "ctr": 0.0,
             "position": 0.0,
         }
-        if not self._is_configured():
+        if not self.is_configured():
             return base
         try:
             rows = self.query_search_analytics(

@@ -602,6 +602,8 @@ class KeywordData(BaseModel):
     intent: str = "informational"
     is_estimate: bool = False
     related_queries: list[str] = Field(default_factory=list)
+    # Plugin that made the row: "gsc", "autocomplete" or "dataforseo" (ADR-049). None before #195.
+    source: str | None = None
     # False for a placeholder made after a failed lookup: returned once, never cached.
     cacheable: bool = Field(default=True, exclude=True)
 

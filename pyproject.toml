@@ -116,6 +116,8 @@ tinyfish_fetch = "engine.integrations.tinyfish:TinyFishFetchExtractor"
 fake = "engine.integrations.fakes:FakeKeywordProvider"
 dataforseo = "engine.integrations.dataforseo:DataForSEOKeywordProvider"
 autocomplete = "engine.integrations.autocomplete_keywords:AutocompleteKeywordProvider"
+gsc = "engine.integrations.gsc_keywords:GSCKeywordProvider"
+chain = "engine.integrations.keyword_chain:ChainKeywordProvider"
 
 [project.entry-points."macy.publisher"]
 fake = "engine.integrations.fakes:FakePublisher"

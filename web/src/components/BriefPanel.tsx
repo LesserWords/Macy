@@ -5,8 +5,14 @@ export type BriefKind = "regenerate_brief" | "revise_brief";
 export type BriefDepth = "shallow" | "standard" | "deep";
 const DEPTHS: BriefDepth[] = ["shallow", "standard", "deep"];
 
+export interface BriefKeyword {
+  keyword: string;
+  search_volume: number;
+  is_estimate: boolean;
+  source?: string | null;
+}
 export interface BriefData {
-  brief: { id: string; version: number; payload: Record<string, unknown> };
+  brief: { id: string; version: number; payload: Record<string, unknown>; keywords?: BriefKeyword[] };
   versions: { id: string; version: number }[];
   draft_id: string | null;
 }
@@ -35,6 +41,7 @@ export interface BriefPanelProps {
 type Pending = { action: BriefActionInput | "write"; preview: BriefPreview };
 
 const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-2 py-1 text-sm text-on-surface";
+const SOURCES = ["gsc", "autocomplete", "dataforseo"];
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePreview, onWrite }: BriefPanelProps) {
@@ -49,6 +56,13 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
   const [error, setError] = useState<string | null>(null);
   const payload = data.brief.payload;
   const outline = Array.isArray(payload.outline) ? (payload.outline as unknown[]).map(String) : [];
+  const keywords = data.brief.keywords ?? [];
+  const count = new Intl.NumberFormat(i18n.language);
+  const sourceOf = (k: BriefKeyword) => (k.source && SOURCES.includes(k.source) ? k.source : "unknown");
+  const valueOf = (k: BriefKeyword) =>
+    t(k.is_estimate ? "brief.keywords.estimate" : k.source === "gsc" ? "brief.keywords.impressions" : "brief.keywords.volume", {
+      value: count.format(k.search_volume),
+    });
   const total = Math.max(data.versions.length, data.brief.version);
   const trimmed = notes.trim();
   const reasonId = `${ids}-reason`;
@@ -139,6 +153,27 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
             ))}
           </ol>
         </div>
+      )}
+      {keywords.length > 0 && (
+        <table className="w-full text-left">
+          <caption className="text-meta text-on-surface-muted text-left">{t("brief.keywords.title")}</caption>
+          <thead>
+            <tr className="text-meta text-on-surface-muted">
+              <th scope="col">{t("brief.keywords.keyword")}</th>
+              <th scope="col">{t("brief.keywords.source")}</th>
+              <th scope="col">{t("brief.keywords.value")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {keywords.map((k) => (
+              <tr key={k.keyword}>
+                <td>{k.keyword}</td>
+                <td>{t(`brief.keywords.sources.${sourceOf(k)}`)}</td>
+                <td>{valueOf(k)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
 
       <div className="space-y-2 border-t border-rule pt-3">

@@ -53,6 +53,28 @@ describe("BriefPanel", () => {
     expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Overview", "ABC curve", "Weekly routine"]);
   });
 
+  it("lists each keyword with its source and an honest label for the number", () => {
+    const keywords = [
+      { keyword: "lentes", search_volume: 12400, is_estimate: false, source: "gsc" },
+      { keyword: "oculos", search_volume: 150, is_estimate: true, source: "autocomplete" },
+      { keyword: "armacao", search_volume: 500, is_estimate: false, source: "dataforseo" },
+    ];
+    renderPanel({ data: { ...DATA, brief: { ...DATA.brief, keywords } } });
+    const table = screen.getByRole("table", { name: "Keywords" });
+    const rows = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => within(r).getAllByRole("cell").map((c) => c.textContent));
+    expect(rows).toEqual([
+      ["lentes", "Search Console", "12,400 impressions (28 days)"],
+      ["oculos", "Autocomplete", "150 estimate"],
+      ["armacao", "DataForSEO", "500 search volume"],
+    ]);
+    cleanup();
+    renderPanel();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
   it("regenerate previews the cost at the chosen depth, then runs it", async () => {
     const props = renderPanel();
     fireEvent.change(screen.getByLabelText("Research depth"), { target: { value: "deep" } });
