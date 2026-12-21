@@ -5506,6 +5506,7 @@ DRAFT_AI_ACTION_KINDS = (
     "simplify",
     "seo_optimize",
     "adapt_brand",
+    "image_prompt",
 )
 AI_INSTRUCTIONS_MAX = 4_000  # same cap as the REST route
 _BRAND_RULE_KEYS = ("voice", "prohibited_claims", "prohibited_phrases", "cta_rules")
@@ -5740,6 +5741,7 @@ def build_ai_action(  # noqa: PLR0913
     instructions: str | None = None,
     passage: Mapping[str, Any] | None = None,
     findings: Sequence[Mapping[str, Any]] | None = None,
+    slot_id: str | None = None,
 ) -> dict[str, Any]:
     """Send to AI preview of a draft action: prompt, estimate and budget; no LLM call (ADR-047).
 
@@ -5754,7 +5756,7 @@ def build_ai_action(  # noqa: PLR0913
         "passage": passage,
         "findings": findings,
     }
-    del user_id
+    del user_id, slot_id  # red stub (#211)
     if conn is not None:
         return _execute_build_ai_action(conn, params)
     with db.get_connection() as managed_conn:
@@ -5871,6 +5873,7 @@ def run_ai_action(  # noqa: PLR0913
     findings: Sequence[Mapping[str, Any]] | None = None,
     confirm_unknown_cost: bool = False,
     llm_adapter: LLMPort | None = None,
+    slot_id: str | None = None,
 ) -> dict[str, Any]:
     """Run a draft AI action on the integrated `llm` and return a proposal (ADR-047).
 
@@ -5890,7 +5893,7 @@ def run_ai_action(  # noqa: PLR0913
         "confirm_unknown_cost": confirm_unknown_cost,
         "llm_adapter": llm_adapter,
     }
-    del user_id
+    del user_id, slot_id  # red stub (#211)
     if conn is not None:
         return _execute_run_ai_action(conn, params)
     with db.get_connection() as managed_conn:
@@ -5999,6 +6002,8 @@ def propose_draft_edit(  # noqa: PLR0913
     title: str | None = None,
     meta_description: str | None = None,
     note: str | None = None,
+    kind: str = "draft_edit",
+    slot_id: str | None = None,
 ) -> dict[str, Any]:
     """Store an open-chat proposal; never edits the draft or decides a gate (ADR-047)."""
     params = {
@@ -6012,6 +6017,7 @@ def propose_draft_edit(  # noqa: PLR0913
         "meta_description": meta_description,
         "note": note,
     }
+    del kind, slot_id  # red stub (#211)
     if conn is not None:
         return _execute_propose_draft_edit(conn, params)
     with db.get_connection() as managed_conn:
