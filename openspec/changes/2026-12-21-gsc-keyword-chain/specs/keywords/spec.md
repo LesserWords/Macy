@@ -56,8 +56,9 @@ The system SHALL provide a `chain` plugin implementing `KeywordProviderPort` und
 - **THEN** the DataForSEO row answers the term
 - **AND** a term with no data after the last step gets that step's own row
 - **AND** a term still without data after a step failed gets an uncached row, so nothing is cached while a step is down
+- **AND** a term answered after an earlier step failed or gave an uncached row is not cached, so the earlier step is asked again next time
 - **AND** a term for which every step was skipped or failed is an uncached estimate with volume `0`
-- **Tests:** `tests/test_keyword_chain.py::test_chain_step_error_sends_its_terms_to_the_next_step`, `tests/test_keyword_chain.py::test_chain_without_any_working_step_returns_an_uncached_estimate`, `tests/test_keyword_chain.py::test_chain_open_rows_are_not_cached_when_a_later_step_failed`
+- **Tests:** `tests/test_keyword_chain.py::test_chain_step_error_sends_its_terms_to_the_next_step`, `tests/test_keyword_chain.py::test_chain_answer_after_a_failed_step_is_not_cached`, `tests/test_keyword_chain.py::test_chain_without_any_working_step_returns_an_uncached_estimate`, `tests/test_keyword_chain.py::test_chain_open_rows_are_not_cached_when_a_later_step_failed`
 
 #### Scenario: An unsupported locale is raised, not swallowed
 - **WHEN** the chain looks up a term for `fr-FR`

@@ -100,6 +100,9 @@ class ChainKeywordProvider:
             except (ValueError, SafeHTTPError, OSError, GSCAuthError):
                 failed = True
                 continue
+            if failed:  # an earlier step may hold a better answer once it is back
+                rows = [r.model_copy(update={"cacheable": False}) for r in rows]
+            failed = failed or any(not r.cacheable for r in rows)
             answers.update({row.keyword: row for row in rows})
             pending = [t for t in pending if t not in answers or not _has_data(answers[t])]
         # A failed step may have held the answer: a row still open is not worth caching.
