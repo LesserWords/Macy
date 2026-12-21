@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import "../i18n";
+import i18n from "../i18n";
 import { ConnectedApps, type ConnectedAppsProps } from "../pages/settings/ConnectedApps";
 
 const base: ConnectedAppsProps = {
@@ -63,6 +63,31 @@ describe("Connected Apps", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Providers" }));
     fireEvent.click(screen.getByRole("button", { name: "Save app" }));
     expect(onSave).toHaveBeenCalledWith("keyword_provider", "chain", { providers: ["dataforseo", "autocomplete"] }, {});
+  });
+
+  it("labels the chain settings in pt-BR", async () => {
+    const chain = { port: "keyword_provider", plugin: "chain", settings: { providers: ["gsc"] }, secret_set: {}, last_test_ok: null };
+    const ports = {
+      keyword_provider: [
+        {
+          plugin: "chain",
+          fields: [
+            { name: "providers", title: "Providers", widget: "list", is_secret: false, default: ["gsc"], options: null },
+            { name: "dataforseo_login", title: "Dataforseo Login", widget: "text", is_secret: false, default: "", options: null },
+            { name: "dataforseo_password", title: "Dataforseo Password", widget: "password", is_secret: true, default: null, options: null },
+          ],
+        },
+      ],
+    };
+    await i18n.changeLanguage("pt-BR");
+    try {
+      render(<ConnectedApps {...base} items={[chain]} ports={ports} />);
+      expect(screen.getByLabelText("Provedores 1")).toBeInTheDocument();
+      expect(screen.getByLabelText("Login do DataForSEO")).toBeInTheDocument();
+      expect(screen.getByLabelText("Senha do DataForSEO")).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("en-US");
+    }
   });
 
   it("shows an inherited app and stops inheriting it (M18-05)", () => {

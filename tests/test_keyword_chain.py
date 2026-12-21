@@ -21,7 +21,7 @@ from engine.integrations.config import plugin_config, set_workspace_integration
 from engine.integrations.dataforseo import DataForSEOKeywordProvider
 from engine.integrations.gsc_keywords import GSCKeywordProvider
 from engine.integrations.keyword_chain import ChainKeywordProvider
-from engine.integrations.registry import UnsupportedLocale
+from engine.integrations.registry import IntegrationMisconfigured, UnsupportedLocale
 from engine.safe_http import SafeResponse
 from engine.seo import keywords_for, provider_name_for
 from engine.strategy import score
@@ -299,6 +299,59 @@ def test_chain_answer_after_a_failed_step_is_not_cached(
 
     assert (kw.source, kw.cacheable) == ("autocomplete", False)
     assert _cache_providers(db_conn, term) == set()
+
+
+@pytest.mark.parametrize("access", ["no_gsc_integration", "route_monitors_off"])
+def test_chain_without_search_console_access_still_caches_the_later_answer(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, access: str
+) -> None:
+    term = f"lentes sem gsc {uuid.uuid4().hex[:6]}"
+    ws_id = seed_workspace(db_conn, with_gsc=access == "route_monitors_off")
+    if access == "route_monitors_off":
+        db.update_workspace_config(
+            db_conn, workspace_id=ws_id, config={"enabled_capabilities": ["core-compliance"]}
+        )
+    FakeSearchConsole(monkeypatch)
+    FakeAutocomplete(monkeypatch, {term: ["lentes de contato"]})
+    chain = _chain(providers=["gsc", "autocomplete"])
+
+    (kw,) = _lookup(chain, db_conn, ws_id, [term])
+    _cached(db_conn, chain, ws_id, term)
+
+    assert (kw.source, kw.cacheable) == ("autocomplete", True)
+    assert len(_cache_providers(db_conn, term)) == 1
+
+
+def test_chain_logs_a_failed_step_without_its_message(
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ws_id = seed_workspace(db_conn)
+    FakeSearchConsole(monkeypatch)
+    FakeAutocomplete(monkeypatch, down=True)
+
+    with caplog.at_level("WARNING", logger="engine.integrations.keyword_chain"):
+        _lookup(_chain(providers=["gsc", "autocomplete"]), db_conn, ws_id, ["lentes"])
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "keyword chain step autocomplete failed (ValueError); trying the next step"
+    ]
+
+
+def test_chain_raises_a_misconfigured_step(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws_id = seed_workspace(db_conn)
+    FakeSearchConsole(monkeypatch)
+
+    def refuse(*_args: Any, **_kwargs: Any) -> list[KeywordData]:
+        raise IntegrationMisconfigured("refused endpoint")
+
+    monkeypatch.setattr(AutocompleteKeywordProvider, "lookup", refuse)
+
+    with pytest.raises(IntegrationMisconfigured):
+        _lookup(_chain(providers=["gsc", "autocomplete"]), db_conn, ws_id, ["lentes"])
 
 
 def test_chain_raises_an_unsupported_locale(
