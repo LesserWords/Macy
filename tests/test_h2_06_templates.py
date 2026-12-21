@@ -182,15 +182,26 @@ def test_red_commit_whose_web_tests_pass_fails(web_repo: Path) -> None:
         (_web_failing("", imports='import { x } from "./missing";'), "TS2307"),
         (_web_failing("(undefined as unknown as () => void)();"), "TypeError"),
         (_web_failing("// @ts-expect-error: no such name\n  missingName();"), "ReferenceError"),
+        (_web_failing('JSON.parse("{");'), "SyntaxError"),
+        (WEB_FAILING + 'throw new Error("boom at load");\n', "load error"),
     ],
 )
 def test_red_commit_failing_web_test_on_a_type_or_runtime_error_fails(
     web_repo: Path, body: str, kind: str
 ) -> None:
-    """#244: a TypeScript error, a `TypeError` or a `ReferenceError` is no web red evidence."""
+    """#244: TS errors, load errors and `TypeError`-like failures are no web red evidence."""
     _commit(web_repo, "test(red): add web check (#1)", {WEB_TEST: body})
     _commit(web_repo, "feat: make it pass (#1)", {WEB_TEST: WEB_PASSING})
     reason = red_evidence.check(str(web_repo), "base")
     assert reason is not None
     assert "a.test.ts" in reason
     assert kind in reason
+
+
+@needs_node
+def test_web_only_pr_without_red_commit_fails(web_repo: Path) -> None:
+    """#244: a PR that changes only a web test needs a `test(red):` commit too."""
+    _commit(web_repo, "feat: add web check and code (#1)", {WEB_TEST: WEB_PASSING})
+    assert red_evidence.check(str(web_repo), "base") == (
+        "PR changes tests but has no `test(red):` commit"
+    )

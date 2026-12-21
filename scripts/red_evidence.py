@@ -28,7 +28,7 @@ from typing import Any
 RED_SUBJECT = re.compile(r"^test\(red\):")
 EXEMPT_TRAILER = re.compile(r"^Red-Evidence: not-applicable \(.+\)$", re.MULTILINE)
 TEST_FILE = re.compile(r"(^|/)test_[^/]*\.py$")
-WEB_TEST_FILE = re.compile(r"^web/.+\.(test|spec)\.[cm]?[jt]sx?$")
+WEB_TEST_FILE = re.compile(r"^web/src/.+\.(test|spec)\.[cm]?[jt]sx?$")
 WEB_NOT_EVIDENCE = {"TypeError", "ReferenceError", "SyntaxError"}
 ERROR_NAME = re.compile(r"^(\w+)")
 PYTEST_FAILED = 1  # pytest exit code: tests ran and some failed (not usage or collection error)

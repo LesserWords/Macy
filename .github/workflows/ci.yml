@@ -244,13 +244,17 @@ jobs:
           docker compose -f infra/compose.yaml -f infra/compose.override.yaml up -d db
           docker compose -f infra/compose.yaml -f infra/compose.override.yaml run --rm migrate up
       - run: uv sync --locked
-      # #244: red web tests run with tsc and Vitest from web/node_modules.
+      # #244: red web tests run with tsc and Vitest from web/node_modules; install only when needed.
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm --prefix web ci
+      - name: Install web deps when the PR touches web/ or the red-evidence tests
+        run: |
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(web/|tests/test_h2_06_templates\.py$)'; then
+            npm --prefix web ci
+          fi
       - run: uv run python scripts/red_evidence.py --base "origin/${{ github.base_ref }}"
 
   squawk:

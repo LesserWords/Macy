@@ -184,7 +184,7 @@ When you change a tier's services or default capabilities, update the claims blo
 
 > **Reference:** [ADR-043](../adr/ADR-043-red-commit-evidence.md) · [PR template](../../.github/pull_request_template.md) · [Milestone exit review](../plans/README.md#milestone-exit-review)
 
-1. Commit the failing tests first, with the subject `test(red): <what> (#<issue>)`. Add a typed stub that returns a wrong but valid value if the tests import new code. A stub that raises is no red evidence. Use `SKIP=mypy` only when the stub cannot be typed.
+1. Commit the failing tests first, with the subject `test(red): <what> (#<issue>)`. Add a typed stub that returns a wrong but valid value if the tests import new code. A Python stub that raises is no red evidence. On the web side only a `TypeError`, `ReferenceError`, `SyntaxError`, load error or TypeScript error is rejected, so return a wrong value there too. Use `SKIP=mypy` only when the stub cannot be typed.
 2. Commit the code that makes them pass in a separate commit. Do not squash the two commits before you push.
 3. CI job `red-evidence` checks out each `test(red):` commit and runs the test files it changed. The job passes only when pytest reports failed tests (exit `1`). An import or collection error does not count. A test that fails on a raising stub or a missing module, name, table or route fails the job. Changed web tests run with `tsc --noEmit` and then Vitest; a TypeScript error, a load error, a `TypeError`, a `ReferenceError` or a `SyntaxError` fails the job (#244). The check reuses `web/node_modules`, or runs `npm ci` when it is missing.
 4. A refactor with no behavior change adds the trailer `Red-Evidence: not-applicable (<reason>)` to one commit.
