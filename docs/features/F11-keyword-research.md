@@ -8,7 +8,9 @@ As an owner, each approved topic comes with real search-volume and search-intent
 ## Scope
 - In:
   - `KeywordProvider` port;
-  - `dataforseo` plugin with locale mapping;
+  - `autocomplete` plugin (zero-key default, `ADR-049`);
+  - `gsc` plugin for owned sites, with `autocomplete` as fallback (planned, `ADR-049`);
+  - `dataforseo` plugin with locale mapping (optional paid top-up for new topics);
   - global `keyword_cache` (fresh for 30 days);
   - cost recorded in `usage_ledger`;
   - `is_estimate` flags.

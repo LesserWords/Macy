@@ -95,7 +95,7 @@ Rejected: scraping Google (ToS), open-source tools (no volume data; per #129, un
 - [x] Owner accepted this ADR on 2026-12-16 (#129).
 - [x] `2026-12-15-fix-keyword-cost-cache-and-phrases` — cache key, autocomplete phrases, DataForSEO per-task price, and pre-score cache, ledger and caps (one PR, red tests first).
 - [ ] `M-TBD` — `gsc` keyword adapter and fallback chain.
-- [ ] Update [F11](../features/F11-keyword-research.md) and the [credentials guide](../guides/environment-and-credentials.md) after acceptance.
+- [x] Update [F11](../features/F11-keyword-research.md) and the [credentials guide](../guides/environment-and-credentials.md) after acceptance.
 
 ## Source check (2026-12-16)
 Each claim in issue #129 that states a fact or a price was read again against its cited source on 2026-12-16. Claims that only name the effort ("new plugin") or repeat a "Free" cell are not listed. **9 confirmed, 5 changed, 10 unsourced** (24 claims). "Unsourced" means the cited sources do not state it. It does not mean the claim is false.

@@ -228,7 +228,7 @@ macy/
 ├── evals/                  # Regression evaluation cases (cases 01–07) & pytest -m eval suite
 ├── tests/                  # Unit, contract, schema constraint, tenant scoping, overlay smoke & Playwright E2E suites
 ├── openspec/               # Capability specs (specs/) and sanitized archived PR changes (changes/archive/)
-├── docs/                   # PRD, ADRs (001–032), features (F01–F23), guides, runbook, milestone plans (M0–M8)
+├── docs/                   # PRD, ADRs (001–049), features (F01–F23), guides, runbook, milestone plans (M0–M8)
 ├── scripts/                # Quality gate runner (check.sh), OSS hygiene audit (check_oss_hygiene.py), deploy, backup, stack smoke
 ├── infra/                  # Compose stacks (compose.yaml, compose.pocket.yaml, compose.context.example.yaml, compose.{override,e2e}.yaml)
 ├── LICENSE                 # Apache License 2.0
@@ -276,5 +276,5 @@ See the **[Developer & CLI Guide](docs/guides/developer-guide.md)** for offline 
 | **[Operations Runbook](docs/runbook.md)** | Operators | VPS setup, staging/prod Compose deploys, rollback, opt-in MCP operations, backups/restore, retention purge, LGPD anonymisation |
 | **[MVP PRD](docs/prd/MVP-PRD.md)** | Product / Engineering | Problem statement, MVP scope, pilot success criteria (§3), and stack rationale |
 | **[Data Model](docs/architecture/DATA-MODEL.md)** | Engineers | PostgreSQL schema, composite FKs, state machines, and retention policy |
-| **[ADRs](docs/adr/README.md)** & **[Features](docs/features/README.md)** | Product / Engineering | 32 Architecture Decision Records (`ADR-001`–`032`) and 23 feature specs (`F01`–`F23`) |
+| **[ADRs](docs/adr/README.md)** & **[Features](docs/features/README.md)** | Product / Engineering | 49 Architecture Decision Records (`ADR-001`–`049`; 48 accepted, 1 superseded) and 23 feature specs (`F01`–`F23`) |
 | **[Delivery Plan](docs/plans/README.md)** | Project Lead | PR workflow, milestone gates (`M0`–`M8`), and close-out evidence |
