@@ -411,10 +411,17 @@ def _edit_passage_away(page: Page, panel: Locator) -> None:
     """#217: edit the quoted sentence away and save; its finding stays, with no scroll link."""
     page.get_by_role("button", name="Edit text").click()
     body = page.get_by_label("Article body")
-    body.fill(body.input_value().replace(PASSAGE, "Revise o mix de lentes por loja."))
+    edited = "Revise o mix de lentes por loja."
+    body.fill(body.input_value().replace(PASSAGE, edited))
     page.get_by_role("button", name="Save changes").click()
     page.get_by_role("button", name="Back to reading").click()
-    panel.get_by_role("tab", name="Findings").click()
+    # #240: the save remounts Draft Studio (new status), which resets the Notes tab.
+    # The reading view shows the saved text only after that remount. Use innerText:
+    # textContent already holds it while the edit textarea is still in the article.
+    expect(page.get_by_role("article")).to_contain_text(edited, use_inner_text=True)
+    findings_tab = panel.get_by_role("tab", name="Findings")
+    findings_tab.click()
+    expect(findings_tab).to_have_attribute("aria-selected", "true")
     lost = panel.get_by_role("listitem").filter(has_text="Say which catalogue")
     expect(lost.get_by_text("Not found in the text")).to_be_visible()
     expect(lost.get_by_role("button", name="Show in text")).to_have_count(0)
