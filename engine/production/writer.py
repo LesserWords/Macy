@@ -275,6 +275,9 @@ def write_draft_with_prompt(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     model: str | None = None,
     image_briefs: bool = True,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
 ) -> ContentDraft:
     """Pure article drafting helper evaluated against prompts/write_blog.md and ContentDraft."""
     validated_brief = (

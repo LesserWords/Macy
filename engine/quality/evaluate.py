@@ -442,6 +442,9 @@ def evaluate(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     llm_evaluator: EvaluatorFn | None = None,
     deterministic_only: bool = False,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
     **check_kwargs: Any,
 ) -> QualityReport:
     """Evaluate draft: run deterministic checks first, then isolated LLM rubric."""
