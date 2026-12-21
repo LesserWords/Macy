@@ -24,7 +24,7 @@ _TEST_ID = re.compile(r"(tests/[\w/.-]+\.py)::(test_\w+)")
 _CLAIMS = re.compile(r"```macy-claims\n(.*?)```", re.DOTALL)
 _ENV_DEFAULT = re.compile(r"\$\{\w+:-([^}]*)\}")
 _TASK_SLICE = re.compile(r"^\s*- \[([ x])\] \*\*(S\d+[a-z]?)\b", re.MULTILINE)
-_SLICE = re.compile(r"\*\*Slice:\*\*\s*(S\d+[a-z]?)\b")
+_SLICE = re.compile(r"^\s*- \*\*Slice:\*\*\s*(S\d+[a-z]?)\b", re.MULTILINE)
 
 
 def _missing_test(root: Path, path: str, name: str) -> bool:
