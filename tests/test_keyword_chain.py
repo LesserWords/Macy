@@ -418,6 +418,19 @@ def test_workspace_b_never_gets_workspace_a_search_console_rows(
     assert all(k.startswith(f"{plugin}@") for k in keys)
 
 
+def test_workspace_without_search_console_caches_nothing(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    term = f"lentes sem gsc {uuid.uuid4().hex[:6]}"
+    FakeSearchConsole(monkeypatch)
+    ws_id = seed_workspace(db_conn, with_gsc=False)
+
+    kw = _cached(db_conn, GSCKeywordProvider(), ws_id, term)
+
+    assert (kw.search_volume, kw.is_estimate) == (0, True)
+    assert _cache_providers(db_conn, term) == set()
+
+
 @pytest.mark.parametrize("plugin", ["gsc", "chain"])
 def test_search_console_provider_without_a_workspace_skips_the_shared_cache(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, plugin: str

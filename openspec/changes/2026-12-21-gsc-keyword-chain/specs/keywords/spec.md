@@ -81,7 +81,7 @@ The system SHALL cache rows from `gsc` and `chain` under `<plugin>@<hash>`, wher
 #### Scenario: No workspace means no shared cache
 - **WHEN** a `gsc` or `chain` provider runs without a workspace and the shared `gsc` or `chain` key holds a row
 - **THEN** the row is not served and nothing is written
-- **Tests:** `tests/test_keyword_chain.py::test_search_console_provider_without_a_workspace_skips_the_shared_cache`
+- **Tests:** `tests/test_keyword_chain.py::test_search_console_provider_without_a_workspace_skips_the_shared_cache`, `tests/test_keyword_chain.py::test_workspace_without_search_console_caches_nothing`
 
 ### Requirement: Studio lists the brief keywords with their source
 The Studio brief panel SHALL list each stored keyword with its source and a label that matches the number: `impressions (28 days)` for `gsc`, `estimate` for an estimate and `search volume` otherwise.
