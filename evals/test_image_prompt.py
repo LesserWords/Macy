@@ -7,6 +7,7 @@ same prompt, input builder and adapter call as the `image_prompt` Send to AI kin
 from __future__ import annotations
 
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -28,8 +29,39 @@ def load_image_prompt_cases() -> list[dict[str, Any]]:
     return list(yaml.safe_load(CASES_FILE.read_text(encoding="utf-8"))["cases"])
 
 
+_MAX_PROMPT_CHARS = 600
+_QUOTE_CHARS = '"\u201c\u201d'
+_STOPWORDS = {
+    "pt": {"de", "da", "do", "dos", "das", "uma", "um", "com", "para", "em", "na", "nos", "por"},
+    "en": {"the", "of", "and", "with", "in", "for", "to", "on", "at", "an", "by", "behind"},
+}
+
+
+def _language(text: str) -> str | None:
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    pt, en = (sum(w in _STOPWORDS[lang] for w in words) for lang in ("pt", "en"))
+    return None if pt == en else ("pt" if pt > en else "en")
+
+
 def assert_image_prompt_meets_rules(answer_json: str, case: dict[str, Any]) -> None:
     """Check one answer against the rules of prompts/image_prompt.md."""
+    try:
+        answer = json.loads(answer_json)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"{case['id']}: answer is not valid JSON") from exc
+    assert isinstance(answer, dict), f"{case['id']}: answer is not a JSON object"
+    assert list(answer) == ["prompt"], (
+        f"{case['id']}: need exactly one key 'prompt': {list(answer)}"
+    )
+    prompt = answer["prompt"]
+    assert isinstance(prompt, str) and prompt.strip(), f"{case['id']}: prompt is empty"
+    assert len(prompt) < _MAX_PROMPT_CHARS, f"{case['id']}: prompt has {len(prompt)} chars, max 600"
+    expected = _language(case["slot"]["prompt"])
+    assert _language(prompt) == expected, f"{case['id']}: prompt is not in language {expected}"
+    if case["slot"]["purpose"] != "diagram":
+        assert not any(q in prompt for q in _QUOTE_CHARS), f"{case['id']}: quoted text in prompt"
+    for term in case["forbidden"]:
+        assert term.lower() not in prompt.lower(), f"{case['id']}: forbidden term {term}"
 
 
 def _build_input(case: dict[str, Any]) -> dict[str, Any]:
