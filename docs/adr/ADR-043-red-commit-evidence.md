@@ -19,7 +19,7 @@
 1. A PR that adds or changes a `test_*.py` file or a web test file (`web/src/**/*.test.*`, `web/src/**/*.spec.*`, #244) holds at least one commit whose subject starts with `test(red):`. The commit adds the new tests and, if necessary, a typed stub. Use `SKIP=mypy git commit …` only when a stub cannot be typed.
 2. CI job `red-evidence` runs `scripts/red_evidence.py --base origin/<base>`. For each `test(red):` commit, it checks out that commit in a temporary worktree and runs the test files that the commit added or changed. The job passes when pytest exits with code `1` (tests ran and failed). Collection or usage errors (exit `2`–`5`) do not count as red. A failure on `NotImplementedError`, `ImportError`, `AttributeError`, `NameError`, an undefined table or column, or a missing route name fails the job and names the test (#212). Web test files run too: first `tsc --noEmit` in `web/`, then Vitest. A TypeScript error, a file that fails to load, a `TypeError`, a `ReferenceError` or a `SyntaxError` fails the job and names the file (#244).
 3. A PR with no `test_*.py` and no web test change needs no red commit.
-4. A refactor PR with no behavior change opts out with the commit trailer `Red-Evidence: not-applicable (<reason>)`. Reviewers check the reason.
+4. A refactor PR with no behavior change opts out with the commit trailer `Red-Evidence: not-applicable (<reason>)`. A test-only synchronization or flake fix also opts out. It changes tests only, makes no product change, and cannot fail on demand in a `test(red):` commit. Reviewers check the reason.
 
 ```mermaid
 flowchart TD
