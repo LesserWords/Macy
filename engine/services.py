@@ -5916,6 +5916,15 @@ def _proposal_view(row: Mapping[str, Any], current: Mapping[str, Any]) -> dict[s
     return {k: v for k, v in row.items() if k != "proposed_by"} | {"stale": _is_stale(row, current)}
 
 
+def _require_latest_revision(conn: psycopg.Connection[Any], draft: dict[str, Any]) -> None:
+    latest = db.get_latest_draft_for_brief(
+        conn, workspace_id=draft["workspace_id"], brief_id=draft["brief_id"]
+    )
+    if latest is None or latest["id"] != draft["id"]:
+        msg = f"Draft {draft['id']} is not the latest revision; open the latest one"
+        raise ValueError(msg)
+
+
 def _require_draft_row(
     conn: psycopg.Connection[Any], workspace_id: uuid.UUID, draft_id: uuid.UUID
 ) -> dict[str, Any]:
@@ -5953,12 +5962,7 @@ def _execute_propose_draft_edit(
     if current["status"] not in db.EDITABLE_DRAFT_STATUSES:  # #207: could never be accepted
         msg = f"Draft in status '{current['status']}' cannot take proposals"
         raise ValueError(msg)
-    latest = db.get_latest_draft_for_brief(
-        conn, workspace_id=params["workspace_id"], brief_id=current["brief_id"]
-    )
-    if latest is None or latest["id"] != current["id"]:  # #221: accept could never save it
-        msg = f"Draft {params['draft_id']} is not the latest revision; open the latest one"
-        raise ValueError(msg)
+    _require_latest_revision(conn, current)  # #221: accept could never save it
     pending = db.list_pending_ai_proposals(
         conn, workspace_id=params["workspace_id"], draft_id=params["draft_id"]
     )
@@ -6052,6 +6056,7 @@ def _execute_accept_ai_proposal(
         # Lock the draft so no save lands between the stale check and the write.
         db.lock_draft(conn, **ids)
         current = _require_draft_row(conn, ids["workspace_id"], ids["draft_id"])
+        _require_latest_revision(conn, current)  # #221: discard it, it can never be saved
         if not params["confirm_stale"] and _is_stale(row, current):
             msg = "The draft changed after this proposal was made; confirm to apply it anyway"
             raise AiProposalConflict(msg)

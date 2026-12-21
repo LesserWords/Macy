@@ -569,11 +569,31 @@ def test_propose_on_an_older_revision_is_refused(db_conn: psycopg.Connection[Any
         status="revision",
         revision=row["revision"] + 1,
     )
-    stored = None
     with pytest.raises(ValueError, match="not the latest revision"):
-        stored = _propose(db_conn, bed)
-    assert stored is None
+        _propose(db_conn, bed)
     assert _list(db_conn, bed) == []
+
+
+def test_accept_after_a_newer_revision_is_refused(db_conn: psycopg.Connection[Any]) -> None:
+    """#221 review: a proposal stored before a new revision can never be saved: say so."""
+    bed = _bed(db_conn)
+    prop = _propose(db_conn, bed)
+    row = db.get_draft(db_conn, workspace_id=bed["workspace_id"], draft_id=bed["draft_id"])
+    assert row is not None
+    db.create_next_draft_revision(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        brief_id=row["brief_id"],
+        prompt_version=row["prompt_version"],
+        schema_version=row["schema_version"],
+        payload=row["payload"],
+        claims=[],
+        status="revision",
+        revision=row["revision"] + 1,
+    )
+    with pytest.raises(ValueError, match="not the latest revision"):
+        _accept(db_conn, bed, prop["id"], confirm_stale=True)
+    assert [str(p["id"]) for p in _list(db_conn, bed)] == [str(prop["id"])]
 
 
 def test_accept_that_loses_the_save_race_gets_the_proposal_hint(
