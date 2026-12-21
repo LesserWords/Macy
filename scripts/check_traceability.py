@@ -7,14 +7,18 @@
 2. Every ADR `macy-claims` block matches Compose and the engine:
    `containers.<tier>` = services without `profiles`;
    `remote_mcp_default.<tier>` = `remote-mcp` in the tier's default capabilities.
+3. Every `MODIFIED` requirement header of an open change exists in the main spec (#242).
+4. Every relative link in a tracked `.md` file points to an existing file (#243).
 """
 
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import yaml
 
@@ -25,6 +29,12 @@ _CLAIMS = re.compile(r"```macy-claims\n(.*?)```", re.DOTALL)
 _ENV_DEFAULT = re.compile(r"\$\{\w+:-([^}]*)\}")
 _TASK_SLICE = re.compile(r"^\s*- \[([ x])\] \*\*(S\d+[a-z]?)\b", re.MULTILINE)
 _SLICE = re.compile(r"^\s*- \*\*Slice:\*\*\s*(S\d+[a-z]?)\b", re.MULTILINE)
+_REQUIREMENT = re.compile(r"^### Requirement:(.*)$", re.MULTILINE)
+_MODIFIED = re.compile(r"^## MODIFIED Requirements\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+_INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)")
+_REF_LINK = re.compile(r"^\s*\[[^\]^][^\]]*\]:\s*(\S+)")  # not a footnote `[^1]:`
+_CODE_SPAN = re.compile(r"`[^`]*`")
+_EXTERNAL = re.compile(r"^([a-zA-Z][\w+.-]*:|#|/)")  # URL scheme, in-page anchor, absolute path
 
 
 def _missing_test(root: Path, path: str, name: str) -> bool:
@@ -120,9 +130,72 @@ def claim_violations(root: Path) -> list[str]:
     return out
 
 
+def _headers(text: str) -> list[str]:
+    return [h.strip() for h in _REQUIREMENT.findall(text)]
+
+
+def modified_header_violations(root: Path) -> list[str]:
+    """`MODIFIED` requirement headers of open changes that the main spec does not have."""
+    out: list[str] = []
+    # The glob reaches only open changes: archived ones sit one level deeper.
+    for delta in sorted((root / "openspec" / "changes").glob("*/specs/*/spec.md")):
+        change = delta.parents[2]
+        modified = _MODIFIED.search(delta.read_text(encoding="utf-8"))
+        main = root / "openspec" / "specs" / delta.parent.name / "spec.md"
+        known = set(_headers(main.read_text(encoding="utf-8"))) if main.is_file() else set()
+        for header in _headers(modified.group(1)) if modified else []:
+            if header not in known:
+                out.append(
+                    f"{change.relative_to(root).as_posix()}: MODIFIED requirement '{header}' "
+                    f"not in {main.relative_to(root).as_posix()}"
+                )
+    return out
+
+
+def tracked_markdown(root: Path) -> list[str]:
+    """Repo-relative paths of the `.md` files that git tracks."""
+    return subprocess.run(  # noqa: S603 - fixed argv
+        ["git", "-C", str(root), "ls-files", "-z", "*.md"],  # noqa: S607
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
+    ).stdout.split("\0")[:-1]
+
+
+def _broken_targets(folder: Path, line: str) -> list[str]:
+    line = _CODE_SPAN.sub("", line)
+    targets = [t.strip("<>") for t in _INLINE_LINK.findall(line) + _REF_LINK.findall(line)]
+    return [
+        t
+        for t in targets
+        if not _EXTERNAL.match(t)
+        and (path := unquote(t.split("#")[0].split("?")[0]))
+        and not (folder / path).exists()
+    ]
+
+
+def link_violations(root: Path, files: list[str]) -> list[str]:
+    """Relative links in `files` (repo-relative `.md` paths) whose target does not exist."""
+    out: list[str] = []
+    for name in files:
+        file = root / name
+        fenced = False
+        for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith(("```", "~~~")):
+                fenced = not fenced
+            elif not fenced:
+                out += [f"{name}:{number}: {t}" for t in _broken_targets(file.parent, line)]
+    return out
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
-    problems = scenario_violations(root) + claim_violations(root)
+    problems = (
+        scenario_violations(root)
+        + claim_violations(root)
+        + modified_header_violations(root)
+        + link_violations(root, tracked_markdown(root))
+    )
     for problem in problems:
         print(f"traceability: {problem}", file=sys.stderr)
     print(f"traceability: {'FAILED' if problems else 'ok'} ({len(problems)} problems)")

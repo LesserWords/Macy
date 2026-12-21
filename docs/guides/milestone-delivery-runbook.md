@@ -108,7 +108,7 @@ Run every item. Paste the checklist with results into the PR body.
 | 12 | Rebase on `origin/dev`, then re-run checks 3 to 6 just before you push. | Several PRs went stale or conflicting after another slice merged. |
 | 13 | Run `macy-code-reviewer` on the head and fix every `block` and `high` finding. Paste the verdict under **Code review**. | The review ran only after the PR, so each finding cost a full round. |
 | 14 | Report the PR URL, exact head SHA, checklist results and `agy` call count. | Reports varied and missed items. |
-| 15 | A `MODIFIED` requirement: confirm its header exists in `openspec/specs/<capability>/spec.md`. Keep each requirement text under 500 characters. | `openspec archive` refused the change at close-out (#218). |
+| 15 | A `MODIFIED` requirement header must exist in `openspec/specs/<capability>/spec.md`; `check_traceability.py` fails otherwise (#242). Keep each requirement text under 500 characters. | `openspec archive` refused the change at close-out (#218). |
 
 ---
 
