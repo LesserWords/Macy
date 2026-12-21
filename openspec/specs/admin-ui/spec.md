@@ -235,6 +235,16 @@ While the database has zero workspaces, Studio SHALL show a 3-step wizard (Accou
 - **THEN** setup is refused and stays needed; a later setup whose website cannot be read still finishes and reports `seed_error`
 - **Tests:** `tests/test_m16_02_onboarding_api.py::test_first_boot_wizard_needs_a_password`
 
+#### Scenario: Docker or LAN AI address sets free_local
+- **WHEN** a person picks `local_ollama` and enters a non-loopback address (or none) and ticks **Free on a private (LAN) address**
+- **THEN** setup stores `free_local = true` in the `llm` settings and Connected apps **Test** is OK; the box is hidden for a loopback address and `free_local` is stored as `false` when it is not sent
+- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_stores_free_local_only_when_sent`, `tests/e2e/test_j_pocket_onboarding.py::test_j_pocket_wizard_free_local_makes_docker_host_test_ok`, `web/src/__tests__/OnboardingWizard.test.tsx`
+
+#### Scenario: Presets whose LLM does not take free_local ignore it
+- **WHEN** setup posts `free_local = true` with a preset whose LLM plugin is not `ollama` or `openai_compat` (for example `pro_cloud`)
+- **THEN** setup succeeds and `free_local` is not stored in the `llm` settings; a preset with an `ollama` or `openai_compat` LLM keeps it (#197)
+- **Tests:** `tests/test_m16_02_onboarding_api.py::test_setup_ignores_free_local_without_a_local_llm`, `tests/test_m16_02_onboarding_api.py::test_setup_keeps_free_local_for_any_preset_with_a_local_llm`, `tests/test_m16_02_onboarding_api.py::test_setup_reads_the_preset_name_as_presets_do`
+
 ### Requirement: Faster Gate 1 triage in Content Ideas
 Content Ideas SHALL show each idea's headline, summary, angle, keyword, funnel stage, source link, publication date (marked when not verified), and a **Why this score?** list of the six criteria with score and evidence, and SHALL let a member decide many ideas quickly: **Approve recommended** approves every idea the API flags `is_recommended`, selected ideas approve or skip in one action, and `J`/`K` move focus while `A` approves and `S` skips the focused idea (`F09`, `F10`, `M17-01`).
 
