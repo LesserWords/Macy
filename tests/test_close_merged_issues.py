@@ -16,7 +16,8 @@ BODY = """## Title
 Closes #12, closes #13. closes: #12
 Part of #14 · other/repo: Closes other/repo#15
 <!-- Closes #16 -->
-`Closes #17` and ```
+`Closes #17` and
+```
 Closes #18
 ```
 Closes #19$(touch pwned)

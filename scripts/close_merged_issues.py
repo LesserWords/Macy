@@ -15,27 +15,25 @@ import subprocess
 import sys
 from typing import Any
 
-# Quoted or hidden text (template comments, code examples) closes nothing, as on GitHub: comments,
-# fences (also in lists and blockquotes), and code spans inside one paragraph. Accepted limits:
-# indented code blocks, `<pre>` and link text are read as plain text, and a fence also ends at a
-# closing line that is indented or quoted more than GitHub allows. A fence after two containers on
-# one line (`- - ` or `- > `) is not seen.
-QUOTED = re.compile(
-    r"<!--.*?(?:-->|\Z)"
-    # Fence: 1 is the opening run, 2 or 3 its character. `{2,}+` is possessive: no backtracking.
-    r"|^[ \t>]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)?((`)\2{2,}+(?=[^`\n]*\n)|(~)\3{2,}+)[^\n]*\n"
-    r".*?(?:^[ \t>]*\1\2*\3*[ \t]*\r?$|\Z)"
-    r"|(?<!`)(`+)(?!`)(?:(?!\n[ \t\r]*\n).)*?(?<!`)\4(?!`)",
-    re.DOTALL | re.MULTILINE,
-)
+from markdown_it import MarkdownIt
+
 # ASCII digits, at most nine: `int` refuses very long numbers, and no issue is `#0`.
 CLOSES = re.compile(r"\bclose[sd]?:?[ \t]+#([1-9][0-9]{0,8})\b", re.IGNORECASE)
 
 
+def _numbers(text: str) -> list[int]:
+    return list(dict.fromkeys(int(number) for number in CLOSES.findall(text)))
+
+
 def closing_numbers(body: str) -> list[int]:
-    """Issue numbers of this repository that the body closes, each once, in order."""
-    found = CLOSES.findall(QUOTED.sub(" ", body))
-    return list(dict.fromkeys(int(number) for number in found))
+    """Issue numbers of this repository that the body closes, each once, in order.
+
+    Only text counts, as on GitHub: comments, HTML blocks, code blocks and code spans do not.
+    """
+    blocks = MarkdownIt("commonmark").enable("table").parse(body)
+    # "\0" keeps blocks, and the text around a code span, comment or link, apart.
+    spans = (t.content if t.type == "text" else "\0" for b in blocks for t in b.children or [b])
+    return _numbers("".join(spans))
 
 
 def _gh(*args: str) -> str:
@@ -74,7 +72,10 @@ def main(argv: list[str] | None = None) -> int:
     if data["state"] != "MERGED" or data["baseRefName"] != "dev":
         print(f"#{pr} is not merged into dev: nothing closed.", file=sys.stderr)
         return 1
-    numbers = closing_numbers(data["body"] or "")
+    body = data["body"] or ""
+    numbers = closing_numbers(body)
+    if skipped := [f"#{n}" for n in _numbers(body) if n not in numbers]:
+        print(f"Not closed, in quoted or hidden text: {', '.join(skipped)}.")
     if not numbers:
         print(f"#{pr} names no issue to close.")
     failed = 0
