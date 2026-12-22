@@ -49,8 +49,8 @@ _LIST_ITEM = r"(?!(?:with|com) )[\w-]+(?: [\w-]+)?"
 # "no lettering", or a list that ends in it: "no logos or lettering."
 _NEGATED_TEXT = re.compile(
     r"\b(?:no visible|no|without any|without|sem nenhum|sem nenhuma|sem) "
-    rf"(?:{_TEXT_NOUNS}|(?:{_LIST_ITEM}, )*{_LIST_ITEM},? (?:or|nor|ou|nem) {_TEXT_NOUNS}"
-    r"(?=\s*(?:[.,;)]|$)))"
+    rf"(?:(?:{_LIST_ITEM}, )*{_LIST_ITEM},? (?:or|nor|ou|nem) {_TEXT_NOUNS}(?=\s*(?:[.,;)]|$))"
+    rf"|{_TEXT_NOUNS})"
 )
 _UNQUOTED_TEXT = re.compile(
     r"\b(says|reads|written|captions?|headlines?|lettering)\b|\bescrit[oa]s?\b|\bdiz\b"
