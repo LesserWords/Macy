@@ -15,8 +15,8 @@ You want Git with GitHub CI. Delivery should be predictable, with every change v
 ## Decision
 A.
 - **Branch protection on `main`:**
-  - required checks: `check` (all gates), `test`, `e2e-offline`, `openspec-validate`, `compose-config`, `squawk`;
-  - merge commits (`gh pr merge --merge`) for PRs into `dev` and for release PRs into `main`; no squash merge and no linear history (amended 2026-12-22, #270).
+  - required checks: `check` (all gates), `test`, `e2e-offline`, `openspec-validate`, `compose-config`, `squawk`.
+- **Merge method** (`dev` and `main`): merge commits (`gh pr merge --merge`) for PRs into `dev` and for release PRs into `main`; no squash merge and no linear history (amended 2026-12-22, #270). This is a team rule: the repository settings still offer squash and rebase merges.
 - **PRs:**
   - Branch name: `m<milestone>-<nn>-<slug>`.
   - Commit subjects: Conventional Commits.

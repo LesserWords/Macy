@@ -34,6 +34,8 @@ flowchart TD
     Run -- "other exit" --> Fail
 ```
 
+**Update 2026-12-22 (#270):** PRs into `dev` now use merge commits ([ADR-019](ADR-019-git-ci-pr-workflow.md)), so each `test(red):` commit stays in the history of `dev`. The CI job `red-evidence` stays: it proves the red step before the merge.
+
 ## Consequences
 - Easier: Reviewers see verified red evidence without reading logs. Test-first work is checked, not trusted.
 - Harder: Authors keep the red commit separate (no amend into the green commit before push). The job needs the test database, so it costs one more CI job with PostgreSQL.

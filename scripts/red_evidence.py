@@ -1,8 +1,8 @@
 """Red-commit evidence check (H2-06, ADR-043).
 
 A PR that adds or changes test files must hold a `test(red):` commit. The new or changed
-tests in that commit must fail when run at that commit. Squash-merge hides this history,
-so CI checks it on the PR branch before merge.
+tests in that commit must fail when run at that commit. CI checks this on the PR branch before
+the merge.
 
 A red test must fail on an assertion (#212). A failure on a stub that raises, or on a
 missing module, name, table or route, is no evidence: the check names the test and type.
