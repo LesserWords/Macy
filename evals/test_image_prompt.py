@@ -214,6 +214,11 @@ _EXTRA_GOOD_ANSWERS = [
         'uncluttered 3:2 composition, shallow depth of field, no logos or lettering."}',
     ),
     (
+        "inline-en-US",
+        '{"prompt": "Editorial photo of a small clinic reception desk in soft morning daylight, '
+        'uncluttered. No text, logos or lettering."}',
+    ),
+    (
         "inline-pt-BR",
         '{"prompt": "Fotografia de uma vitrine de ótica com armações alinhadas, luz natural, '
         'sem pessoas, logotipos ou letreiros."}',
