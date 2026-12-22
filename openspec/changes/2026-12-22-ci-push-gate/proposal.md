@@ -6,7 +6,7 @@
 
 ## Why
 
-A push to `dev` is nearly always the merge commit of a PR whose head was up to date and green. The push run repeats checks that already passed on that head. In the last six push runs `test` took 7 to 10 minutes and `stack-smoke` about 2 minutes. Every other job took under 1 minute.
+A push to `dev` is nearly always the merge commit of a PR whose head was up to date and green. The push run repeats checks that already passed on that head. In the last six push runs `test` took 7 to 10 minutes and `stack-smoke` about 2 minutes. Every other job took about 1 minute or less.
 
 ## What Changes
 

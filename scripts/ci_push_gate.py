@@ -40,8 +40,11 @@ def _skip_reason() -> str:
     if tree != parent_tree:
         raise ValueError(f"tree differs from second parent {parent}")
     answer = _run("gh", "api", f"repos/{repo}/commits/{parent}/check-runs?per_page=100")
+    body = json.loads(answer)
+    if body["total_count"] != len(body["check_runs"]):
+        raise ValueError(f"more than one page of check runs on {parent}")
     conclusions: dict[str, set[str | None]] = {}
-    for run in json.loads(answer)["check_runs"]:
+    for run in body["check_runs"]:
         if run["app"]["slug"] == "github-actions":
             conclusions.setdefault(run["name"], set()).add(run["conclusion"])
     # At least one success, and no failed, cancelled or unfinished run of the same job.
