@@ -133,6 +133,7 @@ export function AppShell({
         )}
 
         {/* With workspace tabs above, phones keep the screen tabs on one scrolling row so the header does not grow. */}
+        {/* 3px below on phones: the header stays exactly as tall as it was with the dropdown. */}
         <div
           className={`mx-auto flex max-w-[96rem] items-center gap-y-1 px-4 md:flex-nowrap md:gap-x-4 md:px-8 md:py-2 ${
             multi ? "gap-x-2 pt-1 pb-[3px]" : "flex-wrap gap-x-4 py-2"
@@ -150,7 +151,10 @@ export function AppShell({
           <nav
             aria-label="Main navigation"
             className={`-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] md:-my-2 md:mx-0 md:w-auto md:flex-1 md:px-0 md:py-2 ${
-              multi ? "flex-1" : "order-last w-full md:order-none"
+              // Phones fade the right edge, so hidden screen tabs do not look like the end of the row.
+              multi
+                ? "flex-1 max-md:pr-10 max-md:scroll-pr-10 max-md:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]"
+                : "order-last w-full md:order-none"
             }`}
           >
             {navItems
@@ -165,7 +169,7 @@ export function AppShell({
                     type="button"
                     aria-current={active ? "page" : undefined}
                     onClick={() => onSelectTab(id)}
-                    className={`relative flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-[var(--dur-state)] ${
+                    className={`relative flex shrink-0 items-center gap-1.5 rounded-md py-1.5 text-label ${multi ? "px-2 md:px-2.5" : "px-2.5"} transition-colors duration-[var(--dur-state)] ${
                       active ? "bg-surface text-on-surface ring-1 ring-rule" : "text-on-surface-muted hover:text-on-surface"
                     }`}
                   >
