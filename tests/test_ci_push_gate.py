@@ -31,7 +31,9 @@ class FakeRun:
 
     def __init__(self, git: Any = None, gh: Any = None) -> None:
         self.git = git if git is not None else f"{TREE}\n{TREE}\n{PARENT}\n"
-        self.gh = gh if gh is not None else json.dumps({"check_runs": GREEN})
+        self.gh = (
+            gh if gh is not None else json.dumps({"total_count": len(GREEN), "check_runs": GREEN})
+        )
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
@@ -54,7 +56,10 @@ def _env(monkeypatch: pytest.MonkeyPatch, event: str = "push", ref: str = "refs/
 
 def _runs(*names: tuple[str, str | None, str]) -> str:
     return json.dumps(
-        {"check_runs": [{"name": n, "conclusion": c, "app": {"slug": s}} for n, c, s in names]}
+        {
+            "total_count": len(names),
+            "check_runs": [{"name": n, "conclusion": c, "app": {"slug": s}} for n, c, s in names],
+        }
     )
 
 
@@ -173,8 +178,9 @@ def test_a_head_without_green_heavy_jobs_runs_in_full(
         "not json",
         "[]",
         '{"check_runs": [{"name": "test"}]}',
+        json.dumps({"total_count": 101, "check_runs": GREEN}),
     ],
-    ids=["gh-error", "timeout", "bad-json", "list", "no-conclusion"],
+    ids=["gh-error", "timeout", "bad-json", "list", "no-conclusion", "more-pages"],
 )
 def test_a_failed_or_odd_api_answer_runs_in_full(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], gh: Any
