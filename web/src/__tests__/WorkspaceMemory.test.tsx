@@ -345,3 +345,37 @@ describe("Trying again and coming back", () => {
     expect((run as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe("Retrying a partly loaded workspace", () => {
+  const draft = { id: "d-1", revision: 0, status: "pass", slug: "a", title: "Acme draft", meta_description: "", body_md: "Text." };
+  const empty = { verdict: null, score: null, checks: {}, findings: [] };
+  let failing = true;
+  const partly = (path: string) => {
+    if (failing && path === "/api/v1/ideas?workspace_id=ws-1") return json({ code: "UNAVAILABLE" }, 503);
+    if (path.includes("/ai-proposals")) return json({ items: [] });
+    if (path.startsWith("/api/v1/drafts/d-1"))
+      return json({ draft, claims: [], checklist: empty, review: null, publication: null, has_publisher: false });
+    if (path === "/api/v1/drafts?workspace_id=ws-1")
+      return json({ items: [{ id: "d-1", status: "pass", payload: { title: "Acme draft" } }] });
+    return undefined;
+  };
+
+  beforeEach(() => {
+    failing = true;
+  });
+
+  it("keeps the open draft and its unsaved text", async () => {
+    stubApi(partly);
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Acme draft/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit text" }));
+    fireEvent.change(screen.getByDisplayValue("Text."), { target: { value: "Unsaved words" } });
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+
+    expect(screen.queryByDisplayValue("Unsaved words")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
