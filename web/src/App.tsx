@@ -211,6 +211,7 @@ export function App() {
         runId: item.run_id ? String(item.run_id) : undefined,
       })),
     );
+    setOpenFailed(false);
   };
 
   const openWorkspace = async (workspaceId: string) => {
@@ -893,7 +894,9 @@ export function App() {
             onClick={() => {
               // This button goes away, so keyboard focus moves to the open tab first.
               document.querySelector<HTMLElement>('nav [aria-current="true"], nav [aria-current="page"]')?.focus();
-              void openWorkspace(ws.workspace_id);
+              // With the desk already open, load again without resetting it: a full reopen drops unsaved edits.
+              if (home) void loadWorkspace(ws.workspace_id).catch(() => undefined);
+              else void openWorkspace(ws.workspace_id);
             }}
           >
             {t("nav.retry")}
