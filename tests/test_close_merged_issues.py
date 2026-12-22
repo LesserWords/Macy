@@ -74,3 +74,33 @@ def test_other_prs_close_nothing(monkeypatch: pytest.MonkeyPatch, changes: dict[
 
     assert close_merged_issues.main(["40"]) == 1
     assert gh.closed == []
+
+
+def test_unknown_number_does_not_stop_the_rest(monkeypatch: pytest.MonkeyPatch) -> None:
+    gh = FakeGh(
+        _pr(body="Closes #9 Closes #1"),
+        {1: {"state": "OPEN", "url": "https://github.com/o/r/issues/1"}},
+    )
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if args[1:4] == ["issue", "view", "9"]:
+            raise subprocess.CalledProcessError(1, args, stderr="not found")
+        return gh(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    failure = None
+    try:
+        code = close_merged_issues.main(["40"])
+    except subprocess.CalledProcessError as exc:
+        failure, code = exc, None
+
+    assert failure is None
+    assert code == 1
+    assert [args[2] for args in gh.closed] == ["1"]
+
+
+@pytest.mark.parametrize(
+    "body", ["~~~\nCloses #1\n~~~", "```\nCloses #1", "<!-- Closes #1", "closesd #1"]
+)
+def test_hidden_or_misspelt_lines_close_nothing(body: str) -> None:
+    assert close_merged_issues.closing_numbers(body) == []
