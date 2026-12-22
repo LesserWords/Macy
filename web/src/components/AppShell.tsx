@@ -69,7 +69,7 @@ export function AppShell({
 
   useEffect(() => {
     activeTabRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [activeTab, enabledCapabilities.length]);
+  }, [activeTab, enabledCapabilities.length, i18n.language]);
 
   const navItems: Array<{ id: StudioTab; label: string; icon: LucideIcon; visible: boolean }> = [
     { id: "home", label: t("nav.home"), icon: LayoutDashboard, visible: true },
@@ -132,10 +132,10 @@ export function AppShell({
           </>
         )}
 
-        {/* With workspace tabs above, phones get one scrolling row here so the header does not grow. */}
+        {/* With workspace tabs above, phones keep the screen tabs on one scrolling row so the header does not grow. */}
         <div
-          className={`mx-auto flex max-w-[96rem] items-center gap-x-4 gap-y-1 px-4 py-2 md:flex-nowrap md:px-8 ${
-            multi ? "overflow-x-auto [scrollbar-width:none] md:overflow-visible" : "flex-wrap"
+          className={`mx-auto flex max-w-[96rem] items-center gap-y-1 px-4 py-2 md:flex-nowrap md:gap-x-4 md:px-8 ${
+            multi ? "gap-x-2" : "flex-wrap gap-x-4"
           }`}
         >
           {!multi && (
@@ -149,8 +149,8 @@ export function AppShell({
 
           <nav
             aria-label="Main navigation"
-            className={`flex gap-1 md:-my-2 md:mx-0 md:w-auto md:min-w-0 md:flex-1 md:overflow-x-auto md:px-0 md:py-2 md:[scrollbar-width:none] ${
-              multi ? "shrink-0 py-1 md:shrink" : "order-last -mx-1 w-full min-w-0 overflow-x-auto px-1 py-1 [scrollbar-width:none] md:order-none"
+            className={`-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] md:-my-2 md:mx-0 md:w-auto md:flex-1 md:px-0 md:py-2 ${
+              multi ? "flex-1" : "order-last w-full md:order-none"
             }`}
           >
             {navItems
@@ -165,7 +165,7 @@ export function AppShell({
                     type="button"
                     aria-current={active ? "page" : undefined}
                     onClick={() => onSelectTab(id)}
-                    className={`relative flex shrink-0 scroll-mr-12 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-[var(--dur-state)] ${
+                    className={`relative flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-[var(--dur-state)] ${
                       active ? "bg-surface text-on-surface ring-1 ring-rule" : "text-on-surface-muted hover:text-on-surface"
                     }`}
                   >
@@ -181,11 +181,11 @@ export function AppShell({
               })}
           </nav>
 
-          {/* With tabs, phones get an icon pinned at the right; the native list opens over it. */}
+          {/* With tabs, phones get an icon beside the scrolling row; the native list opens over it. */}
           {onChangeLocale && (
             <label
               className={`ml-auto flex shrink-0 items-center gap-1 text-meta text-on-surface-muted ${
-                multi ? "max-md:sticky max-md:right-0 max-md:h-8 max-md:w-8 max-md:justify-center max-md:border-l max-md:border-rule max-md:bg-neutral max-md:focus-within:ring-2 max-md:focus-within:ring-on-surface" : ""
+                multi ? "max-md:relative max-md:h-8 max-md:w-8 max-md:justify-center max-md:rounded-md max-md:focus-within:ring-2 max-md:focus-within:ring-primary" : ""
               }`}
             >
               <Languages aria-hidden size={14} />

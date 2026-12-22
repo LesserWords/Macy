@@ -119,6 +119,7 @@ export function App() {
   // Counts every open, so Try again reloads the open screen and an older failure is ignored.
   const openCount = useRef(0);
   const [opened, setOpened] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const stale = (workspaceId: string) => current.current !== workspaceId;
   async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
     try {
@@ -220,6 +221,7 @@ export function App() {
     setWsId(workspaceId);
     setHome(null);
     setOpenFailed(false);
+    setRetrying(false);
     const attempt = ++openCount.current;
     setOpened(attempt);
     for (const clear of [setIdeasError, setRunsError, setAuditError, setSettingsError, setImportError, setError])
@@ -887,16 +889,25 @@ export function App() {
       )}
       {ws && openFailed && (
         <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
-          <p>{t(home ? "nav.partFailed" : "nav.openFailed", { name: ws.name })}</p>
+          <p>{t(retrying ? "nav.opening" : home ? "nav.partFailed" : "nav.openFailed", { name: ws.name })}</p>
           <button
             type="button"
             className="btn"
+            aria-disabled={retrying || undefined}
             onClick={() => {
-              // This button goes away, so keyboard focus moves to the open tab first.
-              document.querySelector<HTMLElement>('nav [aria-current="true"], nav [aria-current="page"]')?.focus();
-              // With the desk already open, load again without resetting it: a full reopen drops unsaved edits.
-              if (home) void loadWorkspace(ws.workspace_id).catch(() => undefined);
-              else void openWorkspace(ws.workspace_id);
+              // The button goes away once loading works, so keyboard focus moves to the open tab.
+              const focusTab = () =>
+                document.querySelector<HTMLElement>('nav [aria-current="true"], nav [aria-current="page"]')?.focus();
+              if (!home) {
+                focusTab();
+                void openWorkspace(ws.workspace_id);
+              } else if (!retrying) {
+                // The desk is open: load again without resetting it, so unsaved edits stay.
+                setRetrying(true);
+                void loadWorkspace(ws.workspace_id)
+                  .then(focusTab, () => undefined)
+                  .finally(() => setRetrying(false));
+              }
             }}
           >
             {t("nav.retry")}
