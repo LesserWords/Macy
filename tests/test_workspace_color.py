@@ -146,3 +146,26 @@ def test_workspace_color_stays_in_its_workspace(
         assert own.status_code == 200
         assert _me_color(client_a, a) == "#a8204a"
         assert _me_color(client_b, b) == "#475569"
+
+
+def test_workspace_color_change_is_audited_with_before_and_after(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    slug = f"ws-colour-audit-{uuid.uuid4().hex[:8]}"
+    ws = services.create_workspace(db_conn, slug=slug, name="Colour audit")["workspace_id"]
+    admin = services.add_workspace_owner(db_conn, workspace_slug=slug, email=f"{slug}@example.com")[
+        "user"
+    ]["user_id"]
+    for color in ("#0F766E", None):
+        services.set_workspace_color(db_conn, workspace_id=ws, user_id=admin, color=color)
+
+    rows = [
+        row
+        for row in db.list_events(db_conn, workspace_id=ws, event_type="settings.changed")
+        if row["entity_type"] == "workspace"
+    ]
+    assert {str(row["actor_user_id"]) for row in rows} <= {str(admin)}
+    payloads = [row["payload"] for row in rows]
+    assert len(payloads) == 2
+    assert {"before": {"color": None}, "after": {"color": "#0f766e"}} in payloads
+    assert {"before": {"color": "#0f766e"}, "after": {"color": None}} in payloads
