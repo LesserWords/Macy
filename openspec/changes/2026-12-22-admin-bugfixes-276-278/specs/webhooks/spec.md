@@ -16,3 +16,9 @@ A save or delete of a webhook subscription SHALL emit `settings.changed` with th
 - **THEN** no event holds the token or the secret
 - **Slice:** S1
 - **Tests:** `tests/test_issues_276_278.py::test_webhook_audit_holds_no_secret`
+
+#### Scenario: Change hidden by masking
+- **WHEN** an edit changes only the path, query or user part of the URL
+- **THEN** the event says `url_changed`
+- **Slice:** S1
+- **Tests:** `tests/test_issues_276_278.py::test_webhook_audit_flags_a_change_that_masking_hides`

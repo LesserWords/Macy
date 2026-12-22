@@ -31,3 +31,9 @@ A source edit that does not send `enabled` SHALL keep the stored value. A new so
 - **THEN** the new source is on, and the sent value is stored
 - **Slice:** S2
 - **Tests:** `tests/test_issues_276_278.py::test_source_create_without_enabled_is_enabled_and_edit_can_set_it`
+
+#### Scenario: Feed address edited while switched off
+- **WHEN** an admin edits a switched-off source and changes its `feed_url`
+- **THEN** the address is saved and no feed is fetched
+- **Slice:** S2
+- **Tests:** `tests/test_issues_276_278.py::test_edit_of_a_switched_off_source_does_not_fetch_its_new_feed`

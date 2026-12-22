@@ -149,6 +149,19 @@ def test_source_create_without_enabled_is_enabled_and_edit_can_set_it(
         assert _stored_enabled(db_conn, team, source[2]) is wanted
 
 
+def test_edit_of_a_switched_off_source_does_not_fetch_its_new_feed(
+    team: dict[str, Any],
+    source: tuple[TestClient, dict[str, str], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _no_fetch(*args: object, **kwargs: object) -> None:
+        pytest.fail("a switched-off source was fetched")
+
+    _edit(source, team, enabled=False)
+    monkeypatch.setattr("engine.safe_http.safe_request", _no_fetch)
+    _edit(source, team, fetch_mode="feed", feed_url="https://optics.example.com/feed.xml")
+
+
 def _webhook_setup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)

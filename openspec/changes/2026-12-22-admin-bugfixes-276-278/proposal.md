@@ -16,7 +16,7 @@ Studio Home shows zero monthly spend, because it reads a field that the API does
 - Webhook save and delete and sitemap import emit `settings.changed`.
 - `workspace.capabilities_updated` also holds the list before and after the change.
 - App link events also hold the previous parent of each port.
-- A URL in an audit event holds only scheme, host and port. A path, query or user part can hold a token.
+- A URL in a webhook or sitemap audit event holds only scheme, host and port. A path, query or user part can hold a token.
 
 ## Out of Scope
 
