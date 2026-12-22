@@ -28,9 +28,10 @@ jobs:
         with:
           fetch-depth: 0
       # #246: a push to dev whose tree already passed `test` and `stack-smoke` on the PR head skips them.
-      # Any other event, branch, error or doubt gives a full run (scripts/ci_push_gate.py).
+      # The step runs only for a push to dev; any error or doubt gives a full run (scripts/ci_push_gate.py).
       - name: Push gate
         id: push_gate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -236,7 +237,7 @@ jobs:
           test "${{ steps.team_up.outcome }}${{ steps.team_probe.outcome }}${{ steps.pocket_up.outcome }}${{ steps.pocket_probe.outcome }}${{ steps.pocket_studio_probe.outcome }}" = "successsuccesssuccesssuccesssuccess"
 
   red-evidence:
-    # H2-06 / ADR-043: new tests must fail at the PR's `test(red):` commit. Squash-merge hides it.
+    # H2-06 / ADR-043: new tests must fail at the PR's `test(red):` commit. CI checks it before the merge.
     needs: check
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-latest

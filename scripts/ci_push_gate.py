@@ -40,13 +40,17 @@ def _skip_reason() -> str:
     if tree != parent_tree:
         raise ValueError(f"tree differs from second parent {parent}")
     answer = _run("gh", "api", f"repos/{repo}/commits/{parent}/check-runs?per_page=100")
-    runs = json.loads(answer)["check_runs"]
-    green = {
-        run["name"]
-        for run in runs
-        if run.get("conclusion") == "success" and run["app"]["slug"] == "github-actions"
-    }
-    missing = [job for job in SKIPPED_JOBS if job not in green]
+    conclusions: dict[str, set[str | None]] = {}
+    for run in json.loads(answer)["check_runs"]:
+        if run["app"]["slug"] == "github-actions":
+            conclusions.setdefault(run["name"], set()).add(run["conclusion"])
+    # At least one success, and no failed, cancelled or unfinished run of the same job.
+    missing = [
+        job
+        for job in SKIPPED_JOBS
+        if "success" not in conclusions.get(job, set())
+        or not conclusions[job] <= {"success", "skipped"}
+    ]
     if missing:
         raise ValueError(f"no green {', '.join(missing)} on {parent}")
     return f"Tree equals {parent}, where {' and '.join(SKIPPED_JOBS)} passed: heavy jobs skipped."
