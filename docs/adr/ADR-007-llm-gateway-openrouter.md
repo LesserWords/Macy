@@ -36,7 +36,9 @@ A.
 
 Model per stage is a user setting (ADR-008), and the regression suite is the gate for any model change.
 
-**Update 2026-12-21:** the default for `brief`, `write` and `evaluate` is `anthropic/claude-opus-5.6`, at the same list price. The spike findings in this record used 5.5. The live eval of 5.6 is not run yet.
+**Update 2026-12-21:** the default for `brief`, `write` and `evaluate` is `anthropic/claude-opus-5.6`, at the same list price. The spike findings in this record used 5.5.
+
+**Live eval of 5.6, 2026-12-21 (#267):** score, brief, write with images, evaluate, rewrite and image prompt pass on Opus 5.6 (scoring stays on Haiku 5.5). On Opus 5.5, brief and write with images pass at about the same cost (two articles: $0.37 on 5.6, $0.36 on 5.5); its evaluate and rewrite runs stopped at the account's credit limit (402), so they are not compared. One difference: 5.6 writes longer image prompts (572 characters on average against 499), and two of them passed the 600 limit. `prompts/image_prompt.md` now asks for about 450; 23 more answers then stayed at or under 517.
 
 ## Consequences
 - Easier: switching models, for example to Haiku for bulk scoring.

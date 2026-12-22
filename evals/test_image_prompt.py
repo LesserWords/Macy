@@ -45,7 +45,9 @@ _TEXT_NOUN = (
     r"(?:text|texto|captions?|legendas?|headlines?|lettering|letreiros?|escrita|words|palavras)"
 )
 _NEGATED_TEXT = re.compile(
-    rf"\b(?:no visible|no|without any|without|sem nenhum|sem nenhuma|sem) {_TEXT_NOUN}"
+    rf"\b(?:no visible|no|without any|without|sem nenhum|sem nenhuma|sem) "
+    # "no logos or lettering": other items may come first, up to an "or".
+    rf"(?:(?:[\w-]+(?: [\w-]+)?, )*[\w-]+(?: [\w-]+)?,? (?:or|nor|ou|nem) )?{_TEXT_NOUN}"
     rf"(?: (?:or|and|e|ou) {_TEXT_NOUN})*\b"
 )
 _UNQUOTED_TEXT = re.compile(

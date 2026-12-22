@@ -12,11 +12,11 @@
 
 - The `openrouter` defaults for `brief`, `write` and `evaluate` name `anthropic/claude-opus-5.6`.
 - The guides and the spike script name Opus 5.6 and Sonnet 5.6. Measured results keep the model they were measured with.
+- `prompts/image_prompt.md` aims for about 450 characters: in the live eval, 5.6 went over the 600 limit.
 
 ## Out of Scope
 
 - Model choices that workspaces already store: no migration.
-- The live eval of the new default: owed, paid, not run.
 
 ## Capabilities
 
