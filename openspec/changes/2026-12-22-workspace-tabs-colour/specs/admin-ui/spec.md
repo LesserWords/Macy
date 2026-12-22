@@ -41,19 +41,13 @@ Studio SHALL let an `admin` set or clear a workspace colour through an admin-tie
 - **WHEN** a member with two or more workspaces opens any screen
 - **THEN** the top bar and the open tab carry that workspace colour, or its stable default, next to its name
 - **Slice:** S1
-- **Tests:** `web/src/__tests__/WorkspaceSwitcher.test.tsx`, `web/src/__tests__/WorkspaceMemory.test.tsx`
+- **Tests:** `web/src/__tests__/WorkspaceSwitcher.test.tsx`, `web/src/__tests__/WorkspaceMemory.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_workspace_tabs`
 
 ### Requirement: Studio remembers the last workspace
 Studio SHALL open the workspace that the member used last on this browser when the member still belongs to it, and SHALL never show data of one workspace under another workspace's tab (`F01`, `ADR-009`).
 
 #### Scenario: Reload keeps the workspace
 - **WHEN** a member switches to another workspace and reloads or signs in again
-- **THEN** Studio opens that workspace; when the member no longer belongs to it, Studio opens the first workspace
+- **THEN** Studio opens that workspace, or the first one when the member no longer belongs to it, and drops a late response of the workspace left behind
 - **Slice:** S1
 - **Tests:** `web/src/__tests__/WorkspaceMemory.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_workspace_tabs`
-
-#### Scenario: A late response never crosses workspaces
-- **WHEN** a member switches again before the earlier workspace finished loading
-- **THEN** the late data of the earlier workspace is dropped
-- **Slice:** S1
-- **Tests:** `web/src/__tests__/WorkspaceMemory.test.tsx`

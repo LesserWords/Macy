@@ -1,5 +1,5 @@
-import { ArrowLeft, Megaphone, Newspaper, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, Megaphone, Newspaper, PaintBucket, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
 import { ConnectAIDrawer, type PersonalToken } from "./components/ConnectAIDrawer";
@@ -8,6 +8,7 @@ import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
 import { pathToRoute, routeToPath } from "./lib/routes";
+import { WORKSPACE_COLORS, rememberWorkspace, rememberedWorkspace, workspaceColor } from "./lib/workspaceColor";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
 import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
@@ -27,10 +28,11 @@ import { ConnectedApps, verifiedCount, type ConnectedAppsProps } from "./pages/s
 import { PublishedPosts, type Publication, type SitemapImport } from "./pages/settings/PublishedPosts";
 import { SourcesSettings, type Source, type SourceCheck } from "./pages/settings/SourcesSettings";
 import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
+import { WorkspaceColor } from "./pages/settings/WorkspaceColor";
 
 interface AuthMeResponse {
   user: { user_id: string; email: string; ui_locale?: string };
-  workspaces: Array<{ workspace_id: string; slug: string; name: string; role?: string }>;
+  workspaces: Array<{ workspace_id: string; slug: string; name: string; role?: string; color?: string | null }>;
 }
 
 function saveLocale(locale: string): Promise<unknown> {
@@ -108,57 +110,64 @@ export function App() {
   const [hookSecret, setHookSecret] = useState<string | null>(null);
   const [setup, setSetup] = useState<Pick<OnboardingWizardProps, "capabilities" | "presets"> | null>(null);
   const [setupBusy, setSetupBusy] = useState(false);
+  // The open workspace. A response for another one never resolves, so its loader stops there
+  // and no tab shows another workspace's data (#274).
+  const current = useRef<string | null>(null);
+  const stale = (workspaceId: string) => current.current !== workspaceId;
+  async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
+    const value = await apiFetch<T>(path);
+    return stale(workspaceId) ? new Promise<T>(() => {}) : value;
+  }
 
   /** Campaign, sources, brand, and apps: Settings edits them and the Home checklist reads them. */
   const loadSetup = async (workspaceId: string, editorial: boolean) => {
     const q = `workspace_id=${workspaceId}`;
-    setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
-    setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
+    setCampaign(editorial ? (await fetchFor<{ campaign: Campaign | null }>(workspaceId, `/api/v1/campaign?${q}`)).campaign : null);
+    setSources(editorial ? (await fetchFor<{ items: Source[] }>(workspaceId, `/api/v1/sources?${q}`)).items : []);
     setPublications(
       editorial
-        ? await apiFetch<{ items: Publication[]; total: number }>(`/api/v1/publications?${q}`)
+        ? await fetchFor<{ items: Publication[]; total: number }>(workspaceId, `/api/v1/publications?${q}`)
         : { items: [], total: 0 },
     );
-    setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
-    setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
+    setBrand((await fetchFor<{ brand: { payload: BrandProfile } | null }>(workspaceId, `/api/v1/brand?${q}`)).brand?.payload ?? null);
+    setApps(await fetchFor<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(workspaceId, `/api/v1/integrations?${q}`));
   };
 
   const loadSettings = async (workspaceId: string) => {
     const q = `workspace_id=${workspaceId}`;
-    const caps = await apiFetch<{ available_capabilities: SettingsProps["available"]; enabled_capabilities: string[] }>(
+    const caps = await fetchFor<{ available_capabilities: SettingsProps["available"]; enabled_capabilities: string[] }>(workspaceId,
       `/api/v1/capabilities?${q}`,
     );
     const team = caps.enabled_capabilities.includes("team-collab");
     await loadSetup(workspaceId, caps.enabled_capabilities.includes("editorial-pipeline"));
     setHooks({
-      subscriptions: (await apiFetch<{ items: WebhooksProps["subscriptions"] }>(`/api/v1/webhooks?${q}`)).items,
-      deliveries: (await apiFetch<{ items: WebhooksProps["deliveries"] }>(`/api/v1/webhooks/deliveries?${q}`)).items,
+      subscriptions: (await fetchFor<{ items: WebhooksProps["subscriptions"] }>(workspaceId, `/api/v1/webhooks?${q}`)).items,
+      deliveries: (await fetchFor<{ items: WebhooksProps["deliveries"] }>(workspaceId, `/api/v1/webhooks/deliveries?${q}`)).items,
     });
     setAdmin({
       available: caps.available_capabilities,
-      members: (await apiFetch<{ items: SettingsProps["members"] }>(`/api/v1/members?${q}`)).items,
-      invites: team ? (await apiFetch<{ items: SettingsProps["invites"] }>(`/api/v1/admin/invites?${q}`)).items : [],
+      members: (await fetchFor<{ items: SettingsProps["members"] }>(workspaceId, `/api/v1/members?${q}`)).items,
+      invites: team ? (await fetchFor<{ items: SettingsProps["invites"] }>(workspaceId, `/api/v1/admin/invites?${q}`)).items : [],
     });
   };
 
   const loadRuns = async (workspaceId: string) => {
-    setRuns((await apiFetch<{ items: RunItem[] }>(`/api/v1/runs?workspace_id=${workspaceId}`)).items);
+    setRuns((await fetchFor<{ items: RunItem[] }>(workspaceId, `/api/v1/runs?workspace_id=${workspaceId}`)).items);
   };
 
   const loadTokens = async (workspaceId: string) => {
-    const res = await apiFetch<{ items: PersonalToken[] }>(`/api/v1/mcp/tokens?workspace_id=${workspaceId}`);
+    const res = await fetchFor<{ items: PersonalToken[] }>(workspaceId, `/api/v1/mcp/tokens?workspace_id=${workspaceId}`);
     setTokens(res.items);
   };
 
   const loadWorkspace = async (workspaceId: string) => {
-    setWsId(workspaceId);
-    const homeData = await apiFetch<HomeResponse>(`/api/v1/home?workspace_id=${workspaceId}`);
+    const homeData = await fetchFor<HomeResponse>(workspaceId, `/api/v1/home?workspace_id=${workspaceId}`);
     setHome(homeData);
     if (homeData.enabled_capabilities.includes("editorial-pipeline"))
       void loadSetup(workspaceId, true).catch(() => undefined);
     if (homeData.enabled_capabilities.includes("remote-mcp")) await loadTokens(workspaceId);
     else setTokens([]);
-    const draftData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
+    const draftData = await fetchFor<{ items: Array<Record<string, unknown>> }>(workspaceId,
       `/api/v1/drafts?workspace_id=${workspaceId}`,
     );
     setDrafts(
@@ -170,7 +179,7 @@ export function App() {
     );
     // ADR-042: the API refuses Gate 1 reads when editorial-pipeline is off.
     const ideaData = homeData.enabled_capabilities.includes("editorial-pipeline")
-      ? await apiFetch<{ items: Array<Record<string, unknown>> }>(
+      ? await fetchFor<{ items: Array<Record<string, unknown>> }>(workspaceId,
           `/api/v1/ideas?workspace_id=${workspaceId}`,
         )
       : { items: [] };
@@ -191,6 +200,32 @@ export function App() {
         runId: item.run_id ? String(item.run_id) : undefined,
       })),
     );
+  };
+
+  const openWorkspace = async (workspaceId: string) => {
+    current.current = workspaceId;
+    rememberWorkspace(workspaceId);
+    setWsId(workspaceId);
+    setHome(null);
+    setIdeas([]);
+    setDrafts([]);
+    setProposals([]);
+    setCampaign(null);
+    setSources([]);
+    setBrand(null);
+    setApps({ items: [], ports: {}, presets: [] });
+    setAppResults({});
+    setPublications({ items: [], total: 0 });
+    setLastImport(null);
+    setAdmin({ available: [], members: [], invites: [] });
+    setHooks({ subscriptions: [], deliveries: [] });
+    setInviteLink(null);
+    setHookSecret(null);
+    setRuns([]);
+    setRunsBusy(false);
+    setAuditBusy(false);
+    setTokens([]);
+    await loadWorkspace(workspaceId);
   };
 
   useEffect(() => {
@@ -236,7 +271,8 @@ export function App() {
         if (next) return window.location.assign(next);
         setMe(data);
         if (data.user.ui_locale) void i18n.changeLanguage(data.user.ui_locale);
-        if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
+        const chosen = rememberedWorkspace(data.workspaces);
+        if (chosen) void openWorkspace(chosen.workspace_id);
       })
       .catch(() => {
         setMe(null);
@@ -269,7 +305,7 @@ export function App() {
             setInviteToken(null);
             await saveLocale(i18n.language);
             setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
-            await loadWorkspace(res.workspace_id);
+            await openWorkspace(res.workspace_id);
           } catch (err) {
             setJoinError(err instanceof Error ? err.message : String(err));
           }
@@ -289,7 +325,7 @@ export function App() {
       setSetup(null);
       await saveLocale(i18n.language);
       setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
-      await loadWorkspace(res.workspace_id);
+      await openWorkspace(res.workspace_id);
       if (res.seed_error) {
         setSettingsError(t("wizard.seedFailed", { error: res.seed_error }));
         setTab("settings");
@@ -323,7 +359,8 @@ export function App() {
             if (next) return window.location.assign(next);
             setMe(res);
             if (res.user.ui_locale) void i18n.changeLanguage(res.user.ui_locale);
-            if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
+            const chosen = rememberedWorkspace(res.workspaces);
+            if (chosen) await openWorkspace(chosen.workspace_id);
           } catch (err) {
             setError(err instanceof Error ? err.message : "Login failed");
           }
@@ -339,9 +376,10 @@ export function App() {
   async function openDraft(workspaceId: string, draftId: string) {
     setStudioError(null);
     try {
-      const data = await apiFetch<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
+      const data = await fetchFor<StudioDraft>(workspaceId, `/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
       // The inbox is optional: a failed load leaves the draft usable.
-      const inbox = await apiFetch<{ proposals: AiProposal[] }>(
+      const inbox = await fetchFor<{ proposals: AiProposal[] }>(
+        workspaceId,
         `/api/v1/drafts/${draftId}/ai-proposals?workspace_id=${workspaceId}`,
       ).catch(() => null);
       setProposals(inbox?.proposals ?? []);
@@ -560,6 +598,29 @@ export function App() {
         }).catch((err: unknown) => ({ ok: false, message: err instanceof Error ? err.message : String(err) }));
         setAppResults((prev) => ({ ...prev, [port]: { ...res, at: new Date().toISOString() } }));
       },
+      onSaveColor: async (color: string | null): Promise<boolean> => {
+        setSettingsError(null);
+        try {
+          const res = await apiFetch<{ color: string | null }>("/api/v1/admin/workspace-color", {
+            method: "PUT",
+            body: JSON.stringify({ workspace_id: workspaceId, color }),
+          });
+          setMe((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  workspaces: prev.workspaces.map((w) =>
+                    w.workspace_id === workspaceId ? { ...w, color: res.color } : w,
+                  ),
+                }
+              : prev,
+          );
+          return true;
+        } catch (err) {
+          setSettingsError(err instanceof Error ? err.message : String(err));
+          return false;
+        }
+      },
     };
   }
 
@@ -688,6 +749,26 @@ export function App() {
           />
         ),
       },
+      ws
+        ? {
+            id: "color",
+            title: t("settings.color.title"),
+            summary: (() => {
+              if (!ws.color) return t("settings.color.default");
+              const preset = WORKSPACE_COLORS.find((c) => c.hex === ws.color?.toLowerCase());
+              return preset ? t(`settings.color.names.${preset.id}`) : t("settings.color.customShort");
+            })(),
+            icon: PaintBucket,
+            content: (
+              <WorkspaceColor
+                key={ws.workspace_id}
+                color={ws.color ?? null}
+                fallback={workspaceColor({ workspace_id: ws.workspace_id })}
+                onSave={a.onSaveColor}
+              />
+            ),
+          }
+        : false,
       {
         id: "features",
         title: t("settings.features"),
@@ -703,14 +784,18 @@ export function App() {
 
   async function runCheck<T>(path: string, url: string, options: Record<string, unknown>, set: (value: T) => void) {
     if (!ws) return;
+    const workspaceId = ws.workspace_id;
     setAuditBusy(true);
     setAuditError(null);
     try {
-      set(await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: ws.workspace_id, url, ...options }) }));
+      const result = await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, url, ...options }) });
+      if (stale(workspaceId)) return;
+      set(result);
     } catch (err) {
+      if (stale(workspaceId)) return;
       setAuditError(err instanceof Error ? err.message : String(err));
     } finally {
-      setAuditBusy(false);
+      if (!stale(workspaceId)) setAuditBusy(false);
     }
   }
 
@@ -739,7 +824,7 @@ export function App() {
         setStudio(null);
         setAudit(null);
         setCrawl(null);
-        void loadWorkspace(id);
+        void openWorkspace(id);
       }}
       enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
       activeTab={connectOpen ? "connect_ai" : shown}

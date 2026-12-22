@@ -1298,7 +1298,8 @@ def list_user_memberships(
             SELECT m.workspace_id, m.user_id, m.role, m.created_at,
                    w.slug, w.name,
                    w.slug AS workspace_slug, w.name AS workspace_name,
-                   w.industry_pack, w.timezone
+                   w.industry_pack, w.timezone,
+                   w.config->>'color' AS color
             FROM memberships m
             JOIN workspaces w ON w.id = m.workspace_id
             WHERE m.user_id = %(user_id)s

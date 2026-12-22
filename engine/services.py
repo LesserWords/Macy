@@ -411,6 +411,7 @@ def _execute_list_accessible_workspaces(
                 "name": member["name"],
                 "industry_pack": member["industry_pack"],
                 "timezone": member["timezone"],
+                "color": member.get("color"),
                 "role": member["role"],
                 "campaign_count": len(campaigns),
                 "campaign_id": primary["id"] if primary is not None else None,
@@ -10249,6 +10250,39 @@ def set_enabled_capabilities(
         )
 
 
+_WORKSPACE_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _execute_set_workspace_color(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    color: str | None,
+) -> str | None:
+    normalized: str | None = None
+    if color is not None:
+        if not _WORKSPACE_COLOR_RE.fullmatch(color):
+            msg = "Use # and six hex digits, for example #0f766e."
+            raise ValueError(msg)
+        normalized = color.lower()
+    existing = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
+    updated_config = {k: v for k, v in existing.items() if k != "color"}
+    if normalized is not None:
+        updated_config["color"] = normalized
+    db.update_workspace_config(conn, workspace_id=workspace_id, config=updated_config)
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="workspace.color_updated",
+        entity_type="workspace",
+        entity_id=workspace_id,
+        payload={"color": normalized},
+        actor_user_id=user_id,
+    )
+    return normalized
+
+
 @_authorized
 def set_workspace_color(
     conn: psycopg.Connection[Any] | None = None,
@@ -10257,9 +10291,11 @@ def set_workspace_color(
     user_id: uuid.UUID,
     color: str | None,
 ) -> str | None:
-    """Set or clear the workspace colour (`#rrggbb`)."""
-    del conn, workspace_id, user_id, color
-    return None
+    """Set or clear the workspace colour (`#rrggbb`) and emit an audit event."""
+    with contextlib.nullcontext(conn) if conn is not None else db.get_connection() as active_conn:
+        return _execute_set_workspace_color(
+            active_conn, workspace_id=workspace_id, user_id=user_id, color=color
+        )
 
 
 def needs_first_boot_wizard(conn: psycopg.Connection[Any] | None = None) -> bool:

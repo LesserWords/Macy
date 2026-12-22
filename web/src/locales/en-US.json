@@ -527,7 +527,28 @@
     "brandSet": "Brand voice set",
     "brandUnset": "No brand voice yet",
     "turnedOn": "Turned on: {{name}}",
-    "turnedOff": "Turned off: {{name}}"
+    "turnedOff": "Turned off: {{name}}",
+    "color": {
+      "title": "Workspace colour",
+      "help": "Pick a colour to mark this workspace in the top bar.",
+      "choose": "Workspace colour",
+      "default": "Default",
+      "custom": "Custom colour (#rrggbb)",
+      "customShort": "Custom",
+      "invalid": "Use # and six hex digits, for example #0f766e.",
+      "save": "Save colour",
+      "saved": "Colour saved",
+      "names": {
+        "indigo": "Indigo",
+        "teal": "Teal",
+        "forest": "Forest",
+        "ochre": "Ochre",
+        "rust": "Rust",
+        "crimson": "Crimson",
+        "violet": "Violet",
+        "slate": "Slate"
+      }
+    }
   },
   "runs": {
     "title": "Runs",

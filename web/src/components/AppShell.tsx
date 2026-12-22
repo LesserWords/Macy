@@ -9,8 +9,9 @@ import {
   Settings as SettingsIcon,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { workspaceColor } from "../lib/workspaceColor";
 
 export type StudioTab = "home" | "ideas" | "drafts" | "runs" | "seo" | "connect_ai" | "settings";
 export type StudioRole = "admin" | "editor" | "viewer";
@@ -56,6 +57,14 @@ export function AppShell({
 }: AppShellProps) {
   const { t, i18n } = useTranslation();
   const caps = new Set(enabledCapabilities);
+  const activeWsRef = useRef<HTMLButtonElement | null>(null);
+  const multi = workspaces.length > 1 && Boolean(onSwitchWorkspace);
+  const activeWs = workspaces.find((w) => w.workspace_id === activeWorkspaceId) ?? workspaces[0];
+  const barColor = activeWs ? workspaceColor(activeWs) : undefined;
+
+  useEffect(() => {
+    activeWsRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeWorkspaceId]);
 
   const navItems: Array<{ id: StudioTab; label: string; icon: LucideIcon; visible: boolean }> = [
     { id: "home", label: t("nav.home"), icon: LayoutDashboard, visible: true },
@@ -70,28 +79,63 @@ export function AppShell({
   return (
     <div className="min-h-screen bg-neutral text-on-surface">
       <header className="sticky top-0 z-20 border-b border-rule bg-neutral/90 backdrop-blur">
+        {multi && barColor && (
+          <>
+            <div
+              data-testid="workspace-bar"
+              aria-hidden
+              className="h-1 bg-[var(--ws)] transition-colors duration-[var(--dur-state)]"
+              style={{ "--ws": barColor } as CSSProperties}
+            />
+            <div className="border-b border-rule">
+              <div className="mx-auto flex max-w-[96rem] items-center gap-3 px-4 py-1.5 md:px-8">
+                <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-on-surface font-serif text-base font-semibold text-neutral">
+                  M
+                </span>
+                <h1 className="sr-only">{workspaceName}</h1>
+                <nav
+                  aria-label={t("nav.workspace")}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:thin] md:flex-wrap md:overflow-visible"
+                >
+                  {workspaces.map((w) => {
+                    const active = w.workspace_id === activeWorkspaceId;
+                    return (
+                      <button
+                        key={w.workspace_id}
+                        ref={active ? activeWsRef : undefined}
+                        type="button"
+                        aria-current={active ? "true" : undefined}
+                        title={w.name}
+                        style={{ "--ws": workspaceColor(w) } as CSSProperties}
+                        onClick={() => {
+                          if (!active) onSwitchWorkspace?.(w.workspace_id);
+                        }}
+                        className={`flex shrink-0 items-center gap-2 rounded-sm py-1 pr-2.5 text-label transition-colors duration-[var(--dur-state)] ${
+                          active
+                            ? "bg-surface pl-3 font-semibold text-on-surface ring-1 ring-on-surface shadow-[inset_4px_0_0_var(--ws)]"
+                            : "pl-2 text-on-surface-muted hover:text-on-surface"
+                        }`}
+                      >
+                        <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--ws)] ring-1 ring-on-surface-muted" />
+                        <span className="max-w-44 truncate">{w.name}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            </div>
+          </>
+        )}
+
         <div className="mx-auto flex max-w-[96rem] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 md:flex-nowrap md:px-8">
-          <div className="flex min-w-0 shrink-0 items-center gap-2">
-            <span aria-hidden className="grid h-7 w-7 place-items-center rounded-md bg-on-surface font-serif text-base font-semibold text-neutral">
-              M
-            </span>
-            {workspaces.length > 1 && onSwitchWorkspace ? (
-              <select
-                aria-label={t("nav.workspace")}
-                value={activeWorkspaceId}
-                onChange={(e) => onSwitchWorkspace(e.target.value)}
-                className="max-w-44 truncate rounded-sm border border-transparent bg-transparent py-1 font-serif text-base font-semibold hover:border-rule"
-              >
-                {workspaces.map((w) => (
-                  <option key={w.workspace_id} value={w.workspace_id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
+          {!multi && (
+            <div className="flex min-w-0 shrink-0 items-center gap-2">
+              <span aria-hidden className="grid h-7 w-7 place-items-center rounded-md bg-on-surface font-serif text-base font-semibold text-neutral">
+                M
+              </span>
               <h1 className="max-w-44 truncate text-base font-semibold">{workspaceName}</h1>
-            )}
-          </div>
+            </div>
+          )}
 
           <nav aria-label="Main navigation" className="order-last -mx-1 flex w-full min-w-0 gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] md:order-none md:-my-2 md:mx-0 md:w-auto md:flex-1 md:px-0 md:py-2">
             {navItems

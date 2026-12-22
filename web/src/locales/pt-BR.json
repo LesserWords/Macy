@@ -527,7 +527,28 @@
     "brandSet": "Voz da marca definida",
     "brandUnset": "Sem voz da marca ainda",
     "turnedOn": "Ativado: {{name}}",
-    "turnedOff": "Desativado: {{name}}"
+    "turnedOff": "Desativado: {{name}}",
+    "color": {
+      "title": "Cor do espaço de trabalho",
+      "help": "Escolha uma cor para marcar este espaço de trabalho na barra superior.",
+      "choose": "Cor do espaço de trabalho",
+      "default": "Padrão",
+      "custom": "Cor personalizada (#rrggbb)",
+      "customShort": "Personalizada",
+      "invalid": "Use # e seis dígitos hexadecimais, por exemplo #0f766e.",
+      "save": "Salvar cor",
+      "saved": "Cor salva",
+      "names": {
+        "indigo": "Índigo",
+        "teal": "Verde-petróleo",
+        "forest": "Verde-floresta",
+        "ochre": "Ocre",
+        "rust": "Ferrugem",
+        "crimson": "Carmesim",
+        "violet": "Violeta",
+        "slate": "Ardósia"
+      }
+    }
   },
   "runs": {
     "title": "Execuções",

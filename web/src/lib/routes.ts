@@ -24,6 +24,7 @@ const PANEL_PATH: Record<string, string> = {
   apps: "apps",
   posts: "publicados",
   hooks: "webhooks",
+  color: "cor",
   features: "recursos",
 };
 

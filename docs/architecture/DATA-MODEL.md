@@ -50,7 +50,7 @@ CREATE TABLE workspaces (
   name          text NOT NULL,
   industry_pack text NOT NULL,                       -- e.g. 'general' (git pack id)
   timezone      text NOT NULL DEFAULT 'America/Sao_Paulo',
-  config        jsonb NOT NULL DEFAULT '{}'::jsonb,  -- M7-01 capability switchboard & settings
+  config        jsonb NOT NULL DEFAULT '{}'::jsonb,  -- M7-01 capability switchboard, settings, and `color` (#rrggbb)
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
