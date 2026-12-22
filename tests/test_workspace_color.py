@@ -76,6 +76,11 @@ def _me_color(client: TestClient, ws_id: str) -> Any:
     return found.get("color", "<missing>")
 
 
+def _capabilities(client: TestClient, ws_id: str) -> Any:
+    resp = client.get("/api/v1/capabilities", params={"workspace_id": ws_id})
+    return resp.json()["enabled_capabilities"]
+
+
 def test_admin_sets_and_clears_workspace_color(
     two: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -87,10 +92,12 @@ def test_admin_sets_and_clears_workspace_color(
         assert resp.status_code == 200
         assert resp.json() == {"color": "#0f766e"}
         assert _me_color(client, ws) == "#0f766e"
+        assert _capabilities(client, ws) == TEAM_CAPS
         cleared = _put(client, hdrs, ws, None)
         assert cleared.status_code == 200
         assert cleared.json() == {"color": None}
         assert _me_color(client, ws) is None
+        assert _capabilities(client, ws) == TEAM_CAPS
 
 
 def test_editor_and_viewer_are_refused_workspace_color(

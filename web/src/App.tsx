@@ -78,7 +78,8 @@ export function App() {
   const [auditError, setAuditError] = useState<string | null>(null);
   const [crawl, setCrawl] = useState<SiteReport | null>(null);
   const [runs, setRuns] = useState<RunItem[]>([]);
-  const [runsBusy, setRunsBusy] = useState(false);
+  // Per workspace, so coming back while a run request is pending cannot start a second run.
+  const [runsBusy, setRunsBusy] = useState<Record<string, boolean>>({});
   const [runsError, setRunsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [admin, setAdmin] = useState<Pick<SettingsProps, "available" | "members" | "invites">>({
@@ -115,6 +116,9 @@ export function App() {
   const current = useRef<string | null>(null);
   const tabCapabilities = useRef(["core-compliance"]);
   const [openFailed, setOpenFailed] = useState(false);
+  // Counts every open, so Try again reloads the open screen and an older failure is ignored.
+  const openCount = useRef(0);
+  const [opened, setOpened] = useState(0);
   const stale = (workspaceId: string) => current.current !== workspaceId;
   async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
     try {
@@ -215,6 +219,8 @@ export function App() {
     setWsId(workspaceId);
     setHome(null);
     setOpenFailed(false);
+    const attempt = ++openCount.current;
+    setOpened(attempt);
     for (const clear of [setIdeasError, setRunsError, setAuditError, setSettingsError, setImportError, setError])
       clear(null);
     setStudioError(null);
@@ -233,10 +239,11 @@ export function App() {
     setInviteLink(null);
     setHookSecret(null);
     setRuns([]);
-    setRunsBusy(false);
     setAuditBusy(false);
     setTokens([]);
-    await loadWorkspace(workspaceId).catch(() => setOpenFailed(true));
+    await loadWorkspace(workspaceId).catch(() => {
+      if (attempt === openCount.current) setOpenFailed(true);
+    });
   };
 
   useEffect(() => {
@@ -263,7 +270,7 @@ export function App() {
     if (!wsId) return;
     if (tab === "settings") void loadSettings(wsId).catch(() => undefined);
     if (tab === "runs") void loadRuns(wsId).catch(() => undefined);
-  }, [wsId, tab]);
+  }, [wsId, tab, opened]);
 
   useEffect(() => {
     if (wsId && pendingDraft) void openDraft(wsId, pendingDraft).finally(() => setPendingDraft(null));
@@ -811,7 +818,7 @@ export function App() {
   }
 
   async function runAction(workspaceId: string, path: string, body: Record<string, unknown>) {
-    setRunsBusy(true);
+    setRunsBusy((prev) => ({ ...prev, [workspaceId]: true }));
     setRunsError(null);
     try {
       await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
@@ -819,7 +826,7 @@ export function App() {
     } catch (err) {
       if (!stale(workspaceId)) setRunsError(err instanceof Error ? err.message : String(err));
     } finally {
-      if (!stale(workspaceId)) setRunsBusy(false);
+      setRunsBusy((prev) => ({ ...prev, [workspaceId]: false }));
     }
   }
   const startRun = (workspaceId: string, options?: RunOptions) => runAction(workspaceId, "/api/v1/runs", { ...options });
@@ -908,7 +915,7 @@ export function App() {
         <Runs
           runs={runs}
           canStart={role !== "viewer"}
-          busy={runsBusy}
+          busy={Boolean(runsBusy[ws.workspace_id])}
           error={runsError}
           onStart={(options) => void startRun(ws.workspace_id, options)}
           onRerun={(runId, stage) => void runAction(ws.workspace_id, `/api/v1/runs/${runId}/rerun`, { stage })}
