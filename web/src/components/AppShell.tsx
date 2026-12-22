@@ -93,14 +93,14 @@ export function AppShell({
               style={{ "--ws": barColor } as CSSProperties}
             />
             <div className="border-b border-rule">
-              <div className="mx-auto flex max-w-[96rem] items-center gap-3 px-4 py-0.5 md:px-8 md:py-1.5">
+              <div className="mx-auto flex max-w-[96rem] items-center gap-3 px-4 py-0.5 md:px-8 md:py-1">
                 <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-on-surface font-serif text-base font-semibold text-neutral">
                   M
                 </span>
                 <h1 className="sr-only">{workspaceName}</h1>
                 <nav
                   aria-label={t("nav.workspace")}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:thin] md:max-h-[4.5rem] md:flex-wrap md:scroll-py-1 md:overflow-x-hidden md:overflow-y-auto"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:thin] md:max-h-20 md:flex-wrap md:scroll-py-1.5 md:py-1.5 md:overflow-x-hidden md:overflow-y-auto"
                 >
                   {workspaces.map((w) => {
                     const active = w.workspace_id === activeWorkspaceId;
