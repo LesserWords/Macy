@@ -206,7 +206,8 @@ export function App() {
     current.current = workspaceId;
     rememberWorkspace(workspaceId);
     setWsId(workspaceId);
-    setHome(null);
+    // Keep the screen tabs still during the switch; drop the counts and spend of the other one.
+    setHome((previous) => previous && { ...previous, status: {} });
     setIdeas([]);
     setDrafts([]);
     setProposals([]);
