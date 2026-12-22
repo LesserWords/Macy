@@ -894,8 +894,9 @@ export function App() {
             type="button"
             className="btn"
             aria-disabled={retrying || undefined}
-            onClick={() => {
+            onClick={(event) => {
               // The button goes away once loading works, so keyboard focus moves to the open tab.
+              const button = event.currentTarget;
               const focusTab = () =>
                 document.querySelector<HTMLElement>('nav [aria-current="true"], nav [aria-current="page"]')?.focus();
               if (!home) {
@@ -905,7 +906,10 @@ export function App() {
                 // The desk is open: load again without resetting it, so unsaved edits stay.
                 setRetrying(true);
                 void loadWorkspace(ws.workspace_id)
-                  .then(focusTab, () => undefined)
+                  .then(() => {
+                    // Not when the user moved on while it ran.
+                    if ([button, document.body].includes(document.activeElement as HTMLElement)) focusTab();
+                  }, () => undefined)
                   .finally(() => setRetrying(false));
               }
             }}

@@ -22,7 +22,7 @@
 - From 768px the strip wraps to more rows, so 12 workspaces stay visible and one click away.
 - Below 768px the strip is one row that scrolls sideways; a thin scrollbar shows. The open tab scrolls into view.
 - The page itself never scrolls sideways.
-- With workspace tabs, below 768px the screen tabs and the language list share one row that scrolls sideways, so the header does not grow.
+- With workspace tabs, below 768px the screen tabs scroll sideways and the language list is an icon beside them, so the two share one row.
 
 ## Colour marks the shell
 
