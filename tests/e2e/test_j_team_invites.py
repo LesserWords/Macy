@@ -155,7 +155,8 @@ def _invite_join_and_approve(
 
     # 3. Editor approves the waiting idea in Content Ideas.
     nav = editor.get_by_role("navigation")
-    expect(nav).to_be_visible()
+    # #271: joining hashes the password (PBKDF2), which takes seconds on a loaded machine.
+    expect(nav).to_be_visible(timeout=30_000)
     nav.get_by_role("button", name=re.compile("^(Ideas|Ideias)")).click()
     expect(editor.get_by_text("Actionable checklist").first).to_be_visible()
     # The card hides at once; wait for the decision itself before the browser closes.

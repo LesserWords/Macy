@@ -219,7 +219,11 @@ def _sign_in(page: Page, base: str, email: str) -> None:
     page.goto(f"{base}/")
     page.get_by_placeholder(re.compile("Email|E-mail")).fill(email)
     page.get_by_placeholder(re.compile("Password|Senha")).fill(PASSWORD)
-    page.get_by_role("button", name=re.compile("^(Sign in|Entrar)$")).click()
+    # #271: sign-in hashes the password (PBKDF2), which takes seconds on a loaded machine.
+    # Wait for its response, not for a fixed 5 s.
+    with page.expect_response(re.compile(r"/api/v1/auth/login$"), timeout=30_000) as login:
+        page.get_by_role("button", name=re.compile("^(Sign in|Entrar)$")).click()
+    assert login.value.ok
     expect(page.get_by_role("navigation")).to_be_visible()
 
 

@@ -61,7 +61,8 @@ def test_j_pocket_setup_wizard_and_path_b_stateless_smoke(tmp_path: Path) -> Non
         _step_through_wizard(page)
 
         nav = page.get_by_role("navigation")
-        expect(nav).to_be_visible()
+        # #271: setup hashes the password (PBKDF2), which takes seconds on a loaded machine.
+        expect(nav).to_be_visible(timeout=30_000)
         expect(page.get_by_text("Pocket E2E").first).to_be_visible()
         expect(nav).to_contain_text("SEO")
         expect(nav).not_to_contain_text(re.compile("Ideas|Runs"))
@@ -158,7 +159,7 @@ def test_j_pocket_private_llm_host_needs_free_local(tmp_path: Path) -> None:
         page = browser.new_page(locale="en-US")
         page.goto(f"{base_url}/", wait_until="networkidle")
         _step_through_wizard(page)
-        expect(page.get_by_role("navigation")).to_be_visible()
+        expect(page.get_by_role("navigation")).to_be_visible(timeout=30_000)
 
         page.goto(f"{base_url}/configuracoes/apps", wait_until="networkidle")
         page.get_by_label("Service type").select_option("llm")
@@ -190,7 +191,7 @@ def test_j_pocket_wizard_free_local_makes_docker_host_test_ok(tmp_path: Path) ->
         page = browser.new_page(locale="en-US")
         page.goto(f"{base_url}/", wait_until="networkidle")
         _step_through_wizard(page, llm_base_url="http://10.255.0.1:11434/v1", free_local=True)
-        expect(page.get_by_role("navigation")).to_be_visible()
+        expect(page.get_by_role("navigation")).to_be_visible(timeout=30_000)
 
         page.goto(f"{base_url}/configuracoes/apps", wait_until="networkidle")
         row = (
