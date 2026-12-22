@@ -44,7 +44,7 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
    → verify: the links resolve, and the PR template's docs box is ticked.
 8. **Open the PR** with the template ([../templates/pr-plan.md](../templates/pr-plan.md)), the per-step evidence, and required checks green.
    → verify: GitHub shows all required checks passing.
-9. **Merge** (squash), then `openspec archive`.
+9. **Merge** with a merge commit (`gh pr merge --merge`, ADR-019), then `openspec archive`.
    → verify: the spec is updated; from M2 on, the staging deploy is green.
    → verify: `uv run pytest tests/test_h1_07_docs_and_ci_sync.py -k archived_changes` passes. Archive moves a change one folder deeper: fix relative links (`../../../` becomes `../../../../`).
 

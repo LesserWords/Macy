@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  checks: read
 
 # PR runs cancel superseded runs. Each push run has its own group, so dev/main runs always finish.
 concurrency:
@@ -20,10 +21,21 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      full: ${{ steps.push_gate.outputs.full }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # #246: a push to dev whose tree already passed `test` and `stack-smoke` on the PR head skips them.
+      # The step runs only for a push to dev; any error or doubt gives a full run (scripts/ci_push_gate.py).
+      - name: Push gate
+        id: push_gate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_push_gate.py >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -50,7 +62,7 @@ jobs:
 
   test:
     needs: check
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && needs.check.outputs.full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -177,7 +189,7 @@ jobs:
     # H2-02 (#43): boot the deployed shapes and probe ADR-041 routes.
     # Green since H1-04 (#38); H2-07 makes this a required check.
     needs: check
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && needs.check.outputs.full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -225,7 +237,7 @@ jobs:
           test "${{ steps.team_up.outcome }}${{ steps.team_probe.outcome }}${{ steps.pocket_up.outcome }}${{ steps.pocket_probe.outcome }}${{ steps.pocket_studio_probe.outcome }}" = "successsuccesssuccesssuccesssuccess"
 
   red-evidence:
-    # H2-06 / ADR-043: new tests must fail at the PR's `test(red):` commit. Squash-merge hides it.
+    # H2-06 / ADR-043: new tests must fail at the PR's `test(red):` commit. CI checks it before the merge.
     needs: check
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-latest

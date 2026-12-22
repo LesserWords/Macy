@@ -185,7 +185,7 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
 1. Open `release/vX.Y.Z` from `dev`.
 2. On the release branch, bump the version. Write the red test first (`test(red): require version X.Y.Z`). Then commit `chore(release): bump version` (`pyproject.toml`, `engine/__init__.py`, `docs/plans/ROADMAP.md`).
 3. If `main` has commits that `dev` lacks (earlier version bumps), merge `main` into the release branch.
-4. Open a PR into `main`. Merge it with a merge commit, not a squash. This is the exception to the squash rule in ADR-019; release merges keep history. When the repository variable `STAGING_DEPLOY_ENABLED` is `true`, the merge deploys staging (see Staging above; `deploy.yml` jobs `build` and `deploy`).
+4. Open a PR into `main`. Merge it with a merge commit, not a squash, as for PRs into `dev` (ADR-019); release merges keep history. When the repository variable `STAGING_DEPLOY_ENABLED` is `true`, the merge deploys staging (see Staging above; `deploy.yml` jobs `build` and `deploy`).
 5. After the staging deploy finishes, run `e2e-live.yml` with `workflow_dispatch` (ADR-019). Continue only if it passes. Leave `staging_url` empty: the run then tests the repository variable `STAGING_APP_URL`. It must run after the merge.
 6. The owner publishes the GitHub release: `gh release create vX.Y.Z --target main`. This tags the merge commit. The tag push deploys production when the repository variable `PROD_DEPLOY_ENABLED` is `true` (see Production above).
 7. Open a PR that merges `main` back into `dev`. `dev` is protected. This keeps the next release from conflicting.
@@ -293,6 +293,7 @@ Protect `dev` and `main` with the same settings. Only the product owner changes 
 
 - **Required checks:** every job in `ci.yml`: `check`, `test`, `web`, `openspec-validate`, `compose-config`, `stack-smoke`, `red-evidence`, `squawk`. The branch must be up to date with its base (`strict`).
 - **Draft PRs:** `test`, `stack-smoke` and `red-evidence` skip drafts, and a skipped required check counts as passed. They run when the PR is marked **Ready for review**; wait for that run before you merge.
+- **Push runs on `dev`:** a merge commit with the tree of its second parent, where `test` and `stack-smoke` passed, skips those two jobs (`scripts/ci_push_gate.py`, #246). Every other push runs in full, and so does every push to `main`. The gate adds no job, so the required checks stay the same.
 - **Reviews:** 1 approving review; a new push dismisses old approvals.
 - **No force-push and no deletion.**
 - **Admins:** `enforce_admins` is `false`. A sole maintainer cannot approve their own PR, so the owner merges with `gh pr merge --admin` after all checks pass. Standing owner approval (2026-12-21): the orchestrating agent session may run `gh pr merge <n> --merge --admin` without asking each time, only when every required check has passed, the PR is mergeable and the PR's `macy-code-reviewer` verdict is "ready for owner merge"; it then runs `scripts/close_merged_issues.py <pr>` (§6.1). Anything else (a failing or pending check, an open block/high finding, a PR from someone else) still waits for the owner.
