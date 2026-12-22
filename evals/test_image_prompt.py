@@ -44,11 +44,13 @@ _STOPWORDS = {
 _TEXT_NOUN = (
     r"(?:text|texto|captions?|legendas?|headlines?|lettering|letreiros?|escrita|words|palavras)"
 )
+_TEXT_NOUNS = rf"{_TEXT_NOUN}(?: (?:or|and|e|ou) {_TEXT_NOUN})*\b"
+_LIST_ITEM = r"(?!(?:with|com) )[\w-]+(?: [\w-]+)?"
+# "no lettering", or a list that ends in it: "no logos or lettering."
 _NEGATED_TEXT = re.compile(
-    rf"\b(?:no visible|no|without any|without|sem nenhum|sem nenhuma|sem) "
-    # "no logos or lettering": other items may come first, up to an "or".
-    rf"(?:(?:[\w-]+(?: [\w-]+)?, )*[\w-]+(?: [\w-]+)?,? (?:or|nor|ou|nem) )?{_TEXT_NOUN}"
-    rf"(?: (?:or|and|e|ou) {_TEXT_NOUN})*\b"
+    r"\b(?:no visible|no|without any|without|sem nenhum|sem nenhuma|sem) "
+    rf"(?:{_TEXT_NOUNS}|(?:{_LIST_ITEM}, )*{_LIST_ITEM},? (?:or|nor|ou|nem) {_TEXT_NOUNS}"
+    r"(?=\s*(?:[.,;)]|$)))"
 )
 _UNQUOTED_TEXT = re.compile(
     r"\b(says|reads|written|captions?|headlines?|lettering)\b|\bescrit[oa]s?\b|\bdiz\b"
