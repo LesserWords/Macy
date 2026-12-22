@@ -22,7 +22,7 @@ from tests.test_evaluator import _seed_draft_bundle
 PASSWORD = "SendToAiPass!2026"  # noqa: S105
 QUALITY_QUOTE = "Tighten this opening line"
 REVIEW_QUOTE = "Our customers love it"
-WRITE_MODEL = "anthropic/claude-opus-5.5"  # OpenRouter default for stage "write"
+WRITE_MODEL = "anthropic/claude-opus-5.6"  # OpenRouter default for stage "write"
 
 
 def _bed(conn: psycopg.Connection[Any]) -> dict[str, Any]:

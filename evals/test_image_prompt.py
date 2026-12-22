@@ -44,9 +44,13 @@ _STOPWORDS = {
 _TEXT_NOUN = (
     r"(?:text|texto|captions?|legendas?|headlines?|lettering|letreiros?|escrita|words|palavras)"
 )
+_TEXT_NOUNS = rf"{_TEXT_NOUN}(?: (?:or|and|e|ou) {_TEXT_NOUN})*\b"
+_LIST_ITEM = r"(?!(?:with|com) )[\w-]+(?: [\w-]+)?"
+# "no lettering", or a list that ends in it: "no logos or lettering."
 _NEGATED_TEXT = re.compile(
-    rf"\b(?:no visible|no|without any|without|sem nenhum|sem nenhuma|sem) {_TEXT_NOUN}"
-    rf"(?: (?:or|and|e|ou) {_TEXT_NOUN})*\b"
+    r"\b(?:no visible|no|without any|without|sem nenhum|sem nenhuma|sem) "
+    rf"(?:(?:{_LIST_ITEM}, )*{_LIST_ITEM},? (?:or|nor|ou|nem) {_TEXT_NOUNS}(?=\s*(?:[.,;)]|$))"
+    rf"|{_TEXT_NOUNS})"
 )
 _UNQUOTED_TEXT = re.compile(
     r"\b(says|reads|written|captions?|headlines?|lettering)\b|\bescrit[oa]s?\b|\bdiz\b"
@@ -204,6 +208,21 @@ _EXTRA_GOOD_ANSWERS = [
         '{"prompt": "Imagem de capa de uma ótica com armações em tons de pele e dourado, luz '
         'suave, sem pessoas e sem texto."}',
     ),
+    (  # Opus 5.6, live run of 2026-12-21: a negated list
+        "inline-en-US",
+        '{"prompt": "Editorial photo of a small clinic reception desk in soft morning daylight, '
+        'uncluttered 3:2 composition, shallow depth of field, no logos or lettering."}',
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Editorial photo of a small clinic reception desk in soft morning daylight, '
+        'uncluttered. No text, logos or lettering."}',
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Fotografia de uma vitrine de ótica com armações alinhadas, luz natural, '
+        'sem pessoas, logotipos ou letreiros."}',
+    ),
 ]
 
 
@@ -213,6 +232,24 @@ def test_checker_accepts_extra_good_answers(case_id: str, answer: str) -> None:
 
 
 _BAD_ANSWERS = [
+    (
+        "inline-en-US",
+        '{"prompt": "Photo of a clinic desk with no people, gold lettering or captions on the '
+        'wall, in soft daylight."}',
+        "unquoted text",
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Vitrine de ótica sem pessoas, com fachada ou letreiro iluminado, luz '
+        'natural."}',
+        "unquoted text",
+    ),
+    (
+        "inline-en-US",
+        '{"prompt": "Photo of a clinic desk with no people, a tablet or a sign with bold '
+        'lettering, in soft daylight."}',
+        "unquoted text",
+    ),
     (
         "inline-en-US",
         '{"prompt": "Photo of a clinic desk with a sign that says Open now, in soft daylight."}',

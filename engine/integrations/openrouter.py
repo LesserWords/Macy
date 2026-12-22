@@ -30,9 +30,9 @@ class OpenRouterLLM:
             default_factory=lambda: {
                 "research": "anthropic/claude-haiku-5.5",
                 "score": "anthropic/claude-haiku-5.5",
-                "brief": "anthropic/claude-opus-5.5",
-                "write": "anthropic/claude-opus-5.5",
-                "evaluate": "anthropic/claude-opus-5.5",
+                "brief": "anthropic/claude-opus-5.6",
+                "write": "anthropic/claude-opus-5.6",
+                "evaluate": "anthropic/claude-opus-5.6",
             }
         )
         data_policy: Literal["deny", "allow"] = "deny"
