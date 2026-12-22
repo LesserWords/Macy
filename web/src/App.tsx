@@ -45,7 +45,7 @@ interface HomeResponse {
   status: {
     gate1_awaiting_count?: number;
     gate2_awaiting_count?: number;
-    monthly_spent_usd?: number;
+    monthly_spend_usd?: number;
     monthly_cap_usd?: number;
   };
   enabled_capabilities: string[];
@@ -851,7 +851,7 @@ export function App() {
           <Home
             pendingIdeasCount={home?.status.gate1_awaiting_count ?? 0}
             pendingDraftsCount={home?.status.gate2_awaiting_count ?? 0}
-            monthlySpentUsd={Number(home?.status.monthly_spent_usd ?? 0)}
+            monthlySpentUsd={Number(home?.status.monthly_spend_usd ?? 0)}
             monthlyCapUsd={Number(home?.status.monthly_cap_usd ?? 25)}
             onNavigate={(next) => withTransition(() => setTab(next))}
             ideas={ideas}

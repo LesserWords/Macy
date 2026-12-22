@@ -494,10 +494,14 @@ def upsert_integration_link(
     port: str,
     parent_workspace_id: uuid.UUID,
     created_by: uuid.UUID,
-) -> None:
-    """Point one port of a workspace at a parent workspace (ADR-046)."""
-    conn.execute(
+) -> uuid.UUID | None:
+    """Point one port of a workspace at a parent; return the previous parent (ADR-046)."""
+    row = conn.execute(
         """
+        WITH prev AS (
+            SELECT parent_workspace_id FROM workspace_integration_links
+            WHERE workspace_id = %(workspace_id)s AND port = %(port)s
+        )
         INSERT INTO workspace_integration_links (
             workspace_id, port, parent_workspace_id, created_by
         )
@@ -508,6 +512,7 @@ def upsert_integration_link(
             created_at = now(),
             last_test_ok = NULL,
             last_tested_at = NULL
+        RETURNING (SELECT parent_workspace_id FROM prev)
         """,
         {
             "workspace_id": workspace_id,
@@ -515,7 +520,8 @@ def upsert_integration_link(
             "parent_workspace_id": parent_workspace_id,
             "created_by": created_by,
         },
-    )
+    ).fetchone()
+    return row[0] if row else None
 
 
 def delete_integration_links(

@@ -24,6 +24,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, cast, get_args
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
@@ -2721,7 +2722,7 @@ def save_source(  # noqa: PLR0913
         "role": role,
         "locales": locales,
         "feed_url": feed_url,
-        "topics": topics or [],
+        "topics": topics,
         "enabled": enabled,
         "source_id": source_id,
     }
@@ -2755,6 +2756,8 @@ def _execute_save_source(
         if existing is None:
             msg = f"Source {source_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
+        if params["topics"] is None:
+            validated["topics"] = list(existing["topics"])
 
     try:
         with conn.transaction():
@@ -3641,15 +3644,17 @@ def _execute_set_integration_parent(
         action="sharing this workspace's integrations",
     )
     ports = _inherit_ports(conn, parent_id, params["port"])
+    previous: dict[str, str | None] = {}
     with conn.transaction():
         for port in ports:
-            db.upsert_integration_link(
+            old = db.upsert_integration_link(
                 conn,
                 workspace_id=workspace_id,
                 port=port,
                 parent_workspace_id=parent_id,
                 created_by=user_id,
             )
+            previous[port] = str(old) if old is not None else None
         own = [
             str(row["port"])
             for row in db.list_workspace_integrations(conn, workspace_id=workspace_id)
@@ -3661,7 +3666,12 @@ def _execute_set_integration_parent(
             conn,
             workspace_id,
             user_id,
-            {"parent_workspace_id": str(parent_id), "ports": ports, "replaced_own": replaced},
+            {
+                "parent_workspace_id": str(parent_id),
+                "ports": ports,
+                "replaced_own": replaced,
+                "previous": previous,
+            },
         )
         # The parent's audit log shows who lends its keys, and to which workspace.
         _emit_link_event(
@@ -3693,7 +3703,13 @@ def _execute_clear_integration_parent(
         ports = [p for p, _ in removed]
         if not ports:
             return ports
-        _emit_link_event(conn, workspace_id, user_id, {"parent_workspace_id": None, "ports": ports})
+        previous = {p: str(parent) for p, parent in removed}
+        _emit_link_event(
+            conn,
+            workspace_id,
+            user_id,
+            {"parent_workspace_id": None, "ports": ports, "previous": previous},
+        )
         for parent_id in {parent for _, parent in removed}:
             cleared = [p for p, parent in removed if parent == parent_id]
             _emit_link_event(
@@ -7698,6 +7714,68 @@ def save_subscription(  # noqa: PLR0913
         return _execute_save_subscription(managed_conn, params)
 
 
+def _audit_url(url: str) -> str:
+    """Keep only scheme://host[:port]; drop credentials, path and query (audit logs)."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
+
+
+def _webhook_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": str(row["id"]),
+        "url": _audit_url(str(row["url"])),
+        "event_types": list(row["event_types"]),
+        "enabled": bool(row["enabled"]),
+    }
+
+
+def _emit_webhook_event(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    before: dict[str, Any] | None,
+    after: dict[str, Any] | None,
+) -> None:
+    """Audit a webhook write; the payload never holds the secret or the URL path."""
+    row = after if after is not None else before
+    if row is None:
+        return
+    url_changed = before is None or after is None or before["url"] != after["url"]
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="webhook",
+        entity_id=uuid.UUID(str(row["id"])),
+        payload={
+            "before": _webhook_snapshot(before),
+            "after": _webhook_snapshot(after),
+            "url_changed": url_changed,
+        },
+        actor_user_id=user_id,
+    )
+
+
+def _delete_subscription_audited(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    subscription_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> bool:
+    before = db.get_webhook_subscription(
+        conn, workspace_id=workspace_id, subscription_id=subscription_id
+    )
+    with conn.transaction():
+        deleted = db.delete_webhook_subscription(
+            conn, workspace_id=workspace_id, subscription_id=subscription_id
+        )
+        if deleted:
+            _emit_webhook_event(conn, workspace_id, user_id, before, None)
+    return deleted
+
+
 def _execute_save_subscription(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -7727,17 +7805,22 @@ def _execute_save_subscription(
         raise ValueError(msg)
 
     if subscription_id is not None:
-        updated = db.update_webhook_subscription(
-            conn,
-            workspace_id=workspace_id,
-            subscription_id=subscription_id,
-            url=url,
-            event_types=event_types,
-            enabled=enabled,
+        before = db.get_webhook_subscription(
+            conn, workspace_id=workspace_id, subscription_id=subscription_id
         )
-        if updated is None:
-            msg = f"Webhook subscription {subscription_id} not found"
-            raise ValueError(msg)
+        with conn.transaction():
+            updated = db.update_webhook_subscription(
+                conn,
+                workspace_id=workspace_id,
+                subscription_id=subscription_id,
+                url=url,
+                event_types=event_types,
+                enabled=enabled,
+            )
+            if updated is None:
+                msg = f"Webhook subscription {subscription_id} not found"
+                raise ValueError(msg)
+            _emit_webhook_event(conn, workspace_id, user_id, before, updated)
         return {**updated, "secret": None}
 
     token_bytes = secrets.token_bytes(24)
@@ -7747,15 +7830,17 @@ def _execute_save_subscription(
     mf = _get_fernet_instance(keys)
     encrypted_secret = mf.encrypt(secret_token.encode("utf-8"))
 
-    created = db.create_webhook_subscription(
-        conn,
-        workspace_id=workspace_id,
-        url=url,
-        event_types=event_types,
-        secret=encrypted_secret,
-        created_by=user_id,
-        enabled=enabled,
-    )
+    with conn.transaction():
+        created = db.create_webhook_subscription(
+            conn,
+            workspace_id=workspace_id,
+            url=url,
+            event_types=event_types,
+            secret=encrypted_secret,
+            created_by=user_id,
+            enabled=enabled,
+        )
+        _emit_webhook_event(conn, workspace_id, user_id, None, created)
     return {**created, "secret": secret_token}
 
 
@@ -7787,17 +7872,13 @@ def delete_subscription(
         if normalize_workspace_role(role) != "admin":
             msg = f"User {user_id} must have owner role to delete webhooks"
             raise PermissionError(msg)
-        return db.delete_webhook_subscription(
-            conn, workspace_id=workspace_id, subscription_id=subscription_id
-        )
+        return _delete_subscription_audited(conn, workspace_id, subscription_id, user_id)
     with db.get_connection() as managed_conn:
         role = require_member(managed_conn, workspace_id=workspace_id, user_id=user_id)
         if normalize_workspace_role(role) != "admin":
             msg = f"User {user_id} must have owner role to delete webhooks"
             raise PermissionError(msg)
-        return db.delete_webhook_subscription(
-            managed_conn, workspace_id=workspace_id, subscription_id=subscription_id
-        )
+        return _delete_subscription_audited(managed_conn, workspace_id, subscription_id, user_id)
 
 
 def list_deliveries(
@@ -8010,13 +8091,23 @@ def _execute_import_sitemap(
                 inserted_count += 1
             else:
                 updated_count += 1
-
-    return {
-        "total": len(articles),
-        "inserted": inserted_count,
-        "updated": updated_count,
-        "skipped": skipped_count,
-    }
+        result = {
+            "total": len(articles),
+            "inserted": inserted_count,
+            "updated": updated_count,
+            "skipped": skipped_count,
+        }
+        site = _audit_url(str(params["sitemap_url"]).strip())
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="settings.changed",
+            entity_type="sitemap_import",
+            entity_id=uuid.uuid5(workspace_id, "sitemap_import"),
+            payload={"before": None, "after": {"sitemap_url": site, **result}},
+            actor_user_id=user_id,
+        )
+    return result
 
 
 DEFAULT_RETENTION_DATABASE_URL = (
@@ -10106,16 +10197,23 @@ def _execute_set_enabled_capabilities(
     normalized = capabilities.normalize_enabled_capabilities(enabled_capabilities)
     existing = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
     updated_config = {**existing, "enabled_capabilities": normalized}
-    db.update_workspace_config(conn, workspace_id=workspace_id, config=updated_config)
-    events.emit(
-        conn,
-        workspace_id=workspace_id,
-        event_type="workspace.capabilities_updated",
-        entity_type="workspace",
-        entity_id=workspace_id,
-        payload={"enabled_capabilities": normalized},
-        actor_user_id=user_id,
-    )
+    raw = existing.get("enabled_capabilities")
+    previous = capabilities.normalize_enabled_capabilities(raw if isinstance(raw, list) else None)
+    with conn.transaction():
+        db.update_workspace_config(conn, workspace_id=workspace_id, config=updated_config)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="workspace.capabilities_updated",
+            entity_type="workspace",
+            entity_id=workspace_id,
+            payload={
+                "before": {"enabled_capabilities": previous},
+                "after": {"enabled_capabilities": normalized},
+                "enabled_capabilities": normalized,
+            },
+            actor_user_id=user_id,
+        )
     return normalized
 
 
