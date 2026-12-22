@@ -23,7 +23,7 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
   const [selected, setSelected] = useState<string | null>(savedLower === null ? null : isPreset ? savedLower : "custom");
   const [custom, setCustom] = useState(savedLower && !isPreset ? savedLower : "");
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [result, setResult] = useState<"saved" | "failed" | null>(null);
   const inputId = useId();
   const errId = useId();
 
@@ -33,7 +33,7 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
   const pick = (next: string | null) => {
     setSelected(next);
     setCustom("");
-    setSaved(false);
+    setResult(null);
   };
   const options = [
     { key: "default", value: null as string | null, hex: fallback, label: t("settings.color.default") },
@@ -52,13 +52,13 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
           e.preventDefault();
           if (invalid || busy) return;
           setBusy(true);
-          setSaved(false);
+          setResult(null);
           const ok = await onSave(selected === "custom" ? trimmed.toLowerCase() : selected);
           setBusy(false);
-          if (ok) setSaved(true);
+          setResult(ok ? "saved" : "failed");
         }}
       >
-        <fieldset className="grid gap-2 sm:grid-cols-3">
+        <fieldset className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <legend className="sr-only">{t("settings.color.choose")}</legend>
           {options.map((o) => (
             <label
@@ -85,18 +85,22 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
             onChange={(e) => {
               const next = e.target.value;
               setCustom(next);
-              setSelected(next.trim() === "" ? null : "custom");
-              setSaved(false);
+              // An emptied field goes back to the saved preset, never silently to Default.
+              setSelected(next.trim() === "" && (isPreset || savedLower === null) ? savedLower : "custom");
+              setResult(null);
             }}
             className="w-full rounded-sm border border-rule bg-surface px-2.5 py-1.5 text-on-surface"
           />
           {invalid && <p id={errId} className="text-meta text-strike">{t("settings.color.invalid")}</p>}
         </div>
         <div className="flex items-center gap-3">
-          <button type="submit" disabled={invalid || busy} className="btn btn-primary">
+          <button type="submit" disabled={invalid} aria-disabled={busy || undefined} className="btn btn-primary">
             {t("settings.color.save")}
           </button>
-          <p role="status" className="text-meta text-sourced">{saved ? t("settings.color.saved") : ""}</p>
+          <p role="status" className="text-meta text-sourced">{result === "saved" ? t("settings.color.saved") : ""}</p>
+          {result === "failed" && (
+            <p role="alert" className="text-meta text-strike">{t("settings.color.failed")}</p>
+          )}
         </div>
       </form>
     </section>

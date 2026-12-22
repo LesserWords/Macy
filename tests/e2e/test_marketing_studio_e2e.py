@@ -1508,6 +1508,13 @@ def test_j_studio_workspace_tabs(studio: tuple[str, dict[str, Any]]) -> None:
         expect(page.get_by_test_id("workspace-bar")).to_have_attribute(
             "style", re.compile(r"#0f766e", re.IGNORECASE)
         )
+
+        page.route("**/api/v1/home?*", lambda route: route.abort())
+        ws_nav.get_by_role("button").filter(has_not_text="Zulu Desk").click()
+        expect(page.get_by_role("alert")).to_contain_text("Could not open")
+        page.unroute("**/api/v1/home?*")
+        page.get_by_role("button", name="Try again").click()
+        expect(page.get_by_role("alert")).to_have_count(0)
         browser.close()
 
     assert found == []

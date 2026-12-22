@@ -1,5 +1,8 @@
 {
   "nav": {
+    "opening": "Abrindo {{name}}…",
+    "openFailed": "Não foi possível abrir {{name}}.",
+    "retry": "Tentar de novo",
     "home": "Início",
     "ideas": "Ideias",
     "drafts": "Rascunhos",
@@ -535,6 +538,7 @@
       "default": "Padrão",
       "custom": "Cor personalizada (#rrggbb)",
       "customShort": "Personalizada",
+      "failed": "Não foi possível salvar a cor. Tente de novo.",
       "invalid": "Use # e seis dígitos hexadecimais, por exemplo #0f766e.",
       "save": "Salvar cor",
       "saved": "Cor salva",

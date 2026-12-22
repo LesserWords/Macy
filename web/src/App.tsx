@@ -1,5 +1,5 @@
 import { ArrowLeft, Megaphone, Newspaper, PaintBucket, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
 import { ConnectAIDrawer, type PersonalToken } from "./components/ConnectAIDrawer";
@@ -114,6 +114,7 @@ export function App() {
   // there and no tab shows another workspace's data (#274).
   const current = useRef<string | null>(null);
   const tabCapabilities = useRef(["core-compliance"]);
+  const [openFailed, setOpenFailed] = useState(false);
   const stale = (workspaceId: string) => current.current !== workspaceId;
   async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
     try {
@@ -213,6 +214,7 @@ export function App() {
     rememberWorkspace(workspaceId);
     setWsId(workspaceId);
     setHome(null);
+    setOpenFailed(false);
     for (const clear of [setIdeasError, setRunsError, setAuditError, setSettingsError, setImportError, setError])
       clear(null);
     setStudioError(null);
@@ -234,7 +236,7 @@ export function App() {
     setRunsBusy(false);
     setAuditBusy(false);
     setTokens([]);
-    await loadWorkspace(workspaceId);
+    await loadWorkspace(workspaceId).catch(() => setOpenFailed(true));
   };
 
   useEffect(() => {
@@ -609,7 +611,6 @@ export function App() {
         setAppResults((prev) => ({ ...prev, [port]: { ...res, at: new Date().toISOString() } }));
       },
       onSaveColor: async (color: string | null): Promise<boolean> => {
-        setSettingsError(null);
         try {
           const res = await apiFetch<{ color: string | null }>("/api/v1/admin/workspace-color", {
             method: "PUT",
@@ -626,8 +627,7 @@ export function App() {
               : prev,
           );
           return true;
-        } catch (err) {
-          if (!stale(workspaceId)) setSettingsError(err instanceof Error ? err.message : String(err));
+        } catch {
           return false;
         }
       },
@@ -875,7 +875,19 @@ export function App() {
           }}
         />
       )}
-      {shown === "settings" && actions && home ? (
+      {ws && openFailed ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+          <p>{t("nav.openFailed", { name: ws.name })}</p>
+          <button type="button" className="btn" onClick={() => void openWorkspace(ws.workspace_id)}>
+            {t("nav.retry")}
+          </button>
+        </div>
+      ) : ws && !home ? (
+        // The delay keeps a quick switch from flashing this line.
+        <p role="status" className="settle text-on-surface-muted" style={{ "--i": 8 } as CSSProperties}>
+          {t("nav.opening", { name: ws.name })}
+        </p>
+      ) : shown === "settings" && actions && home ? (
         <>
           {settingsError && (
             <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">

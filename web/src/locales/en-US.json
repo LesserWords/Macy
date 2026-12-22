@@ -1,5 +1,8 @@
 {
   "nav": {
+    "opening": "Opening {{name}}…",
+    "openFailed": "Could not open {{name}}.",
+    "retry": "Try again",
     "home": "Home",
     "ideas": "Ideas",
     "drafts": "Drafts",
@@ -535,6 +538,7 @@
       "default": "Default",
       "custom": "Custom colour (#rrggbb)",
       "customShort": "Custom",
+      "failed": "Could not save the colour. Try again.",
       "invalid": "Use # and six hex digits, for example #0f766e.",
       "save": "Save colour",
       "saved": "Colour saved",

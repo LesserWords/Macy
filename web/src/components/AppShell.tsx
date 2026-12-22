@@ -84,7 +84,7 @@ export function AppShell({
             <div
               data-testid="workspace-bar"
               aria-hidden
-              className="h-1 bg-[var(--ws)] transition-colors duration-[var(--dur-state)]"
+              className="h-1 border-b border-on-surface-muted bg-[var(--ws)] transition-colors duration-[var(--dur-state)]"
               style={{ "--ws": barColor } as CSSProperties}
             />
             <div className="border-b border-rule">
@@ -110,10 +110,10 @@ export function AppShell({
                         onClick={() => {
                           if (!active) onSwitchWorkspace?.(w.workspace_id);
                         }}
-                        className={`flex shrink-0 items-center gap-2 rounded-sm py-1 pr-2.5 text-label transition-colors duration-[var(--dur-state)] ${
+                        className={`flex shrink-0 items-center gap-2 rounded-sm border py-1 pr-2.5 pl-3 text-label transition-colors duration-[var(--dur-state)] ${
                           active
-                            ? "bg-surface pl-3 font-semibold text-on-surface ring-1 ring-on-surface shadow-[inset_4px_0_0_var(--ws)]"
-                            : "pl-2 text-on-surface-muted hover:text-on-surface"
+                            ? "border-on-surface bg-surface font-semibold text-on-surface shadow-[inset_4px_0_0_var(--ws)]"
+                            : "border-transparent text-on-surface-muted hover:text-on-surface"
                         }`}
                       >
                         <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--ws)] ring-1 ring-on-surface-muted" />
@@ -127,7 +127,12 @@ export function AppShell({
           </>
         )}
 
-        <div className="mx-auto flex max-w-[96rem] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 md:flex-nowrap md:px-8">
+        {/* With workspace tabs above, phones get one scrolling row here so the header does not grow. */}
+        <div
+          className={`mx-auto flex max-w-[96rem] items-center gap-x-4 gap-y-1 px-4 py-2 md:flex-nowrap md:px-8 ${
+            multi ? "overflow-x-auto [scrollbar-width:none] md:overflow-visible" : "flex-wrap"
+          }`}
+        >
           {!multi && (
             <div className="flex min-w-0 shrink-0 items-center gap-2">
               <span aria-hidden className="grid h-7 w-7 place-items-center rounded-md bg-on-surface font-serif text-base font-semibold text-neutral">
@@ -137,7 +142,12 @@ export function AppShell({
             </div>
           )}
 
-          <nav aria-label="Main navigation" className="order-last -mx-1 flex w-full min-w-0 gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] md:order-none md:-my-2 md:mx-0 md:w-auto md:flex-1 md:px-0 md:py-2">
+          <nav
+            aria-label="Main navigation"
+            className={`flex gap-1 md:-my-2 md:mx-0 md:w-auto md:min-w-0 md:flex-1 md:overflow-x-auto md:px-0 md:py-2 md:[scrollbar-width:none] ${
+              multi ? "shrink-0 py-1 md:shrink" : "order-last -mx-1 w-full min-w-0 overflow-x-auto px-1 py-1 [scrollbar-width:none] md:order-none"
+            }`}
+          >
             {navItems
               .filter((item) => item.visible)
               .map(({ id, label, icon: Icon }) => {

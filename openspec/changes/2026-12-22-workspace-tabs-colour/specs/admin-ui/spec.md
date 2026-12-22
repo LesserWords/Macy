@@ -51,3 +51,9 @@ Studio SHALL open the workspace that the member used last on this browser when t
 - **THEN** Studio opens that workspace, or the first one when the member no longer belongs to it, and drops a late response of the workspace left behind
 - **Slice:** S1
 - **Tests:** `web/src/__tests__/WorkspaceMemory.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_workspace_tabs`
+
+#### Scenario: Opening and failed workspace
+- **WHEN** the chosen workspace is still loading, or it cannot load
+- **THEN** Studio shows that it is opening, or that it could not open with a way to try again, and shows no empty counts or run action
+- **Slice:** S1
+- **Tests:** `web/src/__tests__/WorkspaceMemory.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_workspace_tabs`
