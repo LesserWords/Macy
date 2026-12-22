@@ -16,8 +16,7 @@ You want Git with GitHub CI. Delivery should be predictable, with every change v
 A.
 - **Branch protection on `main`:**
   - required checks: `check` (all gates), `test`, `e2e-offline`, `openspec-validate`, `compose-config`, `squawk`;
-  - linear history; squash merge.
-  - Exception: release PRs into `main` use a merge commit.
+  - merge commits (`gh pr merge --merge`) for PRs into `dev` and for release PRs into `main`; no squash merge and no linear history (amended 2026-12-22, #270).
 - **PRs:**
   - Branch name: `m<milestone>-<nn>-<slug>`.
   - Commit subjects: Conventional Commits.
@@ -29,6 +28,8 @@ A.
   - `deploy.yml` deploys to staging on merge to `main` from M2, and to prod on a `v*` tag from M5.
 - **Dependencies:** Dependabot for Python, Docker and Actions.
 - **Secrets:** never committed. A secret-scanning pre-commit hook (gitleaks) blocks them.
+
+**Update 2026-12-22 (#270):** the first version of this record said "linear history; squash merge", with release PRs into `main` as the exception. PRs into `dev` now use merge commits ([runbook](../runbook.md), [milestone runbook](../guides/milestone-delivery-runbook.md) §6.1). A merge commit keeps each PR's `test(red):` commit ([ADR-043](ADR-043-red-commit-evidence.md)) in the history of `dev`. The CI job `red-evidence` still checks the red step before the merge. The product owner confirmed merge commits on 2026-12-22.
 
 ## Consequences
 - Easier: continuous integration, and every merge is deployable to staging.
