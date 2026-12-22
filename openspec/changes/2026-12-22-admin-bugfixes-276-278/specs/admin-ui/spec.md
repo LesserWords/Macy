@@ -9,7 +9,7 @@ Studio Home SHALL read the monthly spend from the field that `GET /api/v1/home` 
 - **WHEN** the workspace has spend this month
 - **THEN** Home shows that amount
 - **Slice:** S1
-- **Tests:** `web/src/__tests__/HomeSpend.test.tsx`
+- **Tests:** `tests/test_issues_276_278.py::test_home_type_reads_only_fields_home_returns` (Studio half: `web/src/__tests__/HomeSpend.test.tsx`)
 
 #### Scenario: No unknown status field
 - **WHEN** Studio declares the Home status type
