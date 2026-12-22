@@ -6,3 +6,7 @@
   - **Red:** `tests/test_git_env.py`.
   - **Green:** `tests/conftest.py`, `tests/gitenv.py`, `scripts/red_evidence.py`.
   - **Verify:** `uv run pytest tests/test_git_env.py`.
+- [x] **S2. The gate refuses an exported git location**
+  - **Red:** `tests/test_check_sh.py`.
+  - **Green:** `scripts/check.sh`.
+  - **Verify:** `uv run pytest tests/test_check_sh.py`.
