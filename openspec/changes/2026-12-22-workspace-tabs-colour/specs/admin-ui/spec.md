@@ -21,9 +21,9 @@ Studio SHALL let an `admin` set or clear a workspace colour through an admin-tie
 
 #### Scenario: Admin sets and clears the workspace colour
 - **WHEN** an admin saves a palette or custom colour in Workspace Settings, then saves **Default**
-- **THEN** `GET /api/v1/auth/me` returns that colour and then `null`
+- **THEN** `GET /api/v1/auth/me` returns that colour and then `null`, and each change records `settings.changed` with the colour before and after
 - **Slice:** S1
-- **Tests:** `tests/test_workspace_color.py::test_admin_sets_and_clears_workspace_color`, `web/src/__tests__/WorkspaceColor.test.tsx`
+- **Tests:** `tests/test_workspace_color.py::test_admin_sets_and_clears_workspace_color`, `tests/test_workspace_color.py::test_workspace_color_change_is_audited_with_before_and_after`, `web/src/__tests__/WorkspaceColor.test.tsx`
 
 #### Scenario: The workspace list carries the colour
 - **WHEN** an authenticated actor lists workspaces, in Studio or through `macy_list_workspaces`

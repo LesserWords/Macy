@@ -10266,16 +10266,18 @@ def _execute_set_workspace_color(
             msg = "Use # and six hex digits, for example #0f766e."
             raise ValueError(msg)
         normalized = color.lower()
-    db.set_workspace_color(conn, workspace_id=workspace_id, color=normalized)
-    events.emit(
-        conn,
-        workspace_id=workspace_id,
-        event_type="workspace.color_updated",
-        entity_type="workspace",
-        entity_id=workspace_id,
-        payload={"color": normalized},
-        actor_user_id=user_id,
-    )
+    with conn.transaction():
+        existing = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
+        db.set_workspace_color(conn, workspace_id=workspace_id, color=normalized)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="settings.changed",
+            entity_type="workspace",
+            entity_id=workspace_id,
+            payload={"before": {"color": existing.get("color")}, "after": {"color": normalized}},
+            actor_user_id=user_id,
+        )
     return normalized
 
 
