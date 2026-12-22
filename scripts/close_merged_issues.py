@@ -15,9 +15,17 @@ import subprocess
 import sys
 from typing import Any
 
-# Quoted or hidden text (template comments, code examples) closes nothing, as on GitHub.
-QUOTED = re.compile(r"<!--.*?(?:-->|\Z)|(```|~~~).*?(?:\1|\Z)|`[^`\n]*`", re.DOTALL)
-CLOSES = re.compile(r"\bclose[sd]?:?[ \t]+#(\d+)\b", re.IGNORECASE)
+# Quoted or hidden text (template comments, code examples) closes nothing, as on GitHub: comments,
+# fences (closed by a fence at least as long), and code spans inside one paragraph. Accepted limits:
+# indented code blocks, `<pre>` and link text are read as plain text.
+QUOTED = re.compile(
+    r"<!--.*?(?:-->|\Z)"
+    r"|^ {0,3}(`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[`~]*[ \t]*\r?$|\Z)"
+    r"|(?<!`)(`+)(?!`)(?:(?!\n[ \t\r]*\n).)*?(?<!`)\2(?!`)",
+    re.DOTALL | re.MULTILINE,
+)
+# ASCII digits, at most nine: `int` refuses very long numbers, and no issue is `#0`.
+CLOSES = re.compile(r"\bclose[sd]?:?[ \t]+#([1-9][0-9]{0,8})\b", re.IGNORECASE)
 
 
 def closing_numbers(body: str) -> list[int]:
@@ -54,12 +62,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Close the issues a merged PR names.")
     parser.add_argument("pr", type=int)
     pr = parser.parse_args(argv).pr
-    data = _view("pr", pr, "state,baseRefName,body")
+    try:
+        data = _view("pr", pr, "state,baseRefName,body")
+    except subprocess.CalledProcessError as exc:
+        print(f"#{pr} not read, nothing closed: {exc.stderr}", file=sys.stderr)
+        return 1
     if data["state"] != "MERGED" or data["baseRefName"] != "dev":
         print(f"#{pr} is not merged into dev: nothing closed.", file=sys.stderr)
         return 1
+    numbers = closing_numbers(data["body"] or "")
+    if not numbers:
+        print(f"#{pr} names no issue to close.")
     failed = 0
-    for number in closing_numbers(data["body"] or ""):
+    for number in numbers:
         try:
             _close(number, pr)
         except subprocess.CalledProcessError as exc:
