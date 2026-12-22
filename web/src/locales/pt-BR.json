@@ -530,7 +530,7 @@
     "turnedOff": "Desativado: {{name}}",
     "color": {
       "title": "Cor do espaço de trabalho",
-      "help": "Escolha uma cor para marcar este espaço de trabalho na barra superior.",
+      "help": "Escolha uma cor para este espaço de trabalho. Ela aparece na barra superior de quem tem dois ou mais espaços de trabalho.",
       "choose": "Cor do espaço de trabalho",
       "default": "Padrão",
       "custom": "Cor personalizada (#rrggbb)",

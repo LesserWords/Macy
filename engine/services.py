@@ -10266,11 +10266,7 @@ def _execute_set_workspace_color(
             msg = "Use # and six hex digits, for example #0f766e."
             raise ValueError(msg)
         normalized = color.lower()
-    existing = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
-    updated_config = {k: v for k, v in existing.items() if k != "color"}
-    if normalized is not None:
-        updated_config["color"] = normalized
-    db.update_workspace_config(conn, workspace_id=workspace_id, config=updated_config)
+    db.set_workspace_color(conn, workspace_id=workspace_id, color=normalized)
     events.emit(
         conn,
         workspace_id=workspace_id,

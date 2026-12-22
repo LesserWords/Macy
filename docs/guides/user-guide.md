@@ -131,7 +131,7 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
 9. **Workspace colour:**
    - Open **Workspace colour**.
    - Pick a palette colour, type a custom `#rrggbb` value, or pick **Default**.
-   - Click **Save colour**. The top bar and open workspace tab update at once.
+   - Click **Save colour**. The top bar and open workspace tab update at once. Members with one workspace see no bar.
 
 | Service type | Apps | Key settings |
 |---|---|---|

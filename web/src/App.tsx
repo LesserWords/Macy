@@ -110,13 +110,19 @@ export function App() {
   const [hookSecret, setHookSecret] = useState<string | null>(null);
   const [setup, setSetup] = useState<Pick<OnboardingWizardProps, "capabilities" | "presets"> | null>(null);
   const [setupBusy, setSetupBusy] = useState(false);
-  // The open workspace. A response for another one never resolves, so its loader stops there
-  // and no tab shows another workspace's data (#274).
+  // The open workspace. A response or failure for another one never settles, so its loader stops
+  // there and no tab shows another workspace's data (#274).
   const current = useRef<string | null>(null);
+  const tabCapabilities = useRef(["core-compliance"]);
   const stale = (workspaceId: string) => current.current !== workspaceId;
   async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
-    const value = await apiFetch<T>(path);
-    return stale(workspaceId) ? new Promise<T>(() => {}) : value;
+    try {
+      const value = await apiFetch<T>(path);
+      if (!stale(workspaceId)) return value;
+    } catch (err) {
+      if (!stale(workspaceId)) throw err;
+    }
+    return new Promise<T>(() => {});
   }
 
   /** Campaign, sources, brand, and apps: Settings edits them and the Home checklist reads them. */
@@ -206,8 +212,10 @@ export function App() {
     current.current = workspaceId;
     rememberWorkspace(workspaceId);
     setWsId(workspaceId);
-    // Keep the screen tabs still during the switch; drop the counts and spend of the other one.
-    setHome((previous) => previous && { ...previous, status: {} });
+    setHome(null);
+    for (const clear of [setIdeasError, setRunsError, setAuditError, setSettingsError, setImportError, setError])
+      clear(null);
+    setStudioError(null);
     setIdeas([]);
     setDrafts([]);
     setProposals([]);
@@ -404,7 +412,7 @@ export function App() {
       await loadWorkspace(workspaceId);
       await openDraft(workspaceId, res.draft_id);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : String(err));
+      if (!stale(workspaceId)) setImportError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -447,7 +455,7 @@ export function App() {
         await loadWorkspace(workspaceId);
         return true;
       } catch (err) {
-        if (err instanceof ApiError) setStudioError(err);
+        if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
         if (rethrow) throw err;
         return false;
       }
@@ -460,7 +468,7 @@ export function App() {
           body: JSON.stringify({ workspace_id: workspaceId, preview }),
         });
       } catch (err) {
-        if (err instanceof ApiError) setStudioError(err);
+        if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
         throw err;
       }
     };
@@ -481,7 +489,7 @@ export function App() {
             body: JSON.stringify({ workspace_id: workspaceId, ...action }),
           });
         } catch (err) {
-          if (err instanceof ApiError) setStudioError(err);
+          if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
           throw err;
         }
       },
@@ -493,7 +501,7 @@ export function App() {
             body: JSON.stringify({ workspace_id: workspaceId, ...action }),
           });
         } catch (err) {
-          if (err instanceof ApiError) setStudioError(err);
+          if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
           throw err;
         }
       },
@@ -535,7 +543,7 @@ export function App() {
         await loadSettings(workspaceId);
         return res;
       } catch (err) {
-        setSettingsError(err instanceof Error ? err.message : String(err));
+        if (!stale(workspaceId)) setSettingsError(err instanceof Error ? err.message : String(err));
         return null;
       }
     };
@@ -597,6 +605,7 @@ export function App() {
           method: "POST",
           body: JSON.stringify({ workspace_id: workspaceId }),
         }).catch((err: unknown) => ({ ok: false, message: err instanceof Error ? err.message : String(err) }));
+        if (stale(workspaceId)) return;
         setAppResults((prev) => ({ ...prev, [port]: { ...res, at: new Date().toISOString() } }));
       },
       onSaveColor: async (color: string | null): Promise<boolean> => {
@@ -618,13 +627,14 @@ export function App() {
           );
           return true;
         } catch (err) {
-          setSettingsError(err instanceof Error ? err.message : String(err));
+          if (!stale(workspaceId)) setSettingsError(err instanceof Error ? err.message : String(err));
           return false;
         }
       },
     };
   }
 
+  if (home) tabCapabilities.current = home.enabled_capabilities;
   const actions = ws ? settingsActions(ws.workspace_id) : null;
   const caps = home?.enabled_capabilities ?? [];
   const editorial = caps.includes("editorial-pipeline");
@@ -642,7 +652,7 @@ export function App() {
       await send();
     } catch (err) {
       ok = false;
-      setIdeasError(err instanceof Error ? err.message : String(err));
+      if (!stale(workspaceId)) setIdeasError(err instanceof Error ? err.message : String(err));
     }
     // A reload that fails (network down) must not hide the failed decision.
     await loadWorkspace(workspaceId).catch(() => undefined);
@@ -807,9 +817,9 @@ export function App() {
       await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
       await loadRuns(workspaceId);
     } catch (err) {
-      setRunsError(err instanceof Error ? err.message : String(err));
+      if (!stale(workspaceId)) setRunsError(err instanceof Error ? err.message : String(err));
     } finally {
-      setRunsBusy(false);
+      if (!stale(workspaceId)) setRunsBusy(false);
     }
   }
   const startRun = (workspaceId: string, options?: RunOptions) => runAction(workspaceId, "/api/v1/runs", { ...options });
@@ -827,7 +837,7 @@ export function App() {
         setCrawl(null);
         void openWorkspace(id);
       }}
-      enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
+      enabledCapabilities={home?.enabled_capabilities ?? tabCapabilities.current}
       activeTab={connectOpen ? "connect_ai" : shown}
       counts={{ ideas: home?.status.gate1_awaiting_count ?? 0, drafts: home?.status.gate2_awaiting_count ?? 0 }}
       onSelectTab={(next) => {
@@ -865,7 +875,7 @@ export function App() {
           }}
         />
       )}
-      {shown === "settings" && actions ? (
+      {shown === "settings" && actions && home ? (
         <>
           {settingsError && (
             <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">

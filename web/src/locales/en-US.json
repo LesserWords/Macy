@@ -530,7 +530,7 @@
     "turnedOff": "Turned off: {{name}}",
     "color": {
       "title": "Workspace colour",
-      "help": "Pick a colour to mark this workspace in the top bar.",
+      "help": "Pick a colour for this workspace. It shows in the top bar of members who have two or more workspaces.",
       "choose": "Workspace colour",
       "default": "Default",
       "custom": "Custom colour (#rrggbb)",

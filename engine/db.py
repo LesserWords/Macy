@@ -133,6 +133,27 @@ def update_workspace_config(
         return dict(row["config"])
 
 
+def set_workspace_color(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    color: str | None,
+) -> None:
+    """Write or remove only `config.color`, so a parallel config write is not undone."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE workspaces
+            SET config = CASE
+                WHEN %(color)s::text IS NULL THEN COALESCE(config, '{}'::jsonb) - 'color'
+                ELSE COALESCE(config, '{}'::jsonb) || jsonb_build_object('color', %(color)s::text)
+            END
+            WHERE id = %(workspace_id)s
+            """,
+            {"workspace_id": workspace_id, "color": color},
+        )
+
+
 def get_membership(
     conn: psycopg.Connection[Any],
     *,
