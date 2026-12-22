@@ -7717,6 +7717,8 @@ def save_subscription(  # noqa: PLR0913
 def _audit_url(url: str) -> str:
     """Keep only scheme://host[:port]; drop credentials, path and query (audit logs)."""
     parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return "local file"
     return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
 
 
@@ -7731,24 +7733,22 @@ def _webhook_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-def _emit_webhook_event(
+def _emit_webhook_event(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
+    subscription_id: uuid.UUID,
     before: dict[str, Any] | None,
     after: dict[str, Any] | None,
 ) -> None:
     """Audit a webhook write; the payload never holds the secret or the URL path."""
-    row = after if after is not None else before
-    if row is None:
-        return
     url_changed = before is None or after is None or before["url"] != after["url"]
     events.emit(
         conn,
         workspace_id=workspace_id,
         event_type="settings.changed",
         entity_type="webhook",
-        entity_id=uuid.UUID(str(row["id"])),
+        entity_id=subscription_id,
         payload={
             "before": _webhook_snapshot(before),
             "after": _webhook_snapshot(after),
@@ -7772,7 +7772,7 @@ def _delete_subscription_audited(
             conn, workspace_id=workspace_id, subscription_id=subscription_id
         )
         if deleted:
-            _emit_webhook_event(conn, workspace_id, user_id, before, None)
+            _emit_webhook_event(conn, workspace_id, user_id, subscription_id, before, None)
     return deleted
 
 
@@ -7820,7 +7820,7 @@ def _execute_save_subscription(
             if updated is None:
                 msg = f"Webhook subscription {subscription_id} not found"
                 raise ValueError(msg)
-            _emit_webhook_event(conn, workspace_id, user_id, before, updated)
+            _emit_webhook_event(conn, workspace_id, user_id, subscription_id, before, updated)
         return {**updated, "secret": None}
 
     token_bytes = secrets.token_bytes(24)
@@ -7840,7 +7840,7 @@ def _execute_save_subscription(
             created_by=user_id,
             enabled=enabled,
         )
-        _emit_webhook_event(conn, workspace_id, user_id, None, created)
+        _emit_webhook_event(conn, workspace_id, user_id, created["id"], None, created)
     return {**created, "secret": secret_token}
 
 
@@ -10198,7 +10198,12 @@ def _execute_set_enabled_capabilities(
     existing = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
     updated_config = {**existing, "enabled_capabilities": normalized}
     raw = existing.get("enabled_capabilities")
-    previous = capabilities.normalize_enabled_capabilities(raw if isinstance(raw, list) else None)
+    # Record a stored list as it is: a slug that is no longer installed must not block the repair.
+    previous = (
+        [str(slug) for slug in raw]
+        if isinstance(raw, list)
+        else capabilities.normalize_enabled_capabilities(None)
+    )
     with conn.transaction():
         db.update_workspace_config(conn, workspace_id=workspace_id, config=updated_config)
         events.emit(

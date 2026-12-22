@@ -1,7 +1,7 @@
 # Proposal
 
 **Plan Item:** none — bug fixes #276, #277, #278
-**Features:** `F04`, `F06`, `F08`, `F22`
+**Features:** `F04`, `F05`, `F06`, `F08`, `F22`
 **ADRs:** `ADR-017`, `ADR-029`, `ADR-043`, `ADR-046`
 
 ## Why

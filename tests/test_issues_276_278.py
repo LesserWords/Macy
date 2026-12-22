@@ -323,9 +323,8 @@ def test_capability_change_repairs_an_unknown_stored_slug(
         db_conn, workspace_id=ws, user_id=team["admin"], enabled_capabilities=["seo-audit"]
     )
     events = db.list_events(db_conn, workspace_id=ws, event_type="workspace.capabilities_updated")
-    assert [e["payload"]["before"] for e in events] == [
-        {"enabled_capabilities": ["removed-plugin"]}
-    ]
+    # The fixture's own capability change is in the log too.
+    assert {"enabled_capabilities": ["removed-plugin"]} in [e["payload"]["before"] for e in events]
 
 
 def test_sitemap_import_from_a_local_file_is_audited_without_its_path(
