@@ -265,7 +265,7 @@ class SourceRequest(BaseModel):
     locales: list[str]
     feed_url: str | None = None
     topics: list[str] | None = None
-    enabled: bool = True
+    enabled: bool | None = None
     source_id: uuid.UUID | None = None
 
 

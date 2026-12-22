@@ -2707,7 +2707,7 @@ def save_source(  # noqa: PLR0913
     locales: list[str],
     feed_url: str | None = None,
     topics: list[str] | None = None,
-    enabled: bool = True,
+    enabled: bool | None = None,
     source_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Create or update a source with feed/domain/role/tier validation (F04 AC1-AC4, AC7)."""
@@ -2748,16 +2748,18 @@ def _execute_save_source(
         allowed_roles=("admin",),
         action="saving sources",
     )
-    validated = _validate_source_fields(params)
-
     existing: dict[str, Any] | None = None
     if source_id is not None:
         existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
         if existing is None:
             msg = f"Source {source_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
-        if params["topics"] is None:
-            validated["topics"] = list(existing["topics"])
+    if params["enabled"] is None:
+        params["enabled"] = bool(existing["enabled"]) if existing is not None else True
+    validated = _validate_source_fields(params)
+
+    if existing is not None and params["topics"] is None:
+        validated["topics"] = list(existing["topics"])
 
     try:
         with conn.transaction():
