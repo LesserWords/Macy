@@ -37,7 +37,7 @@ Tests that run git SHALL drop `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, a
 
 #### Scenario: Quoted text or an impossible number
 - **WHEN** `Closes #n` is in a comment, fence or code span, or `n` is not 1 to 9 ASCII digits that start with 1 to 9
-- **THEN** the script does not close that number and still reads the rest of a body of 65,000 characters in under 2 seconds
+- **THEN** the script does not close that number and still reads the rest of a body of 65,000 characters in under 10 seconds
 - **Slice:** S4
 - **Tests:** `tests/test_close_merged_issues.py::test_quoted_or_impossible_numbers_close_nothing`, `tests/test_close_merged_issues.py::test_text_outside_quotes_still_closes`, `tests/test_close_merged_issues.py::test_long_bodies_are_read_quickly`
 

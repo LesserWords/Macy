@@ -16,12 +16,15 @@ import sys
 from typing import Any
 
 # Quoted or hidden text (template comments, code examples) closes nothing, as on GitHub: comments,
-# fences (closed by a fence at least as long), and code spans inside one paragraph. Accepted limits:
-# indented code blocks, `<pre>` and link text are read as plain text.
+# fences (also in lists and blockquotes), and code spans inside one paragraph. Accepted limits:
+# indented code blocks, `<pre>` and link text are read as plain text, and a fence also ends at a
+# closing line that is indented or quoted more than GitHub allows.
 QUOTED = re.compile(
     r"<!--.*?(?:-->|\Z)"
-    r"|^ {0,3}(`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[`~]*[ \t]*\r?$|\Z)"
-    r"|(?<!`)(`+)(?!`)(?:(?!\n[ \t\r]*\n).)*?(?<!`)\2(?!`)",
+    # Fence: 1 is the opening run, 2 or 3 its character. `{2,}+` is possessive: no backtracking.
+    r"|^[ \t>]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)?((`)\2{2,}+(?=[^`\n]*\n)|(~)\3{2,}+)[^\n]*\n"
+    r".*?(?:^[ \t>]*\1\2*\3*[ \t]*\r?$|\Z)"
+    r"|(?<!`)(`+)(?!`)(?:(?!\n[ \t\r]*\n).)*?(?<!`)\4(?!`)",
     re.DOTALL | re.MULTILINE,
 )
 # ASCII digits, at most nine: `int` refuses very long numbers, and no issue is `#0`.
