@@ -284,3 +284,43 @@ describe("A workspace that is still opening or failed to open", () => {
     expect(document.activeElement).toBe(within(nav).getByRole("button", { name: "Beta Shop" }));
   });
 });
+
+describe("Trying again and coming back", () => {
+  it("loads the open screen again on Try again", async () => {
+    window.history.replaceState(null, "", "/execucoes");
+    let failing = true;
+    let runsRequests = 0;
+    stubApi((path) => {
+      if (path.startsWith("/api/v1/runs")) runsRequests += 1;
+      return failing && path === "/api/v1/home?workspace_id=ws-1" ? json({ code: "UNAVAILABLE" }, 503) : undefined;
+    });
+
+    render(<App />);
+    await screen.findByRole("button", { name: "Try again" });
+    await flush();
+    const before = runsRequests;
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+
+    expect(runsRequests).toBeGreaterThan(before);
+  });
+
+  it("keeps Run now busy when coming back while the run request is pending", async () => {
+    window.history.replaceState(null, "", "/execucoes");
+    const posted = deferred();
+    stubApi((path, init) => (path === "/api/v1/runs" && init?.method === "POST" ? posted.promise : undefined));
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run now" }));
+    await switchToBeta();
+    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Acme" }));
+    await flush();
+    const main = screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(main).getByRole("button", { name: "Runs" }));
+
+    const run = await screen.findByRole("button", { name: /Starting|Run now/ });
+    expect((run as HTMLButtonElement).disabled).toBe(true);
+  });
+});
