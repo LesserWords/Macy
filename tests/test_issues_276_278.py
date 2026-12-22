@@ -309,3 +309,63 @@ def test_app_link_clear_records_the_previous_parent(
     ]
     assert len(cleared) == 1
     assert cleared[0]["previous"] == {"llm": str(family["parent"])}
+
+
+def test_capability_change_repairs_an_unknown_stored_slug(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ws = team["workspace_id"]
+    db.update_workspace_config(
+        db_conn, workspace_id=ws, config={"enabled_capabilities": ["removed-plugin"]}
+    )
+    services.set_enabled_capabilities(
+        db_conn, workspace_id=ws, user_id=team["admin"], enabled_capabilities=["seo-audit"]
+    )
+    events = db.list_events(db_conn, workspace_id=ws, event_type="workspace.capabilities_updated")
+    assert [e["payload"]["before"] for e in events] == [
+        {"enabled_capabilities": ["removed-plugin"]}
+    ]
+
+
+def test_sitemap_import_from_a_local_file_is_audited_without_its_path(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    fetch_spy: list[dict[str, Any]],
+) -> None:
+    ws = team["workspace_id"]
+    services.import_sitemap(
+        db_conn, workspace_id=ws, user_id=team["admin"], sitemap_url="feeds/private/sitemap.xml"
+    )
+    events = _events(db_conn, ws, "settings.changed", "sitemap_import")
+    assert [e["payload"]["after"]["sitemap_url"] for e in events] == ["local file"]
+
+
+@pytest.mark.parametrize(
+    ("update_url", "changed"),
+    [("https://hooks.example.com/other", True), (HOOK, False)],
+)
+def test_webhook_audit_flags_a_change_that_masking_hides(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    update_url: str,
+    changed: bool,
+) -> None:
+    _webhook_setup(monkeypatch)
+    ws = team["workspace_id"]
+    common: dict[str, Any] = {
+        "workspace_id": ws,
+        "user_id": team["admin"],
+        "event_types": ["topic.decided"],
+    }
+    created = services.save_subscription(db_conn, url=HOOK, **common)
+    services.save_subscription(db_conn, url=update_url, subscription_id=created["id"], **common)
+    updates = [
+        e["payload"]
+        for e in _events(db_conn, ws, "settings.changed", "webhook")
+        if e["payload"]["before"] is not None and e["payload"]["after"] is not None
+    ]
+    assert [(p["after"]["url"], p["url_changed"]) for p in updates] == [
+        ("https://hooks.example.com", changed)
+    ]
