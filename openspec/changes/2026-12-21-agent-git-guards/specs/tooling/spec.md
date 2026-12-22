@@ -19,3 +19,18 @@ Tests that run git SHALL drop `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, a
 - **THEN** it exits `2` and names the variable
 - **Slice:** S2
 - **Tests:** `tests/test_check_sh.py::test_gate_refuses_an_exported_git_location`
+
+### Requirement: A merge into dev closes the named issues
+`scripts/close_merged_issues.py <pr>` SHALL close each open issue that the body of a PR merged into `dev` names with `Closes #n`, with a comment that names the PR. It SHALL take only issue numbers from the body.
+
+#### Scenario: Merged PR
+- **WHEN** the script runs for a PR merged into `dev` whose body names open issues
+- **THEN** it closes those issues and no other number
+- **Slice:** S3
+- **Tests:** `tests/test_close_merged_issues.py::test_merged_dev_pr_closes_its_open_issues`, `tests/test_close_merged_issues.py::test_only_plain_closing_lines_name_issues`
+
+#### Scenario: PR not merged into dev
+- **WHEN** the PR is open or merged into another branch
+- **THEN** the script closes nothing and exits non-zero
+- **Slice:** S3
+- **Tests:** `tests/test_close_merged_issues.py::test_other_prs_close_nothing`
