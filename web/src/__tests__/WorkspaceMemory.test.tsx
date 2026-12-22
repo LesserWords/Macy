@@ -259,4 +259,28 @@ describe("A workspace that is still opening or failed to open", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
+
+  it("keeps the desk when only a later request fails", async () => {
+    stubApi((path) => (path === "/api/v1/drafts?workspace_id=ws-2" ? json({ code: "UNAVAILABLE" }, 503) : undefined));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await switchToBeta();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("puts focus on the workspace tab when trying again", async () => {
+    stubApi((path) => (path === "/api/v1/home?workspace_id=ws-2" ? json({ code: "UNAVAILABLE" }, 503) : undefined));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await switchToBeta();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    expect(document.activeElement).toBe(within(nav).getByRole("button", { name: "Beta Shop" }));
+  });
 });
