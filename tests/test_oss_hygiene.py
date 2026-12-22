@@ -8,12 +8,15 @@ from pathlib import Path
 
 import pytest
 
+from tests.gitenv import without_git_env
+
 
 def _git(cwd: Path, *args: str) -> str:
     git_exe = shutil.which("git") or "git"
     proc = subprocess.run(  # noqa: S603
         [git_exe, *args],
         cwd=cwd,
+        env=without_git_env(),
         capture_output=True,
         text=True,
         check=True,

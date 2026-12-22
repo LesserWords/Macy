@@ -7,6 +7,7 @@ import pytest
 from hypothesis import HealthCheck, settings
 
 from engine import db
+from scripts.red_evidence import GIT_LOCATION_VARS
 from tests.dbenv import UNSET_URL, resolve_test_db_env
 
 settings.register_profile(
@@ -32,6 +33,13 @@ def pytest_configure(config: pytest.Config) -> None:
     del config
     if _DB_ENV_ERROR:
         raise pytest.UsageError(_DB_ENV_ERROR)
+
+
+@pytest.fixture(autouse=True)
+def _no_exported_git_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test's git (also run in-process by scripts) must act on the test's own repository."""
+    for name in GIT_LOCATION_VARS:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)

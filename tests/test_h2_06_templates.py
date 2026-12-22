@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from scripts import red_evidence
+from tests.gitenv import without_git_env
 
 ROOT = Path(__file__).resolve().parent.parent
 PLANS = ROOT / "docs" / "plans"
@@ -35,6 +36,7 @@ def _git(repo: Path, *args: str) -> None:
     subprocess.run(  # noqa: S603 - fixed argv, test-only
         ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],  # noqa: S607
         cwd=repo,
+        env=without_git_env(),
         check=True,
         capture_output=True,
     )

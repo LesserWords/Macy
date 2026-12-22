@@ -53,6 +53,9 @@ def pytest_runtest_makereport(item, call):
 """
 
 
+GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+
+
 def _git(repo: str, *args: str) -> str:
     return subprocess.run(  # noqa: S603 - fixed argv
         ["git", "-C", repo, *args],  # noqa: S607
@@ -72,8 +75,10 @@ def _run_pytest(tree: Path, tmp: str, files: list[str]) -> tuple[bool, list[str]
     (Path(tmp) / "_red_probe.py").write_text(PROBE, encoding="utf-8")
     report = Path(tmp) / "failures.jsonl"
     report.touch()
+    # An exported git location (a hook, a shell) would send the tests' git to the real repository.
+    inherited = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS}
     env = {
-        **os.environ,
+        **inherited,
         "RED_PROBE_OUT": str(report),
         "PYTHONPATH": os.pathsep.join(filter(None, [tmp, os.environ.get("PYTHONPATH")])),
     }

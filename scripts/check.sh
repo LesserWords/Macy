@@ -2,6 +2,14 @@
 # Single entry point for all quality gates (ADR-006). Used by pre-commit and CI.
 set -eu
 
+# git reads these before the current folder, so the gate's tests could act on another repository.
+for name in GIT_DIR GIT_WORK_TREE; do
+  if eval "[ -n \"\${$name+set}\" ]"; then
+    echo "check.sh: $name is set; unset $name and run the gate again." >&2
+    exit 2
+  fi
+done
+
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
