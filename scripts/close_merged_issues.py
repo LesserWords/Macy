@@ -18,7 +18,8 @@ from typing import Any
 # Quoted or hidden text (template comments, code examples) closes nothing, as on GitHub: comments,
 # fences (also in lists and blockquotes), and code spans inside one paragraph. Accepted limits:
 # indented code blocks, `<pre>` and link text are read as plain text, and a fence also ends at a
-# closing line that is indented or quoted more than GitHub allows.
+# closing line that is indented or quoted more than GitHub allows. A fence after two containers on
+# one line (`- - ` or `- > `) is not seen.
 QUOTED = re.compile(
     r"<!--.*?(?:-->|\Z)"
     # Fence: 1 is the opening run, 2 or 3 its character. `{2,}+` is possessive: no backtracking.
