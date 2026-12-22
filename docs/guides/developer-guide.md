@@ -128,6 +128,8 @@ Run all CI quality gates locally before opening a PR:
 sh scripts/check.sh
 ```
 
+The script exits `2` before its first step when `GIT_DIR` or `GIT_WORK_TREE` is set. Unset the variable and run it again.
+
 `scripts/check.sh` enforces:
 1. **Lint & Format:** `uv run ruff check .` and `uv run ruff format --check .` (includes McCabe `C901 ≤ 10`, Pylint complexity/branch/arg limits, Bandit `S` rules).
 2. **Strict Typing:** `uv run mypy` (`strict = true` across `engine`, `evals`, `scripts`, `spikes`, `tests`).

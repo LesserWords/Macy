@@ -14,3 +14,7 @@
   - **Red:** `tests/test_close_merged_issues.py`.
   - **Green:** `scripts/close_merged_issues.py`; runbook §6.1; PR template.
   - **Verify:** `uv run pytest tests/test_close_merged_issues.py`.
+- [x] **S4. Edge cases of the close run (#268)**
+  - **Red:** `tests/test_close_merged_issues.py`.
+  - **Green:** `scripts/close_merged_issues.py`; runbook §6.1; developer guide.
+  - **Verify:** `uv run pytest tests/test_close_merged_issues.py`.

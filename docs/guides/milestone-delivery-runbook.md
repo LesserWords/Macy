@@ -120,7 +120,7 @@ Run every item. Paste the checklist with results into the PR body.
 2. Run `macy-code-reviewer` on the exact head SHA.
 3. Send all findings to the session in one message. Name the expected final value of any hotspot.
 4. Merge only when the verdict is `ready for owner merge` and all required checks are green on the same SHA.
-5. The owner merges (see [runbook.md](../runbook.md)). The orchestrator merges only under the owner's standing approval for the run, with `gh pr merge <n> --squash --admin --match-head-commit <sha>`.
+5. The owner merges (see [runbook.md](../runbook.md)). The orchestrator merges only under the owner's standing approval for the run, with `gh pr merge <n> --merge --admin --match-head-commit <sha>`.
 6. File one follow-up issue for every open `medium` finding before you close the issue.
 7. After the merge, run `uv run python scripts/close_merged_issues.py <pr>`. It closes each `Closes #n` issue (#245).
 

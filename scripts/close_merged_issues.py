@@ -15,15 +15,29 @@ import subprocess
 import sys
 from typing import Any
 
-# Quoted or hidden text (template comments, code examples) closes nothing, as on GitHub.
-QUOTED = re.compile(r"<!--.*?(?:-->|\Z)|(```|~~~).*?(?:\1|\Z)|`[^`\n]*`", re.DOTALL)
-CLOSES = re.compile(r"\bclose[sd]?:?[ \t]+#(\d+)\b", re.IGNORECASE)
+from markdown_it import MarkdownIt
+
+# ASCII digits, at most nine: `int` refuses very long numbers, and no issue is `#0`.
+CLOSES = re.compile(r"\bclose[sd]?:?[ \t]+#([1-9][0-9]{0,8})\b", re.IGNORECASE)
+
+
+def _numbers(text: str) -> list[int]:
+    return list(dict.fromkeys(int(number) for number in CLOSES.findall(text)))
 
 
 def closing_numbers(body: str) -> list[int]:
-    """Issue numbers of this repository that the body closes, each once, in order."""
-    found = CLOSES.findall(QUOTED.sub(" ", body))
-    return list(dict.fromkeys(int(number) for number in found))
+    """Issue numbers of this repository that the body closes, each once, in order.
+
+    Comments, HTML blocks, code and link text do not count. Markup inside the phrase, as in
+    `Closes **#1**`, is not read: close those by hand (runbook §6.1).
+    """
+    text, links = [], 0
+    for block in MarkdownIt("commonmark").enable("table").parse(body):
+        for token in block.children or [block]:
+            links += (token.type == "link_open") - (token.type == "link_close")
+            # "\0" keeps blocks, and the text around a code span, comment or link, apart.
+            text.append(token.content if token.type == "text" and not links else "\0")
+    return _numbers("".join(text))
 
 
 def _gh(*args: str) -> str:
@@ -54,12 +68,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Close the issues a merged PR names.")
     parser.add_argument("pr", type=int)
     pr = parser.parse_args(argv).pr
-    data = _view("pr", pr, "state,baseRefName,body")
+    try:
+        data = _view("pr", pr, "state,baseRefName,body")
+    except subprocess.CalledProcessError as exc:
+        print(f"#{pr} not read, nothing closed: {exc.stderr}", file=sys.stderr)
+        return 1
     if data["state"] != "MERGED" or data["baseRefName"] != "dev":
         print(f"#{pr} is not merged into dev: nothing closed.", file=sys.stderr)
         return 1
+    body = data["body"] or ""
+    numbers = closing_numbers(body)
+    if skipped := [f"#{n}" for n in _numbers(body) if n not in numbers]:
+        print(f"Not closed, in quoted or hidden text: {', '.join(skipped)}.")
+    if not numbers:
+        print(f"#{pr} names no issue to close.")
     failed = 0
-    for number in closing_numbers(data["body"] or ""):
+    for number in numbers:
         try:
             _close(number, pr)
         except subprocess.CalledProcessError as exc:

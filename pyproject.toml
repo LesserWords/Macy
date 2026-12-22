@@ -65,6 +65,7 @@ dev = [
   "hypothesis>=6.170.14",
   "import-linter>=2.15",
   "joserfc>=1.0",
+  "markdown-it-py>=4.2",
   "mypy>=1.13",
   "pre-commit>=4.0",
   "pyarrow>=26.0",  # evals/public_suite parquet loader
