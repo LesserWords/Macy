@@ -23,7 +23,7 @@ export function studioRole(role: string | undefined): StudioRole {
 interface AppShellProps {
   workspaceName: string;
   role: StudioRole;
-  workspaces?: Array<{ workspace_id: string; name: string }>;
+  workspaces?: Array<{ workspace_id: string; name: string; color?: string | null }>;
   activeWorkspaceId?: string;
   onSwitchWorkspace?: (workspaceId: string) => void;
   enabledCapabilities: string[];

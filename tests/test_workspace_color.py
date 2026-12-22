@@ -1,0 +1,139 @@
+"""#274 Red tests: per-workspace colour set by an admin, listed in /auth/me (ADR-037, ADR-044)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import psycopg
+import pytest
+from starlette.testclient import TestClient
+
+from engine import db, passwords, services
+
+PASSWORD = "ColourPass!2026"  # noqa: S105
+TEAM_CAPS = ["core-compliance", "editorial-pipeline", "team-collab"]
+URL = "/api/v1/admin/workspace-color"
+
+
+@pytest.fixture
+def two(db_conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    """Workspace A with admin, editor and viewer; workspace B with its own admin."""
+    out: dict[str, Any] = {}
+    for key in ("a", "b"):
+        slug = f"ws-colour-{key}-{uuid.uuid4().hex[:8]}"
+        ws_id = services.create_workspace(db_conn, slug=slug, name=f"Colour {key}")["workspace_id"]
+        email = f"admin-{key}-{uuid.uuid4().hex[:6]}@example.com"
+        admin_id = services.add_workspace_owner(db_conn, workspace_slug=slug, email=email)["user"][
+            "user_id"
+        ]
+        services.set_enabled_capabilities(
+            db_conn, workspace_id=ws_id, user_id=admin_id, enabled_capabilities=TEAM_CAPS
+        )
+        db.set_user_password_hash(
+            db_conn, user_id=admin_id, password_hash=passwords.hash_password(PASSWORD)
+        )
+        out[key] = {"workspace_id": str(ws_id), "admin_email": email}
+        if key == "a":
+            for role in ("editor", "viewer"):
+                role_email = f"{role}-{uuid.uuid4().hex[:6]}@example.com"
+                user_id = db.create_or_get_user(db_conn, email=role_email)["user_id"]
+                services.set_workspace_member_role(
+                    db_conn,
+                    workspace_id=ws_id,
+                    actor_user_id=admin_id,
+                    target_user_id=user_id,
+                    role=role,
+                )
+                db.set_user_password_hash(
+                    db_conn, user_id=user_id, password_hash=passwords.hash_password(PASSWORD)
+                )
+                out[key][f"{role}_email"] = role_email
+    db_conn.commit()
+    return out
+
+
+def _client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from engine.api.app import create_api_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    return TestClient(create_api_app())
+
+
+def _login(client: TestClient, email: str) -> dict[str, str]:
+    resp = client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    assert resp.status_code == 200
+    return {"X-CSRF-Token": resp.cookies["macy_csrf"]}
+
+
+def _put(client: TestClient, hdrs: dict[str, str], ws_id: str, color: Any) -> Any:
+    return client.put(URL, json={"workspace_id": ws_id, "color": color}, headers=hdrs)
+
+
+def _me_color(client: TestClient, ws_id: str) -> Any:
+    me = client.get("/api/v1/auth/me").json()
+    (found,) = [w for w in me["workspaces"] if str(w["workspace_id"]) == ws_id]
+    return found.get("color", "<missing>")
+
+
+def test_admin_sets_and_clears_workspace_color(
+    two: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = two["a"]["workspace_id"]
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, two["a"]["admin_email"])
+        assert _me_color(client, ws) is None
+        resp = _put(client, hdrs, ws, "#0F766E")
+        assert resp.status_code == 200
+        assert resp.json() == {"color": "#0f766e"}
+        assert _me_color(client, ws) == "#0f766e"
+        cleared = _put(client, hdrs, ws, None)
+        assert cleared.status_code == 200
+        assert cleared.json() == {"color": None}
+        assert _me_color(client, ws) is None
+
+
+def test_editor_and_viewer_are_refused_workspace_color(
+    two: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = two["a"]["workspace_id"]
+    with _client(monkeypatch) as admin:
+        admin_hdrs = _login(admin, two["a"]["admin_email"])
+        assert _put(admin, admin_hdrs, ws, "#0f766e").json() == {"color": "#0f766e"}
+        for role in ("editor", "viewer"):
+            with _client(monkeypatch) as client:
+                hdrs = _login(client, two["a"][f"{role}_email"])
+                resp = _put(client, hdrs, ws, "#a8204a")
+                assert resp.status_code == 403, role
+                assert resp.json()["code"] == "PERMISSION_DENIED", role
+                assert _me_color(client, ws) == "#0f766e", role
+
+
+@pytest.mark.parametrize("bad", ["red", "#fff", "#12345g", "#0f766e; x", ""])
+def test_invalid_workspace_color_is_refused(
+    two: dict[str, Any], monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    ws = two["a"]["workspace_id"]
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, two["a"]["admin_email"])
+        assert _put(client, hdrs, ws, "#0f766e").status_code == 200
+        resp = _put(client, hdrs, ws, bad)
+        assert resp.status_code == 400, bad
+        assert _me_color(client, ws) == "#0f766e"
+
+
+def test_workspace_color_stays_in_its_workspace(
+    two: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = two["a"]["workspace_id"], two["b"]["workspace_id"]
+    with _client(monkeypatch) as client_a, _client(monkeypatch) as client_b:
+        hdrs_a = _login(client_a, two["a"]["admin_email"])
+        hdrs_b = _login(client_b, two["b"]["admin_email"])
+        assert _put(client_b, hdrs_b, b, "#475569").status_code == 200
+        refused = _put(client_a, hdrs_a, b, "#a8204a")
+        assert refused.status_code == 403
+        assert refused.json()["code"] == "PERMISSION_DENIED"
+        own = _put(client_a, hdrs_a, a, "#a8204a")
+        assert own.status_code == 200
+        assert _me_color(client_a, a) == "#a8204a"
+        assert _me_color(client_b, b) == "#475569"

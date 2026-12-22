@@ -233,6 +233,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "set_enabled_capabilities",
             "set_integration_parent",
             "set_source_enabled",
+            "set_workspace_color",
             "set_workspace_member_role",
             "test_integration",
             "verify_workspace_sources",
@@ -10246,6 +10247,19 @@ def set_enabled_capabilities(
             user_id=user_id,
             enabled_capabilities=enabled_capabilities,
         )
+
+
+@_authorized
+def set_workspace_color(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    color: str | None,
+) -> str | None:
+    """Set or clear the workspace colour (`#rrggbb`)."""
+    del conn, workspace_id, user_id, color
+    return None
 
 
 def needs_first_boot_wizard(conn: psycopg.Connection[Any] | None = None) -> bool:

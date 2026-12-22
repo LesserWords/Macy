@@ -52,6 +52,10 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
                 "run_cap_usd": 1,
             },
         ),
+        ("PUT", "/api/v1/admin/workspace-color"): (
+            "/api/v1/admin/workspace-color",
+            {"workspace_id": ws_id, "color": "#0f766e"},
+        ),
         ("PUT", "/api/v1/admin/brand"): (
             "/api/v1/admin/brand",
             {"workspace_id": ws_id, "profile": {"voice": "x", "positioning": "y"}},

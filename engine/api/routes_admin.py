@@ -163,6 +163,13 @@ class BrandYamlRequest(BaseModel):
     yaml_text: str
 
 
+class WorkspaceColorRequest(BaseModel):
+    """Per-workspace colour (`#rrggbb`), or null to reset to default."""
+
+    workspace_id: uuid.UUID
+    color: str | None = None
+
+
 @router.get("/campaign")
 def get_campaign(
     workspace_id: uuid.UUID = Query(...),  # noqa: B008
@@ -238,6 +245,18 @@ def save_brand(
         workspace_id=payload.workspace_id, user_id=user["user_id"], profile=payload.profile
     )
     return {"brand": brand}
+
+
+@router.put("/admin/workspace-color", dependencies=_CSRF)
+def set_workspace_color(
+    payload: WorkspaceColorRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Set or clear the workspace colour (`#rrggbb`)."""
+    color = services.set_workspace_color(
+        workspace_id=payload.workspace_id, user_id=user["user_id"], color=payload.color
+    )
+    return {"color": color}
 
 
 @router.post("/admin/brand/yaml", dependencies=_CSRF)
