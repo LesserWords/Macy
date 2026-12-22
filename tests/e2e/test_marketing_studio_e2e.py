@@ -269,9 +269,23 @@ def test_j_studio_quick_check_approve_asks_first(studio: tuple[str, dict[str, An
         browser.close()
 
 
+def _record_spend(users: dict[str, Any]) -> None:
+    """Spend for the #276 step: Home must show the usage ledger total (the seed holds 0.08)."""
+    with psycopg.connect(users["db_url"]) as conn:
+        db.record_usage(
+            conn,
+            workspace_id=uuid.UUID(users["workspace_id"]),
+            stage="research",
+            kind="llm",
+            vendor="fake",
+            cost_usd=Decimal("8.40"),
+        )
+
+
 def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]) -> None:
     base, users = studio
     page_errors: list[str] = []
+    _record_spend(users)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(locale="en-US")
@@ -279,6 +293,8 @@ def test_j_studio_team_editor_and_solo_pocket(studio: tuple[str, dict[str, Any]]
 
         # Team editor: edit a draft and send it back to the quality check.
         _sign_in(page, base, users["editor"])
+        # #276: Home shows the month's spend from the usage ledger.
+        expect(page.get_by_text(re.compile(r"\$8\.48 \S+ \$50\.00"))).to_be_visible()
         _nav(page, "^(Drafts|Rascunhos)$")
         page.get_by_role("button", name=re.compile("Varejo Optico")).click()
         # M17-01: drafts open for reading; fields appear only after "Edit text".

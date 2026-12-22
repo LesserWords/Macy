@@ -23,6 +23,8 @@ As an owner, I manage the list of trusted sources (add, edit, disable) with thei
 - **AC6** WHEN the seed verification runs over the last 30 days, THEN each source either returns at least one dated record or is reclassified or disabled, with a note recorded.
 - **AC7** WHEN two sources share a domain within a workspace, or as shared pack sources, THEN the second is rejected (`NULLS NOT DISTINCT`).
 - **AC8 (`M18-06` S16, #145)** WHEN an admin chooses **Check all** on Sources, THEN each listed source is checked over the last 30 days with the workspace's own feed and news search apps and gets a status (`ok`, `no_records`, `disabled`, `error`). A switched-off source is not fetched; with no news search app, site-search sources report an error and no environment key is used.
+- **AC9 (#277)** WHEN an admin edits a source and sends no `topics`, THEN the stored topics stay. An empty list clears them.
+- **AC10 (#284)** WHEN an admin edits a source and sends no `enabled`, THEN the source stays on or off as before. A new source is on. A switched-off source is saved without a feed fetch; the next run fetches it after it is on again.
 
 ## Data
 `sources`

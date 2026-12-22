@@ -56,9 +56,9 @@ Line numbers refer to `a9e0392`. Unless a row gives a path, services are in `eng
 - Workspace name, industry pack, and time zone (`db/schema.sql:658`–`660`). First-boot setup or `macy create-workspace` sets them (`engine/cli.py:922`).
 - `url_monitors` (`db/schema.sql:524`).
 
-**Audit gap.** Campaign, brand, source, and app writes emit `settings.changed` with before and after values (`engine/services.py:2297`, `:2397`, `:2781`, `:3549`). Four writes do less:
+**Audit gap.** Campaign, brand, source, and app writes emit `settings.changed` with before and after values (`engine/services.py:2297`, `:2397`, `:2781`, `:3549`). Four writes did less at `a9e0392`. `#278` closed this gap:
 
-| Write | What the audit log lacks |
+| Write | What the audit log lacked |
 |---|---|
 | Save or delete a webhook (`engine/services.py:7701`, `:7777`) | Any event |
 | Import a sitemap (`engine/services.py:7977`) | Any event |
@@ -101,7 +101,7 @@ Line numbers refer to `a9e0392`. Unless a row gives a path, services are in `eng
 | Option | Data model | Action policy | Audit log | Main risks |
 |---|---|---|---|---|
 | **A** | None | None. Each read calls an existing service, which checks membership in that workspace. | None. Reads emit no event today. | Screen shows a workspace the member does not administer. Numbers look live but app health is the last test. |
-| **B** | None | Admin in the source and in each target, as `ADR-046` does. Each target write runs the existing service check. | One `settings.changed` per target, with the source workspace ID. Close the webhook gap first if webhooks ever join. | One click raises several budgets. A partial failure leaves workspaces different. A wide copy moves topics. |
+| **B** | None | Admin in the source and in each target, as `ADR-046` does. Each target write runs the existing service check. | One `settings.changed` per target, with the source workspace ID. | One click raises several budgets. A partial failure leaves workspaces different. A wide copy moves topics. |
 | **C** | A link table per setting group, and a resolver at read time | Admin in parent and child, plus a parent-side revoke that `ADR-046` still lacks | Events in parent and child, plus the effective value of each run | A parent edit changes runs, spend, or approvals in every child. Each reader of `campaigns` must use the resolver. |
 | **D** | `organisations`, organisation members, `workspaces.organisation_id`, a default for each setting, and a backfill | A second role layer above `ACTION_ROLES`, with rules for conflicts | An organisation log, because `events.workspace_id` is `NOT NULL` (`db/schema.sql:232`) | It weakens the `ADR-009` boundary in one step. `ADR-037` already refused always-on organisation screens (its option C). |
 
