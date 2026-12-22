@@ -48,10 +48,10 @@ describe("Workspace switcher, colours, and role default", () => {
 
     expect(acme.getAttribute("aria-current")).toBe("true");
     expect(beta.getAttribute("aria-current")).toBeNull();
-    expect(acme.style.getPropertyValue("--ws").trim().toLowerCase()).toBe(workspaceColor(workspaces[0]));
-    expect(beta.style.getPropertyValue("--ws").trim().toLowerCase()).toBe(workspaceColor(workspaces[1]));
+    expect(acme.style.getPropertyValue("--ws").trim().toLowerCase()).toBe("#a8204a");
+    expect(beta.style.getPropertyValue("--ws").trim().toLowerCase()).toBe("#0f766e");
     expect(screen.getByTestId("workspace-bar").style.getPropertyValue("--ws").trim().toLowerCase()).toBe(
-      workspaceColor(workspaces[0]),
+      "#a8204a",
     );
 
     fireEvent.click(acme);
@@ -96,6 +96,9 @@ describe("Workspace switcher, colours, and role default", () => {
     const second = workspaceColor({ workspace_id: "ws-2" });
     expect(WORKSPACE_COLORS.map((c) => c.hex)).toContain(first);
     expect(second).toBe(first);
+    // Literal defaults: two neighbouring ids must not get the same colour.
+    expect(first).toBe("#0f766e");
+    expect(workspaceColor({ workspace_id: "ws-1" })).toBe("#3b4cb8");
   });
 
   it("matches WORKSPACE_COLORS hex values to web/DESIGN.md tokens", () => {

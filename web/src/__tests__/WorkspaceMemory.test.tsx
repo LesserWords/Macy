@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import i18n from "../i18n";
@@ -415,5 +415,173 @@ describe("Retrying a partly loaded workspace", () => {
     second.resolve(json({ code: "UNAVAILABLE" }, 503));
     await flush();
     expect(screen.queryByRole("alert")?.textContent).toContain("Some of Acme did not load.");
+  });
+});
+
+describe("What was in flight when the workspace changed", () => {
+  const draft = { id: "d-1", revision: 0, status: "pass", slug: "a", title: "Acme draft", meta_description: "", body_md: "Text." };
+  const empty = { verdict: null, score: null, checks: {}, findings: [] };
+  const studioDraft = { draft, claims: [], checklist: empty, review: null, publication: null, has_publisher: false };
+
+  afterEach(() => {
+    delete (document as { startViewTransition?: unknown }).startViewTransition;
+  });
+
+  it("does not show a draft whose view transition runs after the switch", async () => {
+    const queued: Array<() => void> = [];
+    Object.assign(document, { startViewTransition: (update: () => void) => queued.push(update) });
+    stubApi((path) => {
+      if (path.includes("/ai-proposals")) return json({ items: [] });
+      if (path.startsWith("/api/v1/drafts/d-1")) return json(studioDraft);
+      if (path === "/api/v1/drafts?workspace_id=ws-1")
+        return json({ items: [{ id: "d-1", status: "pass", payload: { title: "Acme draft" } }] });
+      return undefined;
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Acme draft/ }));
+    await flush();
+    expect(queued.length).toBeGreaterThan(0);
+    await switchToBeta();
+    act(() => queued.forEach((update) => update()));
+
+    const main = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(within(main).getByRole("button", { name: "Drafts" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.queryByText("Acme draft")).toBeNull();
+  });
+
+  it("does not ask the next workspace for a deep-linked draft of the one left", async () => {
+    window.history.replaceState(null, "", "/rascunhos/d-1");
+    const paths: string[] = [];
+    stubApi((path) => {
+      paths.push(path);
+      return path === "/api/v1/drafts/d-1?workspace_id=ws-1" ? deferred().promise : undefined;
+    });
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await switchToBeta();
+
+    expect(paths).toContain("/api/v1/drafts/d-1?workspace_id=ws-1");
+    expect(paths.filter((p) => p.startsWith("/api/v1/drafts/d-1") && p.includes("ws-2"))).toEqual([]);
+  });
+
+  it("keeps Run now busy until the run list has loaded again", async () => {
+    window.history.replaceState(null, "", "/execucoes");
+    let posted = false;
+    stubApi((path, init) => {
+      if (path === "/api/v1/runs" && init?.method === "POST") {
+        posted = true;
+        return json({});
+      }
+      if (posted && path.startsWith("/api/v1/runs?")) return deferred().promise;
+      return undefined;
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run now" }));
+    await flush();
+
+    const run = screen.getByRole("button", { name: /Starting|Run now/ }) as HTMLButtonElement;
+    expect(run.disabled).toBe(true);
+  });
+});
+
+describe("One-time values and the workspace that made them", () => {
+  const secret = "whsec_acme_once";
+
+  function stubSettings(post: (path: string) => Promise<Response> | Response) {
+    const caps = ["editorial-pipeline", "team-collab"];
+    stubApi((path, init) => {
+      if (init?.method === "POST") return post(path);
+      if (path.startsWith("/api/v1/home")) {
+        const id = new URL(path, "http://local").searchParams.get("workspace_id");
+        return json({ workspace: WORKSPACES.find((w) => w.workspace_id === id), status: {}, enabled_capabilities: caps });
+      }
+      if (path.startsWith("/api/v1/capabilities")) return json({ available_capabilities: [], enabled_capabilities: caps });
+      return undefined;
+    });
+  }
+
+  async function openPanel(card: RegExp, field: string) {
+    const main = screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(main).getByRole("button", { name: "Settings" }));
+    await flush();
+    if (!screen.queryByLabelText(field)) fireEvent.click(screen.getByRole("button", { name: card }));
+    await screen.findByLabelText(field);
+  }
+  const openHooks = () => openPanel(/^Webhooks/, "Address that receives events");
+
+  async function addHook() {
+    fireEvent.change(screen.getByLabelText("Address that receives events"), { target: { value: "https://hooks.example.test/a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add webhook" }));
+  }
+
+  async function switchTo(name: string) {
+    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    fireEvent.click(within(nav).getByRole("button", { name }));
+    await flush();
+  }
+
+  it("keeps a secret that arrives after the switch for its own workspace", async () => {
+    const created = deferred();
+    stubSettings(() => created.promise);
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await openHooks();
+    await addHook();
+    await switchTo("Beta Shop");
+    created.resolve(json({ secret }));
+    await flush();
+
+    await openHooks();
+    expect(screen.queryByText(secret)).toBeNull();
+
+    await switchTo("Acme");
+    await openHooks();
+    expect(screen.queryByText(secret)).toBeTruthy();
+
+    // Leaving Settings clears it, as before.
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("button", { name: "Home" }));
+    await openHooks();
+    expect(screen.queryByText(secret)).toBeNull();
+  });
+
+  it("forgets a secret that was on screen when the workspace changes", async () => {
+    stubSettings(() => json({ secret }));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await openHooks();
+    await addHook();
+    expect(await screen.findByText(secret)).toBeTruthy();
+
+    await switchTo("Beta Shop");
+    await openHooks();
+    expect(screen.queryByText(secret)).toBeNull();
+    await switchTo("Acme");
+    await openHooks();
+    expect(screen.queryByText(secret)).toBeNull();
+  });
+
+  it("forgets an invite link that was on screen when the workspace changes", async () => {
+    stubSettings(() => json({ invite: { token: "invite-once" } }));
+    const openTeam = () => openPanel(/^Features and team/, "Email to invite");
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await openTeam();
+    fireEvent.change(screen.getByLabelText("Email to invite"), { target: { value: "new@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invite" }));
+    expect(await screen.findByText(/invite=invite-once/)).toBeTruthy();
+
+    await switchTo("Beta Shop");
+    await openTeam();
+    expect(screen.queryByText(/invite=invite-once/)).toBeNull();
   });
 });

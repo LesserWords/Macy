@@ -90,3 +90,13 @@ describe("WorkspaceColor settings panel", () => {
     expect(button.getAttribute("aria-disabled")).toBe("true");
   });
 });
+
+describe("WorkspaceColor while saving", () => {
+  it("does not let the choice change mid-request", () => {
+    render(<WorkspaceColor color={null} fallback="#3b4cb8" onSave={vi.fn(() => new Promise<boolean>(() => {}))} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Teal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save colour" }));
+    expect(screen.getByRole("radio", { name: "Rust" }).matches(":disabled")).toBe(true);
+    expect((screen.getByRole("textbox", { name: "Custom colour (#rrggbb)" }) as HTMLInputElement).readOnly).toBe(true);
+  });
+});
