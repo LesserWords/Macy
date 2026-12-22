@@ -117,3 +117,115 @@ describe("Workspace memory and switch isolation", () => {
     expect(screen.queryByText("Acme draft")).toBeNull();
   });
 });
+
+type Override = (path: string, init?: RequestInit) => Promise<Response> | Response | undefined;
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+function stubApi(override: Override) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => override(path, init) ?? json(reply(path))),
+  );
+}
+
+function deferred() {
+  let resolve!: (res: Response) => void;
+  let reject!: (err: Error) => void;
+  const promise = new Promise<Response>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+async function switchToBeta() {
+  const nav = screen.getByRole("navigation", { name: "Workspace" });
+  fireEvent.click(within(nav).getByRole("button", { name: "Beta Shop" }));
+  await flush();
+}
+
+describe("Nothing of the workspace left behind reaches the next one", () => {
+  it("drops a draft whose proposals request fails after the switch", async () => {
+    const proposals = deferred();
+    const draft = { id: "d-1", revision: 0, status: "pass", slug: "a", title: "Acme draft", meta_description: "", body_md: "Text." };
+    const empty = { verdict: null, score: null, checks: {}, findings: [] };
+    stubApi((path) => {
+      if (path.includes("/ai-proposals")) return proposals.promise;
+      if (path.startsWith("/api/v1/drafts/d-1"))
+        return json({ draft, claims: [], checklist: empty, review: null, publication: null, has_publisher: false });
+      if (path === "/api/v1/drafts?workspace_id=ws-1")
+        return json({ items: [{ id: "d-1", status: "pass", payload: { title: "Acme draft" } }] });
+      return undefined;
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Acme draft/ }));
+    await flush();
+    await switchToBeta();
+    proposals.reject(new Error("network"));
+    await flush();
+
+    const main = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(within(main).getByRole("button", { name: "Drafts" }).getAttribute("aria-current")).toBeNull();
+    expect(window.location.pathname).not.toContain("d-1");
+  });
+
+  it("clears the error of a failed idea decision on switch", async () => {
+    stubApi((path) => {
+      if (path === "/api/v1/ideas?workspace_id=ws-1")
+        return json({ items: [{ id: "i-1", title: "Acme idea", total: 80 }] });
+      if (path.includes("/decide")) return json({ code: "CONFLICT", user_message: "Acme decision failed" }, 409);
+      return undefined;
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await screen.findByText("Acme decision failed");
+    await switchToBeta();
+
+    expect(screen.queryByText("Acme decision failed")).toBeNull();
+  });
+
+  it("keeps the screen tabs and drops the old counts while the next workspace loads", async () => {
+    const home = deferred();
+    stubApi((path) => {
+      if (path === "/api/v1/home?workspace_id=ws-2") return home.promise;
+      if (path === "/api/v1/home?workspace_id=ws-1")
+        return json({ workspace: WORKSPACES[0], status: { gate1_awaiting_count: 7 }, enabled_capabilities: ["editorial-pipeline"] });
+      return undefined;
+    });
+
+    render(<App />);
+    await screen.findAllByText("7");
+    await switchToBeta();
+
+    const main = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(within(main).getByRole("button", { name: "Ideas" })).toBeTruthy();
+    expect(screen.queryByText("7")).toBeNull();
+  });
+
+  it("ignores an app test that answers after the switch", async () => {
+    const test = deferred();
+    const item = { port: "llm_writing", plugin: "openrouter", settings: {}, secrets: {}, last_test_status: null };
+    stubApi((path) => {
+      if (path.startsWith("/api/v1/integrations")) return json({ items: [item], ports: {}, presets: [] });
+      if (path.includes("/integrations/llm_writing/test")) return test.promise;
+      if (path.startsWith("/api/v1/capabilities"))
+        return json({ available_capabilities: [], enabled_capabilities: ["editorial-pipeline"] });
+      return undefined;
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Connected Apps/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Test$|^Test (?!all)/ }));
+    await switchToBeta();
+    test.resolve(json({ ok: true }));
+    await flush();
+
+    expect(await screen.findByText("0 of 1 verified")).toBeTruthy();
+  });
+});
