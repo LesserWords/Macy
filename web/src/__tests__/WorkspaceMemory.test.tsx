@@ -260,7 +260,7 @@ describe("A workspace that is still opening or failed to open", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
-  it("keeps the desk when only a later request fails", async () => {
+  it("keeps the desk and says so when only a later request fails", async () => {
     stubApi((path) => (path === "/api/v1/drafts?workspace_id=ws-2" ? json({ code: "UNAVAILABLE" }, 503) : undefined));
 
     render(<App />);
@@ -268,7 +268,8 @@ describe("A workspace that is still opening or failed to open", () => {
     await flush();
     await switchToBeta();
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alert")?.textContent).toContain("Some of Beta Shop did not load.");
+    expect(screen.queryByRole("heading", { name: "Your desk" })).toBeTruthy();
   });
 
   it("puts focus on the workspace tab when trying again", async () => {
@@ -322,5 +323,25 @@ describe("Trying again and coming back", () => {
 
     const run = await screen.findByRole("button", { name: /Starting|Run now/ });
     expect((run as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("frees Run now when the run request ends while another workspace is open", async () => {
+    window.history.replaceState(null, "", "/execucoes");
+    const posted = deferred();
+    stubApi((path, init) => (path === "/api/v1/runs" && init?.method === "POST" ? posted.promise : undefined));
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run now" }));
+    await switchToBeta();
+    posted.resolve(json({ run_id: "r-1" }));
+    await flush();
+    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Acme" }));
+    await flush();
+    const main = screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(main).getByRole("button", { name: "Runs" }));
+
+    const run = await screen.findByRole("button", { name: /Starting|Run now/ });
+    expect((run as HTMLButtonElement).disabled).toBe(false);
   });
 });
