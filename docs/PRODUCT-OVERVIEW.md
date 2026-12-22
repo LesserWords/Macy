@@ -157,6 +157,8 @@ Macy supports **six distinct operating modes** depending on whether you run a fu
 | **3B. Stateless Path B** (`--stateless`) | Instant local SEO/GEO audits (`audit`), draft checks, and `adapt-draft` | Zero DB, zero Docker (`pip/uv` `[core]`) | External author, agent, or `adapt-draft` | Stateless rules + JSON-LD + uniqueness gate | **`$0.00`** *(stateless `adapt-draft` runs only `--offline`, `ADR-016`)* | Built-in (`$0.00` offline) |
 | **4. MCP `--mock` Sandbox** | Local dev/testing in an in-memory `acme-demo` workspace *(blocked in staging/prod)* | Zero DB, zero API keys | In-memory mock store | Simulated in-memory Gate 1 & Gate 2 | **`$0.00`** | Built-in (`$0.00`) |
 
+The costs in this table were measured with the 5.5 models.
+
 ### Expected Cost per Post (Observed Cloud Benchmarks)
 
 Measured stage-by-stage on live OpenRouter runs using `anthropic/claude-haiku-5.5` for high-volume `research` and `score`, `anthropic/claude-sonnet-5.5` for `brief`, `write`, and `evaluate`, and zero-key RSS + `trafilatura` + Autocomplete discovery:

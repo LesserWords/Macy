@@ -295,7 +295,7 @@ Protect `dev` and `main` with the same settings. Only the product owner changes 
 - **Draft PRs:** `test`, `stack-smoke` and `red-evidence` skip drafts, and a skipped required check counts as passed. They run when the PR is marked **Ready for review**; wait for that run before you merge.
 - **Reviews:** 1 approving review; a new push dismisses old approvals.
 - **No force-push and no deletion.**
-- **Admins:** `enforce_admins` is `false`. A sole maintainer cannot approve their own PR, so the owner merges with `gh pr merge --admin` after all checks pass. Standing owner approval (2026-12-21): the orchestrating agent session may run `gh pr merge <n> --merge --admin` without asking each time, only when every required check has passed, the PR is mergeable and the PR's `macy-code-reviewer` verdict is "ready for owner merge"; it then closes the PR's issues by hand (§6.1). Anything else (a failing or pending check, an open block/high finding, a PR from someone else) still waits for the owner.
+- **Admins:** `enforce_admins` is `false`. A sole maintainer cannot approve their own PR, so the owner merges with `gh pr merge --admin` after all checks pass. Standing owner approval (2026-12-21): the orchestrating agent session may run `gh pr merge <n> --merge --admin` without asking each time, only when every required check has passed, the PR is mergeable and the PR's `macy-code-reviewer` verdict is "ready for owner merge"; it then runs `scripts/close_merged_issues.py <pr>` (§6.1). Anything else (a failing or pending check, an open block/high finding, a PR from someone else) still waits for the owner.
 
 Save this payload as `branch-protection.json`. The test fails when the check list and the `ci.yml` jobs differ, so add a new CI job here in the same PR.
 

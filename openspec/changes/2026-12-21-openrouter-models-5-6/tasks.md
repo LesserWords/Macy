@@ -6,4 +6,4 @@
   - **Red:** `tests/test_integrations.py`.
   - **Green:** `engine/integrations/openrouter.py`, `scripts/spike_openrouter.py`, guides.
   - **Verify:** `uv run pytest tests/test_integrations.py`.
-- [ ] Live eval with the new default (paid; owner runs it).
+- [ ] Live eval with the new default (paid; owner runs it, #267).
