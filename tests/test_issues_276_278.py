@@ -151,6 +151,7 @@ def test_source_create_without_enabled_is_enabled_and_edit_can_set_it(
 
 def test_edit_of_a_switched_off_source_does_not_fetch_its_new_feed(
     team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
     source: tuple[TestClient, dict[str, str], str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -160,6 +161,9 @@ def test_edit_of_a_switched_off_source_does_not_fetch_its_new_feed(
     _edit(source, team, enabled=False)
     monkeypatch.setattr("engine.safe_http.safe_request", _no_fetch)
     _edit(source, team, fetch_mode="feed", feed_url="https://optics.example.com/feed.xml")
+    row = db.get_source(db_conn, workspace_id=team["workspace_id"], source_id=uuid.UUID(source[2]))
+    assert row is not None
+    assert (row["feed_url"], row["enabled"]) == ("https://optics.example.com/feed.xml", False)
 
 
 def _webhook_setup(monkeypatch: pytest.MonkeyPatch) -> None:
