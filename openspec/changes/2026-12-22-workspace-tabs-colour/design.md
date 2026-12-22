@@ -23,6 +23,7 @@
 - Below 768px the strip is one row that scrolls sideways; a thin scrollbar shows. The open tab scrolls into view.
 - The page itself never scrolls sideways.
 - With workspace tabs, below 768px the screen tabs scroll sideways and the language list is an icon beside them, so the two share one row.
+- Below 768px both rows use less padding, so the header keeps the height it had with the dropdown.
 
 ## Colour marks the shell
 

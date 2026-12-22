@@ -93,7 +93,7 @@ export function AppShell({
               style={{ "--ws": barColor } as CSSProperties}
             />
             <div className="border-b border-rule">
-              <div className="mx-auto flex max-w-[96rem] items-center gap-3 px-4 py-1.5 md:px-8">
+              <div className="mx-auto flex max-w-[96rem] items-center gap-3 px-4 py-0.5 md:px-8 md:py-1.5">
                 <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-on-surface font-serif text-base font-semibold text-neutral">
                   M
                 </span>
@@ -134,8 +134,8 @@ export function AppShell({
 
         {/* With workspace tabs above, phones keep the screen tabs on one scrolling row so the header does not grow. */}
         <div
-          className={`mx-auto flex max-w-[96rem] items-center gap-y-1 px-4 py-2 md:flex-nowrap md:gap-x-4 md:px-8 ${
-            multi ? "gap-x-2" : "flex-wrap gap-x-4"
+          className={`mx-auto flex max-w-[96rem] items-center gap-y-1 px-4 md:flex-nowrap md:gap-x-4 md:px-8 md:py-2 ${
+            multi ? "gap-x-2 py-1" : "flex-wrap gap-x-4 py-2"
           }`}
         >
           {!multi && (
