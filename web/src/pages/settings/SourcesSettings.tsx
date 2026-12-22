@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 export interface Source {
   id: string;
+  workspace_id: string | null; // null: a shared source of the industry pack
   name: string;
   domain: string;
   url: string;

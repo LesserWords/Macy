@@ -11,7 +11,7 @@ import socket
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -1131,7 +1131,51 @@ def test_j_studio_m18_06_campaign_research(studio: tuple[str, dict[str, Any]]) -
         browser.close()
 
 
-def test_j_studio_m18_06_brand_fields_and_check_all(studio: tuple[str, dict[str, Any]]) -> None:
+def _shared_enabled(db_url: str, source_id: uuid.UUID) -> bool:
+    with psycopg.connect(db_url) as conn:
+        row = conn.execute("SELECT enabled FROM sources WHERE id = %s", (source_id,)).fetchone()
+    assert row is not None
+    return bool(row[0])
+
+
+@pytest.fixture
+def pack_source(studio: tuple[str, dict[str, Any]]) -> Iterator[uuid.UUID]:
+    """A shared source, removed again because every workspace lists it."""
+    with psycopg.connect(studio[1]["db_url"], autocommit=True) as conn:
+        row = db.upsert_pack_source(
+            conn,
+            industry_pack="general",
+            name="Pack Desk News",
+            domain="pack-desk.example.com",
+            url="https://pack-desk.example.com/",
+            feed_url=None,
+            fetch_mode="site_search",
+            tier=2,
+            role="news",
+            locales=["en-US"],
+            topics=[],
+        )
+        yield row["id"]
+        conn.execute("DELETE FROM sources WHERE id = %s", (row["id"],))
+
+
+def _check_shared_source(page: Page, item: Locator) -> list[str]:
+    """A shared source has a switch and a reason, no Edit button; the switch survives a reload."""
+    expect(item).to_have_count(1)
+    expect(item.get_by_role("button")).to_have_count(0)
+    expect(page.get_by_text("Shared sources come with your industry pack.")).to_be_visible()
+    box = item.get_by_role("checkbox", name="Use Pack Desk News")
+    with page.expect_response(re.compile("/api/v1/admin/sources/[^/]+/enabled$")) as switched:
+        box.click()
+    assert switched.value.ok
+    page.reload()
+    expect(box).not_to_be_checked()
+    return _serious_axe_violations(page, "Trusted Sources")
+
+
+def test_j_studio_m18_06_brand_fields_and_check_all(
+    studio: tuple[str, dict[str, Any]], pack_source: uuid.UUID
+) -> None:
     """M18-06 S16 (#145): every brand field saves, and Sources › Check all lists each source."""
     base, users = studio
     with sync_playwright() as p:
@@ -1154,13 +1198,17 @@ def test_j_studio_m18_06_brand_fields_and_check_all(studio: tuple[str, dict[str,
         page.get_by_role("button", name="Save source").click()
         listed = page.get_by_role("list", name="Trusted sources").get_by_role("listitem")
         expect(listed.filter(has_text="Desk Search")).to_have_count(1)
+        axe = _check_shared_source(page, listed.filter(has_text="Pack Desk News"))
         with page.expect_response(re.compile("/api/v1/admin/sources/verify$")) as checked:
             page.get_by_role("button", name="Check all").click()
         assert checked.value.ok
         results = page.get_by_role("list", name="Check results").get_by_role("listitem")
         expect(results).to_have_count(listed.count())
         expect(results.filter(has_text=re.compile("^Desk Search: "))).to_have_count(1)
+        expect(results.filter(has_text="Pack Desk News")).to_contain_text("switched off")
         browser.close()
+    assert axe == []
+    assert _shared_enabled(users["db_url"], pack_source) is True
     with psycopg.connect(users["db_url"]) as conn:
         row = conn.execute(
             "SELECT b.payload FROM brand_profiles b JOIN memberships m "
