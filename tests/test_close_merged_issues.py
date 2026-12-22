@@ -120,6 +120,11 @@ def test_hidden_or_misspelt_lines_close_nothing(body: str) -> None:
         "1. ```\n   a\n\n   Closes #1\n   ```",
         "> ~~~\n> Closes #1\n> ~~~",
         "```\n```~\nCloses #1\n```",
+        "Use a ` char:\n```sh\necho `date`\nCloses #1\n```",
+        "> ```\n> a\n\n```\nCloses #1\n```",
+        "- - ```\n    Closes #1\n    ```",
+        "<pre>\nCloses #1\n</pre>",
+        "Closes `foo` #1",
         "Closes #0",
         "Closes #\u0661\u0662",
         "Closes #" + "9" * 5000,
@@ -134,6 +139,11 @@ def test_hidden_or_misspelt_lines_close_nothing(body: str) -> None:
         "numbered-list",
         "blockquote",
         "mixed-closer",
+        "stray-tick-before-fence",
+        "fence-after-open-quote",
+        "two-containers",
+        "pre",
+        "span-between",
         "zero",
         "non-ascii",
         "huge",
@@ -156,6 +166,12 @@ def test_quoted_or_impossible_numbers_close_nothing(body: str) -> None:
         "```\ncode\n```\nCloses #1",
         "- ```\n  a\n\n  b\n  ```\nCloses #1",
         "~~~\ncode\n~~~~~\nCloses #1",
+        "- a ` b\n- Closes #1\n- c ` d",
+        "a \\` b Closes #1 c \\` d",
+        "> ```\n> a\n\nCloses #1",
+        "Uses <!-- as marker.\n\nCloses #1",
+        "**Closes #1**",
+        "| a |\n|---|\n| Closes #1 |",
     ],
     ids=[
         "stray-ticks",
@@ -164,6 +180,12 @@ def test_quoted_or_impossible_numbers_close_nothing(body: str) -> None:
         "after-fence",
         "after-list-fence",
         "after-longer-closer",
+        "stray-ticks-in-list",
+        "escaped-ticks",
+        "after-open-quoted-fence",
+        "comment-marker-in-text",
+        "bold",
+        "table",
     ],
 )
 def test_text_outside_quotes_still_closes(body: str) -> None:
@@ -219,3 +241,12 @@ def test_body_without_an_issue_says_so(
 
     assert close_merged_issues.main(["40"]) == 0
     assert capsys.readouterr().out == "#40 names no issue to close.\n"
+
+
+def test_skipped_numbers_are_named(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(subprocess, "run", FakeGh(_pr(body="`Closes #1`"), {}))
+
+    assert close_merged_issues.main(["40"]) == 0
+    assert "Not closed, in quoted or hidden text: #1." in capsys.readouterr().out
