@@ -1,4 +1,4 @@
-"""Red tests for #276-#278: Home contract, source topics, and audit payloads."""
+"""Red tests for #276-#278 and #284: Home contract, source topics, and audit payloads."""
 
 from __future__ import annotations
 
@@ -119,6 +119,54 @@ def test_source_edit_with_empty_topics_clears_them(
         )
         assert edited.status_code == 201, edited.text
     assert _stored_topics(db_conn, team, source_id) == []
+
+
+def _stored_enabled(conn: psycopg.Connection[Any], team: dict[str, Any], source_id: str) -> bool:
+    row = db.get_source(conn, workspace_id=team["workspace_id"], source_id=uuid.UUID(source_id))
+    assert row is not None
+    return bool(row["enabled"])
+
+
+def test_source_edit_without_enabled_keeps_it_disabled(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws = str(team["workspace_id"])
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+        source_id = _create_source_with_topics(client, team, hdrs)
+        off = client.put(
+            f"{SOURCES}/{source_id}/enabled",
+            json={"workspace_id": ws, "enabled": False},
+            headers=hdrs,
+        )
+        assert off.status_code == 200, off.text
+        edited = client.post(
+            SOURCES, json=_source_body(ws, name="Optics daily", source_id=source_id), headers=hdrs
+        )
+        assert edited.status_code == 201, edited.text
+    assert _stored_enabled(db_conn, team, source_id) is False
+
+
+def test_source_create_without_enabled_is_enabled_and_edit_can_set_it(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws = str(team["workspace_id"])
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+        source_id = _create_source_with_topics(client, team, hdrs)
+        assert _stored_enabled(db_conn, team, source_id) is True
+        for wanted in (False, True):
+            edited = client.post(
+                SOURCES,
+                json=_source_body(ws, source_id=source_id, enabled=wanted),
+                headers=hdrs,
+            )
+            assert edited.status_code == 201, edited.text
+            assert _stored_enabled(db_conn, team, source_id) is wanted
 
 
 def _webhook_setup(monkeypatch: pytest.MonkeyPatch) -> None:
