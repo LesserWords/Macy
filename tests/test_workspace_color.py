@@ -126,18 +126,8 @@ def test_invalid_workspace_color_is_refused(
         assert _put(client, hdrs, ws, "#0f766e").status_code == 200
         resp = _put(client, hdrs, ws, bad)
         assert resp.status_code == 400, bad
-        assert _me_color(client, ws) == "#0f766e"
-
-
-def test_missing_workspace_color_is_refused(
-    two: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = two["a"]["workspace_id"]
-    with _client(monkeypatch) as client:
-        hdrs = _login(client, two["a"]["admin_email"])
-        assert _put(client, hdrs, ws, "#0f766e").status_code == 200
-        resp = client.put(URL, json={"workspace_id": ws}, headers=hdrs)
-        assert resp.status_code == 422
+        # A body without the field must not clear the saved colour.
+        assert client.put(URL, json={"workspace_id": ws}, headers=hdrs).status_code == 422
         assert _me_color(client, ws) == "#0f766e"
 
 

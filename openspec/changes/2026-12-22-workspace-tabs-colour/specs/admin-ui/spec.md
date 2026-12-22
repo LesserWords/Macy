@@ -25,6 +25,12 @@ Studio SHALL let an `admin` set or clear a workspace colour through an admin-tie
 - **Slice:** S1
 - **Tests:** `tests/test_workspace_color.py::test_admin_sets_and_clears_workspace_color`, `web/src/__tests__/WorkspaceColor.test.tsx`
 
+#### Scenario: The workspace list carries the colour
+- **WHEN** an authenticated actor lists workspaces, in Studio or through `macy_list_workspaces`
+- **THEN** each row has `color`, the saved `#rrggbb` or `null`
+- **Slice:** S1
+- **Tests:** `tests/test_workspace_color.py::test_admin_sets_and_clears_workspace_color`, `tests/test_mcp_server.py::test_mock_mode_initializes_demo_store`
+
 #### Scenario: Editor and viewer cannot change the colour
 - **WHEN** an `editor`, a `viewer`, or an admin of another workspace sends the change
 - **THEN** the API answers `403` `PERMISSION_DENIED` and the colour does not change
@@ -35,7 +41,7 @@ Studio SHALL let an `admin` set or clear a workspace colour through an admin-tie
 - **WHEN** an admin sends a value that is not `#rrggbb`, or a body without `color`
 - **THEN** the API answers `400`, or `422` without `color`, and the colour does not change
 - **Slice:** S1
-- **Tests:** `tests/test_workspace_color.py::test_invalid_workspace_color_is_refused`, `tests/test_workspace_color.py::test_missing_workspace_color_is_refused`, `web/src/__tests__/WorkspaceColor.test.tsx`
+- **Tests:** `tests/test_workspace_color.py::test_invalid_workspace_color_is_refused`, `web/src/__tests__/WorkspaceColor.test.tsx`
 
 #### Scenario: The open workspace is marked on every screen
 - **WHEN** a member with two or more workspaces opens any screen
