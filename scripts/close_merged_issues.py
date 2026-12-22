@@ -16,8 +16,8 @@ import sys
 from typing import Any
 
 # Quoted or hidden text (template comments, code examples) closes nothing, as on GitHub.
-QUOTED = re.compile(r"<!--.*?-->|```.*?```|`[^`\n]*`", re.DOTALL)
-CLOSES = re.compile(r"\bcloses?d?:?[ \t]+#(\d+)\b", re.IGNORECASE)
+QUOTED = re.compile(r"<!--.*?(?:-->|\Z)|(```|~~~).*?(?:\1|\Z)|`[^`\n]*`", re.DOTALL)
+CLOSES = re.compile(r"\bclose[sd]?:?[ \t]+#(\d+)\b", re.IGNORECASE)
 
 
 def closing_numbers(body: str) -> list[int]:
@@ -41,6 +41,15 @@ def _view(kind: str, number: int, fields: str) -> dict[str, Any]:
     return data
 
 
+def _close(number: int, pr: int) -> None:
+    issue = _view("issue", number, "state,url")
+    if issue["state"] == "OPEN" and "/issues/" in issue["url"]:
+        _gh("issue", "close", str(number), "--comment", f"Fixed in #{pr} on dev.")
+        print(f"Closed #{number}.")
+    else:
+        print(f"Skipped #{number}: not an open issue.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Close the issues a merged PR names.")
     parser.add_argument("pr", type=int)
@@ -49,14 +58,14 @@ def main(argv: list[str] | None = None) -> int:
     if data["state"] != "MERGED" or data["baseRefName"] != "dev":
         print(f"#{pr} is not merged into dev: nothing closed.", file=sys.stderr)
         return 1
+    failed = 0
     for number in closing_numbers(data["body"] or ""):
-        issue = _view("issue", number, "state,url")
-        if issue["state"] == "OPEN" and "/issues/" in issue["url"]:
-            _gh("issue", "close", str(number), "--comment", f"Fixed in #{pr} on dev.")
-            print(f"Closed #{number}.")
-        else:
-            print(f"Skipped #{number}: not an open issue.")
-    return 0
+        try:
+            _close(number, pr)
+        except subprocess.CalledProcessError as exc:
+            print(f"#{number} not closed: {exc.stderr}", file=sys.stderr)
+            failed = 1
+    return failed
 
 
 if __name__ == "__main__":

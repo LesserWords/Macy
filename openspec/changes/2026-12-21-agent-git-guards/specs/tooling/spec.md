@@ -27,7 +27,7 @@ Tests that run git SHALL drop `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, a
 - **WHEN** the script runs for a PR merged into `dev` whose body names open issues
 - **THEN** it closes those issues and no other number
 - **Slice:** S3
-- **Tests:** `tests/test_close_merged_issues.py::test_merged_dev_pr_closes_its_open_issues`, `tests/test_close_merged_issues.py::test_only_plain_closing_lines_name_issues`
+- **Tests:** `tests/test_close_merged_issues.py::test_merged_dev_pr_closes_its_open_issues`, `tests/test_close_merged_issues.py::test_only_plain_closing_lines_name_issues`, `tests/test_close_merged_issues.py::test_unknown_number_does_not_stop_the_rest`
 
 #### Scenario: PR not merged into dev
 - **WHEN** the PR is open or merged into another branch
