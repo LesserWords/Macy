@@ -36,6 +36,8 @@ A.
 
 Model per stage is a user setting (ADR-008), and the regression suite is the gate for any model change.
 
+**Update 2026-12-21:** the default for `brief`, `write` and `evaluate` is `anthropic/claude-opus-5.6`, at the same list price. The spike findings in this record used 5.5. The live eval of 5.6 is not run yet.
+
 ## Consequences
 - Easier: switching models, for example to Haiku for bulk scoring.
 - Harder: the ~5.5 % fee, and no 50 % batch discount. Strict schema support varies by endpoint, so Pydantic validation is mandatory.
