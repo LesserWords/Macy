@@ -135,7 +135,7 @@ export function AppShell({
         {/* With workspace tabs above, phones keep the screen tabs on one scrolling row so the header does not grow. */}
         <div
           className={`mx-auto flex max-w-[96rem] items-center gap-y-1 px-4 md:flex-nowrap md:gap-x-4 md:px-8 md:py-2 ${
-            multi ? "gap-x-2 py-1" : "flex-wrap gap-x-4 py-2"
+            multi ? "gap-x-2 pt-1 pb-[3px]" : "flex-wrap gap-x-4 py-2"
           }`}
         >
           {!multi && (
