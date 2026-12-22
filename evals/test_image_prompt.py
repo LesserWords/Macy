@@ -227,6 +227,18 @@ def test_checker_accepts_extra_good_answers(case_id: str, answer: str) -> None:
 _BAD_ANSWERS = [
     (
         "inline-en-US",
+        '{"prompt": "Photo of a clinic desk with no people, gold lettering or captions on the '
+        'wall, in soft daylight."}',
+        "unquoted text",
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Vitrine de ótica sem pessoas, com fachada ou letreiro iluminado, luz '
+        'natural."}',
+        "unquoted text",
+    ),
+    (
+        "inline-en-US",
         '{"prompt": "Photo of a clinic desk with no people, a tablet or a sign with bold '
         'lettering, in soft daylight."}',
         "unquoted text",
