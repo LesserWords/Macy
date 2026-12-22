@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -56,16 +57,26 @@ def _events(
     return [r for r in rows if r["entity_type"] == entity_type]
 
 
-def _create_source_with_topics(
-    client: TestClient, team: dict[str, Any], hdrs: dict[str, str]
-) -> str:
-    created = client.post(
-        SOURCES,
-        json=_source_body(str(team["workspace_id"]), topics=["lenses", "frames"]),
-        headers=hdrs,
-    )
-    assert created.status_code == 201, created.text
-    return str(created.json()["source"]["id"])
+@pytest.fixture
+def source(
+    team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[TestClient, dict[str, str], str]]:
+    """A logged-in admin and one switched-on source that has topics."""
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+        body = _source_body(str(team["workspace_id"]), topics=["lenses", "frames"])
+        created = client.post(SOURCES, json=body, headers=hdrs)
+        assert created.status_code == 201, created.text
+        yield client, hdrs, str(created.json()["source"]["id"])
+
+
+def _edit(
+    source: tuple[TestClient, dict[str, str], str], team: dict[str, Any], **extra: Any
+) -> None:
+    client, hdrs, source_id = source
+    body = _source_body(str(team["workspace_id"]), source_id=source_id, **extra)
+    edited = client.post(SOURCES, json=body, headers=hdrs)
+    assert edited.status_code == 201, edited.text
 
 
 def test_home_type_reads_only_fields_home_returns(
@@ -90,35 +101,19 @@ def test_home_type_reads_only_fields_home_returns(
 def test_source_edit_without_topics_keeps_them(
     team: dict[str, Any],
     db_conn: psycopg.Connection[Any],
-    monkeypatch: pytest.MonkeyPatch,
+    source: tuple[TestClient, dict[str, str], str],
 ) -> None:
-    ws = str(team["workspace_id"])
-    with _client(monkeypatch) as client:
-        hdrs = _login(client, team["admin_email"])
-        source_id = _create_source_with_topics(client, team, hdrs)
-        edited = client.post(
-            SOURCES, json=_source_body(ws, name="Optics daily", source_id=source_id), headers=hdrs
-        )
-        assert edited.status_code == 201, edited.text
-    assert _stored_topics(db_conn, team, source_id) == ["lenses", "frames"]
+    _edit(source, team, name="Optics daily")
+    assert _stored_topics(db_conn, team, source[2]) == ["lenses", "frames"]
 
 
 def test_source_edit_with_empty_topics_clears_them(
     team: dict[str, Any],
     db_conn: psycopg.Connection[Any],
-    monkeypatch: pytest.MonkeyPatch,
+    source: tuple[TestClient, dict[str, str], str],
 ) -> None:
-    ws = str(team["workspace_id"])
-    with _client(monkeypatch) as client:
-        hdrs = _login(client, team["admin_email"])
-        source_id = _create_source_with_topics(client, team, hdrs)
-        edited = client.post(
-            SOURCES,
-            json=_source_body(ws, name="Optics daily", source_id=source_id, topics=[]),
-            headers=hdrs,
-        )
-        assert edited.status_code == 201, edited.text
-    assert _stored_topics(db_conn, team, source_id) == []
+    _edit(source, team, name="Optics daily", topics=[])
+    assert _stored_topics(db_conn, team, source[2]) == []
 
 
 def _stored_enabled(conn: psycopg.Connection[Any], team: dict[str, Any], source_id: str) -> bool:
@@ -130,43 +125,28 @@ def _stored_enabled(conn: psycopg.Connection[Any], team: dict[str, Any], source_
 def test_source_edit_without_enabled_keeps_it_disabled(
     team: dict[str, Any],
     db_conn: psycopg.Connection[Any],
-    monkeypatch: pytest.MonkeyPatch,
+    source: tuple[TestClient, dict[str, str], str],
 ) -> None:
-    ws = str(team["workspace_id"])
-    with _client(monkeypatch) as client:
-        hdrs = _login(client, team["admin_email"])
-        source_id = _create_source_with_topics(client, team, hdrs)
-        off = client.put(
-            f"{SOURCES}/{source_id}/enabled",
-            json={"workspace_id": ws, "enabled": False},
-            headers=hdrs,
-        )
-        assert off.status_code == 200, off.text
-        edited = client.post(
-            SOURCES, json=_source_body(ws, name="Optics daily", source_id=source_id), headers=hdrs
-        )
-        assert edited.status_code == 201, edited.text
+    client, hdrs, source_id = source
+    off = client.put(
+        f"{SOURCES}/{source_id}/enabled",
+        json={"workspace_id": str(team["workspace_id"]), "enabled": False},
+        headers=hdrs,
+    )
+    assert off.status_code == 200, off.text
+    _edit(source, team, name="Optics daily")
     assert _stored_enabled(db_conn, team, source_id) is False
 
 
 def test_source_create_without_enabled_is_enabled_and_edit_can_set_it(
     team: dict[str, Any],
     db_conn: psycopg.Connection[Any],
-    monkeypatch: pytest.MonkeyPatch,
+    source: tuple[TestClient, dict[str, str], str],
 ) -> None:
-    ws = str(team["workspace_id"])
-    with _client(monkeypatch) as client:
-        hdrs = _login(client, team["admin_email"])
-        source_id = _create_source_with_topics(client, team, hdrs)
-        assert _stored_enabled(db_conn, team, source_id) is True
-        for wanted in (False, True):
-            edited = client.post(
-                SOURCES,
-                json=_source_body(ws, source_id=source_id, enabled=wanted),
-                headers=hdrs,
-            )
-            assert edited.status_code == 201, edited.text
-            assert _stored_enabled(db_conn, team, source_id) is wanted
+    assert _stored_enabled(db_conn, team, source[2]) is True
+    for wanted in (False, True):
+        _edit(source, team, enabled=wanted)
+        assert _stored_enabled(db_conn, team, source[2]) is wanted
 
 
 def _webhook_setup(monkeypatch: pytest.MonkeyPatch) -> None:
