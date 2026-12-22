@@ -87,7 +87,6 @@ export function App() {
     members: [],
     invites: [],
   });
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("invite"));
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
@@ -108,7 +107,8 @@ export function App() {
     subscriptions: [],
     deliveries: [],
   });
-  const [hookSecret, setHookSecret] = useState<string | null>(null);
+  // Shown once, so kept for the workspace that made it until its admin sees it and leaves Settings.
+  const [oneTime, setOneTime] = useState<Record<string, { invite?: string; secret?: string }>>({});
   const [setup, setSetup] = useState<Pick<OnboardingWizardProps, "capabilities" | "presets"> | null>(null);
   const [setupBusy, setSetupBusy] = useState(false);
   // The open workspace. A response or failure for another one never settles, so its loader stops
@@ -239,8 +239,6 @@ export function App() {
     setLastImport(null);
     setAdmin({ available: [], members: [], invites: [] });
     setHooks({ subscriptions: [], deliveries: [] });
-    setInviteLink(null);
-    setHookSecret(null);
     setRuns([]);
     setAuditBusy(false);
     setTokens([]);
@@ -406,6 +404,8 @@ export function App() {
       setProposals(inbox?.proposals ?? []);
       // The draft card morphs into the studio title (shared view-transition name).
       withTransition(() => {
+        // The transition runs later: the workspace may have changed by then.
+        if (stale(workspaceId)) return;
         setStudio(data);
         setTab("drafts");
       });
@@ -542,7 +542,7 @@ export function App() {
 
   function settingsActions(workspaceId: string) {
     const q = `?workspace_id=${workspaceId}`;
-    const run = async (path: string, method: string, body?: Record<string, unknown>) => {
+    const run = async (path: string, method: string, body?: Record<string, unknown>, done?: (res: { invite?: { token: string }; secret?: string }) => void) => {
       setSettingsError(null);
       try {
         const res = await apiFetch<
@@ -551,6 +551,8 @@ export function App() {
           method,
           body: body ? JSON.stringify({ workspace_id: workspaceId, ...body }) : undefined,
         });
+        // Before the reloads: they never finish once another workspace is open.
+        done?.(res);
         await loadWorkspace(workspaceId);
         await loadSettings(workspaceId);
         return res;
@@ -559,12 +561,14 @@ export function App() {
         return null;
       }
     };
+    const keep = (value: { invite?: string; secret?: string }) =>
+      setOneTime((prev) => ({ ...prev, [workspaceId]: { ...prev[workspaceId], ...value } }));
     return {
       onSetCapabilities: (enabled: string[]) =>
         void run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }),
       onInvite: (email: string, role: string) =>
-        void run("/api/v1/admin/invites", "POST", { email, role }).then((res) => {
-          if (res?.invite) setInviteLink(`${window.location.origin}/?invite=${res.invite.token}`);
+        void run("/api/v1/admin/invites", "POST", { email, role }, (res) => {
+          if (res.invite) keep({ invite: `${window.location.origin}/?invite=${res.invite.token}` });
         }),
       onRevokeInvite: (id: string) => void run(`/api/v1/admin/invites/${id}${q}`, "DELETE"),
       onSetRole: (userId: string, role: string) =>
@@ -600,8 +604,8 @@ export function App() {
         void run("/api/v1/admin/integrations/inherit/clear", "POST", { port });
       },
       onCreateHook: (url: string, eventTypes: string[]) =>
-        void run("/api/v1/admin/webhooks", "POST", { url, event_types: eventTypes }).then((res) => {
-          if (res?.secret) setHookSecret(res.secret);
+        void run("/api/v1/admin/webhooks", "POST", { url, event_types: eventTypes }, (res) => {
+          if (res.secret) keep({ secret: res.secret });
         }),
       onImportSitemap: (url: string, fetchTitles: boolean) => {
         setLastImport(null);
@@ -762,11 +766,11 @@ export function App() {
         content: (
           <Webhooks
             {...hooks}
-            newSecret={hookSecret}
+            newSecret={oneTime[ws.workspace_id]?.secret ?? null}
             onCreate={a.onCreateHook}
             onDelete={a.onDeleteHook}
             onResend={a.onResendHook}
-            onDismissSecret={() => setHookSecret(null)}
+            onDismissSecret={() => setOneTime((prev) => ({ ...prev, [ws.workspace_id]: { ...prev[ws.workspace_id], secret: undefined } }))}
           />
         ),
       },
@@ -796,7 +800,7 @@ export function App() {
         summary: t("settings.featuresOn", { count: caps.length }),
         icon: Users,
         content: (
-          <Settings {...admin} enabled={caps} inviteLink={inviteLink} currentUserId={me!.user.user_id} {...a} />
+          <Settings {...admin} enabled={caps} inviteLink={oneTime[ws!.workspace_id]?.invite ?? null} currentUserId={me!.user.user_id} {...a} />
         ),
       },
     ];
@@ -825,16 +829,22 @@ export function App() {
     setRunsError(null);
     try {
       await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
+      if (stale(workspaceId)) return;
+      // Not loadRuns: it never settles after a switch, and Run now would stay busy.
+      const { items } = await apiFetch<{ items: RunItem[] }>(`/api/v1/runs?workspace_id=${workspaceId}`);
+      if (!stale(workspaceId)) setRuns(items);
     } catch (err) {
       if (!stale(workspaceId)) setRunsError(err instanceof Error ? err.message : String(err));
-      return;
     } finally {
       setRunsBusy((prev) => ({ ...prev, [workspaceId]: false }));
     }
-    // Outside the try: this never settles once another workspace is open.
-    await loadRuns(workspaceId).catch((err: unknown) => setRunsError(err instanceof Error ? err.message : String(err)));
   }
   const startRun = (workspaceId: string, options?: RunOptions) => runAction(workspaceId, "/api/v1/runs", { ...options });
+
+  /** Leaving Settings forgets the one-time values the admin had on screen. */
+  const leaveSettings = () => {
+    if (shown === "settings" && ws) setOneTime(({ [ws.workspace_id]: _seen, ...rest }) => rest);
+  };
 
   return (
     <AppShell
@@ -843,6 +853,8 @@ export function App() {
       workspaces={me.workspaces}
       activeWorkspaceId={ws?.workspace_id}
       onSwitchWorkspace={(id) => {
+        leaveSettings();
+        setPendingDraft(null);
         setTab("home");
         setStudio(null);
         setAudit(null);
@@ -857,8 +869,7 @@ export function App() {
         setConnectOpen(false);
         setIdeasError(null);
         withTransition(() => setTab(next));
-        setInviteLink(null);
-        setHookSecret(null);
+        leaveSettings();
       }}
       onChangeLocale={(next) => {
         void i18n.changeLanguage(next);

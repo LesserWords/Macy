@@ -100,7 +100,7 @@ export function AppShell({
                 <h1 className="sr-only">{workspaceName}</h1>
                 <nav
                   aria-label={t("nav.workspace")}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:thin] md:flex-wrap md:overflow-visible"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:thin] md:max-h-[4.5rem] md:flex-wrap md:scroll-py-1 md:overflow-x-hidden md:overflow-y-auto"
                 >
                   {workspaces.map((w) => {
                     const active = w.workspace_id === activeWorkspaceId;

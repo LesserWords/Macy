@@ -554,6 +554,7 @@ class MockStore:
                     "name": ws["name"],
                     "industry_pack": ws["industry_pack"],
                     "timezone": ws["timezone"],
+                    "color": None,
                     "role": role,
                     "campaign_count": 1 if ws["campaign_id"] is not None else 0,
                     "campaign_id": ws["campaign_id"],

@@ -167,7 +167,7 @@ class WorkspaceColorRequest(BaseModel):
     """Per-workspace colour (`#rrggbb`), or null to reset to default."""
 
     workspace_id: uuid.UUID
-    color: str | None = None
+    color: str | None  # required: only an explicit null clears it
 
 
 @router.get("/campaign")

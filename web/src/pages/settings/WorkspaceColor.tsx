@@ -41,10 +41,10 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
   ];
 
   return (
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+    <section className="space-y-3 rounded-xl border border-rule bg-surface p-5">
       <div>
         <h3 className="font-medium">{t("settings.color.title")}</h3>
-        <p className="mt-1 text-sm text-slate-600">{t("settings.color.help")}</p>
+        <p className="mt-1 text-sm text-on-surface-muted">{t("settings.color.help")}</p>
       </div>
       <form
         className="space-y-4"
@@ -58,7 +58,7 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
           setResult(ok ? "saved" : "failed");
         }}
       >
-        <fieldset className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <fieldset disabled={busy} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <legend className="sr-only">{t("settings.color.choose")}</legend>
           {options.map((o) => (
             <label
@@ -79,6 +79,7 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
             id={inputId}
             type="text"
             value={custom}
+            readOnly={busy}
             placeholder={effective}
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? errId : undefined}

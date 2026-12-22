@@ -583,5 +583,8 @@ describe("One-time values and the workspace that made them", () => {
     await switchTo("Beta Shop");
     await openTeam();
     expect(screen.queryByText(/invite=invite-once/)).toBeNull();
+    await switchTo("Acme");
+    await openTeam();
+    expect(screen.queryByText(/invite=invite-once/)).toBeNull();
   });
 });

@@ -19,7 +19,7 @@
 
 ## Overflow and phone width
 
-- From 768px the strip wraps to more rows, so 12 workspaces stay visible and one click away.
+- From 768px the strip wraps to two rows; more workspaces scroll inside the strip, and the open tab stays in view.
 - Below 768px the strip is one row that scrolls sideways; a thin scrollbar shows. The open tab scrolls into view.
 - The page itself never scrolls sideways.
 - With workspace tabs, below 768px the screen tabs scroll sideways and the language list is an icon beside them, so the two share one row.

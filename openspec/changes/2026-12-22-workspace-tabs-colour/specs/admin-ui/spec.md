@@ -17,7 +17,7 @@ The Studio SHALL let a member of more than one workspace switch the active works
 ## ADDED Requirements
 
 ### Requirement: Studio workspace colour
-Studio SHALL let an `admin` set or clear a workspace colour through an admin-tier service, SHALL return it in `GET /api/v1/auth/me`, and SHALL mark the top bar with the open workspace colour. A workspace with no colour SHALL get a stable default. Colour SHALL NOT be the only signal (`ADR-037`, `ADR-044`).
+Studio SHALL let an `admin` set or clear a workspace colour through an admin-tier service, SHALL return it in `GET /api/v1/auth/me`, and SHALL mark the top bar with the open workspace colour. `macy_list_workspaces` SHALL carry it too. A workspace with no colour SHALL get a stable default. Colour SHALL NOT be the only signal (`ADR-037`, `ADR-044`).
 
 #### Scenario: Admin sets and clears the workspace colour
 - **WHEN** an admin saves a palette or custom colour in Workspace Settings, then saves **Default**
@@ -32,10 +32,10 @@ Studio SHALL let an `admin` set or clear a workspace colour through an admin-tie
 - **Tests:** `tests/test_workspace_color.py::test_editor_and_viewer_are_refused_workspace_color`, `tests/test_workspace_color.py::test_workspace_color_stays_in_its_workspace`
 
 #### Scenario: Invalid colour is refused
-- **WHEN** an admin sends a value that is not `#rrggbb`
-- **THEN** the API answers `400` and the colour does not change
+- **WHEN** an admin sends a value that is not `#rrggbb`, or a body without `color`
+- **THEN** the API answers `400`, or `422` without `color`, and the colour does not change
 - **Slice:** S1
-- **Tests:** `tests/test_workspace_color.py::test_invalid_workspace_color_is_refused`, `web/src/__tests__/WorkspaceColor.test.tsx`
+- **Tests:** `tests/test_workspace_color.py::test_invalid_workspace_color_is_refused`, `tests/test_workspace_color.py::test_missing_workspace_color_is_refused`, `web/src/__tests__/WorkspaceColor.test.tsx`
 
 #### Scenario: The open workspace is marked on every screen
 - **WHEN** a member with two or more workspaces opens any screen
