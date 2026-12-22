@@ -229,3 +229,34 @@ describe("Nothing of the workspace left behind reaches the next one", () => {
     expect(await screen.findByText("0 of 1 verified")).toBeTruthy();
   });
 });
+
+describe("A workspace that is still opening or failed to open", () => {
+  it("says it is opening instead of showing an empty desk", async () => {
+    stubApi((path) => (path === "/api/v1/home?workspace_id=ws-2" ? deferred().promise : undefined));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await switchToBeta();
+
+    expect(screen.queryByText("Opening Beta Shop…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /run now/i })).toBeNull();
+  });
+
+  it("says the workspace could not open and tries again", async () => {
+    let failing = true;
+    stubApi((path) =>
+      failing && path === "/api/v1/home?workspace_id=ws-2" ? json({ code: "UNAVAILABLE" }, 503) : undefined,
+    );
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await switchToBeta();
+    expect(screen.queryByRole("alert")?.textContent).toContain("Could not open Beta Shop.");
+
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+});

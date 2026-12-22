@@ -64,4 +64,29 @@ describe("WorkspaceColor settings panel", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith("#0f766e"));
     expect(screen.queryByText("Colour saved")).toBeNull();
   });
+
+  it("says next to the save button that saving failed", async () => {
+    render(<WorkspaceColor color={null} fallback="#3b4cb8" onSave={vi.fn(async () => false)} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Teal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save colour" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alert")?.textContent).toBe("Could not save the colour. Try again."),
+    );
+  });
+
+  it("keeps the saved colour selected when the custom field is emptied", () => {
+    render(<WorkspaceColor color="#0f766e" fallback="#3b4cb8" onSave={vi.fn(async () => true)} />);
+    const input = screen.getByRole("textbox", { name: "Custom colour (#rrggbb)" });
+    fireEvent.change(input, { target: { value: "#a" } });
+    fireEvent.change(input, { target: { value: "" } });
+    expect((screen.getByRole("radio", { name: "Teal" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("keeps the save button focusable while saving", () => {
+    render(<WorkspaceColor color={null} fallback="#3b4cb8" onSave={vi.fn(() => new Promise<boolean>(() => {}))} />);
+    const button = screen.getByRole("button", { name: "Save colour" }) as HTMLButtonElement;
+    fireEvent.click(button);
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
 });
