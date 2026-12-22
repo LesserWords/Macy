@@ -54,6 +54,6 @@ Studio SHALL open the workspace that the member used last on this browser when t
 
 #### Scenario: Opening and failed workspace
 - **WHEN** the chosen workspace is still loading, or it cannot load
-- **THEN** Studio shows that it is opening, or that it could not open with a way to try again, and shows no empty counts or run action
+- **THEN** Studio shows that it is opening, or that it could not open with a way to try again, and shows no empty counts or run action; when only part of it loads, Studio keeps the desk, says so and offers the retry
 - **Slice:** S1
 - **Tests:** `web/src/__tests__/WorkspaceMemory.test.tsx`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_workspace_tabs`

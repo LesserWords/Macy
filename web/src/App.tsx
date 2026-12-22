@@ -822,12 +822,14 @@ export function App() {
     setRunsError(null);
     try {
       await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
-      await loadRuns(workspaceId);
     } catch (err) {
       if (!stale(workspaceId)) setRunsError(err instanceof Error ? err.message : String(err));
+      return;
     } finally {
       setRunsBusy((prev) => ({ ...prev, [workspaceId]: false }));
     }
+    // Outside the try: this never settles once another workspace is open.
+    await loadRuns(workspaceId).catch((err: unknown) => setRunsError(err instanceof Error ? err.message : String(err)));
   }
   const startRun = (workspaceId: string, options?: RunOptions) => runAction(workspaceId, "/api/v1/runs", { ...options });
 
@@ -882,22 +884,23 @@ export function App() {
           }}
         />
       )}
-      {ws && openFailed && !home ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
-          <p>{t("nav.openFailed", { name: ws.name })}</p>
+      {ws && openFailed && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+          <p>{t(home ? "nav.partFailed" : "nav.openFailed", { name: ws.name })}</p>
           <button
             type="button"
             className="btn"
             onClick={() => {
-              // This button goes away, so keyboard focus moves to the open workspace tab first.
-              document.querySelector<HTMLElement>('nav [aria-current="true"]')?.focus();
+              // This button goes away, so keyboard focus moves to the open tab first.
+              document.querySelector<HTMLElement>('nav [aria-current="true"], nav [aria-current="page"]')?.focus();
               void openWorkspace(ws.workspace_id);
             }}
           >
             {t("nav.retry")}
           </button>
         </div>
-      ) : ws && !home ? (
+      )}
+      {ws && openFailed && !home ? null : ws && !home ? (
         // The delay keeps a quick switch from flashing this line.
         <p role="status" className="settle text-on-surface-muted" style={{ "--i": 8 } as CSSProperties}>
           {t("nav.opening", { name: ws.name })}

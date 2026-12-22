@@ -2,6 +2,7 @@
   "nav": {
     "opening": "Abrindo {{name}}…",
     "openFailed": "Não foi possível abrir {{name}}.",
+    "partFailed": "Parte de {{name}} não carregou.",
     "retry": "Tentar de novo",
     "home": "Início",
     "ideas": "Ideias",

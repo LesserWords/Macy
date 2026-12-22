@@ -185,7 +185,7 @@ export function AppShell({
           {onChangeLocale && (
             <label
               className={`ml-auto flex shrink-0 items-center gap-1 text-meta text-on-surface-muted ${
-                multi ? "max-md:sticky max-md:right-0 max-md:h-8 max-md:w-8 max-md:justify-center max-md:rounded-md max-md:bg-neutral max-md:focus-within:ring-2 max-md:focus-within:ring-on-surface" : ""
+                multi ? "max-md:sticky max-md:right-0 max-md:h-8 max-md:w-8 max-md:justify-center max-md:border-l max-md:border-rule max-md:bg-neutral max-md:focus-within:ring-2 max-md:focus-within:ring-on-surface" : ""
               }`}
             >
               <Languages aria-hidden size={14} />
