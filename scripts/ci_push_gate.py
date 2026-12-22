@@ -9,12 +9,57 @@ Usage: python3 scripts/ci_push_gate.py >> "$GITHUB_OUTPUT"
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 import sys
 
 SKIPPED_JOBS: tuple[str, ...] = ("test", "stack-smoke")
 
 
+def _run(*argv: str) -> str:
+    return subprocess.run(  # noqa: S603 - fixed argv; only the CI environment fills it
+        list(argv),
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    ).stdout
+
+
+def _skip_reason() -> str:
+    """Return why the heavy jobs may be skipped; raise `ValueError` with the reason if not."""
+    event, ref = os.environ.get("GITHUB_EVENT_NAME"), os.environ.get("GITHUB_REF")
+    if (event, ref) != ("push", "refs/heads/dev"):
+        raise ValueError("not a push to dev")
+    sha, repo = os.environ["GITHUB_SHA"], os.environ["GITHUB_REPOSITORY"]
+    tree, parent_tree, parent = _run(
+        "git", "rev-parse", f"{sha}^{{tree}}", f"{sha}^2^{{tree}}", f"{sha}^2"
+    ).split()
+    if tree != parent_tree:
+        raise ValueError(f"tree differs from second parent {parent}")
+    answer = _run("gh", "api", f"repos/{repo}/commits/{parent}/check-runs?per_page=100")
+    runs = json.loads(answer)["check_runs"]
+    green = {
+        run["name"]
+        for run in runs
+        if run.get("conclusion") == "success" and run["app"]["slug"] == "github-actions"
+    }
+    missing = [job for job in SKIPPED_JOBS if job not in green]
+    if missing:
+        raise ValueError(f"no green {', '.join(missing)} on {parent}")
+    return f"Tree equals {parent}, where {' and '.join(SKIPPED_JOBS)} passed: heavy jobs skipped."
+
+
 def main() -> int:
+    try:
+        reason, full = _skip_reason(), "false"
+    except Exception as error:
+        # Any doubt or error means a full run; a cost gate must never fail CI.
+        reason, full = f"Full run: {error!r}", "true"
+    print(f"full={full}")
+    print(reason, file=sys.stderr)
     return 0
 
 
