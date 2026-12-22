@@ -379,6 +379,26 @@ describe("Retrying a partly loaded workspace", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("leaves focus where the user moved it while the retry ran", async () => {
+    const second = deferred();
+    let calls = 0;
+    stubApi((path) => {
+      if (path === "/api/v1/ideas?workspace_id=ws-1") return ++calls === 1 ? json({ code: "UNAVAILABLE" }, 503) : second.promise;
+      return undefined;
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await flush();
+    const language = screen.getByRole("combobox", { name: "Language" });
+    language.focus();
+    second.resolve(json({ items: [] }));
+    await flush();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(language);
+  });
+
   it("shows the retry is running and says again when it fails", async () => {
     const second = deferred();
     let calls = 0;
