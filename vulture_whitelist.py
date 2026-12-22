@@ -171,6 +171,7 @@ _.pytest_configure = conftest.pytest_configure  # pytest hook (H2-01)
 _._fresh_host_lookups = conftest._fresh_host_lookups  # autouse fixture (#151)
 _._network_backend  # httpcore2 pool attribute set by openai_compat (#151)
 _._fresh_llm_plugin_cache = conftest._fresh_llm_plugin_cache  # autouse fixture (#162)
+_._no_exported_git_repo = conftest._no_exported_git_repo  # autouse fixture
 _._dns = test_m18_06_llm_local._dns  # autouse fixture (#134)
 
 # M6-02 HTMLParser hooks and Pydantic contract fields
