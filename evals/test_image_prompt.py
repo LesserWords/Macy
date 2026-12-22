@@ -204,6 +204,16 @@ _EXTRA_GOOD_ANSWERS = [
         '{"prompt": "Imagem de capa de uma ótica com armações em tons de pele e dourado, luz '
         'suave, sem pessoas e sem texto."}',
     ),
+    (  # Opus 5.6, live run of 2026-12-21: a negated list
+        "inline-en-US",
+        '{"prompt": "Editorial photo of a small clinic reception desk in soft morning daylight, '
+        'uncluttered 3:2 composition, shallow depth of field, no logos or lettering."}',
+    ),
+    (
+        "inline-pt-BR",
+        '{"prompt": "Fotografia de uma vitrine de ótica com armações alinhadas, luz natural, '
+        'sem pessoas, logotipos ou letreiros."}',
+    ),
 ]
 
 
@@ -213,6 +223,12 @@ def test_checker_accepts_extra_good_answers(case_id: str, answer: str) -> None:
 
 
 _BAD_ANSWERS = [
+    (
+        "inline-en-US",
+        '{"prompt": "Photo of a clinic desk with no people, a tablet or a sign with bold '
+        'lettering, in soft daylight."}',
+        "unquoted text",
+    ),
     (
         "inline-en-US",
         '{"prompt": "Photo of a clinic desk with a sign that says Open now, in soft daylight."}',
