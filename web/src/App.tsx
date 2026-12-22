@@ -875,10 +875,18 @@ export function App() {
           }}
         />
       )}
-      {ws && openFailed ? (
+      {ws && openFailed && !home ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
           <p>{t("nav.openFailed", { name: ws.name })}</p>
-          <button type="button" className="btn" onClick={() => void openWorkspace(ws.workspace_id)}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              // This button goes away, so keyboard focus moves to the open workspace tab first.
+              document.querySelector<HTMLElement>('nav [aria-current="true"]')?.focus();
+              void openWorkspace(ws.workspace_id);
+            }}
+          >
             {t("nav.retry")}
           </button>
         </div>

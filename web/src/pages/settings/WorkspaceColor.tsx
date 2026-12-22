@@ -94,7 +94,7 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
           {invalid && <p id={errId} className="text-meta text-strike">{t("settings.color.invalid")}</p>}
         </div>
         <div className="flex items-center gap-3">
-          <button type="submit" disabled={invalid} aria-disabled={busy || undefined} className="btn btn-primary">
+          <button type="submit" disabled={invalid} aria-disabled={busy || undefined} className="btn btn-primary shrink-0">
             {t("settings.color.save")}
           </button>
           <p role="status" className="text-meta text-sourced">{result === "saved" ? t("settings.color.saved") : ""}</p>

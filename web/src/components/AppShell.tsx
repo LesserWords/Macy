@@ -58,6 +58,7 @@ export function AppShell({
   const { t, i18n } = useTranslation();
   const caps = new Set(enabledCapabilities);
   const activeWsRef = useRef<HTMLButtonElement | null>(null);
+  const activeTabRef = useRef<HTMLButtonElement | null>(null);
   const multi = workspaces.length > 1 && Boolean(onSwitchWorkspace);
   const activeWs = workspaces.find((w) => w.workspace_id === activeWorkspaceId) ?? workspaces[0];
   const barColor = activeWs ? workspaceColor(activeWs) : undefined;
@@ -65,6 +66,10 @@ export function AppShell({
   useEffect(() => {
     activeWsRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeTab, enabledCapabilities.length]);
 
   const navItems: Array<{ id: StudioTab; label: string; icon: LucideIcon; visible: boolean }> = [
     { id: "home", label: t("nav.home"), icon: LayoutDashboard, visible: true },
@@ -113,7 +118,7 @@ export function AppShell({
                         className={`flex shrink-0 items-center gap-2 rounded-sm border py-1 pr-2.5 pl-3 text-label transition-colors duration-[var(--dur-state)] ${
                           active
                             ? "border-on-surface bg-surface font-semibold text-on-surface shadow-[inset_4px_0_0_var(--ws)]"
-                            : "border-transparent text-on-surface-muted hover:text-on-surface"
+                            : "border-transparent text-on-surface-muted hover:text-on-surface forced-colors:border-[Canvas]"
                         }`}
                       >
                         <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--ws)] ring-1 ring-on-surface-muted" />
@@ -156,10 +161,11 @@ export function AppShell({
                 return (
                   <button
                     key={id}
+                    ref={active ? activeTabRef : undefined}
                     type="button"
                     aria-current={active ? "page" : undefined}
                     onClick={() => onSelectTab(id)}
-                    className={`relative flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-[var(--dur-state)] ${
+                    className={`relative flex shrink-0 scroll-mr-12 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-[var(--dur-state)] ${
                       active ? "bg-surface text-on-surface ring-1 ring-rule" : "text-on-surface-muted hover:text-on-surface"
                     }`}
                   >
@@ -175,14 +181,19 @@ export function AppShell({
               })}
           </nav>
 
+          {/* With tabs, phones get an icon pinned at the right; the native list opens over it. */}
           {onChangeLocale && (
-            <label className="ml-auto flex shrink-0 items-center gap-1 text-meta text-on-surface-muted">
+            <label
+              className={`ml-auto flex shrink-0 items-center gap-1 text-meta text-on-surface-muted ${
+                multi ? "max-md:sticky max-md:right-0 max-md:h-8 max-md:w-8 max-md:justify-center max-md:rounded-md max-md:bg-neutral max-md:focus-within:ring-2 max-md:focus-within:ring-on-surface" : ""
+              }`}
+            >
               <Languages aria-hidden size={14} />
               <select
                 aria-label={t("nav.language")}
                 value={i18n.language}
                 onChange={(e) => onChangeLocale(e.target.value)}
-                className="rounded-md border border-transparent bg-transparent py-1 hover:border-rule hover:text-on-surface"
+                className={`rounded-md border border-transparent bg-transparent py-1 hover:border-rule hover:text-on-surface ${multi ? "max-md:absolute max-md:inset-0 max-md:opacity-0" : ""}`}
               >
                 {LOCALES.map(([code, name]) => (
                   <option key={code} value={code}>
