@@ -52,7 +52,7 @@ def _env(monkeypatch: pytest.MonkeyPatch, event: str = "push", ref: str = "refs/
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
 
 
-def _runs(*names: tuple[str, str, str]) -> str:
+def _runs(*names: tuple[str, str | None, str]) -> str:
     return json.dumps(
         {"check_runs": [{"name": n, "conclusion": c, "app": {"slug": s}} for n, c, s in names]}
     )
@@ -129,8 +129,32 @@ def test_a_push_that_is_not_an_up_to_date_merge_runs_in_full(
         _runs(("test", "failure", "github-actions"), ("stack-smoke", "success", "github-actions")),
         _runs(("test", "success", "other-app"), ("stack-smoke", "success", "github-actions")),
         _runs(),
+        _runs(
+            ("test", "success", "github-actions"),
+            ("test", "failure", "github-actions"),
+            ("stack-smoke", "success", "github-actions"),
+        ),
+        _runs(
+            ("test", "success", "github-actions"),
+            ("test", None, "github-actions"),
+            ("stack-smoke", "success", "github-actions"),
+        ),
+        _runs(
+            ("test", "success", "github-actions"),
+            ("test", "cancelled", "github-actions"),
+            ("stack-smoke", "success", "github-actions"),
+        ),
     ],
-    ids=["smoke-missing", "test-skipped", "test-failed", "other-app", "empty"],
+    ids=[
+        "smoke-missing",
+        "test-skipped",
+        "test-failed",
+        "other-app",
+        "empty",
+        "success-then-failure",
+        "success-and-running",
+        "success-and-cancelled",
+    ],
 )
 def test_a_head_without_green_heavy_jobs_runs_in_full(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], gh: str
@@ -195,6 +219,7 @@ def test_ci_skips_exactly_the_jobs_the_gate_checks() -> None:
     gate = steps[gates[0]]
     assert gate.get("run") == 'python3 scripts/ci_push_gate.py >> "$GITHUB_OUTPUT"'
     assert gate.get("continue-on-error") is True
+    assert gate.get("if") == "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
     assert gate.get("env") == {"GH_TOKEN": "${{ github.token }}"}
     uses = [str(step.get("uses", "")) for step in steps]
     checkout = [i for i, u in enumerate(uses) if u.startswith("actions/checkout")]
