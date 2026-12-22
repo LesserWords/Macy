@@ -492,3 +492,18 @@ def test_schema_to_widget_mapping_for_mvp_plugin_field_types() -> None:
     port_plugins = services.list_port_plugins()
     assert "llm" in port_plugins
     assert any(p["plugin"] == "openrouter" for p in port_plugins["llm"])
+
+
+def test_openrouter_default_stage_models() -> None:
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    settings = OpenRouterLLM.Settings(api_key="sk-or-test-key")
+
+    assert settings.default_model == "anthropic/claude-haiku-5.5"
+    assert settings.models_by_stage == {
+        "research": "anthropic/claude-haiku-5.5",
+        "score": "anthropic/claude-haiku-5.5",
+        "brief": "anthropic/claude-opus-5.6",
+        "write": "anthropic/claude-opus-5.6",
+        "evaluate": "anthropic/claude-opus-5.6",
+    }

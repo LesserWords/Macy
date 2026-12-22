@@ -314,7 +314,7 @@ Not in MVP (triggers in the analysis doc): inbound REST API + new front end, job
 | Language | **Python 3.12+** | Best extraction/SEO/data libraries; Pydantic contracts | TypeScript (weaker extraction ecosystem) |
 | Contracts & config validation | **Pydantic v2** | Typed contracts, JSON Schema export, used directly by the LLM structured-output helper and the integrations UI forms | Hand-written JSON Schema |
 | LLM gateway | **OpenRouter** via its OpenAI-compatible Chat Completions API (`openai` Python SDK with `base_url=https://openrouter.ai/api/v1`), behind the `LLM` port (ADR-007). Structured outputs via **Instructor** (Pydantic response model, OpenRouter integration, `require_parameters: true`, validation retries with the error fed back, JSON-mode fallback) | One key, any model; user switches models per stage in the UI; per-request cost returned in `usage.cost` | Anthropic SDK direct (kept as a possible later plugin); agent frameworks (nothing in MVP needs them) |
-| Models (defaults, user-changeable) | **Claude Opus 5.5** via OpenRouter for brief, write, evaluate. **Claude Haiku 5.5** candidate for bulk extraction/scoring — adopt only if the regression suite holds. Exact OpenRouter model ids verified in M0 from the catalog | Quality where it matters; cheap bulk work. The regression suite is the gate for any model change | — |
+| Models (defaults, user-changeable) | **Claude Opus 5.6** via OpenRouter for brief, write, evaluate. **Claude Haiku 5.5** candidate for bulk extraction/scoring — adopt only if the regression suite holds. Exact OpenRouter model ids verified in M0 from the catalog (Opus 5.6 id checked 2026-12-21) | Quality where it matters; cheap bulk work. The regression suite is the gate for any model change | — |
 | Feeds | **feedparser** over `sources.yaml` RSS/Atom + sitemaps | Trusted sources are the backbone; deterministic, free | — |
 | News search | **One** search API behind `search_news()`: Brave Search API (~$5/1k, monthly free credit) or Exa (~$7/1k, full text included) | Discovery beyond the source list. Swap = one function | Claude server-side `web_search` tool: viable alternative, but results land inside a model turn — harder to store/dedup/reproduce |
 | Extraction | **trafilatura 2.x** (Apache-2.0) | Best open-source main-text + metadata (date, author) extractor | Firecrawl (paid; add only for JS-heavy sites) |
@@ -345,7 +345,7 @@ Not in MVP (triggers in the analysis doc): inbound REST API + new front end, job
 | Item | Estimate / month |
 |---|---|
 | Research extraction + scoring (~200 records/week, Haiku 5.5; no batch discount via OpenRouter) | < $2 – $30 (upper end only if Opus is used for bulk) |
-| Brief + write + evaluate + up to 2 revisions (Opus 5.5) | ~$2–8 |
+| Brief + write + evaluate + up to 2 revisions (Opus 5.6) | ~$2–8 |
 | OpenRouter platform fee (~5.5 % on credit purchases) | < $3 |
 | Search API | $0–10 |
 | DataForSEO | < $5 |

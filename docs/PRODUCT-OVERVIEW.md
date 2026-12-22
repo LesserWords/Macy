@@ -150,12 +150,14 @@ Macy supports **six distinct operating modes** depending on whether you run a fu
 
 | Mode | Best For | Infrastructure & Auth | Who Writes the Draft | Governance, Gates & Ledger | Expected Cost / Post | Zero-Spend Option |
 |---|---|---|---|---|---|---|
-| **1. Web UI** (`app.py`) | Editorial teams, founders, and agencies reviewing visually | PostgreSQL + `app` + `worker`; Google OIDC or local PBKDF2 | Macy `write` stage (`LLMPort`) | Gate 1 & Gate 2 UI approvals + full `usage_ledger` | **`~$0.18–$0.35`** (`Haiku 5.5` + `Sonnet 5.5`) | `--offline` or `local_ollama` (`$0.00` API) |
+| **1. Web UI** (`app.py`) | Editorial teams, founders, and agencies reviewing visually | PostgreSQL + `app` + `worker`; Google OIDC or local PBKDF2 | Macy `write` stage (`LLMPort`) | Gate 1 & Gate 2 UI approvals + full `usage_ledger` | **`~$0.18–$0.35`** (`Haiku 5.5` + `Sonnet 5.6`) | `--offline` or `local_ollama` (`$0.00` API) |
 | **2A. MCP Streamable HTTP** (`/mcp`) | Remote AI clients or team assistants over HTTPS | PostgreSQL + MCP HTTP server (`Bearer` token + pinned actor) | Macy `macy_generate_draft` via MCP | Gate 1 & Gate 2 + `macy_publish_draft` + `usage_ledger` | **`~$0.18–$0.35`** | `local_ollama` (`$0.00` API) |
 | **2B. MCP `stdio` Agent-Driven** | Coding agents (Claude Code, Cursor, Antigravity) writing externally | PostgreSQL + local `macy mcp` `stdio` process | External AI agent writes; Macy scores, briefs & checks | Gate 1 & Gate 2 + FK `draft_claims` + `usage_ledger` | **`~$0.04–$0.10`** in Macy *(+ client agent tokens)* | `deterministic_only=True` (`$0.00` Macy LLM) |
 | **3A. DB-Backed CLI** (`macy`) | Automated weekly crons (`run-week`), scripted stages, or CLI `import-draft` / `adapt-draft` | PostgreSQL + CLI (`macy`) | Macy `run-week` / `write`, `adapt-draft`, or external `.md`/`.pdf` | Gate 1 & Gate 2 + `usage_ledger` | **`~$0.18–$0.35`** *(or `~$0.13` `adapt-draft` / `~$0.04–$0.05` `import-draft`)* | `--offline`, `--deterministic-only`, or `local_ollama` (`$0.00` API) |
 | **3B. Stateless Path B** (`--stateless`) | Instant local SEO/GEO audits (`audit`), draft checks, and `adapt-draft` | Zero DB, zero Docker (`pip/uv` `[core]`) | External author, agent, or `adapt-draft` | Stateless rules + JSON-LD + uniqueness gate | **`$0.00`** *(stateless `adapt-draft` runs only `--offline`, `ADR-016`)* | Built-in (`$0.00` offline) |
 | **4. MCP `--mock` Sandbox** | Local dev/testing in an in-memory `acme-demo` workspace *(blocked in staging/prod)* | Zero DB, zero API keys | In-memory mock store | Simulated in-memory Gate 1 & Gate 2 | **`$0.00`** | Built-in (`$0.00`) |
+
+The costs in this table were measured or estimated with the 5.5 models.
 
 ### Expected Cost per Post (Observed Cloud Benchmarks)
 
@@ -173,13 +175,15 @@ Measured stage-by-stage on live OpenRouter runs using `anthropic/claude-haiku-5.
 
 ### Stack & Model Tier Comparison
 
+The costs below were measured or estimated with the 5.5 models. Sonnet 5.6 and Opus 5.6 have the same list prices; the live eval of Opus 5.6 cost about the same as 5.5 ([ADR-007](adr/ADR-007-llm-gateway-openrouter.md)).
+
 | Stack / Tier | Stages Covered by Macy | Typical Cost per Post | Notes |
 |---|---|---|---|
 | **Path B Stateless / Deterministic-Only** | Deterministic SEO/compliance + JSON-LD + `audit` | **`$0.00`** | No LLM or PostgreSQL required; external agent writes prose. |
 | **Zero-Key `local_ollama`** | Full pipeline on local models (`ollama` + RSS + Autocomplete) | **`$0.00` API** | Only local CPU/GPU electricity; ideal for private/air-gapped stacks. |
-| **Balanced Cloud** *(Recommended default)* | `Haiku 5.5` (`research`/`score`) + `Sonnet 5.5` (`brief`/`write`/`evaluate`) + RSS | **`~$0.18–$0.35`** | Well below the `< $5.00` per-article pilot target (`F17`). |
-| **Agent-Driven Hybrid (Mode 2B)** | `Haiku 5.5` (`score`) + `Sonnet 5.5` (`brief`/`evaluate`) over `macy mcp` | **`~$0.04–$0.10`** | Writing runs inside your IDE/coding agent session; Macy enforces evidence & rubric. |
-| **Pro Cloud** *(Opus + Paid Search/Keywords)* | `Opus 5.5` (`brief`/`write`/`evaluate`) + Brave + DataForSEO (0–2 revisions) | **`~$0.60–$1.50`** | Aligns with the conservative Campaign UI estimator (`$6.00` per article/week + `$10.00` fixed monthly research = `~$1.50/article` buffer). |
+| **Balanced Cloud** *(Recommended default)* | `Haiku 5.5` (`research`/`score`) + `Sonnet 5.6` (`brief`/`write`/`evaluate`) + RSS | **`~$0.18–$0.35`** | Well below the `< $5.00` per-article pilot target (`F17`). |
+| **Agent-Driven Hybrid (Mode 2B)** | `Haiku 5.5` (`score`) + `Sonnet 5.6` (`brief`/`evaluate`) over `macy mcp` | **`~$0.04–$0.10`** | Writing runs inside your IDE/coding agent session; Macy enforces evidence & rubric. |
+| **Pro Cloud** *(Opus + Paid Search/Keywords)* | `Opus 5.6` (`brief`/`write`/`evaluate`) + Brave + DataForSEO (0–2 revisions) | **`~$0.60–$1.50`** | Aligns with the conservative Campaign UI estimator (`$6.00` per article/week + `$10.00` fixed monthly research = `~$1.50/article` buffer). |
 
 ---
 

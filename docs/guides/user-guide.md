@@ -240,9 +240,9 @@ Check that your workspace works: open **Runs**, click **Run now**, and wait unti
 
 ## 5. Expected Cost per Post & Budget Caps
 
-The balanced stack (`anthropic/claude-haiku-5.5` for `research` and `score`, `anthropic/claude-sonnet-5.5` for `brief`, `write`, and `evaluate`) costs about **`$0.18`–`$0.21` per post** with no revision, and about **`$0.35`** with one revision. See [Operating Modes & Expected Cost per Post](../PRODUCT-OVERVIEW.md#operating-modes--expected-cost-per-post).
+The balanced stack (`anthropic/claude-haiku-5.5` for `research` and `score`, `anthropic/claude-sonnet-5.6` for `brief`, `write`, and `evaluate`) costs about **`$0.18`–`$0.21` per post** with no revision, and about **`$0.35`** with one revision. These costs were measured with `anthropic/claude-sonnet-5.5`; 5.6 has the same list price. See [Operating Modes & Expected Cost per Post](../PRODUCT-OVERVIEW.md#operating-modes--expected-cost-per-post).
 
-| Weekly cadence | Balanced stack | Pro stack (`Opus 5.5` + Brave/DataForSEO) | Suggested cap per run | Suggested monthly cap |
+| Weekly cadence | Balanced stack | Pro stack (`Opus 5.6` + Brave/DataForSEO) | Suggested cap per run | Suggested monthly cap |
 |---|---|---|---|---|
 | **1 article / week** | `~$0.80–$1.40 / month` | `~$2.40–$6.00 / month` | `$3.00–$5.00` | `$15.00–$25.00` |
 | **2–3 articles / week** | `~$1.60–$4.20 / month` | `~$4.80–$18.00 / month` | `$5.00–$10.00` | `$25.00–$40.00` |
