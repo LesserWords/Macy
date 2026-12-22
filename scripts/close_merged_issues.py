@@ -28,12 +28,16 @@ def _numbers(text: str) -> list[int]:
 def closing_numbers(body: str) -> list[int]:
     """Issue numbers of this repository that the body closes, each once, in order.
 
-    Only text counts, as on GitHub: comments, HTML blocks, code blocks and code spans do not.
+    Comments, HTML blocks, code and link text do not count. Markup inside the phrase, as in
+    `Closes **#1**`, is not read: close those by hand (runbook §6.1).
     """
-    blocks = MarkdownIt("commonmark").enable("table").parse(body)
-    # "\0" keeps blocks, and the text around a code span, comment or link, apart.
-    spans = (t.content if t.type == "text" else "\0" for b in blocks for t in b.children or [b])
-    return _numbers("".join(spans))
+    text, links = [], 0
+    for block in MarkdownIt("commonmark").enable("table").parse(body):
+        for token in block.children or [block]:
+            links += (token.type == "link_open") - (token.type == "link_close")
+            # "\0" keeps blocks, and the text around a code span, comment or link, apart.
+            text.append(token.content if token.type == "text" and not links else "\0")
+    return _numbers("".join(text))
 
 
 def _gh(*args: str) -> str:
