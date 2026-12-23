@@ -515,10 +515,10 @@ dc exec -T db psql -U owner -d macy_restore_scratch -c "$ROW_COUNT_SQL"
 
 Shared pack sources (`workspace_id IS NULL`) must match `packs/industries/<pack>/sources.yaml`. Do these steps once, after the version that adds the per-workspace switch (`F04 AC12`) is live. Do them again if you roll back to an older version and then upgrade. The commands are for staging. For production, use `dc_prod` and `-d macy_prod`.
 
-1. List the old changes. The result has the original values, the actor and the time. Keep it in a private place and delete it after use:
+1. List the old changes. The command leaves out the switches that a workspace made for itself after the upgrade. The result has the original values, the actor and the time. Keep it in a private place and delete it after use:
 
    ```sh
-   dc exec -T db psql -U owner -d macy -c "SELECT occurred_at, workspace_id, actor_user_id, entity_id, payload FROM events WHERE type = 'settings.changed' AND entity_type = 'source' AND payload->'before' <> 'null' AND payload->'before'->>'workspace_id' IS NULL ORDER BY occurred_at;"
+   dc exec -T db psql -U owner -d macy -c "SELECT occurred_at, workspace_id, actor_user_id, entity_id, payload FROM events WHERE type = 'settings.changed' AND entity_type = 'source' AND payload->'before' <> 'null' AND payload->'before'->>'workspace_id' IS NULL AND payload->'after'->>'scope' IS DISTINCT FROM 'workspace' ORDER BY occurred_at;"
    ```
 
 2. List the shared sources and compare each row with the `sources.yaml` file of its pack:
@@ -532,6 +532,8 @@ Shared pack sources (`workspace_id IS NULL`) must match `packs/industries/<pack>
    ```sh
    dc exec -T db psql -U owner -d macy -c "DELETE FROM workspace_source_overrides WHERE source_id = '<id>'; UPDATE sources SET enabled = false, name = 'Removed source', domain = id || '.invalid', url = 'https://removed.invalid/', feed_url = NULL, fetch_mode = 'site_search', topics = '{}' WHERE workspace_id IS NULL AND id = '<id>';"
    ```
+
+   The row stays in Settings as **Removed source** for workspaces of its pack, and an admin can switch it on again. It then finds nothing, because its domain does not exist.
 
 4. Reset the other rows. Run this command for each `industry_pack` in the list:
 
@@ -548,11 +550,37 @@ Shared pack sources (`workspace_id IS NULL`) must match `packs/industries/<pack>
    dc exec -T db psql -U owner -d macy -c "SELECT workspace_id, id, title, url, fetched_at FROM documents WHERE source_id = '<id>' ORDER BY fetched_at;"
    ```
 
-   If a document is bad, detach it from the source. Briefs then stop using it as evidence:
+   If a document is bad, detach it from the source. Briefs for other ideas then stop using it as evidence:
 
    ```sh
    dc exec -T db psql -U owner -d macy -c "UPDATE documents SET source_id = NULL WHERE id = '<id>';"
    ```
+
+7. List the ideas that came from each bad document. A brief for such an idea always uses the document, also after you detach it:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT o.workspace_id, o.id AS idea, o.status, o.angle, b.id AS brief, b.version FROM research_records r JOIN opportunities o ON o.workspace_id = r.workspace_id AND o.record_id = r.id LEFT JOIN briefs b ON b.workspace_id = o.workspace_id AND b.opportunity_id = o.id WHERE r.document_id = '<id>' ORDER BY o.created_at;"
+   ```
+
+   - Status `scored`: ask the workspace to reject the idea.
+   - Status `approved`: the workspace cannot reject it. Do not make a new brief for it. Examine its briefs and drafts. Decline each draft that waits for review and uses the document. Do not publish an approved draft that uses it.
+
+   Then find each brief that cites the document, and examine it and its drafts too. If an article is already published, examine the published page:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT workspace_id, id AS brief, opportunity_id AS idea, version, created_at FROM briefs WHERE payload::text LIKE '%<id>%' ORDER BY created_at;"
+   ```
+
+## Switch a shared source off for everyone
+
+A choice of a workspace wins over the shared row (`ADR-022`). This command switches the row off and deletes the choices that keep it on, in one transaction:
+
+```sh
+dc exec -T db psql -U owner -d macy -c "BEGIN; UPDATE sources SET enabled = false WHERE workspace_id IS NULL AND id = '<id>'; DELETE FROM workspace_source_overrides WHERE source_id = '<id>' AND enabled; COMMIT;"
+```
+
+- Set `enabled: false` for the source in `packs/industries/<pack>/sources.yaml` too. If you do not, the next seed switches it on again.
+- An admin can switch the source on again for one workspace.
 
 ## Data retention and LGPD user anonymisation (M4-06, ADR-024, F20 AC7–AC8)
 

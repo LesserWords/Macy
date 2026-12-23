@@ -50,6 +50,18 @@ def _message(exc: Exception) -> str:
     return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
 
 
+def _permission_denied(exc: PermissionError) -> PlainAPIError:
+    if isinstance(exc, services.SharedSourceReadOnly):
+        message = "This source is shared, so a workspace cannot edit it."
+        hint = "Switch it off for your workspace and add your own source."
+    else:
+        message = "You do not have permission to perform this action."
+        hint = "Ask a workspace admin to verify your workspace access and role."
+    return PlainAPIError(
+        status_code=403, code="PERMISSION_DENIED", user_message=message, recovery_hint=hint
+    )
+
+
 def map_domain_exception(exc: Exception) -> PlainAPIError:
     """Translate domain/service exceptions into marketer-friendly API errors."""
     if isinstance(exc, PlainAPIError):
@@ -94,12 +106,7 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             recovery_hint="Ask a workspace admin to turn it on in Settings.",
         )
     if isinstance(exc, PermissionError):
-        return PlainAPIError(
-            status_code=403,
-            code="PERMISSION_DENIED",
-            user_message="You do not have permission to perform this action.",
-            recovery_hint="Ask a workspace admin to verify your workspace access and role.",
-        )
+        return _permission_denied(exc)
     if isinstance(exc, services.SafeHTTPError):
         # Fixed text: the host, its IPs and DNS errors stay on the server.
         return PlainAPIError(

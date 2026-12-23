@@ -247,6 +247,10 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
 }
 
 
+class SharedSourceReadOnly(PermissionError):  # noqa: N818 - same style as CapabilityDisabled
+    """A workspace tried to edit a shared pack source (F04 AC13)."""
+
+
 class CapabilityDisabled(PermissionError):  # noqa: N818 - name fixed by ADR-042
     """The workspace has the capability that owns this action switched off (ADR-042)."""
 
@@ -2705,6 +2709,8 @@ def _source_snapshot(row: dict[str, Any]) -> dict[str, Any]:
         "locales": list(row["locales"]),
         "topics": list(row["topics"]),
         "enabled": bool(row["enabled"]),
+        # A shared row, but the choice holds for the acting workspace only.
+        **({"scope": "workspace"} if row.get("workspace_id") is None else {}),
     }
 
 
@@ -2823,7 +2829,7 @@ def _get_own_source(
         raise ValueError(msg)
     if source["workspace_id"] is None:
         msg = f"Source {source_id} is shared: a workspace can only switch it on or off"
-        raise PermissionError(msg)
+        raise SharedSourceReadOnly(msg)
     return source
 
 

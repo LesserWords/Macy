@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS workspace_source_overrides (
   PRIMARY KEY (workspace_id, source_id)
 );
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_source_overrides TO app;
+-- No DELETE for `app`: Macy only sets a choice. The runbook removes one as `owner`.
+GRANT SELECT, INSERT, UPDATE ON workspace_source_overrides TO app;
+REVOKE DELETE ON workspace_source_overrides FROM app;
 GRANT SELECT ON workspace_source_overrides TO readonly;
 
 -- migrate:down

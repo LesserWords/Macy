@@ -37,6 +37,7 @@ A.
 
 ## Consequences
 - Easier: precise use of each source, and RSSHub can later turn `site_search` sources into feeds.
+- Harder: a choice of a workspace also wins when the owner switches the shared row off later. To switch a source off for everyone, the owner also deletes the choices that hold it on (runbook, **Switch a shared source off for everyone**).
 - Harder: users must pick a role when adding a source. The UI explains each role.
 
 ## Revisit when

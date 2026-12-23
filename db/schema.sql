@@ -2004,7 +2004,7 @@ CREATE TABLE public.workspace_source_overrides (
 );
 
 ALTER TABLE public.workspace_source_overrides OWNER TO owner;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workspace_source_overrides TO app;
+GRANT SELECT,INSERT,UPDATE ON TABLE public.workspace_source_overrides TO app;
 GRANT SELECT ON TABLE public.workspace_source_overrides TO readonly;
 
 

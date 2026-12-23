@@ -333,6 +333,55 @@ def test_editor_and_viewer_cannot_switch_or_edit(
     assert _listed(db_conn, team, shared["id"]) is True
 
 
+def test_home_counts_the_choice_of_the_workspace(
+    team: dict[str, Any],
+    other: dict[str, Any],
+    shared: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    def _active(who: dict[str, Any]) -> int:
+        status = services.get_workspace_status(
+            db_conn, workspace_id=who["workspace_id"], user_id=who["admin"]
+        )
+        return int(status["active_sources_count"])
+
+    before = (_active(team), _active(other))
+    _switch(db_conn, team, shared["id"], False)
+    assert (_active(team), _active(other)) == (before[0] - 1, before[1])
+
+
+def test_admin_of_one_workspace_who_views_another_switches_only_the_first(
+    team: dict[str, Any],
+    other: dict[str, Any],
+    shared: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db.create_membership(
+        db_conn, workspace_id=other["workspace_id"], user_id=team["admin"], role="viewer"
+    )
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+        codes = [
+            client.put(
+                f"{SOURCES}/{shared['id']}/enabled",
+                json={"workspace_id": str(who["workspace_id"]), "enabled": False},
+                headers=hdrs,
+            ).status_code
+            for who in (other, team)
+        ]
+    assert codes == [403, 200]
+    assert _listed(db_conn, other, shared["id"]) is True
+    assert _listed(db_conn, team, shared["id"]) is False
+
+
+def test_app_role_cannot_delete_a_choice(db_conn: psycopg.Connection[Any]) -> None:
+    row = db_conn.execute(
+        "SELECT has_table_privilege('app', 'workspace_source_overrides', 'DELETE')"
+    ).fetchone()
+    assert row == (False,)
+
+
 def test_own_source_works_as_before(
     team: dict[str, Any], other: dict[str, Any], db_conn: psycopg.Connection[Any]
 ) -> None:
