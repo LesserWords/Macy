@@ -23,6 +23,7 @@
              ├─< workspace_integrations (1 per port, secrets encrypted)
              ├─< webhook_subscriptions ─< webhook_deliveries >─ events
              ├─< sources (+ shared pack sources with workspace_id NULL)
+             ├─< workspace_source_overrides (on/off choice for a shared source)
              ├─< site_audits ─< audit_pages
              ├─< gsc_url_inspection_cache
              ├─< url_monitors
@@ -132,6 +133,17 @@ CREATE TABLE sources (
 );
 CREATE UNIQUE INDEX sources_workspace_domain_key ON sources (workspace_id, domain) WHERE workspace_id IS NOT NULL;
 CREATE UNIQUE INDEX sources_pack_domain_key ON sources (industry_pack, domain) WHERE workspace_id IS NULL;
+
+-- A workspace's own on/off choice for a shared source (ADR-022). It wins over sources.enabled.
+-- Plain FK on source_id: a shared source has no workspace, so a composite FK cannot match.
+CREATE TABLE workspace_source_overrides (
+  workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  source_id      uuid NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  enabled        boolean NOT NULL,
+  updated_by     uuid NOT NULL REFERENCES users(id),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, source_id)
+);
 
 CREATE TABLE workspace_integrations (
   workspace_id   uuid NOT NULL REFERENCES workspaces(id),

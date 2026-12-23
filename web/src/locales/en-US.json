@@ -518,6 +518,8 @@
       "use": "Use {{name}}",
       "edit": "Edit {{name}}",
       "editShort": "Edit",
+      "shared": "Shared",
+      "sharedReason": "Shared sources come with your industry pack. You can switch them on or off for this workspace, but you cannot edit them.",
       "name": "Source name",
       "url": "Address",
       "fetchMode": "How Macy reads it",

@@ -518,6 +518,8 @@
       "use": "Usar {{name}}",
       "edit": "Editar {{name}}",
       "editShort": "Editar",
+      "shared": "Compartilhada",
+      "sharedReason": "Fontes compartilhadas vêm com o pacote do seu setor. Você pode ligá-las ou desligá-las neste espaço de trabalho, mas não pode editá-las.",
       "name": "Nome da fonte",
       "url": "Endereço",
       "fetchMode": "Como a Macy lê",

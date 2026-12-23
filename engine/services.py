@@ -2813,6 +2813,20 @@ def save_source(  # noqa: PLR0913
         return _execute_save_source(managed_conn, payload)
 
 
+def _get_own_source(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, source_id: uuid.UUID
+) -> dict[str, Any]:
+    """The source to edit; a shared source is refused, because every workspace reads it."""
+    source = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
+    if source is None:
+        msg = f"Source {source_id} not found in workspace {workspace_id}"
+        raise ValueError(msg)
+    if source["workspace_id"] is None:
+        msg = f"Source {source_id} is shared: a workspace can only switch it on or off"
+        raise PermissionError(msg)
+    return source
+
+
 def _lock_source_for_edit(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -2853,10 +2867,7 @@ def _execute_save_source(
     )
     existing: dict[str, Any] | None = None
     if source_id is not None:
-        existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
-        if existing is None:
-            msg = f"Source {source_id} not found in workspace {workspace_id}"
-            raise ValueError(msg)
+        existing = _get_own_source(conn, workspace_id, source_id)
     enabled_sent = params["enabled"] is not None
     if params["enabled"] is None:
         params["enabled"] = bool(existing["enabled"]) if existing is not None else True
@@ -2903,7 +2914,10 @@ def set_source_enabled(
     source_id: uuid.UUID,
     enabled: bool,
 ) -> dict[str, Any]:
-    """Enable or disable a source and record a settings.changed audit event (F04 AC4)."""
+    """Enable or disable a source and record a settings.changed audit event (F04 AC4).
+
+    A shared source changes for this workspace only.
+    """
     if conn is not None:
         return _execute_set_source_enabled(
             conn,
@@ -2943,21 +2957,30 @@ def _execute_set_source_enabled(
         if existing is None:
             msg = f"Source {source_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
-        updated = db.update_source(
-            conn,
-            workspace_id=workspace_id,
-            source_id=source_id,
-            name=str(existing["name"]),
-            domain=str(existing["domain"]),
-            url=str(existing["url"]),
-            feed_url=existing.get("feed_url"),
-            fetch_mode=str(existing["fetch_mode"]),
-            tier=int(existing["tier"]),
-            role=str(existing["role"]),
-            locales=list(existing["locales"]),
-            topics=list(existing["topics"]),
-            enabled=enabled,
-        )
+        if existing["workspace_id"] is None:
+            updated = db.set_shared_source_enabled(
+                conn,
+                workspace_id=workspace_id,
+                source_id=source_id,
+                enabled=enabled,
+                updated_by=user_id,
+            )
+        else:
+            updated = db.update_source(
+                conn,
+                workspace_id=workspace_id,
+                source_id=source_id,
+                name=str(existing["name"]),
+                domain=str(existing["domain"]),
+                url=str(existing["url"]),
+                feed_url=existing.get("feed_url"),
+                fetch_mode=str(existing["fetch_mode"]),
+                tier=int(existing["tier"]),
+                role=str(existing["role"]),
+                locales=list(existing["locales"]),
+                topics=list(existing["topics"]),
+                enabled=enabled,
+            )
         if updated is None:
             msg = f"Failed to update source {source_id}"
             raise RuntimeError(msg)

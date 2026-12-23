@@ -2317,7 +2317,7 @@ def update_source(  # noqa: PLR0913
     last_fetch_ok: bool | None = None,
     last_fetched_at: datetime | None = None,
 ) -> dict[str, Any] | None:
-    """Modify an existing workspace or shared source visible to the workspace."""
+    """Modify a source that the workspace owns; a shared source never matches."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -2335,7 +2335,7 @@ def update_source(  # noqa: PLR0913
                 last_fetch_ok = COALESCE(%(last_fetch_ok)s, last_fetch_ok),
                 last_fetched_at = COALESCE(%(last_fetched_at)s, last_fetched_at)
             WHERE id = %(source_id)s
-              AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+              AND workspace_id = %(workspace_id)s
             RETURNING id, workspace_id, industry_pack, name, domain, url,
                       feed_url, fetch_mode, tier, role, locales, topics,
                       enabled, last_fetch_ok, last_fetched_at, added_by, created_at
@@ -2360,22 +2360,61 @@ def update_source(  # noqa: PLR0913
         return cur.fetchone()
 
 
+def set_shared_source_enabled(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    source_id: uuid.UUID,
+    enabled: bool,
+    updated_by: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Switch a shared source for one workspace; the shared row does not change."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO workspace_source_overrides (workspace_id, source_id, enabled, updated_by)
+            SELECT %(workspace_id)s, id, %(enabled)s, %(updated_by)s
+            FROM sources
+            WHERE id = %(source_id)s
+              AND workspace_id IS NULL
+            ON CONFLICT (workspace_id, source_id) DO UPDATE
+            SET enabled = EXCLUDED.enabled,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = now()
+            """,
+            {
+                "workspace_id": workspace_id,
+                "source_id": source_id,
+                "enabled": enabled,
+                "updated_by": updated_by,
+            },
+        )
+    return get_source(conn, workspace_id=workspace_id, source_id=source_id)
+
+
 def get_source(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID | None,
     source_id: uuid.UUID,
 ) -> dict[str, Any] | None:
-    """Retrieve a source by ID within a workspace or shared pack scope."""
+    """Retrieve a source by ID within a workspace or shared pack scope.
+
+    `enabled` is the workspace's own choice for a shared source, if it made one.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, workspace_id, industry_pack, name, domain, url,
-                   feed_url, fetch_mode, tier, role, locales, topics,
-                   enabled, last_fetch_ok, last_fetched_at, added_by, created_at
-            FROM sources
-            WHERE id = %(source_id)s
-              AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+            SELECT s.id, s.workspace_id, s.industry_pack, s.name, s.domain, s.url,
+                   s.feed_url, s.fetch_mode, s.tier, s.role, s.locales, s.topics,
+                   COALESCE(o.enabled, s.enabled) AS enabled,
+                   s.last_fetch_ok, s.last_fetched_at, s.added_by, s.created_at
+            FROM sources s
+            LEFT JOIN workspace_source_overrides o
+              ON o.workspace_id = %(workspace_id)s AND o.source_id = s.id
+             AND s.workspace_id IS NULL
+            WHERE s.id = %(source_id)s
+              AND (s.workspace_id = %(workspace_id)s OR s.workspace_id IS NULL)
             """,
             {"workspace_id": workspace_id, "source_id": source_id},
         )
@@ -2385,15 +2424,15 @@ def get_source(
 def lock_source(
     conn: psycopg.Connection[Any],
     *,
-    workspace_id: uuid.UUID | None,
+    workspace_id: uuid.UUID,
     source_id: uuid.UUID,
 ) -> None:
-    """Lock a source row until the caller's transaction ends."""
+    """Lock a source that the workspace owns until the caller's transaction ends."""
     conn.execute(
         """
         SELECT 1 FROM sources
         WHERE id = %(source_id)s
-          AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+          AND workspace_id = %(workspace_id)s
         FOR NO KEY UPDATE
         """,
         {"workspace_id": workspace_id, "source_id": source_id},
@@ -2407,23 +2446,30 @@ def list_sources(
     industry_pack: str | None = None,
     include_shared: bool = True,
 ) -> list[dict[str, Any]]:
-    """List workspace sources and optionally shared industry-pack sources."""
+    """List workspace sources and optionally shared industry-pack sources.
+
+    `enabled` is the workspace's own choice for a shared source, if it made one.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, workspace_id, industry_pack, name, domain, url,
-                   feed_url, fetch_mode, tier, role, locales, topics,
-                   enabled, last_fetch_ok, last_fetched_at, added_by, created_at
-            FROM sources
+            SELECT s.id, s.workspace_id, s.industry_pack, s.name, s.domain, s.url,
+                   s.feed_url, s.fetch_mode, s.tier, s.role, s.locales, s.topics,
+                   COALESCE(o.enabled, s.enabled) AS enabled,
+                   s.last_fetch_ok, s.last_fetched_at, s.added_by, s.created_at
+            FROM sources s
+            LEFT JOIN workspace_source_overrides o
+              ON o.workspace_id = %(workspace_id)s AND o.source_id = s.id
+             AND s.workspace_id IS NULL
             WHERE (
-                (%(workspace_id)s::uuid IS NOT NULL AND workspace_id = %(workspace_id)s)
+                (%(workspace_id)s::uuid IS NOT NULL AND s.workspace_id = %(workspace_id)s)
                 OR (
                     %(include_shared)s
-                    AND workspace_id IS NULL
-                    AND (%(industry_pack)s::text IS NULL OR industry_pack = %(industry_pack)s)
+                    AND s.workspace_id IS NULL
+                    AND (%(industry_pack)s::text IS NULL OR s.industry_pack = %(industry_pack)s)
                 )
             )
-            ORDER BY tier ASC, name ASC
+            ORDER BY s.tier ASC, s.name ASC
             """,
             {
                 "workspace_id": workspace_id,

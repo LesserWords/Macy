@@ -1991,6 +1991,24 @@ GRANT SELECT ON TABLE public.workspace_integration_links TO readonly;
 
 
 --
+-- Name: workspace_source_overrides; Type: TABLE; Schema: public; Owner: owner (F04, ADR-022)
+--
+
+CREATE TABLE public.workspace_source_overrides (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+    source_id uuid NOT NULL REFERENCES public.sources(id) ON DELETE CASCADE,
+    enabled boolean NOT NULL,
+    updated_by uuid NOT NULL REFERENCES public.users(id),
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    PRIMARY KEY (workspace_id, source_id)
+);
+
+ALTER TABLE public.workspace_source_overrides OWNER TO owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workspace_source_overrides TO app;
+GRANT SELECT ON TABLE public.workspace_source_overrides TO readonly;
+
+
+--
 -- Name: ai_proposals; Type: TABLE; Schema: public; Owner: owner (M18-06 S15, ADR-047)
 --
 

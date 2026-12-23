@@ -511,6 +511,49 @@ dc exec -T db psql -U owner -d macy_restore_scratch -c "$ROW_COUNT_SQL"
 
 - Rehearsed `2026-11-09` in Docker Compose (`postgres:18-alpine`): `scripts/backup.sh --once` wrote a verified dump to `/backups` and `/offsite`, pruned `>14`-day dumps, restored cleanly into `macy_restore_scratch`, and matched row counts 100% across all tables.
 
+## Reset shared sources
+
+Shared pack sources (`workspace_id IS NULL`) must match `packs/industries/<pack>/sources.yaml`. Do these steps once, after the version that adds the per-workspace switch (`F04 AC12`) is live. Do them again if you roll back to an older version and then upgrade. The commands are for staging. For production, use `dc_prod` and `-d macy_prod`.
+
+1. List the old changes. The result has the original values, the actor and the time. Keep it in a private place and delete it after use:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT occurred_at, workspace_id, actor_user_id, entity_id, payload FROM events WHERE type = 'settings.changed' AND entity_type = 'source' AND payload->'before' <> 'null' AND payload->'before'->>'workspace_id' IS NULL ORDER BY occurred_at;"
+   ```
+
+2. List the shared sources and compare each row with the `sources.yaml` file of its pack:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT id, industry_pack, name, domain, url, feed_url, fetch_mode, tier, role, locales, topics, enabled FROM sources WHERE workspace_id IS NULL ORDER BY industry_pack, domain;"
+   ```
+
+3. Clear each row whose domain is not in the `sources.yaml` file of its own `industry_pack`. Do not delete the row, because documents can point to it:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "DELETE FROM workspace_source_overrides WHERE source_id = '<id>'; UPDATE sources SET enabled = false, name = 'Removed source', domain = id || '.invalid', url = 'https://removed.invalid/', feed_url = NULL, fetch_mode = 'site_search', topics = '{}' WHERE workspace_id IS NULL AND id = '<id>';"
+   ```
+
+4. Reset the other rows. Run this command for each `industry_pack` in the list:
+
+   ```sh
+   dc run --rm --no-deps studio macy seed-sources --pack <slug>
+   ```
+
+   A source that a workspace switched off before the upgrade comes on again. Tell the workspaces that step 1 shows.
+
+5. Do step 2 again. Make sure that each enabled row matches the `sources.yaml` file of its pack.
+6. Examine the documents that Macy collected from each changed row after the time of its change. Briefs can still use them as evidence:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT workspace_id, id, title, url, fetched_at FROM documents WHERE source_id = '<id>' ORDER BY fetched_at;"
+   ```
+
+   If a document is bad, detach it from the source. Briefs then stop using it as evidence:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "UPDATE documents SET source_id = NULL WHERE id = '<id>';"
+   ```
+
 ## Data retention and LGPD user anonymisation (M4-06, ADR-024, F20 AC7–AC8)
 
 - **Nightly retention purge (`macy purge`):** Runs under the least-privilege `retention` database role (`RETENTION_DATABASE_URL`, pre-configured in `compose.prod.yaml`). Deletes `llm_payloads` `>90` days (retaining `usage_ledger`), nulls `documents.extracted_text` + stamps `text_purged_at` `>365` days (retaining metadata/hash), deletes `delivered`/`dead` `webhook_deliveries` `>30` days, deletes `events` `>24` months, and deletes `ai_proposals` `>90` days (open-chat AI edits; `anonymise-user` also clears the notes a user wrote):

@@ -122,6 +122,7 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
    - Click **Save campaign**.
 4. **Trusted Sources** (`editorial-pipeline`):
    - Clear the box next to a source to stop using it.
+   - A source marked **Shared** comes with your industry pack. You can switch it on or off for this workspace. You cannot edit it. To use other settings, switch it off and add your own source.
    - To add a source, type its name and address, pick **How Macy reads it** (**News feed (RSS)** or **Site search**), the **Trust level** (`1`–`3`), and the **Source role**. Click **Save source**.
    - **News** and **Company** sources suggest topics. **Data** and **Management** sources give facts for briefs.
 5. **Brand Voice:** Edit **Voice** and **Positioning**. Type a banned word and press **Enter**. Click **Save brand**. Every save makes a new brand version. Under **Advanced**, click **Export YAML** or **Import YAML**.
