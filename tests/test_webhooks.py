@@ -766,7 +766,7 @@ def test_services_validation_and_permissions(monkeypatch: pytest.MonkeyPatch) ->
     # 4. Non-owner role permission checks (mocking non-owner role for defense-in-depth)
     monkeypatch.setattr(services, "require_member", lambda *_, **__: "viewer")
 
-    with pytest.raises(PermissionError, match="must have owner role to manage webhooks"):
+    with pytest.raises(PermissionError, match="must have the admin role to manage webhooks"):
         services.save_subscription(
             workspace_id=ws_id,
             user_id=owner_id,
@@ -776,7 +776,7 @@ def test_services_validation_and_permissions(monkeypatch: pytest.MonkeyPatch) ->
             is_production=False,
         )
 
-    with pytest.raises(PermissionError, match="must have owner role to delete webhooks"):
+    with pytest.raises(PermissionError, match="must have the admin role to delete webhooks"):
         services.delete_subscription(
             workspace_id=ws_id,
             subscription_id=sub["id"],
@@ -785,7 +785,7 @@ def test_services_validation_and_permissions(monkeypatch: pytest.MonkeyPatch) ->
 
     with (
         db.get_connection() as conn,
-        pytest.raises(PermissionError, match="must have owner role to delete webhooks"),
+        pytest.raises(PermissionError, match="must have the admin role to delete webhooks"),
     ):
         services.delete_subscription(
             conn=conn,
@@ -795,7 +795,7 @@ def test_services_validation_and_permissions(monkeypatch: pytest.MonkeyPatch) ->
         )
 
     fake_event = uuid.uuid4()
-    with pytest.raises(PermissionError, match="must have owner role to re-send webhooks"):
+    with pytest.raises(PermissionError, match="must have the admin role to re-send webhooks"):
         services.resend(
             workspace_id=ws_id,
             subscription_id=sub["id"],

@@ -568,3 +568,34 @@ def test_mock_store_scores_an_ingest() -> None:
     store._runs[res["run_id"]]["status"] = "failed"
     with pytest.raises(ValueError, match=r"re-run.*run_id"):
         store.score_topics(**who)
+
+
+@pytest.mark.parametrize("action", ["import", "ingest"])
+def test_adhoc_run_uses_the_active_campaign(db_conn: psycopg.Connection[Any], action: str) -> None:
+    env = _seed(db_conn)
+    ws, user = env["workspace_id"], env["creator_id"]
+    newer = db.create_campaign(
+        db_conn,
+        workspace_id=ws,
+        name="Paused",
+        locale="en-US",
+        market="US",
+        articles_per_week=1,
+        schedule_cron="0 9 * * 1",
+        monthly_cap_usd=Decimal("5.00"),
+        run_cap_usd=Decimal("1.00"),
+        config={},
+        config_schema_version=1,
+        created_by=user,
+    )
+    with db_conn.cursor() as cur:
+        cur.execute("UPDATE campaigns SET status = 'paused' WHERE id = %s", (newer,))
+    db_conn.commit()
+    if action == "import":
+        out = services.import_external_draft(workspace_id=ws, user_id=user, markdown_text=PLAIN_MD)
+    else:
+        out = _ingest(env, PAGE)
+    run = db.get_run(db_conn, workspace_id=ws, run_id=out["run_id"])
+    assert run is not None
+    assert run["campaign_id"] == env["campaign_id"]
+    assert run["run_cap_usd"] == Decimal("25.00")
