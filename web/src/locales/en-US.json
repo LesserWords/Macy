@@ -226,6 +226,7 @@
     "pasteBrokenSlot": "This answer is not valid JSON with prompt. Paste it again, or only the new prompt."
   },
   "studio": {
+    "destinations": {"markdown_export": "Markdown file", "http_webhook": "Webhook"},
     "queueTitle": "Drafts to review",
     "queueEmpty": "No drafts are waiting. New drafts show here after the quality check.",
     "back": "Back to drafts",
@@ -367,6 +368,8 @@
     "maxPages": "Max pages"
   },
   "connect": {
+    "tokensLoadFailed": "The token list did not reload.",
+    "revokeFailed": "Could not revoke the token: {{error}}",
     "otherOrigin": "Studio runs at {{studio}}, but this address points to {{mcp}}. Check MCP_PUBLIC_URL or DOMAIN.",
     "loopback": "Cloud AI services (claude.ai, ChatGPT) cannot reach localhost. Use a public HTTPS address, or the local command in an app on this computer.",
     "title": "Connect AI",
@@ -572,6 +575,7 @@
     }
   },
   "runs": {
+    "refreshFailed": "The list did not refresh.",
     "blocked": {"cap_reached": "The cost limit of the run was reached.", "integration_missing": "An app this run needs is not connected."},
     "loadFailed": "The runs of {{name}} did not load.",
     "title": "Runs",

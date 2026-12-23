@@ -241,6 +241,8 @@ describe("Actions that change the status or replace the text wait for a save or 
     items?: Json[];
     proposals?: Json[];
     before?: () => Promise<void> | void;
+    /** `before` typed text into the control's own field. */
+    typedBefore?: boolean;
     find: () => HTMLElement;
   };
 
@@ -265,6 +267,8 @@ describe("Actions that change the status or replace the text wait for a save or 
         fireEvent.change(screen.getByLabelText("Asset delivered (https address)"), { target: { value: "https://img.example.test/a.png" } });
       },
       find: () => button("Save asset"),
+      // Its own typed address is unsaved text (#325), and it stays the way to save it.
+      typedBefore: true,
     },
     {
       name: "Brief Run",
@@ -303,7 +307,7 @@ describe("Actions that change the status or replace the text wait for a save or 
     await c.before?.();
 
     expect(c.find()).toBeEnabled();
-    expect(screen.queryByText(UNSAVED)).toBeNull();
+    if (!c.typedBefore) expect(screen.queryByText(UNSAVED)).toBeNull();
 
     makeUnsaved();
 
@@ -380,7 +384,7 @@ describe("A post sent in draft mode is not called published", () => {
     );
 
     expect(screen.getByText("Sent as draft")).toBeInTheDocument();
-    expect(screen.getByText(`Sent as draft to markdown_export on ${date}`)).toBeInTheDocument();
+    expect(screen.getByText(`Sent as draft to Markdown file on ${date}`)).toBeInTheDocument();
     expect(screen.queryByText("Published")).toBeNull();
   });
 

@@ -148,6 +148,8 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   const [changes, setChanges] = useState<Changes | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
+  // Keys the broken-paste alert, so each press is announced again.
+  const [checks, setChecks] = useState(0);
   const [saving, setSaving] = useState(false);
   // Hash of the saved body the last preview read; it outlives the preview until the dialog closes.
   const [baseSha, setBaseSha] = useState<string | null>(null);
@@ -457,7 +459,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                 />
               </label>
               {broken && (
-                <p id="ai-paste-broken" role="alert" className="text-meta text-query">
+                <p key={checks} id="ai-paste-broken" role="alert" className="text-meta text-query">
                   {t(slot ? "ai.pasteBrokenSlot" : "ai.pasteBroken")}
                 </p>
               )}
@@ -471,6 +473,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                   e.currentTarget.focus();
                   const next = slot ? parsePrompt(answer, slot) : parseAnswer(answer, draft);
                   setBroken(next === null);
+                  setChecks((n) => n + 1);
                   setChanges(next);
                   setSource({ kind, target: "chat" });
                 }}

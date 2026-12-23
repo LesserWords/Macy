@@ -17,7 +17,22 @@ export interface ImageSlot {
 
 export type SlotChanges = Partial<Record<"asset_url" | "alt_text" | "prompt", string>>;
 
+/** What the person typed into a slot's fields and has not saved. */
+export interface SlotEdit {
+  asset?: string;
+  /** Set while the alt text and prompt fields are open. */
+  text?: { alt_text: string; prompt: string };
+}
+export type SlotEdits = Record<string, SlotEdit | undefined>;
+
+export const slotDirty = (slot: ImageSlot, edit: SlotEdit | undefined): boolean =>
+  (edit?.asset !== undefined && edit.asset.trim() !== (slot.asset_url ?? "")) ||
+  (edit?.text !== undefined &&
+    (edit.text.alt_text.trim() !== slot.alt_text.trim() || edit.text.prompt.trim() !== slot.prompt.trim()));
+
 export interface ImageSlotCardProps {
+  edit?: SlotEdit;
+  onEdit: (update: (prev: SlotEdit) => SlotEdit) => void;
   slot: ImageSlot;
   status: string;
   /** Set when this member cannot change the draft. */
@@ -42,13 +57,16 @@ const isHttps = (value: string) => {
   }
 };
 
-export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, blockedBy }: ImageSlotCardProps) {
+export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, blockedBy, edit, onEdit }: ImageSlotCardProps) {
   const { t } = useTranslation();
-  const [asset, setAsset] = useState(slot.asset_url ?? "");
+  const asset = edit?.asset ?? slot.asset_url ?? "";
   const [assetError, setAssetError] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [alt, setAlt] = useState(slot.alt_text);
-  const [prompt, setPrompt] = useState(slot.prompt);
+  const editing = edit?.text !== undefined;
+  const alt = edit?.text?.alt_text ?? slot.alt_text;
+  const prompt = edit?.text?.prompt ?? slot.prompt;
+  const setText = (change: Partial<NonNullable<SlotEdit["text"]>>) =>
+    onEdit((prev) => ({ ...prev, text: { alt_text: alt, prompt, ...change } }));
+  const closeText = () => onEdit((prev) => ({ ...prev, text: undefined }));
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const assetOk = TEXT_STATUSES.includes(status) || status === "approved";
   const textOk = TEXT_STATUSES.includes(status);
@@ -75,10 +93,11 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
   const saveAsset = async () => {
     const value = asset.trim();
     setAssetError(!isHttps(value));
-    if (isHttps(value)) await onSave?.(slot.id, { asset_url: value });
+    if (isHttps(value) && (await onSave?.(slot.id, { asset_url: value })) !== false)
+      onEdit((prev) => ({ ...prev, asset: undefined }));
   };
   const saveText = async () => {
-    if ((await onSave?.(slot.id, textChanges)) !== false) setEditing(false);
+    if ((await onSave?.(slot.id, textChanges)) !== false) closeText();
   };
 
   return (
@@ -105,11 +124,11 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
         <div className="space-y-2">
           <label className="block text-label">
             {t("images.altText")}
-            <input value={alt} onChange={(e) => setAlt(e.target.value)} className={input} />
+            <input value={alt} onChange={(e) => setText({ alt_text: e.target.value })} className={input} />
           </label>
           <label className="block text-label">
             {t("images.prompt")}
-            <textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} className={input} />
+            <textarea rows={3} value={prompt} onChange={(e) => setText({ prompt: e.target.value })} className={input} />
           </label>
           <div className="flex gap-2">
             <button
@@ -122,7 +141,7 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
             >
               {t("images.saveText")}
             </button>
-            <button type="button" className="btn" onClick={() => setEditing(false)}>
+            <button type="button" className="btn" onClick={closeText}>
               {t("images.cancel")}
             </button>
           </div>
@@ -149,7 +168,7 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
             className="btn"
             disabled={textWhy !== undefined}
             aria-describedby={textWhy ? textId : undefined}
-            onClick={() => setEditing(true)}
+            onClick={() => setText({})}
           >
             {t("images.editText")}
           </button>
@@ -178,7 +197,8 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
             aria-describedby={assetWhy ? assetId : undefined}
             aria-invalid={assetError || undefined}
             onChange={(e) => {
-              setAsset(e.target.value);
+              const value = e.target.value;
+              onEdit((prev) => ({ ...prev, asset: value }));
               setAssetError(false);
             }}
             className={input}

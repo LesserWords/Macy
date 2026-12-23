@@ -556,7 +556,7 @@ class PublishRequest(BaseModel):
     draft: ContentDraft
     locale: str
     destination: str
-    mode: str = "draft"  # draft, scheduled, live
+    mode: str = "draft"  # draft, live
     scheduled_at: datetime | None = None
     schema_json_ld: dict[str, Any] | list[dict[str, Any]] | None = None
 
@@ -564,7 +564,7 @@ class PublishRequest(BaseModel):
     @classmethod
     def validate_mode(cls, value: str) -> str:
         norm = value.strip().lower()
-        if norm not in ("draft", "scheduled", "live"):
+        if norm not in ("draft", "live"):
             msg = f"Unsupported publish mode '{value}'"
             raise ValueError(msg)
         return norm

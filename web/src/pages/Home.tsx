@@ -54,7 +54,8 @@ function ReadinessList({ readiness: r, onOpenSettings, onStartRun }: { readiness
     { panel: "apps", done: r.appsTotal === undefined ? undefined : r.appsTotal > 0 && r.appsVerified === r.appsTotal, label: t("apps.verified", { ok: r.appsVerified, count: r.appsTotal }) },
     { panel: "posts", done: r.published === undefined ? undefined : r.published > 0, label: r.published ? t("desk.ready.postsDone", { count: r.published }) : t("desk.ready.posts") },
   ];
-  const anyFailed = steps.some(({ panel, done }) => done === undefined && r.failed?.[panel]);
+  const capFailed = r.runCapUsd === undefined ? r.failed?.campaign : undefined;
+  const anyFailed = Boolean(capFailed) || steps.some(({ panel, done }) => done === undefined && r.failed?.[panel]);
   const retry = useRef<HTMLButtonElement>(null);
   const held = useRef(false);
   // Read before the commit removes the button: afterwards the focus is already lost.
@@ -116,6 +117,11 @@ function ReadinessList({ readiness: r, onOpenSettings, onStartRun }: { readiness
         <button type="button" onClick={onStartRun} className="btn btn-primary">
           {t("runs.runNow")}
         </button>
+        {capFailed && (
+          <span role="alert" className="text-meta text-strike">
+            {capFailed}
+          </span>
+        )}
         {typeof r.runCapUsd === "number" ? (
           <span className="text-meta text-on-surface-muted">{t("desk.ready.runCap", { cap: r.runCapUsd.toFixed(2) })}</span>
         ) : (

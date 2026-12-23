@@ -226,6 +226,7 @@
     "pasteBrokenSlot": "Esta resposta não é um JSON válido com prompt. Cole novamente ou apenas o novo prompt."
   },
   "studio": {
+    "destinations": {"markdown_export": "Arquivo Markdown", "http_webhook": "Webhook"},
     "queueTitle": "Rascunhos para revisar",
     "queueEmpty": "Nenhum rascunho aguardando. Novos rascunhos aparecem aqui após a verificação de qualidade.",
     "back": "Voltar aos rascunhos",
@@ -367,6 +368,8 @@
     "maxPages": "Máximo de páginas"
   },
   "connect": {
+    "tokensLoadFailed": "A lista de tokens não recarregou.",
+    "revokeFailed": "Não foi possível revogar o token: {{error}}",
     "otherOrigin": "O Studio roda em {{studio}}, mas este endereço aponta para {{mcp}}. Confira MCP_PUBLIC_URL ou DOMAIN.",
     "loopback": "Serviços de IA na nuvem (claude.ai, ChatGPT) não acessam localhost. Use um endereço HTTPS público, ou o comando local em um app neste computador.",
     "title": "Conectar IA",
@@ -572,6 +575,7 @@
     }
   },
   "runs": {
+    "refreshFailed": "A lista não foi atualizada.",
     "blocked": {"cap_reached": "O limite de custo da execução foi atingido.", "integration_missing": "Um app necessário para esta execução não está conectado."},
     "loadFailed": "As execuções de {{name}} não carregaram.",
     "title": "Execuções",

@@ -21,6 +21,8 @@ export interface RunOptions {
 interface RunsProps {
   runs: RunItem[];
   canStart: boolean;
+  /** The list on screen could not be read again. */
+  stale?: boolean;
   busy: boolean;
   error: string | null;
   onStart: (options?: RunOptions) => void;
@@ -77,7 +79,7 @@ function RunOptionsPanel({ busy, onStart }: { busy: boolean; onStart: (options: 
   );
 }
 
-export function Runs({ runs, canStart, busy, error, onStart, onRerun, onRefresh }: RunsProps) {
+export function Runs({ runs, canStart, stale = false, busy, error, onStart, onRerun, onRefresh }: RunsProps) {
   const { t, i18n } = useTranslation();
   const active = runs.some((run) => ACTIVE.has(run.status));
 
@@ -113,6 +115,14 @@ export function Runs({ runs, canStart, busy, error, onStart, onRerun, onRefresh 
         <p role="alert" className="text-sm text-rose-600">
           {error}
         </p>
+      )}
+      {stale && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+          <p>{t("runs.refreshFailed")}</p>
+          <button type="button" className="btn" onClick={onRefresh}>
+            {t("nav.retry")}
+          </button>
+        </div>
       )}
       {runs.length === 0 ? (
         <p className="text-sm text-slate-500">{t("runs.empty")}</p>
