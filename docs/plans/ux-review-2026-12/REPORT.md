@@ -6,8 +6,8 @@ This report lists what slows, misleads or stops a person in Macy Studio. Each fi
 
 ## Quick Summary
 
-- **Result:** 48 findings: 4 of severity 4, 15 of severity 3, 24 of severity 2 and 5 of severity 1.
-- **Main risk:** Work seems to disappear. Drafts leave every list, unsaved text goes away, and decisions give no answer.
+- **Result:** 50 findings: 5 of severity 4, 17 of severity 3, 25 of severity 2 and 3 of severity 1.
+- **Main risk:** Work disappears or goes out wrong. Drafts leave every list, unsaved text goes away, and **Approve** uses the old text.
 - **Main surprise:** **Approve** publishes the draft when a publisher is connected, and the bar does not say so.
 - **What works well:** The workspace strip, visible focus rings, body text contrast, the Campaign save pattern and the full-page load error.
 - **Dark theme:** Not now. See [Dark theme](#dark-theme).
@@ -15,8 +15,8 @@ This report lists what slows, misleads or stops a person in Macy Studio. Each fi
 ```mermaid
 flowchart LR
     I["Ideas: UX-10, UX-11"] --> W["Writing: UX-02"]
-    W --> R["Your review: UX-05, UX-03"]
-    R --> P["Published: UX-01"]
+    W --> R["Your review: UX-05, UX-03, UX-49"]
+    R --> P["Published: UX-01, UX-43, UX-50"]
     H["First start: UX-04"] --> I
 ```
 
@@ -25,29 +25,31 @@ flowchart LR
 | Order | Finding | Title | Severity | Journey | Owner's rank |
 |---|---|---|---|---|---|
 | 1 | UX-01 | Approve also publishes | 4 | J2 | |
-| 2 | UX-02 | Drafts vanish from every list | 4 | J2, J3 | |
-| 3 | UX-03 | Unsaved draft text is lost without a warning | 4 | J2 | |
-| 4 | UX-04 | First Run now fails in silence | 4 | J1 | |
-| 5 | UX-05 | The decision bar hides under the header | 3 | J2 | |
-| 6 | UX-06 | A failed load looks like an empty workspace | 3 | J1, J2 | |
-| 7 | UX-11 | Scores read as failure and cannot be compared | 3 | J2 | |
-| 8 | UX-10 | Content Ideas has no sorting, grouping or filter | 3 | J2 | |
-| 9 | UX-07 | Forms and diffs come before the article | 3 | J2 | |
-| 10 | UX-31 | Settings fields have no clear layout | 2 | J1 | |
+| 2 | UX-49 | Approve ignores unsaved edits | 4 | J2 | |
+| 3 | UX-02 | Drafts vanish from every list | 4 | J2, J3 | |
+| 4 | UX-03 | Unsaved draft text is lost without a warning | 4 | J2 | |
+| 5 | UX-04 | First Run now fails in silence | 4 | J1 | |
+| 6 | UX-05 | The decision bar hides under the header | 3 | J2 | |
+| 7 | UX-06 | A failed load looks like an empty workspace | 3 | J1, J2 | |
+| 8 | UX-43 | Draft-mode posts read as published | 3 | J2 | |
+| 9 | UX-11 | Scores read as failure and cannot be compared | 3 | J2 | |
+| 10 | UX-10 | Content Ideas has no sorting, grouping or filter | 3 | J2 | |
 
-The order puts severity 4 first, then the owner's points and the problems that touch the weekly routine. UX-31 is severity 2 and is here because the owner raised it.
+The order puts severity 4 first, then the problems that touch the weekly routine and two of the owner's points. Rank UX-50 together with UX-43: both hide what happened to a post. UX-19 is in the blocking group because the fix is small and protects the text. It is not in the top ten because it needs a broken paste, and the dialog shows the damage first.
+
+Ids are fixed names. They do not follow the order, because two findings came from a later review.
 
 ## How the review was done
 
 - **Build:** `dev` at commit `5546184`, served on a throwaway stack with demo data only.
 - **Browser:** Chromium at 1280 × 800 and 375 × 812, light theme, pt-BR and en-US. Extra passes ran at 320 px and at 200% zoom (640 × 400).
 - **Accounts:** Test accounts for admin, editor, viewer, a one-workspace admin and an admin of nine workspaces.
-- **Checks:** Nielsen's ten heuristics (H1 to H10), WCAG 2.1 AA and `web/DESIGN.md`. Contrast was measured. `axe` ran on sign-in, join, first-run, dialogs, notes, Connect AI, import and SEO.
+- **Checks:** Nielsen's ten heuristics (H1 to H10), WCAG 2.1 AA and `web/DESIGN.md`. Contrast was measured. `axe` ran on sign-in, join, the first two first-run steps, dialogs, the Brief tab, the phone notes, Connect AI, import and SEO.
 - **Errors and loading:** The browser simulated failed and slow server answers.
 - **Severity:** 0 no problem, 1 cosmetic, 2 minor, 3 major, 4 blocks or harms the journey.
 - **Mark:** "From code, not seen" shows a statement that the browser did not confirm.
 
-`axe` found only missing page landmarks on sign-in, join and first run. The other checked states had no violations.
+`axe` found only missing page landmarks on sign-in, join and first run. The other checked states had no violations. This review did not run `axe` again on Home, Ideas, Drafts, Runs or Settings. `axe` did not catch the faint placeholders (UX-38) or the incomplete tabs (UX-39). Checks by hand found them.
 
 ## The owner's four points
 
@@ -63,10 +65,10 @@ The order puts severity 4 first, then the owner's points and the problems that t
 #### UX-01 Approve also publishes
 
 - **Where:** Draft Studio, ready for review · Editor · en-US · 1280 · journey J2
-- **What happens:** **Approve** and **Approve & next** send the draft to the connected publisher at once. The bar shows a separate, disabled **Publish** button, so approval looks like a safe step. Only the dialog for a draft without AI review says it: "approving it publishes it when a publisher is connected". After one click on **Approve**, a draft with a quality score of 86 opened no dialog and the bar read "Published 12/23/2026". The specification asks for this: [F15](../../features/F15-draft-review-gate.md) AC3 and [F16](../../features/F16-publishing.md) AC1. The user guide describes **Publish** as a separate, confirmed step.
-- **Why it matters:** H1 visibility, H5 error prevention. WCAG 3.3.4 covers legal and data actions; a public post needs the same care.
+- **What happens:** **Approve** and **Approve & next** send the draft to the connected publisher at once. The bar shows a separate, disabled **Publish** button, so approval looks like a safe step. Only the dialog for a draft without AI review says it: "approving it publishes it when a publisher is connected". After one click on **Approve**, a draft with a quality score of 86 opened no dialog and the bar read "Published 12/23/2026". The specification asks for this: [F15](../../features/F15-draft-review-gate.md) AC3 and [F16](../../features/F16-publishing.md) AC1. Both real publishers send a non-public draft by default. The post becomes public at once only when the publisher mode is `live`. UX-43 covers the wrong word for a draft-mode post. The user guide describes **Publish** as a separate, confirmed step.
+- **Why it matters:** H1 visibility, H5 error prevention. In `live` mode the post is public after one click.
 - **Evidence:** [draft-ready-1280-en](screens/draft-ready-1280-en.jpg) · [draft-approve-published-1280-en](screens/draft-approve-published-1280-en.jpg)
-- **Fix:** Name the button **Approve and publish** when a publisher is connected, and confirm it; this changes Studio only. Or stop the automatic publish; this changes the specification. The owner decides.
+- **Fix:** The owner chooses one. (a) Rename the button to **Approve and publish** when a publisher is connected: Studio only. (b) Rename it and ask for confirmation: amends [F15](../../features/F15-draft-review-gate.md) AC10, which keeps one-click approval for a scored draft. (c) Stop the automatic publish: amends [F15](../../features/F15-draft-review-gate.md) AC3 and [F16](../../features/F16-publishing.md) AC1.
 
 #### UX-02 Drafts vanish from every list
 
@@ -74,7 +76,15 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **What happens:** A draft that needs a quality check, needs changes or did not pass is in no list. Save an edit, accept an AI proposal or import a weak draft, and the draft disappears. Drafts went from five titles to four after one saved edit. Home **Writing** shows 0 and "Nothing being written." Only the direct address opens the draft.
 - **Why it matters:** H1 visibility, H3 user control. The person thinks the work is lost.
 - **Evidence:** [drafts-after-edit-1280-en](screens/drafts-after-edit-1280-en.jpg) · [import-done-1280-pt](screens/import-done-1280-pt.jpg)
-- **Fix:** Return every open status from the drafts list. Show them in **Writing** and in a "Needs work" group on Drafts.
+- **Fix:** Return every open status from the drafts list, but only the latest revision per idea. Handle the 30-item limit, so that old work does not fall off again. Show the drafts in **Writing** and in a "Needs work" group on Drafts.
+
+#### UX-49 Approve ignores unsaved edits
+
+- **Where:** Draft Studio, unsaved text · Admin, editor · both · all sizes · journey J2
+- **What happens:** From code, not seen. **Approve** stays active while the editor holds unsaved text, also after **Back to reading**. It sends only the decision. Macy approves the old saved text, and publishes it when a publisher is connected. The new status then reloads the editor, and the edit is lost.
+- **Why it matters:** H5 error prevention. The wrong text goes out under the person's approval.
+- **Evidence:** From code, not seen: `web/src/pages/DraftStudio.tsx` disables **Approve** by role only and gives the unsaved flag to **Send to AI** only. `web/src/App.tsx` sends `{decision}` and remounts the editor when the status changes.
+- **Fix:** Block **Approve** and **Decline** while unsaved text exists, with the visible reason "Save or discard your edit first".
 
 #### UX-03 Unsaved draft text is lost without a warning
 
@@ -100,7 +110,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **What happens:** The bar sticks 8 px from the top, below a 99 px header with a higher layer. At 1280 px with the workspace strip, the two-row bar is hidden after a scroll, apart from about 2 px. At 375 px its status rows are hidden. Header and bar cover 254 of 812 px for a published draft and 295 px for one that is ready. At 200% zoom they cover 33% to 50% of the height, by draft status. The 200% image shows a demo draft that was published once and reopened, so it shows both a link and **Aprovar**.
 - **Why it matters:** H7 efficiency; `web/DESIGN.md` calls it the sticky decision bar.
 - **Evidence:** [draft-scrolled-1280-pt](screens/draft-scrolled-1280-pt.jpg) · [draft-scrolled-375-pt](screens/draft-scrolled-375-pt.jpg) · [draft-zoom-200-pt](screens/draft-zoom-200-pt.jpg)
-- **Fix:** Offset the bar by the header height. On phones keep one row: status, **Approve** and a menu.
+- **Fix:** Offset the bar by the header height. On phones keep the status, a short cost and **Approve** visible, and put the other actions in a menu. To hide the cost would amend [F15](../../features/F15-draft-review-gate.md) AC11 and [F19](../../features/F19-admin-ui-i18n.md) AC26.
 
 #### UX-06 A failed load looks like an empty workspace
 
@@ -116,7 +126,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **What happens:** With two AI proposals, full-text diffs open above the article. The title starts 2,300 px down at 1280 px and 5,155 px down at 375 px. Without proposals, the hero image card with its prompt and address field sits between title and text.
 - **Why it matters:** `web/DESIGN.md`: fields are secondary and read mode is the default. H8 minimalist design.
 - **Evidence:** [draft-proposals-1280-en](screens/draft-proposals-1280-en.jpg) · [draft-proposals-375-pt](screens/draft-proposals-375-pt.jpg) · [draft-ready-1280-en](screens/draft-ready-1280-en.jpg)
-- **Fix:** Fold proposals to one line each and show only changed lines. Move image forms to the **Images** tab.
+- **Fix:** Keep the proposals above the text, but fold each one and show only changed lines. Keep the hero image under the title, as [F19](../../features/F19-admin-ui-i18n.md) AC32 asks, and fold only its fields. To move the image form to the **Images** tab would amend AC32.
 
 #### UX-08 Viewers can click Approve and Skip on Home
 
@@ -174,6 +184,14 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **Evidence:** [runs-1280-pt](screens/runs-1280-pt.jpg)
 - **Fix:** Show the reason and one next step under the status. Use the status chip.
 
+#### UX-50 A failed publish is silent
+
+- **Where:** Draft Studio, after Approve or Publish · Admin, editor · both · all sizes · journey J2
+- **What happens:** From code, not seen. When the publisher refuses the post, the server records the failure and answers as a success. Studio shows no error. The draft stays "Approved" with no reason, and nobody learns that the post did not go out.
+- **Why it matters:** H1 visibility, H9 errors. It breaks step 6 of J2: "Publish, and see the result."
+- **Evidence:** From code, not seen: `_execute_publish_draft` in `engine/services.py` turns the error into a normal result with status `failed`. `web/src/pages/DraftStudio.tsx` reads the publication only when its status is `published`.
+- **Fix:** Show "Publishing failed" with the reason and **Try again** in the bar. Mark the draft in its list.
+
 #### UX-15 Tables are cut off on phones
 
 - **Where:** Runs, Webhooks · All · both · 375, 320 · journey J2, J6
@@ -187,7 +205,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **Where:** Brand, Campaign · Admin · en-US · 1280 · journey J1
 - **What happens:** An empty voice shows "1 validation error for BrandProfile voice Value error, Field 'voice' must not be empty" plus a link to a developer site. It appears 308 px above the visible area, so the person sees nothing. Campaign shows "run_cap_usd must be less than or equal to monthly_cap_usd".
 - **Why it matters:** H9 errors, H2 real-world words. WCAG 3.3.1 Error Identification.
-- **Evidence:** [settings-brand-error-1280-en](screens/settings-brand-error-1280-en.jpg)
+- **Evidence:** [settings-brand-error-1280-en](screens/settings-brand-error-1280-en.jpg). The image shows no error, and that is the point: the message is above the view. Its text was read from the page.
 - **Fix:** Write field errors in plain words next to the field and move the focus there.
 
 #### UX-17 Settings lose unsaved text and do not confirm a save
@@ -211,8 +229,16 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **Where:** Send to AI, open chat · Editor · en-US · 1280 · journey J4
 - **What happens:** Paste `{bad json` and click **Show changes**. The dialog offers to replace the whole article with those characters, and **Accept changes** is active. The dialog lists "Sourced claims the answer removes", but does not say that the answer is broken. Escape closes the dialog and discards the pasted answer.
 - **Why it matters:** H5 error prevention.
-- **Evidence:** [draft-bad-paste-1280-en](screens/draft-bad-paste-1280-en.jpg)
+- **Evidence:** [draft-bad-paste-1280-en](screens/draft-bad-paste-1280-en.jpg). **Accept changes** is below the visible part of the dialog; its state was read from the page.
 - **Fix:** Refuse text that starts as JSON but does not parse. Warn when most of the text goes away. Keep the paste.
+
+#### UX-43 Draft-mode posts read as published
+
+- **Where:** Draft Studio, after approval · Editor · en-US · 1280 · journey J2
+- **What happens:** The test publisher saved the post in draft mode, which the publish dialog calls "Draft (not public)". The bar still reads "Published" with a date. From code, not seen: draft mode is the default of both real publishers, so this is the normal result of **Approve** (UX-01).
+- **Why it matters:** H1 visibility, H2 real-world words.
+- **Evidence:** [draft-approve-published-1280-en](screens/draft-approve-published-1280-en.jpg). The stored publication has mode `draft`.
+- **Fix:** Show "Saved as a draft at the destination" for this mode.
 
 ### Severity 2: minor problem
 
@@ -230,7 +256,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **What happens:** Up to six buttons and five facts sit in the bar. **Approve** and **Approve & next** sit side by side. At 375 px the buttons take three rows. The cost reads "Run $0.00, including $0.00 of re-checks on this draft".
 - **Why it matters:** H8 minimalist design. `web/DESIGN.md`: one primary button per screen.
 - **Evidence:** [draft-ready-1280-en](screens/draft-ready-1280-en.jpg) · [draft-proposals-375-pt](screens/draft-proposals-375-pt.jpg)
-- **Fix:** Show **Approve & next** as the only primary. Put cost, AI and edit in a menu.
+- **Fix:** Show **Approve & next** as the only primary. Put AI and edit in a menu, and shorten the cost to one amount with details on demand. To move the cost off the bar would amend [F15](../../features/F15-draft-review-gate.md) AC11 and [F19](../../features/F19-admin-ui-i18n.md) AC26.
 
 #### UX-22 Reasons for disabled controls are hidden or wrong
 
@@ -277,7 +303,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **Where:** Runs, Ideas, Sources, Apps, Import · All · pt-BR · 1280 · journey J1, J2
 - **What happens:** Portuguese screens show "report", "research", "score", "Etapa: tofu", "news", "management", "gnews_rss" and "trafilatura". The word "workspace" mixes with "espaço de trabalho". Import offers "blog-short". The checklist shows "Json ld valid".
 - **Why it matters:** H2 real-world words. WCAG 3.1.2 Language of Parts.
-- **Evidence:** [runs-1280-pt](screens/runs-1280-pt.jpg) · [ideas-1280-pt](screens/ideas-1280-pt.jpg) · [settings-apps-1280-pt](screens/settings-apps-1280-pt.jpg)
+- **Evidence:** [runs-1280-pt](screens/runs-1280-pt.jpg) · [ideas-1280-pt](screens/ideas-1280-pt.jpg) · [settings-apps-1280-pt](screens/settings-apps-1280-pt.jpg). The source roles were read in Portuguese, but only the English image shows them: [settings-source-edit-1280-en](screens/settings-source-edit-1280-en.jpg)
 - **Fix:** Translate stages, roles, formats and app names. Choose one word for workspace.
 
 #### UX-28 Phone settings open below eight tiles
@@ -294,7 +320,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **What happens:** Only Home, Ideas and Drafts are whole. Runs, SEO, Connect AI and Settings need a sideways scroll. Viewers have no Settings tab. The Settings tab ends at 702 px. The menu's name for screen readers is "Main navigation" in Portuguese too.
 - **Why it matters:** H6 recognition. WCAG 3.1.2.
 - **Evidence:** [ideas-375-en](screens/ideas-375-en.jpg)
-- **Fix:** Use a bottom bar with four items and **More**. Translate the name.
+- **Fix:** Stay inside the top bar: show icons without labels on phones, or a visible **More** button. Translate the name. A bottom bar would need a change to the Layout section of `web/DESIGN.md` and to [F19](../../features/F19-admin-ui-i18n.md) AC18.
 
 #### UX-30 Every page has the same title
 
@@ -387,7 +413,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 #### UX-41 Import says nothing about its result
 
 - **Where:** Drafts, import · Editor · both · 1280 · journey J3
-- **What happens:** A draft of two words imports with no comment. After the import no message appears and the button never shows progress. The new draft opens as "Needs changes".
+- **What happens:** A draft of two words imports with no comment (text only; the image shows a longer draft). After the import no message appears and the button never shows progress. The new draft opens as "Needs changes".
 - **Why it matters:** H1 visibility.
 - **Evidence:** [import-done-1280-pt](screens/import-done-1280-pt.jpg)
 - **Fix:** Say "Imported. It needs changes before review." and warn about very short text.
@@ -400,23 +426,23 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **Evidence:** [settings-webhooks-1280-pt](screens/settings-webhooks-1280-pt.jpg)
 - **Fix:** Add headers, time and the last answer code.
 
-#### UX-43 Draft-mode posts read as published
-
-- **Where:** Draft Studio, after approval · Editor · en-US · 1280 · journey J2
-- **What happens:** The test publisher saved the post in draft mode, which the publish dialog calls "Draft (not public)". The bar still reads "Published" with a date.
-- **Why it matters:** H1 visibility, H2 real-world words.
-- **Evidence:** [draft-approve-published-1280-en](screens/draft-approve-published-1280-en.jpg). The stored publication has mode `draft`.
-- **Fix:** Show "Saved as a draft at the destination" for this mode.
-
-### Severity 1: cosmetic
-
 #### UX-44 An accepted invite still looks open
 
 - **Where:** Features and team · Admin · en-US · 1280 · journey J1
-- **What happens:** A person who joined shows as a member and also in the invite list with **Revoke**. The link itself no longer works.
+- **What happens:** A person who joined shows as a member and also in the invite list with **Revoke**. The link itself no longer works. From code, not seen: the list has no status filter, so revoked and expired invites also stay with **Revoke**.
 - **Why it matters:** H1 visibility.
 - **Evidence:** Text: "join.new@example.com · Editor / Revoke" beside the same member.
-- **Fix:** Hide accepted invites.
+- **Fix:** List only open invites: not accepted, not revoked, not expired.
+
+#### UX-47 No waiting count per workspace
+
+- **Where:** Workspace strip · Admin · pt-BR · 1280, 375 · journey J5
+- **What happens:** With three or nine workspaces, the strip shows names and colours only. The person must open each one to see what waits. Switching and scrolling the strip work well. J5 asks that a person does not open a workspace only to find it empty.
+- **Why it matters:** H6 recognition.
+- **Evidence:** [home-1280-pt](screens/home-1280-pt.jpg)
+- **Fix:** Show the count of waiting items on each tab.
+
+### Severity 1: cosmetic
 
 #### UX-45 Small targets
 
@@ -434,14 +460,6 @@ The order puts severity 4 first, then the owner's points and the problems that t
 - **Evidence:** [home-1280-pt](screens/home-1280-pt.jpg) · [settings-webhooks-1280-pt](screens/settings-webhooks-1280-pt.jpg) · [home-run-no-campaign-1280-pt](screens/home-run-no-campaign-1280-pt.jpg)
 - **Fix:** Use plural rules and one money format. Name the step "Conectar apps".
 
-#### UX-47 No waiting count per workspace
-
-- **Where:** Workspace strip · Admin · pt-BR · 1280, 375 · journey J5
-- **What happens:** With three or nine workspaces, the strip shows names and colours only. The person must open each one to see what waits. Switching and scrolling the strip work well.
-- **Why it matters:** H6 recognition.
-- **Evidence:** [home-1280-pt](screens/home-1280-pt.jpg)
-- **Fix:** Show the count of waiting items on each tab.
-
 #### UX-48 An old SEO result stays beside a new error
 
 - **Where:** SEO · Editor · en-US · 1280 · journey J2
@@ -457,20 +475,21 @@ The order puts severity 4 first, then the owner's points and the problems that t
 | Screen | Empty | Loading | Error | Long content | Disabled with a reason | Unsaved changes |
 |---|---|---|---|---|---|---|
 | Sign-in | — | Fails (UX-34) | Fails (UX-33) | — | — | — |
-| Join | — | Not reviewed: too short to hold | Fails (UX-35) | Not reviewed: one short form | — | — |
-| First-run wizard | Yes | Not reviewed: finished before a capture | Not reached: the server accepted the test answers | — | None seen | Not reviewed: one pass per empty database |
+| Join | — | Not reviewed: not simulated | Fails (UX-35) | Not reviewed: one short form | — | — |
+| First-run wizard | Yes | Not reviewed: not simulated | Not reached: the server accepted the test answers | — | None seen | Not reviewed: one pass per empty database |
 | Home | Yes | Yes | Page load: yes. Run error: fails (UX-04) | Yes | Fails (UX-08) | — |
 | Content Ideas | Yes | Fails (UX-06) | Yes, with the empty text below | Yes | Fails (UX-22) | Not reviewed: note field only |
 | Drafts | Yes | Fails (UX-06) | Yes, with the empty text below | Not reached: the list shows few statuses (UX-02) | From code, not seen | — |
 | Import draft | Yes | Fails (UX-41) | Not reached: short text was accepted | Yes | From code, not seen | Not reviewed |
-| Draft Studio | — | Fails (UX-36) | Fails (UX-36) | Yes | Fails (UX-22, UX-09) | Fails (UX-03) |
+| Draft Studio | — | Fails (UX-36) | Fails (UX-36) | Yes | Fails (UX-22, UX-09) | Fails (UX-03, UX-49) |
+| Draft Studio: publish failed | — | — | Fails (UX-50), from code, not seen | — | — | — |
 | Draft Studio: Brief | Not reached: each demo draft had a brief | Not reached: no brief action ran | Not reviewed | Yes | Yes (**Revise** says "Write the notes first.") | Not reviewed |
 | Draft Studio: Images | — (the tab hides without images) | Not reviewed | Not reviewed | Yes | Yes ("As imagens não podem ser alteradas neste status.") | Not reviewed |
 | Draft Studio: AI proposals | — (the block hides without proposals) | Not reviewed | Not reviewed | Fails (UX-07) | Not reviewed | — |
 | Send to AI | Yes | Not reached: only a test AI app was connected | Fails (UX-19) | Yes | Yes ("Not set up") | Fails (UX-19) |
 | Runs | Yes | Fails (UX-06) | Fails (UX-06) | Yes | None seen | — |
-| SEO | Yes | Not reviewed: answers came at once | Private address: yes. Second check: fails (UX-48) | Results reviewed with a simulated answer | None seen | — |
-| Connect AI | Yes | Not reviewed: answers came at once | Not reviewed | Yes | — | — |
+| SEO | Yes | Not reviewed: not simulated | Private address: yes. Second check: fails (UX-48) | Results reviewed with a simulated answer | None seen | — |
+| Connect AI | Yes | Not reviewed: not simulated | Not reviewed | Yes | — | — |
 | Campaign | Yes | Yes (may change with #290) | Load: yes (may change with #290). Save: fails (UX-16) | — | Yes | Yes |
 | Brand | Yes | Fails (may be fixed by #289) | Load: fails (may be fixed by #289). Save: fails (UX-16) | Yes | None seen | Fails (UX-17) |
 | Trusted Sources | Yes | Fails (UX-06) | Fails (UX-06) | Yes (10 rows) | None seen | From code, not seen |
@@ -480,7 +499,19 @@ The order puts severity 4 first, then the owner's points and the problems that t
 | Features and team | Yes | Fails (UX-06) | Fails (UX-06) | Yes | None seen | — |
 | Workspace colour | Yes | Not reviewed | Not reviewed | — | None seen | Not reviewed |
 
-**Not reached:** sign-in with Google (not configured), a live AI run, and a real SEO check of a public site. No first run with real sources was completed.
+**Dialogs and smaller parts**
+
+| Part | Result |
+|---|---|
+| Draft Studio: publish confirmation with mode choice | Reviewed: text, `axe` and one publish. No finding on the dialog itself. |
+| Draft Studio: Decline | Reviewed. Escape loses the focus (UX-12) |
+| Draft Studio: "Approve without AI review?" | Reviewed: the text is clear and names the publish step |
+| Draft Studio: phone notes drawer | Reviewed: Escape closes it and returns the focus |
+| Runs: run options | Opened and read; a run with changed options was not started |
+| SEO: page check and site check | Page check reviewed with a simulated answer. Site check not reviewed. |
+| Join while signed in as another person | Reviewed: the page asks for the invited person's password. It does not say that another account is signed in. |
+
+**Not reached:** the re-verify cost prompt, the sitemap import, and the Brand YAML import and export. The one-time invite link, and the one-time webhook secret, because Macy refused the test address. Also sign-in with Google (not configured), a live AI run, and a real SEO check of a public site. No first run with real sources was completed.
 
 ## Consistency with the design system
 
@@ -508,21 +539,23 @@ Revisit when the team asks for it, or when work in the evening becomes common.
 
 Each line is a set of small changes, not one change.
 
-1. **Blocking (first):** UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-08, UX-09, UX-12, UX-15, UX-16, UX-19.
-2. **Clarity (next):** UX-07, UX-10, UX-11, UX-13, UX-14, UX-17, UX-18, UX-20, UX-21, UX-22, UX-24, UX-25, UX-26, UX-27, UX-28, UX-29, UX-31, UX-32, UX-33, UX-41, UX-43.
-3. **Polish (last):** UX-23, UX-30, UX-34, UX-35, UX-36, UX-37, UX-38, UX-39, UX-40, UX-42, UX-44, UX-45, UX-46, UX-47, UX-48.
+1. **Blocking (first), 14 findings:** UX-01, UX-02, UX-49, UX-03, UX-04, UX-05, UX-06, UX-08, UX-09, UX-12, UX-50, UX-15, UX-16, UX-19.
+2. **Clarity (next), 21 findings:** UX-07, UX-10, UX-11, UX-13, UX-14, UX-17, UX-18, UX-43, UX-20, UX-21, UX-22, UX-24, UX-25, UX-26, UX-27, UX-28, UX-29, UX-31, UX-32, UX-33, UX-41.
+3. **Polish (last), 15 findings:** UX-23, UX-30, UX-34, UX-35, UX-36, UX-37, UX-38, UX-39, UX-40, UX-42, UX-44, UX-47, UX-45, UX-46, UX-48.
 
 Start with UX-02: it needs a change in the drafts list on the server and in two screens. UX-01 needs the owner's decision before any work.
 
 ## Appendix: functional bugs
 
-The first row is a gap between the specification and the screen. The other rows are bugs.
+The first row is a gap between the specification and the screen. The other rows are bugs. Two rows are from code, not seen: UX-49 and UX-50.
 
 | Bug | Steps to reproduce | Result | Expected |
 |---|---|---|---|
 | UX-01 | Connect a publisher. Open a draft that is ready for review. Click **Approve**. | The draft is published. The specification asks for this, but the bar does not say so. | The interface states it first. |
 | UX-02 | Open a draft that is ready. Edit the title and save. Open Drafts. | The draft is not in the list or on Home. | The draft shows with its status. |
 | UX-03 | Open a draft. Click **Edit text**, change the title, open Home, then come back. | The change is gone. | A warning before the page changes. |
+| UX-49 | Open a draft that is ready. Click **Edit text**, change the title, click **Approve** without a save. | Expected from code: the old text is approved and the edit is lost. | **Approve** waits until the edit is saved or discarded. |
+| UX-50 | Connect a publisher that refuses the post. Click **Approve**. | Expected from code: the draft reads "Approved" with no error. | The failure and its reason show. |
 | UX-04 | Open Home in a workspace with no campaign. Click **Run now**. | Nothing visible happens. The server answers 400. | The message shows on Home. |
 | UX-06 | Make the runs request fail. Open Runs. | "No runs yet." | An error with **Try again**. |
 | UX-08 | Sign in as a viewer. Click **Approve** on a Home card. | A permission error. | The button is disabled with a reason. |
