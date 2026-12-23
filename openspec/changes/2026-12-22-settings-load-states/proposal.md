@@ -10,17 +10,17 @@ A settings panel that did not load shows an empty form. An admin can save it ove
 
 ## What Changes
 
-- The Brand and Connected Apps panels show a form only after their values load.
+- The Sources, Brand and Connected Apps panels show a form only after their values load. Campaign already does.
 - Each failed panel names what did not load, and offers **Try again**.
 - **Try again** keeps keyboard focus.
-- One failed setup request no longer stops the other four setup requests.
+- One failed setup request no longer stops the other four setup requests, or the webhooks, members and invites loads.
 
 ## Out of Scope
 
-- The Sources, Published posts, Webhooks and Workspace features panels.
+- The Published posts, Webhooks and Workspace features panels.
 - Any API, engine or database change.
 
 ## Capabilities
 
 ### Modified Capabilities
-- `admin-ui`: load states of the settings panels.
+- `admin-ui`: load states of the four settings panels (Campaign, Sources, Brand, Connected Apps).

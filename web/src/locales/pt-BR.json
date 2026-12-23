@@ -480,6 +480,7 @@
     },
     "sources": {
       "title": "Fontes Confiáveis",
+      "loadFailed": "As fontes confiáveis de {{name}} não carregaram.",
       "help": "Fontes de notícias e de empresas sugerem temas. Fontes de dados e de gestão trazem fatos e números para as pautas.",
       "list": "Fontes confiáveis",
       "use": "Usar {{name}}",
@@ -527,6 +528,7 @@
     "featuresOn": "{{count}} recursos ativos",
     "campaignSummary": "{{count}} artigos por semana",
     "sourcesSummary": "{{count}} fontes",
+    "savedNotReloaded": "Sua alteração foi salva, mas {{name}} não recarregou.",
     "appsSummary": "{{ok}} de {{count}} verificados",
     "postsSummary": "{{count}} posts publicados",
     "hooksSummary": "{{count}} endpoints de notificação",

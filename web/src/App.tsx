@@ -56,12 +56,13 @@ interface HomeResponse {
 
 type SetupApps = Pick<ConnectedAppsProps, "items" | "ports" | "presets">;
 const NO_APPS: SetupApps = { items: [], ports: {}, presets: [] };
-type FailKey = "campaign" | "brand" | "apps";
+type FailKey = "campaign" | "brand" | "apps" | "sources";
 // A successful write to one of these makes the value on screen out of date.
 const WRITES: Array<[string, FailKey]> = [
   ["/admin/brand", "brand"],
   ["/admin/campaign", "campaign"],
   ["/admin/integrations", "apps"],
+  ["/admin/sources", "sources"],
 ];
 
 export function App() {
@@ -108,14 +109,21 @@ export function App() {
   const [panelRetrying, setPanelRetrying] = useState<Partial<Record<FailKey, boolean>>>({});
   // Values a successful write changed: if their reload fails, the old value must not stay on screen.
   const outdated = useRef(new Set<FailKey>());
+  // Counts the successful writes per value: a read that started before a write must not replace the value.
+  const writes = useRef<Record<FailKey, number>>({ campaign: 0, brand: 0, apps: 0, sources: 0 });
   const [brand, setBrand] = useState<BrandProfile | null | undefined>(undefined);
-  const [sources, setSources] = useState<Source[]>([]);
+  const [sources, setSources] = useState<Source[] | undefined>(undefined);
   const [publications, setPublications] = useState<{ items: Publication[]; total: number }>({ items: [], total: 0 });
   const [lastImport, setLastImport] = useState<SitemapImport | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [ideasError, setIdeasError] = useState<string | null>(null);
   const [apps, setApps] = useState<SetupApps | undefined>(undefined);
-  const forget = { campaign: () => setCampaign(undefined), brand: () => setBrand(undefined), apps: () => setApps(undefined) };
+  const forget = {
+    campaign: () => setCampaign(undefined),
+    brand: () => setBrand(undefined),
+    apps: () => setApps(undefined),
+    sources: () => setSources(undefined),
+  };
   const [appResults, setAppResults] = useState<ConnectedAppsProps["results"]>({});
   const [hooks, setHooks] = useState<Pick<WebhooksProps, "subscriptions" | "deliveries">>({
     subscriptions: [],
@@ -152,14 +160,18 @@ export function App() {
     const q = `workspace_id=${workspaceId}`;
     const get = <T,>(path: string) => fetchFor<T>(workspaceId, `${path}?${q}`);
     const track = async <T,>(key: FailKey | null, load: () => Promise<T>, set: (value: T) => void) => {
+      const before = key ? writes.current[key] : 0;
+      const overtaken = () => key !== null && writes.current[key] !== before;
       try {
-        set(await load());
+        const value = await load();
+        if (overtaken()) return;
+        set(value);
         if (key) {
           outdated.current.delete(key);
           setFailed((prev) => ({ ...prev, [key]: false }));
         }
       } catch (err) {
-        if (key) {
+        if (key && !overtaken()) {
           if (outdated.current.has(key)) forget[key]();
           setFailed((prev) => ({ ...prev, [key]: true }));
         }
@@ -169,7 +181,7 @@ export function App() {
     // One failure must not hide the other values.
     const results = await Promise.allSettled([
       track<Campaign | null | undefined>("campaign", () => (editorial ? get<{ campaign: Campaign | null }>("/api/v1/campaign").then((r) => r.campaign) : Promise.resolve(undefined)), setCampaign),
-      track(null, () => (editorial ? get<{ items: Source[] }>("/api/v1/sources").then((r) => r.items) : Promise.resolve([])), setSources),
+      track<Source[] | undefined>("sources", () => (editorial ? get<{ items: Source[] }>("/api/v1/sources").then((r) => r.items) : Promise.resolve(undefined)), setSources),
       track(
         null,
         () => (editorial ? get<{ items: Publication[]; total: number }>("/api/v1/publications") : Promise.resolve({ items: [], total: 0 })),
@@ -188,11 +200,16 @@ export function App() {
       `/api/v1/capabilities?${q}`,
     ).catch((err: unknown) => {
       // Without it no panel could load: each shows its failure, not an endless loading line.
-      setFailed({ campaign: true, brand: true, apps: true });
+      setFailed({ campaign: true, brand: true, apps: true, sources: true });
       throw err;
     });
+    setHome((prev) => prev && { ...prev, enabled_capabilities: caps.enabled_capabilities });
     const team = caps.enabled_capabilities.includes("team-collab");
-    await loadSetup(workspaceId, caps.enabled_capabilities.includes("editorial-pipeline"));
+    // A setup failure is rethrown at the end: the other loads still run.
+    const setupFailure = await loadSetup(workspaceId, caps.enabled_capabilities.includes("editorial-pipeline")).then(
+      () => null,
+      (err: unknown) => ({ err }),
+    );
     setHooks({
       subscriptions: (await fetchFor<{ items: WebhooksProps["subscriptions"] }>(workspaceId, `/api/v1/webhooks?${q}`)).items,
       deliveries: (await fetchFor<{ items: WebhooksProps["deliveries"] }>(workspaceId, `/api/v1/webhooks/deliveries?${q}`)).items,
@@ -202,6 +219,7 @@ export function App() {
       members: (await fetchFor<{ items: SettingsProps["members"] }>(workspaceId, `/api/v1/members?${q}`)).items,
       invites: team ? (await fetchFor<{ items: SettingsProps["invites"] }>(workspaceId, `/api/v1/admin/invites?${q}`)).items : [],
     });
+    if (setupFailure) throw setupFailure.err;
   };
 
   const loadRuns = async (workspaceId: string) => {
@@ -275,7 +293,7 @@ export function App() {
     setFailed({});
     setPanelRetrying({});
     outdated.current.clear();
-    setSources([]);
+    setSources(undefined);
     setBrand(undefined);
     setApps(undefined);
     setAppResults({});
@@ -589,6 +607,8 @@ export function App() {
     const q = `?workspace_id=${workspaceId}`;
     const run = async (path: string, method: string, body?: Record<string, unknown>, done?: (res: { invite?: { token: string }; secret?: string }) => void) => {
       setSettingsError(null);
+      let written: FailKey[] = [];
+      let saved = false;
       try {
         const res = await apiFetch<
           { invite?: { token: string }; secret?: string; items?: SourceCheck[] } & Partial<SitemapImport>
@@ -598,15 +618,23 @@ export function App() {
         });
         // Before the reloads: they never finish once another workspace is open.
         done?.(res);
-        if (!stale(workspaceId)) for (const [part, key] of WRITES) if (path.includes(part)) outdated.current.add(key);
+        saved = true;
+        if (!stale(workspaceId)) {
+          written = WRITES.filter(([part]) => path.includes(part)).map(([, key]) => key);
+          for (const key of written) {
+            writes.current[key] += 1;
+            outdated.current.add(key);
+          }
+        }
         await loadWorkspace(workspaceId);
         await loadSettings(workspaceId);
         return res;
       } catch (err) {
         if (!stale(workspaceId)) {
-          setSettingsError(err instanceof Error ? err.message : String(err));
-          // A written value that could not be read again must not stay on screen.
-          for (const key of outdated.current) {
+          const message = err instanceof Error ? err.message : String(err);
+          setSettingsError(saved ? t("settings.savedNotReloaded", { name: ws?.name ?? "" }) : message);
+          // A value this call wrote and could not read again must not stay on screen.
+          for (const key of written.filter((k) => outdated.current.has(k))) {
             forget[key]();
             setFailed((prev) => ({ ...prev, [key]: true }));
           }
@@ -765,7 +793,7 @@ export function App() {
         onRetry={() => {
           setPanelRetrying((prev) => ({ ...prev, [id]: true }));
           loadSettings(ws.workspace_id)
-            .catch(() => undefined)
+            .then(() => setSettingsError(null), () => undefined)
             .finally(() => setPanelRetrying((prev) => ({ ...prev, [id]: false })));
         }}
       >
@@ -794,10 +822,13 @@ export function App() {
       editorial && {
         id: "sources",
         title: t("settings.sources.title"),
-        summary: t("settings.sourcesSummary", { count: sources.length }),
+        summary: sources ? t("settings.sourcesSummary", { count: sources.length }) : "",
         icon: Rss,
-        content: (
-          <SourcesSettings sources={sources} onSave={a.onSaveSource} onToggle={a.onToggleSource} onVerify={a.onVerifySources} />
+        content: gate(
+          "sources",
+          sources !== undefined,
+          t("settings.sources.loadFailed", { name: ws.name }),
+          <SourcesSettings sources={sources ?? []} onSave={a.onSaveSource} onToggle={a.onToggleSource} onVerify={a.onVerifySources} />,
         ),
       },
       editorial && {
@@ -1108,7 +1139,7 @@ export function App() {
             canStartRun={editorial && role !== "viewer"}
             onStartRun={() => ws && void startRun(ws.workspace_id)}
             readiness={{
-              sources: sources.length,
+              sources: sources?.length ?? 0,
               brand: Boolean(brand),
               appsVerified: verifiedCount(apps?.items ?? [], appResults),
               appsTotal: apps?.items.length ?? 0,

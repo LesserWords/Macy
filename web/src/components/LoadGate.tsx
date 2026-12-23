@@ -18,9 +18,20 @@ export function LoadGate({ loaded, failed, retrying, name, message, onRetry, chi
   const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const held = useRef(false);
+  const inside = useRef(false);
 
   // Read before the commit removes the button: afterwards the focus is already lost.
   if (loaded && button.current && document.activeElement === button.current) held.current = true;
+
+  // Same for the content: it is replaced by the alert, so focus goes to Try again.
+  if (!loaded && panel.current?.contains(document.activeElement)) inside.current = true;
+
+  useEffect(() => {
+    if (loaded) inside.current = false;
+    if (loaded || !failed || !inside.current) return;
+    inside.current = false;
+    if (document.activeElement === document.body) button.current?.focus();
+  }, [loaded, failed]);
 
   useEffect(() => {
     if (!loaded || !held.current) return;

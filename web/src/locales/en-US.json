@@ -480,6 +480,7 @@
     },
     "sources": {
       "title": "Trusted Sources",
+      "loadFailed": "The trusted sources of {{name}} did not load.",
       "help": "News and company sources suggest topics. Data and management sources add facts and figures to briefs.",
       "list": "Trusted sources",
       "use": "Use {{name}}",
@@ -527,6 +528,7 @@
     "featuresOn": "{{count}} features on",
     "campaignSummary": "{{count}} articles a week",
     "sourcesSummary": "{{count}} sources",
+    "savedNotReloaded": "Your change was saved, but {{name}} did not reload.",
     "appsSummary": "{{ok}} of {{count}} verified",
     "postsSummary": "{{count}} published posts",
     "hooksSummary": "{{count}} notification endpoints",

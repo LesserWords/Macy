@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Studio settings panels show a form only for loaded values
-Studio SHALL show the Campaign, Brand and Connected Apps forms of a workspace only after their values load, and SHALL show a failed load as an alert with a retry, never as an empty form (`F19`, `ADR-044`).
+Studio SHALL show the Campaign, Sources, Brand and Connected Apps forms of a workspace only after their values load, and SHALL show a failed load as an alert with a retry, never as an empty form (`F19`, `ADR-044`).
 
 #### Scenario: Brand profile did not load
 - **WHEN** the brand request fails, or the capabilities request fails before any request loaded the profile
