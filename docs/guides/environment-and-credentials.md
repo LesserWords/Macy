@@ -149,7 +149,7 @@ Used automatically by `infra/compose.pocket.yaml` or `--stateless` CLI/MCP invoc
 
 | Variable | Default / Accepted Values | Purpose |
 |---|---|---|
-| `POCKET_MODE` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Enables persistent `.macy_secrets.json` generation inside `MACY_DATA_DIR` (`APP_ENCRYPTION_KEY`). |
+| `POCKET_MODE` | `"false"` (`"true"` in `infra/compose.pocket.yaml` and `infra/compose.team.yaml`) | Enables persistent `.macy_secrets.json` generation inside `MACY_DATA_DIR` (`APP_ENCRYPTION_KEY`). Studio creates the file. A separate worker only reads it, and stops when it has no key. |
 | `AUTO_MIGRATE` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs Python SQL migrations from `db/migrations/` on app startup (`engine/migrations.py`). |
 | `MIGRATION_DATABASE_URL` | Optional owner DSN | Database URL used by startup migrations when distinct from `DATABASE_URL`. |
 | `EMBEDDED_WORKER` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs the advisory-locked background worker supervisor thread inside the Studio container. |

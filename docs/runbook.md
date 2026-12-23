@@ -348,7 +348,7 @@ flowchart LR
 ```
 
 1. `studio` applies pending migrations (`python -m engine.migrations`) before uvicorn starts. The migrations create the `app` database role, so other services start only after `studio` is healthy.
-2. `worker` runs `python -m engine --worker`. Without `--worker`, the process exits and no queued run is processed. In Pocket mode (the Team stack), `worker` reads the instance key from `/data/.macy_secrets.json`, which only `studio` creates. If the file is missing, `worker` stops with `Start Studio first`.
+2. `worker` runs `python -m engine --worker`. Without `--worker`, the process exits and no queued run is processed. In Pocket mode (the Team stack), `worker` reads the instance key from `/data/.macy_secrets.json`, which only `studio` creates. If the file is missing and `APP_ENCRYPTION_KEY` is not set, `worker` stops with `Start Studio first`.
 3. `studio` serves `/api/*`, `/oauth/*`, `/healthz`, the SPA at `/`, and the authorization-server metadata. `mcp` serves `/mcp*` and the protected-resource metadata.
 4. Solo Pocket follows the same rule: `macy` migrates at boot, and `--profile mcp` waits until `macy` is healthy.
 
