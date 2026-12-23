@@ -42,4 +42,10 @@ A failed feed fetch SHALL NOT write the user part, path or query of the feed URL
 - **WHEN** a failed feed is reported to Sentry
 - **THEN** the report holds no part of the credential
 - **Slice:** S1
-- **Tests:** `tests/test_source_event_urls.py::test_error_report_holds_no_feed_url`
+- **Tests:** `tests/test_source_event_urls.py::test_error_report_holds_no_url_credential`
+
+#### Scenario: Feed refused on save
+- **WHEN** an admin saves a source whose feed cannot be fetched or is not a feed
+- **THEN** the error names the scheme, host and port only
+- **Slice:** S2
+- **Tests:** `tests/test_source_event_urls.py::test_refused_feed_is_named_by_its_origin`, `tests/test_source_event_urls.py::test_source_address_that_is_no_url_is_not_repeated`, `tests/test_source_event_urls.py::test_source_domain_that_is_an_address_is_not_repeated`

@@ -1,19 +1,27 @@
-"""A credential in a source URL never reaches an event, a run error or a log line."""
+"""A credential in a stored URL never reaches an event, a run error, a log line or a report."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
+import socket
 import threading
+import urllib.request
 import uuid
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 import pytest
 import sentry_sdk
+from cryptography.fernet import Fernet
+from pydantic import create_model
 
-from engine import db, observability, pipeline, services
+from engine import cli, db, observability, onboarding, pipeline, safe_http, services, sitemap
+from engine.api.errors import PlainAPIError
+from engine.integrations import openai_compat
 from engine.integrations.rss import RSSFeedSource
 from engine.safe_http import SafeResponse
 from tests import test_m16_01_admin_api as admin_api
@@ -31,6 +39,10 @@ RSS = b'<rss version="2.0"><channel><title>Optics</title></channel></rss>'
 # Not inside a test: a report quotes the source lines around the call.
 KEYED_PATH = "/PATHTOKEN.xml?q=QUERYTOKEN"
 SECRETS = ("PASSTOKEN", "QUERYTOKEN", "PATHTOKEN", "feed-user")
+
+
+def _no_dns(*args: object, **kwargs: object) -> Any:
+    raise socket.gaierror("Name or service not known")
 
 
 def _body(ws: uuid.UUID, **extra: Any) -> dict[str, Any]:
@@ -143,6 +155,7 @@ def test_switching_a_source_off_masks_its_urls(
         "https://me@corp.example.com:PASSTOKEN/x@optics.example.com/f",
         "https://optics.example.com:PASSTOKEN/f",
         "https://PASS.TOKEN/x@optics.example.com/f",
+        "https://feed\t-user:12345/PASSTOKEN@optics.example.com/",
     ],
 )
 def test_unparsable_stored_url_is_audited_without_its_text(
@@ -179,6 +192,7 @@ def test_failed_feed_leaves_no_credential_in_run_or_log(
     if "key=" in feed_url:
         denied = SafeResponse(status_code=403, headers={}, content=b"")
         monkeypatch.setattr("engine.integrations.rss.safe_request", lambda *a, **k: denied)
+    monkeypatch.setattr("socket.getaddrinfo", _no_dns)
     if "PASSTOKEN@o" in feed_url:  # gets past the host check, then fails before any connection
         monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)
     # Shared sources that other tests leave behind would join the run and could succeed.
@@ -204,7 +218,18 @@ def test_failed_feed_leaves_no_credential_in_run_or_log(
     assert "opticalnews.example.com" in caplog.text
 
 
-def test_error_report_holds_no_feed_url(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "fetch",
+    [
+        lambda url: RSSFeedSource().fetch_feed(url),
+        sitemap.fetch_sitemap_articles,
+        onboarding.extract_site_seed,
+    ],
+    ids=["feed", "sitemap", "onboarding"],
+)
+def test_error_report_holds_no_url_credential(
+    monkeypatch: pytest.MonkeyPatch, fetch: Callable[[str], Any]
+) -> None:
     """The real SDK options, integrations and HTTP client, against a local server that refuses."""
 
     class Refuse(BaseHTTPRequestHandler):
@@ -215,6 +240,7 @@ def test_error_report_holds_no_feed_url(monkeypatch: pytest.MonkeyPatch) -> None
         def log_message(self, *args: object) -> None:
             del args
 
+    monkeypatch.setattr("sys.argv", ["macy", "import-sitemap", f"https://x.example{KEYED_PATH}"])
     options: dict[str, Any] = {}
     monkeypatch.setattr("sentry_sdk.init", lambda **kwargs: options.update(kwargs))
     assert observability.init_sentry("https://public@sentry.example.com/1") is True
@@ -231,8 +257,14 @@ def test_error_report_holds_no_feed_url(monkeypatch: pytest.MonkeyPatch) -> None
         with sentry_sdk.scope.use_isolation_scope(sentry_sdk.Scope(client=client)):
             sentry_sdk.add_breadcrumb(category="stage", message="research")
             try:
-                RSSFeedSource().fetch_feed(f"http://127.0.0.1:{server.server_port}{KEYED_PATH}")
-            except ValueError as exc:
+                try:
+                    fetch(f"http://127.0.0.1:{server.server_port}{KEYED_PATH}")
+                except (ValueError, RuntimeError) as exc:
+                    # As the sitemap route does: the SDK reports a 5xx with its cause.
+                    raise PlainAPIError(
+                        status_code=502, code="X", user_message="No.", recovery_hint="Retry."
+                    ) from exc
+            except PlainAPIError as exc:
                 sentry_sdk.capture_exception(exc)
     finally:
         server.shutdown()
@@ -243,3 +275,332 @@ def test_error_report_holds_no_feed_url(monkeypatch: pytest.MonkeyPatch) -> None
     assert "HTTP 403" in text
     assert '"category": "stage"' in text
     assert [s for s in SECRETS if s in text] == []
+    assert '"vars"' not in text
+    assert options["data_collection"]["http_bodies"] == []
+
+
+@pytest.mark.parametrize(
+    ("port", "plugin", "key"),
+    [("publisher", "http_webhook", "endpoint_url"), ("news_search", "gnews_rss", "base_url")],
+)
+def test_app_events_and_webhook_bodies_hold_no_url_credential(  # noqa: PLR0913
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    port: str,
+    plugin: str,
+    key: str,
+) -> None:
+    ws = team["workspace_id"]
+    encryption_key = Fernet.generate_key().decode()
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", encryption_key)
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)
+    services.save_subscription(
+        workspace_id=ws,
+        user_id=team["admin"],
+        url="https://receiver.example.com/in",
+        event_types=["settings.changed"],
+    )
+    urls = [
+        "https://hooks.example.com:8443/PATHTOKEN",
+        "https://hooks.example.com:8443/PATHTOKEN?key=QUERYTOKEN",
+    ]
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+        for url in urls:
+            body = {"workspace_id": str(ws), "plugin": plugin, "settings": {key: url}}
+            saved = client.put(f"/api/v1/admin/integrations/{port}", json=body, headers=hdrs)
+            assert saved.status_code == 200, saved.text
+    _create_and_edit(team, monkeypatch, {"url": urls[1], "feed_url": urls[1]}, {"url": urls[0]})
+
+    sent: list[dict[str, Any]] = []
+
+    def _receive(method: str, url: str, **kwargs: Any) -> SafeResponse:
+        sent.append(json.loads(kwargs["data"]))
+        return SafeResponse(status_code=200, headers={}, content=b"")
+
+    monkeypatch.setattr("engine.safe_http.safe_request", _receive)
+    services.deliver_webhooks(workspace_id=ws, batch_size=50)
+    rows = db.list_events(db_conn, workspace_id=ws, event_type="settings.changed")
+    assert [s for s in SECRETS if s in json.dumps([r["payload"] for r in rows])] == []
+    assert [s for s in SECRETS if s in json.dumps(sent)] == []
+    assert (
+        len([b for b in sent if "feed_url_changed" in b["data"]]) == 2
+    )  # the source create and edit
+    apps = [b["data"] for b in sent if (b["data"].get("after") or {}).get("port") == port]
+    assert [a["after"]["settings"][key] for a in apps] == ["https://hooks.example.com:8443"] * 2
+    [edit] = [a for a in apps if a["before"] is not None]
+    assert edit.get("settings_changed") == [key]
+    row = db.get_workspace_integration(db_conn, workspace_id=ws, port=port)
+    assert row is not None
+    assert row["settings"][key] == urls[1]
+
+
+def test_sitemap_logs_and_errors_name_no_path(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = "https://optics.example.com/PATHTOKEN.xml?key=QUERYTOKEN"
+    good = "https://optics.example.com/good.xml"
+    space = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
+    pages = {
+        root: f"<sitemapindex {space}><sitemap><loc>{root}&amp;n=1</loc></sitemap>"
+        f"<sitemap><loc>{good}</loc></sitemap></sitemapindex>",
+        good: f"<urlset {space}><url><loc>{root}&amp;post=1</loc></url></urlset>",
+    }
+
+    def _get(method: str, url: str, **kwargs: Any) -> SafeResponse:
+        if url.endswith("post=1"):
+            raise OSError("connection reset")
+        body = pages.get(url, "not xml")
+        return SafeResponse(status_code=200, headers={}, content=body.encode())
+
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)
+    monkeypatch.setattr("engine.safe_http.safe_request", _get)
+    with caplog.at_level(logging.DEBUG):
+        assert len(sitemap.fetch_sitemap_articles(root, fetch_titles=True)) == 1
+    assert "Failed to expand sub-sitemap https://optics.example.com:" in caplog.text
+    assert "Could not fetch page title for https://optics.example.com," in caplog.text
+    assert [s for s in SECRETS if s in caplog.text] == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "feed-user:PASSTOKEN@optics.example.com/feed.xml",
+        "https://feed\t-user:12345/PASSTOKEN@optics.example.com/",
+        "https://feed\n-user:12345/PASSTOKEN@optics.example.com/",
+    ],
+    ids=["no-scheme", "tab", "newline"],
+)
+def test_refused_url_is_not_repeated(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setattr("socket.getaddrinfo", _no_dns)
+    with pytest.raises(safe_http.SafeHTTPError) as refused:
+        safe_http.validate_safe_url(url)
+    assert [s for s in SECRETS if s in str(refused.value)] == []
+    with pytest.raises(ValueError, match="Unsafe site URL") as seed:
+        onboarding.extract_site_seed(url)
+    assert [s for s in SECRETS if s in str(seed.value)] == []
+
+
+def test_redirect_check_compares_hosts_without_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[Any] = []
+
+    class _Opener:
+        def open(self, req: Any, timeout: float) -> None:
+            del req, timeout
+
+    def _build(handler: Any) -> _Opener:
+        built.append(handler)
+        return _Opener()
+
+    monkeypatch.setattr("urllib.request.build_opener", _build)
+    req = urllib.request.Request("https://feed-user:PASSTOKEN@optics.example.com/")  # noqa: S310
+    safe_http._execute_request(req, timeout=1.0, is_production=True)
+    assert built[0].initial_host == "optics.example.com"
+
+
+def test_saved_app_event_masks_sensitive_values(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fields: dict[str, Any] = {
+        "region": (str, ""),
+        "private_key_name": (Literal["", "sample value"], ""),
+        "max_tokens": (int, 5),
+    }
+    members = {"Settings": create_model("Settings", **fields)}
+    monkeypatch.setattr(services, "get_plugin", lambda port, name: type("Plugin", (), members))
+    services.save_integration(
+        db_conn,
+        workspace_id=team["workspace_id"],
+        user_id=team["admin"],
+        port="publisher",
+        plugin="sample",
+        settings={"region": "eu", "private_key_name": "sample value"},
+    )
+    [event] = db.list_events(
+        db_conn, workspace_id=team["workspace_id"], event_type="settings.changed"
+    )
+    assert event["payload"]["after"]["settings"] == {
+        "region": "eu",
+        "private_key_name": "hidden",
+        "max_tokens": 5,
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "content"), [(0, b""), (404, b""), (200, b"not xml"), (200, b"<html/>")]
+)
+def test_refused_feed_is_named_by_its_origin(
+    monkeypatch: pytest.MonkeyPatch, status: int, content: bytes
+) -> None:
+    def _answer(method: str, url: str) -> SafeResponse:
+        if not status:
+            raise OSError("no route")
+        return SafeResponse(status_code=status, headers={}, content=content)
+
+    monkeypatch.setattr("engine.safe_http.safe_request", _answer)
+    with pytest.raises(ValueError, match="'https://h.example.com") as refused:
+        services._validate_and_fetch_feed("https://h.example.com" + KEYED_PATH, should_fetch=True)
+    assert [s for s in SECRETS if s in str(refused.value)] == []
+
+
+@pytest.mark.parametrize(
+    "url", ["h.example.com" + KEYED_PATH, "https://feed-user:PASS/TOKEN@h.example.com/v1"]
+)
+def test_refused_ai_app_address_is_not_repeated(url: str) -> None:
+    text = ""
+    try:
+        openai_compat.validate_llm_base_url(url)
+    except ValueError as exc:
+        text = str(exc)
+    assert text == "Unsafe or invalid http/https URL"
+
+
+def test_stored_ai_app_address_that_does_not_parse_is_not_repeated() -> None:
+    llm = openai_compat.UniversalOpenAILLM
+    text = ""
+    try:
+        llm(llm.Settings(base_url="https://feed-user:PASS/TOKEN@h.example.com/v1"))
+    except Exception as exc:
+        text = str(exc)
+    assert text == "Unsafe or invalid http/https URL"
+
+
+def test_source_domain_that_is_an_address_is_not_repeated() -> None:
+    with pytest.raises(ValueError, match="Invalid or missing source domain") as refused:
+        services._validate_source_domain("https://h.example.com" + KEYED_PATH)
+    assert [s for s in SECRETS if s.lower() in str(refused.value).lower()] == []
+
+
+def test_source_address_that_is_no_url_is_not_repeated() -> None:
+    with pytest.raises(ValueError, match="valid http") as refused:
+        services._validate_source_url("h.example.com" + KEYED_PATH)
+    assert [s for s in SECRETS if s in str(refused.value)] == []
+
+
+@pytest.mark.parametrize(
+    ("setting", "shown"),
+    [
+        ({"endpoint": "https://h.example.com/PATHTOKEN"}, {"endpoint": "https://h.example.com"}),
+        (
+            {"routes": {"main": "https://h.example.com/PATHTOKEN", "api_key": "PASSTOKEN"}},
+            {"routes": {"main": "https://h.example.com", "api_key": "hidden"}},
+        ),
+        ({"mirrors": ["https://h.example.com/PATHTOKEN"]}, {"mirrors": ["https://h.example.com"]}),
+        ({"credentials": {"id": "PASSTOKEN"}}, {"credentials": "hidden"}),
+    ],
+    ids=["text", "dict", "list", "secret-dict"],
+)
+def test_app_address_under_any_name_is_masked(
+    setting: dict[str, Any], shown: dict[str, Any]
+) -> None:
+    row = {"port": "p", "plugin": "x", "settings": setting}
+    assert services._integration_snapshot(row, {})["settings"] == shown
+
+
+# Settings that events show as they are. Before you add a name, make sure that it can never hold
+# a credential or an address with one.
+SHOWN_IN_EVENTS = {
+    "api_login",
+    "auth_mode",
+    "client_id",
+    "data_policy",
+    "dataforseo_login",
+    "default_mode",
+    "default_model",
+    "default_response",
+    "export_dir",
+    "model_name",
+    "models_by_stage",
+    "platform_name",
+    "providers",
+    "user_agent",
+}
+
+
+def test_each_plugin_setting_shown_in_events_is_reviewed() -> None:
+    plugins = [p for port in services.list_port_plugins().values() for p in port]
+    names = {
+        f["name"]
+        for plugin in plugins
+        for f in plugin["fields"]
+        if not f["is_secret"] and f["field_type"] not in ("integer", "number", "boolean")
+    }
+    row = {"port": "p", "plugin": "x", "settings": dict.fromkeys(names, "free text")}
+    events = services._integration_snapshot(row, {})["settings"]
+    assert {name for name, value in events.items() if value == "free text"} == SHOWN_IN_EVENTS
+
+
+@pytest.mark.parametrize("cut", ["\\", ";", "&", ",", " ", "|", "=", "%2F"])
+def test_text_behind_the_host_is_hidden(monkeypatch: pytest.MonkeyPatch, cut: str) -> None:
+    settings = {"endpoint_url": f"https://h.example.com{cut}PATHTOKEN"}
+    row = {"port": "p", "plugin": "x", "settings": settings}
+    shown = services._integration_snapshot(row, {})["settings"]
+    assert shown == {"endpoint_url": "hidden address"}
+    monkeypatch.setattr("socket.getaddrinfo", _no_dns)
+    with pytest.raises(safe_http.UnsafeURLError) as refused:
+        safe_http.validate_safe_url(settings["endpoint_url"])
+    assert "pathtoken" not in str(refused.value).lower()
+
+
+def test_address_with_a_non_ascii_host_stays_visible() -> None:
+    row = {"port": "p", "plugin": "x", "settings": {"site": "https://ótica.example.com:8443/x"}}
+    shown = services._integration_snapshot(row, {})["settings"]
+    assert shown == {"site": "https://ótica.example.com:8443"}
+
+
+def test_same_host_redirect_works_for_an_ipv6_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)
+    handler = safe_http.SafeRedirectHandler(initial_host="2001:db8::1", is_production=True)
+    req = urllib.request.Request("https://[2001:db8::1]/old")  # noqa: S310
+    try:
+        moved = handler.redirect_request(req, None, 302, "Found", {}, "/new")
+    except safe_http.CrossHostRedirectError:
+        moved = None
+    assert moved is not None
+    assert moved.full_url == "https://[2001:db8::1]/new"
+
+
+def test_broken_sitemap_names_no_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)
+    page = SafeResponse(status_code=200, headers={}, content=b"not xml")
+    monkeypatch.setattr("engine.safe_http.safe_request", lambda *args, **kwargs: page)
+    with pytest.raises(ValueError, match="Invalid sitemap XML at https://h.example.com:") as err:
+        sitemap.fetch_sitemap_articles("https://h.example.com/PATHTOKEN.xml?key=QUERYTOKEN")
+    assert [s for s in SECRETS if s in str(err.value)] == []
+
+
+def test_address_with_credentials_says_they_are_not_supported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)
+    with pytest.raises(safe_http.UnsafeURLError, match="password in it is not supported") as err:
+        safe_http.safe_request("GET", "https://feed-user:PASSTOKEN@h.example.com/")
+    assert [s for s in SECRETS if s in str(err.value)] == []
+
+
+def test_cli_tags_reports_with_the_command_name_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    tags: dict[str, str] = {}
+    monkeypatch.setattr("sentry_sdk.set_tag", tags.__setitem__)
+    monkeypatch.setattr("engine.observability.ensure_sentry_initialized", lambda: False)
+    ids = ["--workspace-id", str(uuid.uuid4()), "--user-id", "PASSTOKEN"]
+    app = ["--port", "llm", "--plugin", "fake", "--secrets", '{"api_key": "PASSTOKEN"}']
+    assert cli.main(["integrations", "set", *ids, *app]) == 1
+    assert tags == {"command": "integrations"}
+
+
+@pytest.mark.parametrize("field", ["settings", "secrets"])
+def test_cli_reports_malformed_app_json_without_its_text(
+    capsys: pytest.CaptureFixture[str], field: str
+) -> None:
+    given = {"settings": None, "secrets": None, field: "{'api_key': 'PASSTOKEN'}"}
+    ids = {"workspace_id": str(uuid.uuid4()), "user_id": str(uuid.uuid4())}
+    args = argparse.Namespace(**ids, port="llm", plugin="fake", **given)
+    try:
+        code = cli._handle_integrations_set(args)
+    except ValueError:
+        code = -1  # uncaught
+    assert code == 1
+    assert "PASSTOKEN" not in capsys.readouterr().err

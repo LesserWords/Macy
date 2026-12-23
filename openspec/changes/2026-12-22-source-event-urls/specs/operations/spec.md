@@ -3,10 +3,49 @@
 ## ADDED Requirements
 
 ### Requirement: Error reports hold no captured variables or requests
-A Sentry report SHALL NOT hold local variables of stack frames, request bodies or the trail of outgoing HTTP requests.
+A Sentry report SHALL NOT hold local variables of stack frames, request bodies, the command line or the trail of outgoing HTTP requests.
 
 #### Scenario: Failed request with a key in its address
-- **WHEN** an outgoing request fails and the error is reported
+- **WHEN** a feed, sitemap or onboarding request fails and the error is reported, alone or as the cause of an API error
 - **THEN** the report holds the error text and other breadcrumbs, and no path or query of the address
-- **Slice:** S1
-- **Tests:** `tests/test_source_event_urls.py::test_error_report_holds_no_feed_url`
+- **Slice:** S2
+- **Tests:** `tests/test_source_event_urls.py::test_error_report_holds_no_url_credential`
+
+#### Scenario: Failed CLI command
+- **WHEN** a CLI command starts
+- **THEN** reports get a tag with the name of the command, and none of its arguments
+- **Slice:** S2
+- **Tests:** `tests/test_source_event_urls.py::test_cli_tags_reports_with_the_command_name_only`
+
+#### Scenario: Malformed JSON on the command line
+- **WHEN** an operator gives malformed JSON to `integrations set`
+- **THEN** the command prints an error without the given text and ends with code 1
+- **Slice:** S2
+- **Tests:** `tests/test_source_event_urls.py::test_cli_reports_malformed_app_json_without_its_text`
+
+### Requirement: Fetch errors and logs name only the origin
+An error or log line about a feed, sitemap, page title or onboarding request SHALL NOT hold the user part, path or query of its address.
+
+#### Scenario: Sitemap import
+- **WHEN** a sitemap is not valid XML, a child sitemap cannot be read or a page title cannot be fetched
+- **THEN** the error or log line names the scheme, host and port only
+- **Slice:** S2
+- **Tests:** `tests/test_source_event_urls.py::test_sitemap_logs_and_errors_name_no_path`, `tests/test_source_event_urls.py::test_broken_sitemap_names_no_path`
+
+#### Scenario: Text behind the host
+- **WHEN** the host part of an address holds a character that no host name has, such as `;` or `&`
+- **THEN** events show `hidden address`, and the address is refused with an error that does not repeat it
+- **Slice:** S2
+- **Tests:** `tests/test_source_event_urls.py::test_text_behind_the_host_is_hidden`, `tests/test_source_event_urls.py::test_address_with_a_non_ascii_host_stays_visible`
+
+#### Scenario: Refused address
+- **WHEN** an address has no scheme, has a tab or a line end in its user part, or has a user name and password
+- **THEN** the refusal does not repeat any part of the credential, and says that credentials in an address are not supported when that is the cause
+- **Slice:** S2
+- **Tests:** `tests/test_source_event_urls.py::test_refused_url_is_not_repeated`, `tests/test_source_event_urls.py::test_refused_ai_app_address_is_not_repeated`, `tests/test_source_event_urls.py::test_stored_ai_app_address_that_does_not_parse_is_not_repeated`, `tests/test_source_event_urls.py::test_address_with_credentials_says_they_are_not_supported`
+
+#### Scenario: Redirect check
+- **WHEN** a request address has a user part
+- **THEN** the redirect check compares and names the host only, also for an IPv6 address
+- **Slice:** S2
+- **Tests:** `tests/test_source_event_urls.py::test_redirect_check_compares_hosts_without_credentials`, `tests/test_source_event_urls.py::test_same_host_redirect_works_for_an_ipv6_address`

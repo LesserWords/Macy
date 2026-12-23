@@ -1,12 +1,12 @@
 # Proposal
 
 **Plan Item:** none — hardening
-**Features:** `F04`, `F06`, `F18`, `F20`
+**Features:** `F04`, `F05`, `F06`, `F08`, `F18`, `F20`
 **ADRs:** `ADR-008`, `ADR-023`, `ADR-043`
 
 ## Why
 
-A source URL can hold a credential. Events, run errors, logs and error reports are not a place for it.
+A source URL or an app address can hold a credential. Events, run errors, logs and error reports are not a place for it.
 
 ## What Changes
 
@@ -16,15 +16,16 @@ A source URL can hold a credential. Events, run errors, logs and error reports a
 - A skipped feed is logged with the source domain, not the feed URL.
 - `safe_http` refuses a malformed host or port with an error that does not repeat the URL.
 - A URL with an `@` after its host can hide a credential before it. Events show `hidden address` for it.
-- Error reports to Sentry hold no local variables, no request bodies and no trail of outgoing requests.
-
-## Out of Scope
-
-- Rows written before this change.
-- Validation messages that go back to the admin who typed the URL.
+- App events show addresses as scheme, host and port, and mask sensitive values. `settings_changed` lists the settings that changed.
+- Source validation, AI app address, sitemap and onboarding errors and logs name at most the scheme, host and port.
+- A host with a character that no host name has, such as `;` or `&`, is refused, and events show `hidden address` for it.
+- A same-host redirect works for an IPv6 address.
+- A refused URL is not repeated when it has no scheme, or a tab or line end.
+- Error reports to Sentry hold no local variables, no request bodies, no command line and no trail of outgoing requests. A tag names the CLI command.
 
 ## Capabilities
 
 ### Modified Capabilities
 - `sources`: source events and feed errors hold no URL credential.
-- `operations`: error reports hold less captured data.
+- `integrations`: app events hold no credential.
+- `operations`: error reports, fetch errors and logs hold less captured data.

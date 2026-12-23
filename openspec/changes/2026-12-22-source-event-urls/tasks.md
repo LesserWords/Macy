@@ -6,3 +6,8 @@
   - **Red:** `tests/test_source_event_urls.py`.
   - **Green:** `engine/services.py`; `engine/research.py`; `engine/integrations/rss.py`; `engine/safe_http.py`; `engine/observability.py`.
   - **Verify:** `uv run pytest tests/test_source_event_urls.py`.
+
+- [x] **S2. Mask app addresses, sitemap and onboarding errors**
+  - **Red:** `tests/test_source_event_urls.py`.
+  - **Green:** `engine/services.py`; `engine/safe_http.py`; `engine/sitemap.py`; `engine/onboarding.py`; `engine/integrations/openai_compat.py`; `engine/observability.py`; `engine/cli.py`; `pyproject.toml`; `uv.lock`.
+  - **Verify:** `uv run pytest tests/test_source_event_urls.py`.
