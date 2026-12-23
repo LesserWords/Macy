@@ -102,9 +102,9 @@ def _handle_capabilities_toggle(args: argparse.Namespace, *, enable: bool) -> in
 
 
 def _handle_integrations_set(args: argparse.Namespace) -> int:
-    settings = json.loads(args.settings) if args.settings else None
-    secrets = json.loads(args.secrets) if args.secrets else None
     try:  # #209: every port gets the REST role and URL checks
+        settings = json.loads(args.settings) if args.settings else None
+        secrets = json.loads(args.secrets) if args.secrets else None
         services.save_integration(
             workspace_id=uuid.UUID(args.workspace_id),
             user_id=uuid.UUID(args.user_id),
@@ -1526,6 +1526,8 @@ def main(args: list[str] | None = None) -> int:
     handler = getattr(parsed_args, "func", None)
     if handler is not None:
         observability.ensure_sentry_initialized()
+        # The name only: reports leave out the arguments, because they can hold a secret.
+        observability.set_observability_tags(command=parsed_args.subcommand)
         return handler(parsed_args)  # type: ignore[no-any-return]
 
     parser.print_help()

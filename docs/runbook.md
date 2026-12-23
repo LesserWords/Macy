@@ -541,7 +541,7 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
 ## Monitoring and failure alerts (`M5-01`, `ADR-023`, `F20 AC5–AC6`)
 
-- **Sentry (`SENTRY_DSN`):** Studio API, CLI, and worker initialize Sentry automatically when `SENTRY_DSN` is set, tagging events with `workspace_id`, `run_id`, and release (`APP_TAG` or package version) while scrubbing DSN passwords, `Bearer` tokens, query secrets, secret prefixes, and sensitive keys. Verify delivery after deploy:
+- **Sentry (`SENTRY_DSN`):** Studio API, CLI, and worker initialize Sentry automatically when `SENTRY_DSN` is set, tagging events with `workspace_id`, `run_id`, the CLI `command`, and release (`APP_TAG` or package version) while scrubbing DSN passwords, `Bearer` tokens, query secrets, secret prefixes, and sensitive keys. Reports hold no local variables, request bodies, command line or outgoing requests. Verify delivery after deploy:
 
   ```sh
   dc_prod exec studio macy test-sentry

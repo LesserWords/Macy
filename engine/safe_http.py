@@ -15,6 +15,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -282,6 +283,32 @@ def _is_production_environment(is_production: bool | None = None) -> bool:
     return env_name in ("production", "prod")
 
 
+def _as_urlsplit_reads_it(url: str) -> str:
+    """`urlsplit` drops tabs and line ends, so an "@" check must look at the same text."""
+    return re.sub(r"[\t\r\n]", "", url)
+
+
+# `urlsplit` accepts "h.example.com;key=x" as a host, so a path or key could hide in it.
+_HOST_RE = re.compile(r"[\w.:\[\]-]+")
+
+
+def origin_only(url: str) -> str:
+    """Keep only scheme://host[:port]; drop credentials, path and query (events, logs, errors)."""
+    clean = _as_urlsplit_reads_it(url)
+    try:
+        parts = urllib.parse.urlsplit(clean)
+        _ = parts.port  # raises on a port that is no number
+    except ValueError:
+        return "hidden address"
+    if parts.scheme not in ("http", "https"):
+        return "local file"
+    if not parts.netloc or "@" in clean.partition(parts.netloc)[2]:
+        # `user:pa/ss@host` parses as host `user`, so a later "@" can follow a credential.
+        return "hidden address"
+    host = parts.netloc.rpartition("@")[2]
+    return f"{parts.scheme}://{host}" if _HOST_RE.fullmatch(host) else "hidden address"
+
+
 def validate_safe_url(url: str, is_production: bool | None = None) -> None:
     """Validate that the given URL is safe to fetch according to SSRF and scheme rules."""
     if not url or not isinstance(url, str):
@@ -294,7 +321,7 @@ def validate_safe_url(url: str, is_production: bool | None = None) -> None:
         raise UnsafeURLError("URL has a malformed host") from None
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https"):
-        raise InsecureSchemeError(f"Unsupported scheme: {parsed.scheme}")
+        raise InsecureSchemeError("Unsupported scheme: use http or https")
 
     prod = _is_production_environment(is_production)
     if prod and scheme != "https":
@@ -302,11 +329,13 @@ def validate_safe_url(url: str, is_production: bool | None = None) -> None:
 
     if not parsed.hostname:
         raise UnsafeURLError("URL missing valid hostname")
+    if not _HOST_RE.fullmatch(parsed.netloc.rpartition("@")[2]):
+        raise UnsafeURLError("URL has a malformed host")
 
     try:
         resolve_and_validate_host(parsed.hostname)
     except UnsafeURLError as exc:
-        if "@" in url.partition(parsed.netloc)[2]:
+        if "@" in _as_urlsplit_reads_it(url).partition(parsed.netloc)[2]:
             # `user:pa/ss@host`: the "host" is the user part, so keep it out of the error.
             raise type(exc)("URL has a malformed or blocked host") from None
         raise
@@ -322,7 +351,7 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         max_redirects: int = MAX_REDIRECTS,
     ) -> None:
         super().__init__()
-        self.initial_host = initial_host.split(":")[0].lower()
+        self.initial_host = initial_host.lower()
         self.is_production = is_production
         self.max_redirects = max_redirects
         self._redirect_count = 0
@@ -412,7 +441,8 @@ def _execute_request(
     is_production: bool,
 ) -> Any:
     """Execute HTTP request with custom safe redirect handler."""
-    handler = SafeRedirectHandler(initial_host=req.host, is_production=is_production)
+    host = urllib.parse.urlsplit(req.full_url).hostname or ""  # `req.host` keeps credentials
+    handler = SafeRedirectHandler(initial_host=host, is_production=is_production)
     opener = urllib.request.build_opener(handler)
     return opener.open(req, timeout=timeout)
 
@@ -454,7 +484,9 @@ def safe_request(  # noqa: PLR0913
     try:
         response = _execute_request(req, timeout=timeout, is_production=prod)
     except http.client.InvalidURL:
-        raise UnsafeURLError("URL has a malformed host or port") from None
+        raise UnsafeURLError(
+            "URL has a malformed host, port or path; a user name or password in it is not supported"
+        ) from None
     except urllib.error.HTTPError as err:
         body = _read_body_with_cap(err, max_bytes=max_bytes, deadline=deadline)
         resp_headers = {k: v for k, v in err.headers.items()}

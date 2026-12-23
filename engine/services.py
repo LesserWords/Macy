@@ -25,7 +25,6 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, cast, get_args
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
@@ -80,6 +79,7 @@ from engine.integrations.registry import (
     discover_plugins,
     get_plugin,
 )
+from engine.observability import _is_sensitive_key
 
 
 def _execute_require_member(
@@ -2565,7 +2565,7 @@ VALID_FEED_ROOT_TAGS = frozenset({"rss", "feed", "rdf", "urlset", "sitemapindex"
 def _validate_source_domain(domain: str | None) -> str:
     clean = (domain or "").strip().lower()
     if not clean or not DOMAIN_RE.match(clean):
-        msg = f"Invalid or missing source domain '{domain}': expected bare lowercase domain"
+        msg = "Invalid or missing source domain: expected bare lowercase domain"
         raise ValueError(msg)
     return clean
 
@@ -2573,7 +2573,7 @@ def _validate_source_domain(domain: str | None) -> str:
 def _validate_source_url(url: str | None) -> str:
     clean = (url or "").strip()
     if not clean or not URL_RE.match(clean):
-        msg = f"Source URL must be a valid http(s) URL (got '{url}')"
+        msg = "Source URL must be a valid http(s) URL"
         raise ValueError(msg)
     return clean
 
@@ -2615,25 +2615,26 @@ def _validate_and_fetch_feed(
     if not should_fetch:
         return clean_feed, None, None
 
+    shown = safe_http.origin_only(clean_feed)
     try:
         resp = safe_http.safe_request("GET", clean_feed)
     except (safe_http.SafeHTTPError, OSError) as exc:
-        msg = f"Feed fetch failed for '{clean_feed}': {exc}"
+        msg = f"Feed fetch failed for '{shown}': {exc}"
         raise ValueError(msg) from exc
 
     if resp.status_code >= 400:
-        msg = f"Feed URL '{clean_feed}' returned HTTP {resp.status_code}"
+        msg = f"Feed URL '{shown}' returned HTTP {resp.status_code}"
         raise ValueError(msg)
 
     try:
         root = ET.fromstring(resp.text.strip())  # noqa: S314
     except ET.ParseError as exc:
-        msg = f"Invalid feed XML at '{clean_feed}': {exc}"
+        msg = f"Invalid feed XML at '{shown}': {exc}"
         raise ValueError(msg) from exc
 
     root_tag = root.tag.split("}")[-1].lower()
     if root_tag not in VALID_FEED_ROOT_TAGS:
-        msg = f"Unrecognized feed root element '<{root_tag}>' at '{clean_feed}'"
+        msg = f"Unrecognized feed root element '<{root_tag}>' at '{shown}'"
         raise ValueError(msg)
 
     return clean_feed, True, datetime.now(UTC)
@@ -2694,8 +2695,10 @@ def _source_snapshot(row: dict[str, Any]) -> dict[str, Any]:
         "workspace_id": str(row["workspace_id"]) if row.get("workspace_id") is not None else None,
         "name": str(row["name"]),
         "domain": str(row["domain"]),
-        "url": _audit_url(str(row["url"])),
-        "feed_url": _audit_url(str(row["feed_url"])) if row.get("feed_url") is not None else None,
+        "url": safe_http.origin_only(str(row["url"])),
+        "feed_url": safe_http.origin_only(str(row["feed_url"]))
+        if row.get("feed_url") is not None
+        else None,
         "fetch_mode": str(row["fetch_mode"]),
         "tier": int(row["tier"]),
         "role": str(row["role"]),
@@ -3392,6 +3395,12 @@ def _validate_single_integration_url(key: str, clean: str, *, allow_local: bool)
         raise ValueError(msg) from exc
 
 
+def _is_url_setting(key: str, value: Any) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    return "url" in key.lower() or value.strip().lower().startswith(("http://", "https://"))
+
+
 def _validate_integration_urls(
     settings_dict: dict[str, Any],
     *,
@@ -3399,12 +3408,8 @@ def _validate_integration_urls(
 ) -> None:
     """Validate URL-like settings against SSRF rules via safe_http (F05 AC7)."""
     for key, val in settings_dict.items():
-        if not isinstance(val, str) or not val.strip():
-            continue
-        clean = val.strip()
-        is_url_key = key.lower().endswith("url") or "url" in key.lower()
-        if is_url_key or clean.lower().startswith(("http://", "https://")):
-            _validate_single_integration_url(key, clean, allow_local=allow_local)
+        if _is_url_setting(key, val):
+            _validate_single_integration_url(key, val.strip(), allow_local=allow_local)
 
 
 def _resolve_integration_masked_secrets(
@@ -3442,13 +3447,32 @@ def _format_integration_row(
     }
 
 
+def _audit_setting(key: str, value: Any) -> Any:
+    """Show an address as scheme, host and port, and mask a sensitive value."""
+    if isinstance(value, str | list | dict) and value and _is_sensitive_key(key):
+        return "hidden"
+    if isinstance(value, dict):
+        return {name: _audit_setting(name, item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_audit_setting(key, item) for item in value]
+    return safe_http.origin_only(value.strip()) if _is_url_setting(key, value) else value
+
+
 def _integration_snapshot(row: dict[str, Any], masked: dict[str, str]) -> dict[str, Any]:
+    settings = dict(row.get("settings") or {})
     return {
         "port": str(row["port"]),
         "plugin": str(row["plugin"]),
-        "settings": dict(row.get("settings") or {}),
+        "settings": {key: _audit_setting(key, value) for key, value in settings.items()},
         "masked_secrets": dict(masked),
     }
+
+
+def _changed_settings(before: dict[str, Any] | None, after: dict[str, Any]) -> list[str]:
+    """Names of the settings that differ, so an edited address stays visible when masked."""
+    old = dict((before or {}).get("settings") or {})
+    new = dict(after.get("settings") or {})
+    return sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
 
 
 def list_integrations(
@@ -3642,6 +3666,7 @@ def _upsert_integration_inside_tx(
                 _integration_snapshot(existing, masked_before) if existing is not None else None
             ),
             "after": _integration_snapshot(saved, masked_after),
+            "settings_changed": _changed_settings(existing, saved),
         },
         actor_user_id=user_id,
     )
@@ -7954,27 +7979,12 @@ def save_subscription(  # noqa: PLR0913
         return _execute_save_subscription(managed_conn, params)
 
 
-def _audit_url(url: str) -> str:
-    """Keep only scheme://host[:port]; drop credentials, path and query (audit logs)."""
-    try:
-        parts = urlsplit(url)
-        _ = parts.port  # raises on a port that is no number
-    except ValueError:
-        return "hidden address"
-    if parts.scheme not in ("http", "https"):
-        return "local file"
-    if not parts.netloc or "@" in url.partition(parts.netloc)[2]:
-        # `user:pa/ss@host` parses as host `user`, so a later "@" can follow a credential.
-        return "hidden address"
-    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
-
-
 def _webhook_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return {
         "id": str(row["id"]),
-        "url": _audit_url(str(row["url"])),
+        "url": safe_http.origin_only(str(row["url"])),
         "event_types": list(row["event_types"]),
         "enabled": bool(row["enabled"]),
     }
@@ -8347,7 +8357,7 @@ def _execute_import_sitemap(
             "updated": updated_count,
             "skipped": skipped_count,
         }
-        site = _audit_url(str(params["sitemap_url"]).strip())
+        site = safe_http.origin_only(str(params["sitemap_url"]).strip())
         events.emit(
             conn,
             workspace_id=workspace_id,

@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import sentry_sdk
+from sentry_sdk.integrations.argv import ArgvIntegration
 from sentry_sdk.types import Event, Hint
 
 from engine import __version__
@@ -53,6 +54,7 @@ SENSITIVE_PATTERNS = frozenset(
         "cookie",
         "credential",
         "private_key",
+        "service_account_json",
     }
 )
 
@@ -137,7 +139,8 @@ def init_sentry(
         release=release,
         before_send=scrub_sensitive_data,
         before_breadcrumb=_drop_http_breadcrumb,
-        # Frame locals and request bodies can hold a feed URL with a key that no pattern catches.
+        # Reports hold no frame variables, request bodies or command line.
+        disabled_integrations=[ArgvIntegration()],
         data_collection={"stack_frame_variables": False, "http_bodies": []},
     )
     logger.info("Sentry initialized (environment: %s)", target_env)
@@ -160,14 +163,17 @@ def set_observability_tags(
     workspace_id: str | None = None,
     run_id: str | None = None,
     mcp_tool: str | None = None,
+    command: str | None = None,
 ) -> None:
-    """Tag active Sentry scope with workspace, run, and MCP tool identifiers."""
+    """Tag active Sentry scope with workspace, run, MCP tool and CLI command identifiers."""
     if workspace_id:
         sentry_sdk.set_tag("workspace_id", workspace_id)
     if run_id:
         sentry_sdk.set_tag("run_id", run_id)
     if mcp_tool:
         sentry_sdk.set_tag("mcp_tool", mcp_tool)
+    if command:
+        sentry_sdk.set_tag("command", command)
 
 
 def capture_exception(

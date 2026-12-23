@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from engine.audit.page_checks import parse_html
 from engine.contracts import BrandProfile
-from engine.safe_http import SafeHTTPError, safe_request, validate_safe_url
+from engine.safe_http import SafeHTTPError, origin_only, safe_request, validate_safe_url
 
 
 def _discover_sitemap_url(origin: str, *, timeout: float) -> str:
@@ -34,12 +34,12 @@ def extract_site_seed(site_url: str, *, timeout: float = 10.0) -> dict[str, Any]
     try:
         validate_safe_url(clean_url)
     except SafeHTTPError as exc:
-        msg = f"Unsafe site URL '{site_url}': {exc}"
+        msg = f"Unsafe site URL: {exc}"
         raise ValueError(msg) from exc
 
     resp = safe_request("GET", clean_url, timeout=timeout)
     if resp.status_code >= 400:
-        msg = f"Website request failed with HTTP {resp.status_code} for {clean_url}"
+        msg = f"Website request failed with HTTP {resp.status_code} for {origin_only(clean_url)}"
         raise ValueError(msg)
 
     parsed_url = urlsplit(clean_url)

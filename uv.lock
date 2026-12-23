@@ -2167,7 +2167,7 @@ requires-dist = [
     { name = "python-frontmatter", marker = "extra == 'core'", specifier = ">=1.1.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "pyyaml", marker = "extra == 'core'", specifier = ">=6.0" },
-    { name = "sentry-sdk", specifier = ">=2.73.0" },
+    { name = "sentry-sdk", specifier = ">=3.1.0" },
     { name = "standardwebhooks", specifier = ">=1.1.0" },
     { name = "strands-agents", marker = "extra == 'agent'", specifier = ">=0.1.0" },
     { name = "trafilatura", specifier = ">=2.3.1" },

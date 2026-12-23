@@ -132,7 +132,9 @@ def _load_content(
         deadline=deadline,
     )
     if resp.status_code >= 400:
-        msg = f"Failed to fetch sitemap {url_or_path}: HTTP {resp.status_code}"
+        msg = (
+            f"Failed to fetch sitemap {safe_http.origin_only(url_or_path)}: HTTP {resp.status_code}"
+        )
         raise RuntimeError(msg)
     return resp.content
 
@@ -201,7 +203,9 @@ def _expand_sitemapindex(
         except safe_http.DeadlineExceeded:
             raise  # the import's total budget; a socket timeout only skips this child
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Failed to expand sub-sitemap %s: %s", sub_url, exc)
+            logger.warning(
+                "Failed to expand sub-sitemap %s: %s", safe_http.origin_only(sub_url), exc
+            )
         if len(aggregated) > MAX_URLS:
             break
     if sub_sitemaps and read == 0:
@@ -237,7 +241,7 @@ def _resolve_article_title(
     except Exception as exc:  # noqa: BLE001
         logger.debug(
             "Could not fetch page title for %s, falling back to slug: %s",
-            loc,
+            safe_http.origin_only(loc),
             exc,
         )
     return fallback
@@ -265,7 +269,7 @@ def _collect_entries(
     try:
         root = ET.fromstring(raw_content)
     except ET.ParseError as err:
-        msg = f"Invalid sitemap XML at {url_or_path}: {err}"
+        msg = f"Invalid sitemap XML at {safe_http.origin_only(url_or_path)}: {err}"
         raise ValueError(msg) from err
     if root.tag.lower().endswith("sitemapindex") and max_depth > 0:
         return _expand_sitemapindex(

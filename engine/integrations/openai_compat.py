@@ -17,7 +17,13 @@ from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from engine.safe_http import is_forbidden_llm_ip, is_local_ip, is_loopback_ip, lookup_host
+from engine.safe_http import (
+    is_forbidden_llm_ip,
+    is_local_ip,
+    is_loopback_ip,
+    lookup_host,
+    origin_only,
+)
 
 _METADATA_HOSTNAMES = frozenset({"metadata.google.internal", "metadata"})
 
@@ -25,12 +31,12 @@ _METADATA_HOSTNAMES = frozenset({"metadata.google.internal", "metadata"})
 def validate_llm_base_url(url: str) -> str:
     """Validate HTTP(S) LLM endpoint URL, allowing local/LAN hosts while blocking cloud metadata."""
     clean = url.strip()
-    parsed = urlsplit(clean)
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
-        msg = f"Unsafe or invalid http/https URL: {url}"
+    origin = origin_only(clean)
+    host = (urlsplit(origin).hostname or "").lower() if "://" in origin else ""
+    if not host:
+        msg = "Unsafe or invalid http/https URL"
         raise ValueError(msg)
 
-    host = parsed.hostname.strip().lower()
     if host in _METADATA_HOSTNAMES:
         msg = f"Unsafe metadata host is forbidden: {host}"
         raise ValueError(msg)
@@ -206,7 +212,11 @@ class UniversalOpenAILLM:
         self.call_cost_usd()
 
     def _host(self) -> str:
-        return httpx2.URL(self.settings.base_url.strip()).raw_host.decode("ascii")
+        try:
+            return httpx2.URL(self.settings.base_url.strip()).raw_host.decode("ascii")
+        except httpx2.InvalidURL:
+            msg = "Unsafe or invalid http/https URL"
+            raise ValueError(msg) from None
 
     def _checked_addresses(self) -> tuple[str, ...]:
         """Addresses a call may connect to under the cost rule (ADR-016, issue #151)."""

@@ -18,7 +18,7 @@ dependencies = [
     "pymupdf4llm>=0.0.17",
     "python-frontmatter>=1.1.0",
     "pyyaml>=6.0",
-    "sentry-sdk>=2.73.0",
+    "sentry-sdk>=3.1.0",
     "standardwebhooks>=1.1.0",
     "trafilatura>=2.3.1",
 ]

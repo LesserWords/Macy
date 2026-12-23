@@ -24,7 +24,7 @@ As the operator, the system deploys the same way everywhere, backs itself up, te
 - **AC2** WHEN a PR merges to `main` (from M2), THEN staging is deployed automatically and migrations run once.
 - **AC3** WHEN a `v*` tag is pushed (from M5), THEN prod is deployed and the post-deploy smoke test (J1 read-only + health) passes. Otherwise the deploy is reported as failed.
 - **AC4** WHEN the nightly backup runs, THEN a dump lands offsite; 14 days are kept; one documented restore into a scratch database succeeds.
-- **AC5** WHEN an unhandled exception occurs, THEN Sentry receives it, tagged with `workspace_id` and `run_id`, with no secrets included. The report holds no local variables, no request bodies and no trail of outgoing requests.
+- **AC5** WHEN an unhandled exception occurs, THEN Sentry receives it, tagged with `workspace_id` and `run_id`, or with the `command` name in the CLI, with no secrets included. The report holds no local variables, no request bodies, no command line and no trail of outgoing requests. A feed, sitemap or onboarding error holds no user part, path or query of the address.
 - **AC6** WHEN a weekly run doesn't ping the heartbeat within its window, THEN an alert is sent.
 - **AC7** WHEN the purge job runs, THEN data is deleted or nulled per ADR-024, and only by the `retention` role.
 - **AC8** WHEN `cli anonymise-user <email>` runs, THEN the user's email and name are anonymised and their events keep only an opaque id.
