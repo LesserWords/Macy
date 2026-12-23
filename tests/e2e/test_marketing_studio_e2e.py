@@ -1661,3 +1661,28 @@ def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> No
         browser.close()
 
     assert found == []
+
+
+def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
+    """Unsaved text blocks Approve, survives a refused page change, and Discard frees Approve."""
+    base, users = studio
+    typed = "A title typed but never saved"
+    with sync_playwright() as p:
+        browser, page = _open_varejo_draft(p, base, users["editor"])
+        approve = page.get_by_role("button", name="Approve", exact=True)
+        expect(approve).to_be_enabled()
+        page.get_by_role("button", name="Edit text").click()
+        title = page.get_by_label("Title", exact=True)
+        title.fill(typed)
+        expect(approve).to_be_disabled()
+        hint = page.get_by_role("status").filter(has_text="Save or discard your changes first.")
+        expect(hint).to_be_visible()
+        axe = _serious_axe_violations(page, "Draft Studio with unsaved text")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        _nav(page, "^Home$")
+        expect(title).to_have_value(typed)
+        page.get_by_role("button", name="Discard changes").click()
+        expect(approve).to_be_enabled()
+        browser.close()
+
+    assert axe == []
