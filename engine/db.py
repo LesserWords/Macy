@@ -4980,6 +4980,27 @@ def mark_draft_published(
         return dict(row) if row is not None else None
 
 
+def count_ideas_awaiting_review(conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID) -> int:
+    """Count ideas whose latest draft (same order as `list_drafts_for_review`) awaits review."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT count(*) FROM (
+              SELECT DISTINCT ON (b.opportunity_id) d.status
+              FROM drafts d
+              JOIN briefs b
+                ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
+              WHERE d.workspace_id = %(workspace_id)s
+              ORDER BY b.opportunity_id, b.version DESC, d.revision DESC, d.created_at DESC
+            ) latest
+            WHERE latest.status = 'pass'
+            """,
+            {"workspace_id": workspace_id},
+        )
+        row = cur.fetchone()
+    return int(row[0]) if row else 0
+
+
 def list_drafts_for_review(
     conn: psycopg.Connection[Any],
     *,

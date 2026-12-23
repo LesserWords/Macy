@@ -507,12 +507,15 @@ export function App() {
 
   async function importDraft(workspaceId: string, draft: DraftImport) {
     setImportError(null);
+    const from = { draft: openId.current, path: window.location.pathname };
     try {
       const res = await apiFetch<{ draft_id: string }>("/api/v1/drafts/import", {
         method: "POST",
         body: JSON.stringify({ workspace_id: workspaceId, ...draft }),
       });
       await loadWorkspace(workspaceId);
+      // An import takes a while: the person may be on another draft or tab by now.
+      if (openId.current !== from.draft || window.location.pathname !== from.path) return;
       await openDraft(workspaceId, res.draft_id);
     } catch (err) {
       if (!stale(workspaceId)) setImportError(err instanceof Error ? err.message : String(err));

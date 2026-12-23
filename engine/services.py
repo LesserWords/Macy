@@ -523,6 +523,7 @@ def _execute_get_workspace_status(
     *,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
+    latest_drafts_only: bool = False,
 ) -> dict[str, Any]:
     ws = _execute_get_workspace_for_member(conn, workspace_id=workspace_id, user_id=user_id)
     campaigns = db.list_campaigns(conn, workspace_id=workspace_id)
@@ -546,20 +547,10 @@ def _execute_get_workspace_status(
     )
     configured_ports = db.list_effective_integration_ports(conn, workspace_id=workspace_id)
     awaiting_topics = db.list_opportunities(conn, workspace_id=workspace_id, status="scored")
-    awaiting_drafts = db.list_drafts_for_review(
-        conn,
-        workspace_id=workspace_id,
-        statuses=(
-            "draft",
-            "evaluating",
-            "revision",
-            "reject",
-            "pass",
-            "approved",
-            "declined",
-            "published",
-        ),
-        latest_per_idea=True,
+    drafts_awaiting = (
+        db.count_ideas_awaiting_review(conn, workspace_id=workspace_id)
+        if latest_drafts_only
+        else len(db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=("pass",)))
     )
     runs = db.list_runs(conn, workspace_id=workspace_id)
     return {
@@ -583,7 +574,7 @@ def _execute_get_workspace_status(
         "configured_integrations_count": len(configured_ports),
         "configured_ports": configured_ports,
         "gate1_awaiting_count": len(awaiting_topics),
-        "gate2_awaiting_count": sum(1 for d in awaiting_drafts if d["status"] == "pass"),
+        "gate2_awaiting_count": drafts_awaiting,
         "latest_run": _summarize_latest_run(_newest_run(runs)),
     }
 
@@ -593,13 +584,19 @@ def get_workspace_status(
     *,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
+    latest_drafts_only: bool = False,
 ) -> dict[str, Any]:
     """Summarize workspace spend, pending approvals, sources, integrations, and latest run."""
     if conn is not None:
-        return _execute_get_workspace_status(conn, workspace_id=workspace_id, user_id=user_id)
+        return _execute_get_workspace_status(
+            conn, workspace_id=workspace_id, user_id=user_id, latest_drafts_only=latest_drafts_only
+        )
     with db.get_connection() as managed_conn:
         return _execute_get_workspace_status(
-            managed_conn, workspace_id=workspace_id, user_id=user_id
+            managed_conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            latest_drafts_only=latest_drafts_only,
         )
 
 

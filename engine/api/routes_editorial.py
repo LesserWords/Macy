@@ -81,7 +81,9 @@ def get_home(
 ) -> dict[str, Any]:
     """Return Home hub summary (workspace, status, budget, and enabled capabilities)."""
     ws = services.get_workspace_for_member(workspace_id=workspace_id, user_id=user["user_id"])
-    status = services.get_workspace_status(workspace_id=workspace_id, user_id=user["user_id"])
+    status = services.get_workspace_status(
+        workspace_id=workspace_id, user_id=user["user_id"], latest_drafts_only=True
+    )
     enabled = services.get_enabled_capabilities(workspace_id=workspace_id)
     return {
         "workspace": ws,
