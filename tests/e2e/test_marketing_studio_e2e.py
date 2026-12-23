@@ -1594,6 +1594,40 @@ def _check_sources_and_refused_save(
     page.route(brand, unavailable)
 
 
+def test_j_studio_feedback_and_roles(studio: tuple[str, dict[str, Any]]) -> None:
+    """#307, #309: a failed action or load says so, and a viewer cannot decide ideas."""
+    base, users = studio
+    runs = re.compile(r"/api/v1/runs(\?|$)")
+
+    def unavailable(route: Route) -> None:
+        route.fulfill(status=503, content_type="application/json", body='{"code":"UNAVAILABLE"}')
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US")
+        _sign_in(page, base, users["fresh"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        page.get_by_role("button", name="Run now").click()
+        alerts = page.get_by_role("alert")
+        expect(alerts.filter(has_text="The run did not start: ")).to_be_visible()
+
+        page.route(runs, unavailable)
+        page.goto(f"{base}/execucoes")
+        expect(alerts.filter(has_text="The runs of ")).to_be_visible()
+        expect(page.get_by_text("No runs yet.")).to_have_count(0)
+        page.unroute(runs, unavailable)
+        page.get_by_role("button", name="Try again").click()
+        expect(page.get_by_text("No runs yet.")).to_be_visible()
+
+        viewer = browser.new_page(locale="en-US")
+        _sign_in(viewer, base, users["viewer"])
+        language = viewer.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        language.select_option("en-US")
+        for name in ("Approve", "Skip"):
+            expect(viewer.get_by_role("button", name=name, exact=True).first).to_be_disabled()
+        browser.close()
+
+
 def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> None:
     """#289, #290: a panel that did not load shows an alert, and Try again keeps focus."""
     base, users = studio
