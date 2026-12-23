@@ -432,21 +432,31 @@ def _optional_pack_subdir(
 
 def compute_pack_version(
     industry_slug: str,
-    format_slug: str,
+    format_slug: str | None,
     packs_dir: Path | str | None = None,
-    prompts_dir: Path | str = "prompts",
+    prompts_dir: Path | str = REPO_ROOT / "prompts",
 ) -> str:
-    """Compute a deterministic SHA-256 hash across resolved pack and prompt files."""
+    """Compute a deterministic SHA-256 hash across resolved pack and prompt files.
+
+    A `format_slug` of None hashes every format pack found in the search dirs.
+    """
     hasher = hashlib.sha256()
 
     industry_path = _optional_pack_subdir("industries", industry_slug, packs_dir)
-    format_path = _optional_pack_subdir("formats", format_slug, packs_dir)
+    format_slugs = (
+        list_available_format_packs(None if packs_dir is None else Path(packs_dir) / "formats")
+        if format_slug is None
+        else [format_slug]
+    )
+    format_paths = [
+        path for slug in format_slugs if (path := _optional_pack_subdir("formats", slug, packs_dir))
+    ]
     prompts_path = Path(prompts_dir)
 
     all_files: list[Path] = []
     if industry_path is not None:
         all_files.extend(f for f in industry_path.rglob("*") if f.is_file())
-    if format_path is not None:
+    for format_path in format_paths:
         all_files.extend(f for f in format_path.rglob("*") if f.is_file())
     if prompts_path.exists():
         all_files.extend(f for f in prompts_path.glob("*.md") if f.is_file())

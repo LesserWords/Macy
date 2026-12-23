@@ -11,12 +11,18 @@ from typing import Any
 
 import psycopg
 
-from engine import budget, db
+from engine import budget, config, db
 from engine.monitors import runner as monitor_runner
 from engine.pipeline import ActiveRunExistsError
 
 CURRENT_CODE_VERSION: str = "0.1.0"
-CURRENT_PACK_VERSION: str = "1.0.0"
+
+
+def workspace_pack_version(conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID) -> str:
+    """Hash the workspace industry pack, every format pack and the prompts (issue #303)."""
+    workspace = db.get_workspace(conn, workspace_id=workspace_id) or {}
+    industry = str(workspace.get("industry_pack") or config.get_default_industry_pack())
+    return config.compute_pack_version(industry, None)
 
 
 def trigger_campaign_run(  # noqa: PLR0913
@@ -28,7 +34,7 @@ def trigger_campaign_run(  # noqa: PLR0913
     window_days: int = 7,
     created_by: uuid.UUID | None = None,
     code_version: str = CURRENT_CODE_VERSION,
-    pack_version: str = CURRENT_PACK_VERSION,
+    pack_version: str | None = None,
 ) -> uuid.UUID:
     """Create a new run row enforcing one active run and monthly caps (F18 AC1-AC2, F17 AC3)."""
     campaign = db.get_campaign(conn, workspace_id=workspace_id, campaign_id=campaign_id)
@@ -56,7 +62,7 @@ def trigger_campaign_run(  # noqa: PLR0913
             window_end=now,
             run_cap_usd=run_cap,
             code_version=code_version,
-            pack_version=pack_version,
+            pack_version=pack_version or workspace_pack_version(conn, workspace_id=workspace_id),
             created_by=created_by,
         )
     except psycopg.errors.UniqueViolation as exc:

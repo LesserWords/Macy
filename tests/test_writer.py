@@ -41,7 +41,7 @@ from engine.production.writer import (
 from engine.strategy import brief as create_brief
 from engine.strategy.brief import (
     _coerce_mapping,
-    _safe_load_format_pack,
+    _load_format_pack,
     _safe_load_industry_pack,
 )
 
@@ -237,8 +237,8 @@ def test_write_prompt_versioning_and_system_prompt_builder() -> None:
     assert _coerce_mapping("not-a-dict") == {}
     assert _safe_load_industry_pack(None) == {}
     assert _safe_load_industry_pack("non-existent-pack-slug") == {"slug": "non-existent-pack-slug"}
-    fallback_fmt = _safe_load_format_pack("non-existent-format-slug")
-    assert fallback_fmt["slug"] == "non-existent-format-slug"
+    with pytest.raises(ValueError, match="non-existent-format-slug"):
+        _load_format_pack("non-existent-format-slug")
 
     with (
         patch("engine.production.writer.PROMPT_FILE", Path("non_existent_write_prompt.md")),

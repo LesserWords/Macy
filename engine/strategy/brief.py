@@ -77,17 +77,13 @@ def _safe_load_industry_pack(
     return config.resolve_industry_pack_dict(pack_slug, workspace_config)
 
 
-def _safe_load_format_pack(format_slug: str = "blog") -> dict[str, Any]:
+def _load_format_pack(format_slug: str = "blog") -> dict[str, Any]:
+    config.require_format_slug(format_slug)
     try:
         return config.load_format_pack(format_slug).model_dump(mode="json")
-    except config.PackValidationError:
-        return {
-            "slug": format_slug,
-            "name": format_slug.title(),
-            "min_words": 800,
-            "max_words": 2500,
-            "structure": ["title", "meta", "slug", "body", "faq", "cta"],
-        }
+    except config.PackValidationError as exc:
+        msg = f"Format pack '{format_slug}' is invalid: {exc}"
+        raise ValueError(msg) from exc
 
 
 def build_brief_system_prompt(
@@ -249,7 +245,7 @@ def synthesize_brief_with_prompt(  # noqa: PLR0913
         if isinstance(brand_profile, BrandProfile)
         else BrandProfile.model_validate(brand_profile)
     )
-    resolved_format = format_pack or _safe_load_format_pack("blog")
+    resolved_format = format_pack or _load_format_pack("blog")
     base_prompt, prompt_ver = get_brief_prompt_and_version()
     system_prompt = build_brief_system_prompt(
         base_prompt=base_prompt,
@@ -970,7 +966,7 @@ def build_brief_action_prompt(
         msg = "The idea or the brand profile of this brief is missing"
         raise ValueError(msg)
     payload = brief_row["payload"]
-    format_pack = _safe_load_format_pack(str(payload.get("format") or "blog"))
+    format_pack = _load_format_pack(str(payload.get("format") or "blog"))
     base_prompt, prompt_ver = get_brief_prompt_and_version()
     system_prompt = build_brief_system_prompt(
         base_prompt=base_prompt,
@@ -1024,6 +1020,8 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
         msg = f"Opportunity {spec.opportunity_id} has status '{status}', expected 'approved'"
         raise ValueError(msg)
 
+    _load_format_pack(spec.format_slug)  # refuse a bad format before any paid call
+
     brand_row = db.get_current_brand_profile(conn, workspace_id=spec.workspace_id)
     if brand_row is None:
         msg = (
@@ -1064,7 +1062,7 @@ def _execute_brief(conn: psycopg.Connection[Any], spec: _BriefExecutionSpec) -> 
     industry_pack = _safe_load_industry_pack(
         opp_ctx.get("industry_pack"), opp_ctx.get("workspace_config")
     )
-    format_pack = _safe_load_format_pack(spec.format_slug)
+    format_pack = _load_format_pack(spec.format_slug)
     base_prompt, prompt_ver = get_brief_prompt_and_version()
     system_prompt = build_brief_system_prompt(
         base_prompt=base_prompt,

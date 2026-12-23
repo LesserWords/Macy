@@ -9347,6 +9347,7 @@ def _execute_get_or_create_mcp_brief(
     )
     created = False
     if existing is None or _brief_needs_regeneration(existing, opp_ctx, params):
+        config.require_format_slug(str(params.get("format_slug") or "blog"))
         _execute_preflight_mcp_spend(
             conn, workspace_id=workspace_id, run_id=run_id, estimated_cost=Decimal("0.000000")
         )
@@ -9641,6 +9642,8 @@ def _create_completed_adhoc_run(
     user_id: uuid.UUID,
 ) -> uuid.UUID:
     """Create a completed ad-hoc run without colliding with runs_one_active."""
+    from engine import scheduler
+
     camp = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
     if camp is None:
         msg = f"Workspace {workspace_id} has no campaign configured."
@@ -9655,7 +9658,7 @@ def _create_completed_adhoc_run(
         window_end=now,
         run_cap_usd=Decimal(str(camp.get("run_cap_usd") or "10.00")),
         code_version=_ADHOC_RUN_VERSION,
-        pack_version="v1",
+        pack_version=scheduler.workspace_pack_version(conn, workspace_id=workspace_id),
         created_by=user_id,
         status="completed",
     )
