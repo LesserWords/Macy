@@ -1,8 +1,9 @@
 import { ArrowLeft, Megaphone, Newspaper, PaintBucket, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
 import { ConnectAIDrawer, type PersonalToken } from "./components/ConnectAIDrawer";
+import { LoadGate } from "./components/LoadGate";
 import { SettingsDeck, type SettingsPanel } from "./components/SettingsDeck";
 import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
@@ -53,6 +54,17 @@ interface HomeResponse {
   enabled_capabilities: string[];
 }
 
+type SetupApps = Pick<ConnectedAppsProps, "items" | "ports" | "presets">;
+const NO_APPS: SetupApps = { items: [], ports: {}, presets: [] };
+type FailKey = "campaign" | "brand" | "apps" | "sources";
+// A successful write to one of these makes the value on screen out of date.
+const WRITES: Array<[string, FailKey]> = [
+  ["/admin/brand", "brand"],
+  ["/admin/campaign", "campaign"],
+  ["/admin/integrations", "apps"],
+  ["/admin/sources", "sources"],
+];
+
 export function App() {
   const { t, i18n } = useTranslation();
   const [me, setMe] = useState<AuthMeResponse | null>(null);
@@ -91,19 +103,27 @@ export function App() {
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   // Undefined until this workspace's campaign has loaded: the form must not show another state first.
-  const [campaign, setCampaign] = useState<Campaign | null | undefined>(null);
-  const [campaignFailed, setCampaignFailed] = useState(false);
-  const [brand, setBrand] = useState<BrandProfile | null>(null);
-  const [sources, setSources] = useState<Source[]>([]);
+  const [campaign, setCampaign] = useState<Campaign | null | undefined>(undefined);
+  // A failed flag only shows while the value is still unloaded: a failed reload keeps loaded values.
+  const [failed, setFailed] = useState<Partial<Record<FailKey, boolean>>>({});
+  const [panelRetrying, setPanelRetrying] = useState<Partial<Record<FailKey, boolean>>>({});
+  // Values a successful write changed: if their reload fails, the old value must not stay on screen.
+  const outdated = useRef(new Set<FailKey>());
+  // Counts the successful writes per value: a read that started before a write must not replace the value.
+  const writes = useRef<Record<FailKey, number>>({ campaign: 0, brand: 0, apps: 0, sources: 0 });
+  const [brand, setBrand] = useState<BrandProfile | null | undefined>(undefined);
+  const [sources, setSources] = useState<Source[] | undefined>(undefined);
   const [publications, setPublications] = useState<{ items: Publication[]; total: number }>({ items: [], total: 0 });
   const [lastImport, setLastImport] = useState<SitemapImport | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [ideasError, setIdeasError] = useState<string | null>(null);
-  const [apps, setApps] = useState<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>({
-    items: [],
-    ports: {},
-    presets: [],
-  });
+  const [apps, setApps] = useState<SetupApps | undefined>(undefined);
+  const forget = {
+    campaign: () => setCampaign(undefined),
+    brand: () => setBrand(undefined),
+    apps: () => setApps(undefined),
+    sources: () => setSources(undefined),
+  };
   const [appResults, setAppResults] = useState<ConnectedAppsProps["results"]>({});
   const [hooks, setHooks] = useState<Pick<WebhooksProps, "subscriptions" | "deliveries">>({
     subscriptions: [],
@@ -138,30 +158,58 @@ export function App() {
   /** Campaign, sources, brand, and apps: Settings edits them and the Home checklist reads them. */
   const loadSetup = async (workspaceId: string, editorial: boolean) => {
     const q = `workspace_id=${workspaceId}`;
-    setCampaignFailed(false);
-    try {
-      setCampaign(editorial ? (await fetchFor<{ campaign: Campaign | null }>(workspaceId, `/api/v1/campaign?${q}`)).campaign : null);
-    } catch (err) {
-      setCampaignFailed(true);
-      throw err;
-    }
-    setSources(editorial ? (await fetchFor<{ items: Source[] }>(workspaceId, `/api/v1/sources?${q}`)).items : []);
-    setPublications(
-      editorial
-        ? await fetchFor<{ items: Publication[]; total: number }>(workspaceId, `/api/v1/publications?${q}`)
-        : { items: [], total: 0 },
-    );
-    setBrand((await fetchFor<{ brand: { payload: BrandProfile } | null }>(workspaceId, `/api/v1/brand?${q}`)).brand?.payload ?? null);
-    setApps(await fetchFor<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(workspaceId, `/api/v1/integrations?${q}`));
+    const get = <T,>(path: string) => fetchFor<T>(workspaceId, `${path}?${q}`);
+    const track = async <T,>(key: FailKey | null, load: () => Promise<T>, set: (value: T) => void) => {
+      const before = key ? writes.current[key] : 0;
+      const overtaken = () => key !== null && writes.current[key] !== before;
+      try {
+        const value = await load();
+        if (overtaken()) return;
+        set(value);
+        if (key) {
+          outdated.current.delete(key);
+          setFailed((prev) => ({ ...prev, [key]: false }));
+        }
+      } catch (err) {
+        if (key && !overtaken()) {
+          if (outdated.current.has(key)) forget[key]();
+          setFailed((prev) => ({ ...prev, [key]: true }));
+        }
+        throw err;
+      }
+    };
+    // One failure must not hide the other values.
+    const results = await Promise.allSettled([
+      track<Campaign | null | undefined>("campaign", () => (editorial ? get<{ campaign: Campaign | null }>("/api/v1/campaign").then((r) => r.campaign) : Promise.resolve(undefined)), setCampaign),
+      track<Source[] | undefined>("sources", () => (editorial ? get<{ items: Source[] }>("/api/v1/sources").then((r) => r.items) : Promise.resolve(undefined)), setSources),
+      track(
+        null,
+        () => (editorial ? get<{ items: Publication[]; total: number }>("/api/v1/publications") : Promise.resolve({ items: [], total: 0 })),
+        setPublications,
+      ),
+      track("brand", () => get<{ brand: { payload: BrandProfile } | null }>("/api/v1/brand").then((r) => r.brand?.payload ?? null), setBrand),
+      track("apps", () => get<SetupApps>("/api/v1/integrations"), setApps),
+    ]);
+    const bad = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (bad) throw bad.reason;
   };
 
   const loadSettings = async (workspaceId: string) => {
     const q = `workspace_id=${workspaceId}`;
     const caps = await fetchFor<{ available_capabilities: SettingsProps["available"]; enabled_capabilities: string[] }>(workspaceId,
       `/api/v1/capabilities?${q}`,
-    );
+    ).catch((err: unknown) => {
+      // Without it no panel could load: each shows its failure, not an endless loading line.
+      setFailed({ campaign: true, brand: true, apps: true, sources: true });
+      throw err;
+    });
+    setHome((prev) => prev && { ...prev, enabled_capabilities: caps.enabled_capabilities });
     const team = caps.enabled_capabilities.includes("team-collab");
-    await loadSetup(workspaceId, caps.enabled_capabilities.includes("editorial-pipeline"));
+    // A setup failure is rethrown at the end: the other loads still run.
+    const setupFailure = await loadSetup(workspaceId, caps.enabled_capabilities.includes("editorial-pipeline")).then(
+      () => null,
+      (err: unknown) => ({ err }),
+    );
     setHooks({
       subscriptions: (await fetchFor<{ items: WebhooksProps["subscriptions"] }>(workspaceId, `/api/v1/webhooks?${q}`)).items,
       deliveries: (await fetchFor<{ items: WebhooksProps["deliveries"] }>(workspaceId, `/api/v1/webhooks/deliveries?${q}`)).items,
@@ -171,6 +219,7 @@ export function App() {
       members: (await fetchFor<{ items: SettingsProps["members"] }>(workspaceId, `/api/v1/members?${q}`)).items,
       invites: team ? (await fetchFor<{ items: SettingsProps["invites"] }>(workspaceId, `/api/v1/admin/invites?${q}`)).items : [],
     });
+    if (setupFailure) throw setupFailure.err;
   };
 
   const loadRuns = async (workspaceId: string) => {
@@ -241,10 +290,12 @@ export function App() {
     setDrafts([]);
     setProposals([]);
     setCampaign(undefined);
-    setCampaignFailed(false);
-    setSources([]);
-    setBrand(null);
-    setApps({ items: [], ports: {}, presets: [] });
+    setFailed({});
+    setPanelRetrying({});
+    outdated.current.clear();
+    setSources(undefined);
+    setBrand(undefined);
+    setApps(undefined);
     setAppResults({});
     setPublications({ items: [], total: 0 });
     setLastImport(null);
@@ -556,6 +607,8 @@ export function App() {
     const q = `?workspace_id=${workspaceId}`;
     const run = async (path: string, method: string, body?: Record<string, unknown>, done?: (res: { invite?: { token: string }; secret?: string }) => void) => {
       setSettingsError(null);
+      let written: FailKey[] = [];
+      let saved = false;
       try {
         const res = await apiFetch<
           { invite?: { token: string }; secret?: string; items?: SourceCheck[] } & Partial<SitemapImport>
@@ -565,11 +618,27 @@ export function App() {
         });
         // Before the reloads: they never finish once another workspace is open.
         done?.(res);
+        saved = true;
+        if (!stale(workspaceId)) {
+          written = WRITES.filter(([part]) => path.includes(part)).map(([, key]) => key);
+          for (const key of written) {
+            writes.current[key] += 1;
+            outdated.current.add(key);
+          }
+        }
         await loadWorkspace(workspaceId);
         await loadSettings(workspaceId);
         return res;
       } catch (err) {
-        if (!stale(workspaceId)) setSettingsError(err instanceof Error ? err.message : String(err));
+        if (!stale(workspaceId)) {
+          const message = err instanceof Error ? err.message : String(err);
+          setSettingsError(saved ? t("settings.savedNotReloaded", { name: ws?.name ?? "" }) : message);
+          // A value this call wrote and could not read again must not stay on screen.
+          for (const key of written.filter((k) => outdated.current.has(k))) {
+            forget[key]();
+            setFailed((prev) => ({ ...prev, [key]: true }));
+          }
+        }
         return null;
       }
     };
@@ -713,41 +782,53 @@ export function App() {
     : role === "admin" && (!campaign?.created_by || campaign.created_by === me?.user.user_id);
 
   function settingsPanels(a: NonNullable<typeof actions>): SettingsPanel[] {
+    const gate = (id: FailKey, loaded: boolean, message: string, children: ReactNode) => (
+      <LoadGate
+        key={`${id}-gate-${ws.workspace_id}`}
+        loaded={loaded}
+        failed={Boolean(failed[id])}
+        retrying={Boolean(panelRetrying[id])}
+        name={ws.name}
+        message={message}
+        onRetry={() => {
+          setPanelRetrying((prev) => ({ ...prev, [id]: true }));
+          loadSettings(ws.workspace_id)
+            .then(() => setSettingsError(null), () => undefined)
+            .finally(() => setPanelRetrying((prev) => ({ ...prev, [id]: false })));
+        }}
+      >
+        {children}
+      </LoadGate>
+    );
     const panels: Array<SettingsPanel | false> = [
       editorial && {
         id: "campaign",
         title: t("settings.campaign.title"),
         summary: campaign ? t("settings.campaignSummary", { count: campaign.articles_per_week }) : "",
         icon: Megaphone,
-        content:
-          campaign === undefined && campaignFailed ? (
-            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
-              <p>{t("nav.partFailed", { name: ws.name })}</p>
-              <button type="button" className="btn" onClick={() => void loadSettings(ws.workspace_id).catch(() => undefined)}>
-                {t("nav.retry")}
-              </button>
-            </div>
-          ) : campaign === undefined ? (
-            <p role="status" className="text-on-surface-muted">
-              {t("nav.opening", { name: ws.name })}
-            </p>
-          ) : (
-            <CampaignSettings
-              key={`campaign-${ws.workspace_id}-${JSON.stringify(campaign)}`}
-              workspaceId={ws.workspace_id}
-              campaign={campaign}
-              onSave={a.onSaveCampaign}
-              onEstimate={a.onEstimateCampaign}
-            />
-          ),
+        content: gate(
+          "campaign",
+          campaign !== undefined,
+          t("settings.campaign.loadFailed", { name: ws.name }),
+          <CampaignSettings
+            key={`campaign-${ws.workspace_id}-${JSON.stringify(campaign)}`}
+            workspaceId={ws.workspace_id}
+            campaign={campaign ?? null}
+            onSave={a.onSaveCampaign}
+            onEstimate={a.onEstimateCampaign}
+          />,
+        ),
       },
       editorial && {
         id: "sources",
         title: t("settings.sources.title"),
-        summary: t("settings.sourcesSummary", { count: sources.length }),
+        summary: sources ? t("settings.sourcesSummary", { count: sources.length }) : "",
         icon: Rss,
-        content: (
-          <SourcesSettings sources={sources} onSave={a.onSaveSource} onToggle={a.onToggleSource} onVerify={a.onVerifySources} />
+        content: gate(
+          "sources",
+          sources !== undefined,
+          t("settings.sources.loadFailed", { name: ws.name }),
+          <SourcesSettings sources={sources ?? []} onSave={a.onSaveSource} onToggle={a.onToggleSource} onVerify={a.onVerifySources} />,
         ),
       },
       editorial && {
@@ -760,26 +841,32 @@ export function App() {
       {
         id: "brand",
         title: t("settings.brand.title"),
-        summary: brand ? t("settings.brandSet") : t("settings.brandUnset"),
+        summary: brand === undefined ? "" : brand ? t("settings.brandSet") : t("settings.brandUnset"),
         icon: Palette,
-        content: (
+        content: gate(
+          "brand",
+          brand !== undefined,
+          t("settings.brand.loadFailed", { name: ws.name }),
           <BrandSettings
             key={`brand-${JSON.stringify(brand)}`}
-            brand={brand}
+            brand={brand ?? null}
             onSave={a.onSaveBrand}
             onExportYaml={a.onExportYaml}
             onImportYaml={a.onImportYaml}
-          />
+          />,
         ),
       },
       {
         id: "apps",
         title: t("apps.title"),
-        summary: t("settings.appsSummary", { ok: verifiedCount(apps.items, appResults), count: apps.items.length }),
+        summary: apps ? t("settings.appsSummary", { ok: verifiedCount(apps.items, appResults), count: apps.items.length }) : "",
         icon: Plug,
-        content: (
+        content: gate(
+          "apps",
+          apps !== undefined,
+          t("apps.loadFailed", { name: ws.name }),
           <ConnectedApps
-            {...apps}
+            {...(apps ?? NO_APPS)}
             results={appResults}
             onApplyPreset={a.onApplyPreset}
             onSave={a.onSaveApp}
@@ -787,7 +874,7 @@ export function App() {
             parents={appParents}
             onInherit={a.onInheritApps}
             onStopInheriting={a.onStopInheriting}
-          />
+          />,
         ),
       },
       {
@@ -1052,10 +1139,10 @@ export function App() {
             canStartRun={editorial && role !== "viewer"}
             onStartRun={() => ws && void startRun(ws.workspace_id)}
             readiness={{
-              sources: sources.length,
-              brand: brand !== null,
-              appsVerified: verifiedCount(apps.items, appResults),
-              appsTotal: apps.items.length,
+              sources: sources?.length ?? 0,
+              brand: Boolean(brand),
+              appsVerified: verifiedCount(apps?.items ?? [], appResults),
+              appsTotal: apps?.items.length ?? 0,
               // The API sends money as a decimal string.
               runCapUsd: campaign?.run_cap_usd != null ? Number(campaign.run_cap_usd) : null,
               published: publications.total,

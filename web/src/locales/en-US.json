@@ -425,6 +425,7 @@
     },
     "campaign": {
       "title": "Campaign",
+      "loadFailed": "The campaign of {{name}} did not load.",
       "days": "Publishing days",
       "time": "Time",
       "every": "Every {{days}} at {{time}}",
@@ -461,6 +462,7 @@
     },
     "brand": {
       "title": "Brand Voice",
+      "loadFailed": "The brand voice of {{name}} did not load.",
       "voice": "Voice",
       "positioning": "Positioning",
       "addChip": "Add a banned word",
@@ -478,6 +480,7 @@
     },
     "sources": {
       "title": "Trusted Sources",
+      "loadFailed": "The trusted sources of {{name}} did not load.",
       "help": "News and company sources suggest topics. Data and management sources add facts and figures to briefs.",
       "list": "Trusted sources",
       "use": "Use {{name}}",
@@ -525,6 +528,7 @@
     "featuresOn": "{{count}} features on",
     "campaignSummary": "{{count}} articles a week",
     "sourcesSummary": "{{count}} sources",
+    "savedNotReloaded": "Your change was saved, but {{name}} did not reload.",
     "appsSummary": "{{ok}} of {{count}} verified",
     "postsSummary": "{{count}} published posts",
     "hooksSummary": "{{count}} notification endpoints",
@@ -599,6 +603,7 @@
       "removeShort": "Remove"
     },
     "title": "Connected Apps",
+    "loadFailed": "The connected apps of {{name}} did not load.",
     "preset": "Quick setup",
     "applyPreset": "Apply preset",
     "list": "Connected apps",
