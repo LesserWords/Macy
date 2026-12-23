@@ -7870,7 +7870,7 @@ def _execute_save_subscription(
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to manage webhooks"
+        msg = f"User {user_id} must have the admin role to manage webhooks"
         raise PermissionError(msg)
 
     if not url:
@@ -7949,13 +7949,13 @@ def delete_subscription(
     if conn is not None:
         role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
         if normalize_workspace_role(role) != "admin":
-            msg = f"User {user_id} must have owner role to delete webhooks"
+            msg = f"User {user_id} must have the admin role to delete webhooks"
             raise PermissionError(msg)
         return _delete_subscription_audited(conn, workspace_id, subscription_id, user_id)
     with db.get_connection() as managed_conn:
         role = require_member(managed_conn, workspace_id=workspace_id, user_id=user_id)
         if normalize_workspace_role(role) != "admin":
-            msg = f"User {user_id} must have owner role to delete webhooks"
+            msg = f"User {user_id} must have the admin role to delete webhooks"
             raise PermissionError(msg)
         return _delete_subscription_audited(managed_conn, workspace_id, subscription_id, user_id)
 
@@ -8025,7 +8025,7 @@ def _execute_resend(
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to re-send webhooks"
+        msg = f"User {user_id} must have the admin role to re-send webhooks"
         raise PermissionError(msg)
 
     reset_row = db.reset_webhook_delivery_for_resend(
@@ -9641,11 +9641,10 @@ def _create_completed_adhoc_run(
     user_id: uuid.UUID,
 ) -> uuid.UUID:
     """Create a completed ad-hoc run without colliding with runs_one_active."""
-    campaigns = db.list_campaigns(conn, workspace_id=workspace_id)
-    if not campaigns:
+    camp = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
+    if camp is None:
         msg = f"Workspace {workspace_id} has no campaign configured."
         raise ValueError(msg)
-    camp = campaigns[0]
     now = datetime.now(UTC)
     return db.create_run(
         conn,

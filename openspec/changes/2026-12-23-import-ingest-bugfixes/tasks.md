@@ -26,4 +26,8 @@
   - **Red:** `tests/test_issues_295_299.py -k ingest_names or ingest_checks or ingest_writes or reused_document or mock_store`.
   - **Green:** `engine/services.py`; `engine/db.py`; `engine/mcp/mock_store.py`; `engine/mcp/tools_*.py`.
 
+- [x] **S7. Ad-hoc runs use the active campaign (#319), webhook role texts (#298)**
+  - **Red:** `tests/test_issues_295_299.py -k active_campaign`; `tests/test_webhooks.py -k permissions`.
+  - **Green:** `engine/services.py`.
+
 - **Verify:** `uv run pytest tests/test_issues_295_299.py`; `sh scripts/check.sh`.
