@@ -6,12 +6,12 @@ Studio SHALL ask before a person leaves a draft with unsaved changes, and SHALL 
 #### Scenario: Leave with unsaved changes
 - **WHEN** an editor changes the text and opens another screen or workspace
 - **THEN** Studio asks first, and **Cancel** keeps the draft and the text
-- **Tests:** `web/src/__tests__/DraftSafety.test.tsx`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_draft_safety`, `web/src/__tests__/DraftSafety.test.tsx`
 
 #### Scenario: Decision with unsaved changes
 - **WHEN** a draft has unsaved changes
 - **THEN** **Approve**, **Approve & next**, **Publish**, **Decline**, **Quick check**, **Full check**, proposal accept, image slot save and the Brief tab **Run** and **Write** cannot be activated, and Studio says to save or discard first
-- **Tests:** `web/src/__tests__/DraftSafety.test.tsx`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_draft_safety`, `web/src/__tests__/DraftSafety.test.tsx`
 
 ### Requirement: The draft list shows every idea's latest draft
 `GET /api/v1/drafts` SHALL return the latest revision of each idea in every status, and SHALL NOT cut the list by default.
@@ -35,4 +35,4 @@ Send to AI SHALL show an error for a pasted answer that is broken JSON, and SHAL
 #### Scenario: Broken paste
 - **WHEN** a person pastes `{bad json` and selects **Show changes**
 - **THEN** an error shows below the field with no preview, and a valid JSON or Markdown answer still works
-- **Tests:** `web/src/__tests__/SendToAI.test.tsx`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_draft_safety`, `web/src/__tests__/SendToAI.test.tsx`

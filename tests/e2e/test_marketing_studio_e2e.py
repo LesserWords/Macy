@@ -1663,6 +1663,16 @@ def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> No
     assert found == []
 
 
+def _check_broken_paste(page: Page) -> None:
+    """A broken pasted answer is refused under the field and offers no change (#310)."""
+    page.get_by_role("button", name="Send to AI").click()
+    page.get_by_role("button", name="Preview prompt").click()
+    page.get_by_label("Paste the AI's answer").fill("{bad json")
+    page.get_by_role("button", name="Show changes").click()
+    expect(page.get_by_role("alert").filter(has_text="not valid JSON")).to_be_visible()
+    expect(page.get_by_role("button", name="Accept changes")).to_have_count(0)
+
+
 def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
     """Unsaved text blocks Approve, survives a refused page change, and Discard frees Approve."""
     base, users = studio
@@ -1683,6 +1693,7 @@ def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
         expect(title).to_have_value(typed)
         page.get_by_role("button", name="Discard changes").click()
         expect(approve).to_be_enabled()
+        _check_broken_paste(page)
         browser.close()
 
     assert axe == []
