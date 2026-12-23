@@ -25,7 +25,20 @@ const state = {
   studio: {} as Json,
   proposals: [] as Json[],
   publications: [] as Json[],
+  holds: [] as Array<{ method: string; includes: string; promise: Promise<void> }>,
+  calls: [] as string[],
+  studioTitles: {} as Record<string, string>,
 };
+
+/** Hold every matching request until the returned function is called. */
+function hold(method: string, includes: string): () => void {
+  let release: () => void = () => undefined;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  state.holds.push({ method, includes, promise });
+  return release;
+}
 
 const listItem = (id: string, title: string, status: string, extra: Json = {}): Json => ({ id, status, payload: { title }, ...extra });
 
@@ -55,7 +68,11 @@ function studioData(status: string, extra: Json = {}): Json {
 function stub() {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (path: string) => {
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      state.calls.push(`${method} ${path}`);
+      const held = state.holds.find((h) => h.method === method && path.includes(h.includes));
+      if (held) await held.promise;
       if (path.startsWith("/api/v1/auth/me")) return json({ user: { user_id: "u-1", email: "a@example.test" }, workspaces: WORKSPACES });
       if (path.startsWith("/api/v1/home")) {
         const id = new URL(path, "http://local").searchParams.get("workspace_id");
@@ -68,7 +85,8 @@ function stub() {
       if (path.startsWith("/api/v1/drafts/")) {
         if (path.includes("/ai-proposals")) return json({ proposals: state.proposals });
         const id = path.split("?")[0].split("/")[4];
-        return json({ ...state.studio, draft: { ...(state.studio.draft as Json), id } });
+        const title = state.studioTitles[id] ?? (state.studio.draft as Json).title;
+        return json({ ...state.studio, draft: { ...(state.studio.draft as Json), id, title } });
       }
       if (path.startsWith("/api/v1/drafts")) return json({ items: state.drafts });
       if (path.startsWith("/api/v1/ideas/")) {
@@ -130,6 +148,9 @@ beforeEach(async () => {
   state.studio = {};
   state.proposals = [];
   state.publications = [];
+  state.holds = [];
+  state.calls = [];
+  state.studioTitles = {};
 });
 
 afterEach(() => {
@@ -372,6 +393,227 @@ describe("A post sent in draft mode is not called published", () => {
     expect(row("Draft mode post").getByText("Sent as draft")).toBeInTheDocument();
     expect(row("Live post").queryByText("Sent as draft")).toBeNull();
     expect(row("Imported post").queryByText("Sent as draft")).toBeNull();
+  });
+});
+
+const WORKING = "Working… wait before you edit.";
+const editFields = () => Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("article input, article textarea"));
+const stickyBar = () => within(document.querySelector("[class~='sticky']") as HTMLElement);
+const markOf = (el: HTMLElement) => el.className.split(/\s+/).find((c) => c.startsWith("mark-"));
+const ensureEditing = () => {
+  if (!screen.queryByLabelText("Title")) fireEvent.click(button("Edit text"));
+};
+
+describe("Edit fields are read-only while a request on the draft is pending", () => {
+  const expectLocked = () => {
+    expect(editFields()).toHaveLength(3);
+    for (const f of editFields()) expect(f).toHaveAttribute("readonly");
+    expect(screen.getByText(WORKING).closest("[role='status']")).not.toBeNull();
+  };
+  const expectOpen = () => {
+    ensureEditing();
+    expect(editFields()).toHaveLength(3);
+    for (const f of editFields()) expect(f).not.toHaveAttribute("readonly");
+    expect(screen.queryByText(WORKING)).toBeNull();
+  };
+
+  it("locks the fields during Full check", async () => {
+    const release = hold("POST", "/api/v1/drafts/d-1/check");
+    await openStudio("draft");
+    fireEvent.click(button("Edit text"));
+    expect(editFields()[0]).not.toHaveAttribute("readonly");
+    fireEvent.click(button("Full check"));
+    await flush();
+    expectLocked();
+    release();
+    await flush();
+    expectOpen();
+  });
+
+  it("locks the fields during Save", async () => {
+    const release = hold("PATCH", "/api/v1/drafts/d-1");
+    await openStudio("draft");
+    fireEvent.click(button("Edit text"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+    fireEvent.click(button("Save"));
+    await flush();
+    expectLocked();
+    release();
+    await flush();
+    expectOpen();
+  });
+
+  it("locks the fields while the Brief tab Write request is pending", async () => {
+    const release = hold("POST", "/write");
+    await openStudio("pass");
+    fireEvent.click(button("Edit text"));
+    fireEvent.click(screen.getByRole("tab", { name: "Brief" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write draft" }));
+    await flush();
+    expectLocked();
+    release();
+    await flush();
+    expectOpen();
+  });
+
+  it("keeps draft B on screen when draft A's requests finish after leaving A", async () => {
+    state.studioTitles = { "d-2": "Other draft" };
+    const release = hold("POST", "/api/v1/drafts/d-1/check");
+    await openStudio("draft", {}, [listItem("d-1", TITLE, "draft"), listItem("d-2", "Other draft", "draft")]);
+    fireEvent.click(button("Full check"));
+    await flush();
+    fireEvent.click(button("Back to drafts"));
+    await flush();
+    fireEvent.click(await screen.findByRole("button", { name: /Other draft/ }));
+    await screen.findByRole("heading", { level: 1, name: "Other draft" });
+
+    release();
+    await flush();
+    expect(screen.getByRole("heading", { level: 1, name: "Other draft" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: TITLE })).toBeNull();
+  });
+});
+
+describe("The sticky bar holds Save and Discard changes", () => {
+  it("has one Save and one Discard changes there, disabled until the text changes", async () => {
+    await openStudio("pass");
+    fireEvent.click(button("Edit text"));
+
+    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
+    expect(stickyBar().getAllByRole("button", { name: "Save" })).toHaveLength(1);
+    expect(stickyBar().getAllByRole("button", { name: "Discard changes" })).toHaveLength(1);
+    expect(stickyBar().getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(stickyBar().getByRole("button", { name: "Discard changes" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+    expect(stickyBar().getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(stickyBar().getByRole("button", { name: "Discard changes" })).toBeEnabled();
+  });
+
+  it("keeps a working Save after Back to reading with unsaved text", async () => {
+    await openStudio("pass");
+    fireEvent.click(button("Edit text"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+    fireEvent.click(button("Back to reading"));
+
+    const save = stickyBar().getByRole("button", { name: "Save" });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await flush();
+    expect(state.calls.some((c) => c.startsWith("PATCH /api/v1/drafts/d-1"))).toBe(true);
+  });
+});
+
+describe("The notes drawer on a narrow screen says why actions wait", () => {
+  it("shows the unsaved reason inside the dialog", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+      onchange: null,
+    }));
+    await openStudio("pass");
+    makeUnsaved();
+    fireEvent.click(screen.getByRole("button", { name: /notes/i }));
+
+    const dialog = await screen.findByRole("dialog", { name: /notes/i });
+    expect(within(dialog).getByText(UNSAVED)).toBeInTheDocument();
+  });
+});
+
+describe("Discarding a proposal", () => {
+  it("reloads only the proposals, not the draft, and keeps the edit state", async () => {
+    state.proposals = [{ id: "p-1", body_md: "# Retail growth guide\n\nA proposed line.", title: null, meta_description: null, note: "Try this", stale: false, kind: "draft_edit" }];
+    await openStudio("pass");
+    fireEvent.click(button("Edit text"));
+    state.calls = [];
+
+    const accept = button("Accept");
+    const scope = within((accept.closest("li") ?? accept.parentElement) as HTMLElement);
+    fireEvent.click(scope.getByRole("button", { name: /^Discard/ }));
+    await flush();
+
+    expect(state.calls.some((c) => c.startsWith("POST /api/v1/drafts/d-1/ai-proposals/p-1/discard"))).toBe(true);
+    expect(state.calls.filter((c) => c.startsWith("GET /api/v1/drafts/d-1?"))).toEqual([]);
+    expect(state.calls.some((c) => c.startsWith("GET /api/v1/drafts/d-1/ai-proposals"))).toBe(true);
+    expect(titleField().value).toBe(TITLE);
+  });
+});
+
+describe("An image slot's text save waits for unsaved text", () => {
+  it("disables Save text while the draft text is unsaved", async () => {
+    const SLOT = { id: "social-1", purpose: "social", prompt: "A shop window", alt_text: "Shop window", aspect_ratio: "1:1", asset_url: null };
+    await openStudio("pass", { draft: { ...(studioData("pass").draft as Json), image_slots: [SLOT] } });
+    fireEvent.click(screen.getByRole("tab", { name: "Images" }));
+    const card = screen.getByLabelText("Asset delivered (https address)").closest("section") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: /^Edit/ }));
+    fireEvent.change(card.querySelector("textarea") as HTMLTextAreaElement, { target: { value: "A new prompt" } });
+    expect(within(card).getByRole("button", { name: "Save text" })).toBeEnabled();
+
+    fireEvent.click(button("Edit text"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+
+    const save = within(card).getByRole("button", { name: "Save text" });
+    const region = reason();
+    expect(region).not.toBeNull();
+    expect(save).toBeDisabled();
+    expect((save.getAttribute("aria-describedby") ?? "").split(/\s+/)).toContain(region?.id);
+  });
+});
+
+describe("The Drafts tab shows a page of cards, drafts needing action first", () => {
+  const ACTION = ["draft", "evaluating", "revision", "reject", "pass"];
+  const cards = () => screen.getAllByRole("button", { name: /Item \d+|Act \w+/ });
+
+  it("shows 50 cards and Show more, then all 60", async () => {
+    const others = Array.from({ length: 55 }, (_, n) => listItem(`d-${n + 100}`, `Item ${n + 1}`, "approved"));
+    const needing = ACTION.map((status) => listItem(`d-${status}`, `Act ${status}`, status));
+    state.drafts = [...others, ...needing];
+    await openDrafts();
+
+    expect(cards()).toHaveLength(50);
+    const first = cards().slice(0, 5).map((c) => c.textContent ?? "");
+    for (const status of ACTION) expect(first.some((text) => text.includes(`Act ${status}`))).toBe(true);
+
+    fireEvent.click(button("Show more"));
+    await flush();
+    expect(cards()).toHaveLength(60);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+});
+
+describe("The sent as draft chip looks the same on cards and in Published posts", () => {
+  it("uses the card's mark class in Published posts", async () => {
+    state.drafts = [listItem("d-9", "Sent post", "published", { publication_mode: "draft", publication_destination: "markdown_export" })];
+    state.publications = [{ id: "p-1", draft_id: null, destination: "markdown_export", status: "published", url: "https://example.test/p-1", title: "Draft mode post", published_at: PUBLISHED_AT, mode: "draft" }];
+    await openDrafts();
+    const cardMark = markOf(screen.getByText("Sent as draft"));
+    expect(cardMark).toBe("mark-sourced");
+
+    fireEvent.click(mainNav().getByRole("button", { name: "Settings" }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /^Published posts/ }));
+    await flush();
+    const row = within(screen.getByText("Draft mode post").closest("li") as HTMLElement);
+    expect(markOf(row.getByText("Sent as draft"))).toBe(cardMark);
+  });
+});
+
+describe("A live publication with a non-web address", () => {
+  it("shows Published (live) as plain text, not a link", async () => {
+    const date = new Date(PUBLISHED_AT).toLocaleDateString("en-US");
+    await openStudio(
+      "published",
+      { publications: [{ mode: "live", status: "published", destination: "markdown_export", published_at: PUBLISHED_AT, url: "file:///x" }] },
+      [listItem("d-1", TITLE, "published", { publication_mode: "live", publication_destination: "markdown_export" })],
+    );
+
+    const text = screen.getByText(`Published (live) on ${date}`);
+    expect(text.closest("a")).toBeNull();
   });
 });
 

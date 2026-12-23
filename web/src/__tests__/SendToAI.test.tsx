@@ -458,12 +458,23 @@ describe("Send to AI, broken pasted answer (#310)", () => {
     ["bare broken JSON", "{bad json"],
     ["a fenced broken JSON block", "```json\n{bad json\n```"],
     ["chatty text naming body_md", 'Sure! Here it is: {"title": "x", "body_md": "# New"} Hope this helps.'],
+    ["a bare fence around broken JSON", "```\n{bad json\n```"],
+    ["a bare fence with curly quotes", "```\n{“body_md”: “x”}\n```"],
+    ["prose followed by curly-quote JSON", "Here is the new text: {“body_md”: “x”}"],
   ])("shows an error and no changes for %s", (_name, value) => {
     const { dialog } = renderDialog();
     paste(dialog, value);
     expect(within(dialog).getByRole("alert")).toHaveTextContent(BROKEN);
     expect(within(dialog).queryByRole("region", { name: "Changes" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Accept changes" })).toBeNull();
+  });
+
+  it("marks the broken field with aria-invalid", () => {
+    const { dialog } = renderDialog();
+    const field = within(dialog).getByLabelText("Paste the AI's answer");
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+    paste(dialog, "{bad json");
+    expect(field).toHaveAttribute("aria-invalid", "true");
   });
 
   it("puts the error below the field and links it with aria-describedby", () => {

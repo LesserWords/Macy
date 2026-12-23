@@ -9,6 +9,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from psycopg.rows import tuple_row
 from starlette.testclient import TestClient
 
 from engine import db, passwords, services
@@ -191,6 +192,122 @@ def test_draft_list_has_latest_revision_of_every_idea(
     assert by_id[str(latest["revision"]["id"])]["status"] == "revision"
     assert by_id[str(latest["reject"]["id"])]["status"] == "reject"
     assert by_id[str(second["id"])]["status"] == "pass"
+
+
+def test_draft_list_prefers_the_newer_brief_version_over_a_higher_revision(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "briefv")
+    old = _add_idea(db_conn, base, "briefv", ("pass", "pass"))
+    with db_conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute("SELECT opportunity_id FROM briefs WHERE id = %s", (old[0]["brief_id"],))
+        row = cur.fetchone()
+    assert row is not None
+    brief_v2 = db.create_next_brief_version(
+        db_conn,
+        workspace_id=base["workspace_id"],
+        opportunity_id=row[0],
+        brand_profile_id=base["brand"]["id"],
+        prompt_version="brief.md:v1",
+        keywords=[],
+        schema_version=1,
+        payload={
+            "topic": "Topic briefv v2",
+            "target_audience": "Gestores",
+            "angle": "Eficiência",
+            "primary_keyword": "varejo",
+            "outline": ["Cenário"],
+            "cta_goal": "Guia",
+            "format": "blog",
+            "brand_version": int(base["brand"]["version"]),
+            "required_facts": [],
+        },
+    )
+    assert brief_v2["version"] == 2
+    newest = db.create_next_draft_revision(
+        db_conn,
+        workspace_id=base["workspace_id"],
+        brief_id=brief_v2["id"],
+        prompt_version="write_blog.md:v1",
+        schema_version=1,
+        payload={
+            "schema_version": 1,
+            "title": "Title briefv v2",
+            "meta_description": "Descrição.",
+            "slug": "slug-briefv-v2",
+            "body_md": "# Title\n\nTexto.",
+            "faq": [],
+            "cta": "Fale conosco.",
+            "claims": [],
+        },
+        claims=[],
+        status="revision",
+        revision=0,
+    )
+    db_conn.commit()
+
+    client = _client(base, monkeypatch)
+    try:
+        ids = [str(i["id"]) for i in _items(client, base["workspace_id"])]
+    finally:
+        client.__exit__(None, None, None)
+
+    assert ids == [str(newest["id"])]
+
+
+def test_draft_list_names_live_when_a_later_draft_mode_publication_exists(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "both")
+    draft = _add_idea(db_conn, base, "both", ("published",))[-1]
+    for destination, mode, when in (
+        ("markdown_export", "live", datetime(2026, 12, 1, tzinfo=UTC)),
+        ("wordpress", "draft", datetime(2026, 12, 2, tzinfo=UTC)),
+    ):
+        db.upsert_draft_publication(
+            db_conn,
+            workspace_id=base["workspace_id"],
+            draft_id=draft["id"],
+            destination=destination,
+            mode=mode,
+            status="published",
+            title="Published title",
+            url=f"https://example.com/{uuid.uuid4().hex[:8]}",
+            published_at=when,
+            error=None,
+            response={},
+        )
+    db_conn.commit()
+
+    client = _client(base, monkeypatch)
+    try:
+        by_id = {str(i["id"]): i for i in _items(client, base["workspace_id"])}
+    finally:
+        client.__exit__(None, None, None)
+
+    assert by_id[str(draft["id"])].get("publication_mode") == "live"
+    assert by_id[str(draft["id"])].get("publication_destination") == "markdown_export"
+
+
+def test_home_gate2_count_matches_the_pass_drafts_in_the_list(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "gate2")
+    _add_idea(db_conn, base, "superseded", ("pass", "pass"))
+    _add_idea(db_conn, base, "single", ("pass",))
+    db_conn.commit()
+
+    client = _client(base, monkeypatch)
+    try:
+        items = _items(client, base["workspace_id"])
+        home = client.get(f"/api/v1/home?workspace_id={base['workspace_id']}")
+    finally:
+        client.__exit__(None, None, None)
+
+    assert home.status_code == 200
+    listed = sum(1 for i in items if i["status"] == "pass")
+    assert listed == 2
+    assert home.json()["status"]["gate2_awaiting_count"] == listed
 
 
 def test_draft_list_names_the_publication_mode(
