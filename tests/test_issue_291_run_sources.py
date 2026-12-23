@@ -161,4 +161,4 @@ def test_a_run_with_no_sources_logs_a_warning(
     with caplog.at_level(logging.WARNING):
         _collect(db_conn, seeded)
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert [m for m in warnings if pack in m and "seed-sources" in m] != []
+    assert [m for m in warnings if pack in m and "never seeded" in m] != []
