@@ -81,8 +81,8 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
   // A preset or an inherit changes the saved app under the form: follow it, or Save app undoes it (#313).
   const stored = JSON.stringify([port, saved?.plugin, saved?.settings]);
   const [seen, setSeen] = useState(stored);
-  // The values that Save app sent, until the saved app comes back.
-  const [sent, setSent] = useState<Record<string, unknown> | null>(null);
+  // What Save app sent, and the fields as they were then, until the saved app comes back.
+  const [sent, setSent] = useState<Record<"posted" | "typed", Record<string, unknown>> | null>(null);
   const [version, setVersion] = useState(0);
   if (stored !== seen) {
     setSeen(stored);
@@ -91,8 +91,10 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
       const next = saved?.plugin ?? plugin;
       const specs = ports[port]?.find((p) => p.plugin === next)?.fields ?? [];
       // The reload after this form's own save: what was typed since then stays.
-      const mine = next === plugin ? sent : null;
       const fresh = specs.filter((f) => !f.is_secret).map((f) => [f.name, saved?.settings[f.name] ?? f.default] as const);
+      // Any other saved values come from a preset or an inherit, also after a save that changed no setting.
+      const own = next === plugin && fresh.every(([k, v]) => JSON.stringify(v) === JSON.stringify(sent?.posted[k]));
+      const mine = own ? sent?.typed : undefined;
       setSent(null);
       setPlugin(next);
       setValues(
@@ -108,6 +110,7 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
   }
 
   const choose = (nextPort: string, nextPlugin: string) => {
+    setSent(null);
     setPort(nextPort);
     setPlugin(nextPlugin);
     setSecrets({});
@@ -205,7 +208,7 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
           ]),
         );
         onSave(port, plugin, clean, filled);
-        setSent(values);
+        setSent({ posted: clean, typed: values });
         setSecrets({});
       }}
     >

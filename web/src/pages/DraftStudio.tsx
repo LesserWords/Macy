@@ -733,7 +733,7 @@ export function DraftStudio({
             {busy ? t("studio.working") : ""}
           </p>
         </div>
-        {(editing || textUnsaved) && (
+        {(editing || unsaved) && (
           <>
             <button
               type="button"
@@ -751,9 +751,10 @@ export function DraftStudio({
             </button>
             <button
               type="button"
-              disabled={!textUnsaved || busy}
+              disabled={!unsaved || busy}
               className="btn"
               onClick={() => {
+                setSlotEdits({});
                 setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
                 editToggle.current?.focus();
               }}

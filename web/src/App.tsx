@@ -84,6 +84,8 @@ export function App() {
   const [wsId, setWsId] = useState<string | null>(null);
   const [tokens, setTokens] = useState<PersonalToken[]>([]);
   const [tokensFailed, setTokensFailed] = useState(false);
+  // The workspace with a feature switch on its way: the next switch is built from its answer.
+  const [savingSwitch, setSavingSwitch] = useState<string | null>(null);
   const [ideas, setIdeas] = useState<ContentIdeaItem[]>([]);
   const [initialRoute] = useState(() => pathToRoute(window.location.pathname));
   // Connect AI is a modal over the current screen, not a screen (M18-04 Y1); its old path opens it over Home.
@@ -280,8 +282,14 @@ export function App() {
   const reloadTokens = (workspaceId: string) => loadTokens(workspaceId).catch(() => setTokensFailed(true));
 
   const loadWorkspace = async (workspaceId: string) => {
+    const toggles = writes.current.capabilities ?? 0;
     const homeData = await fetchFor<HomeResponse>(workspaceId, `/api/v1/home?workspace_id=${workspaceId}`);
-    setHome(homeData);
+    // A switch saved since this read started: its list is newer than this answer's.
+    setHome((prev) =>
+      prev && (writes.current.capabilities ?? 0) !== toggles
+        ? { ...homeData, enabled_capabilities: prev.enabled_capabilities }
+        : homeData,
+    );
     if (homeData.enabled_capabilities.includes("editorial-pipeline"))
       void loadSetup(workspaceId, true).catch(() => undefined);
     if (homeData.enabled_capabilities.includes("remote-mcp")) await loadTokens(workspaceId);
@@ -790,12 +798,21 @@ export function App() {
     const keep = (value: { invite?: string; secret?: string }) =>
       setOneTime((prev) => ({ ...prev, [workspaceId]: { ...prev[workspaceId], ...value } }));
     return {
-      onSetCapabilities: (enabled: string[]) =>
+      onSetCapabilities: (enabled: string[]) => {
+        let answered = false;
+        const settle = () => setSavingSwitch((prev) => (prev === workspaceId ? null : prev));
+        setSavingSwitch(workspaceId);
         // The next switch is built from this list: apply it now, even if the reload fails.
         void run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }, (res) => {
+          answered = true;
+          settle();
           if (!stale(workspaceId))
             setHome((prev) => prev && { ...prev, enabled_capabilities: res.enabled_capabilities ?? enabled });
-        }),
+        }).then(() => {
+          // A refused save: nothing is on its way any more.
+          if (!answered) settle();
+        });
+      },
       onInvite: (email: string, role: string) =>
         void run("/api/v1/admin/invites", "POST", { email, role }, (res) => {
           if (res.invite) keep({ invite: `${window.location.origin}/?invite=${res.invite.token}` });
@@ -1093,6 +1110,7 @@ export function App() {
           <Settings
             {...(admin ?? { available: [], members: [], invites: [] })}
             enabled={caps}
+            saving={savingSwitch === ws!.workspace_id}
             inviteLink={oneTime[ws!.workspace_id]?.invite ?? null}
             currentUserId={me!.user.user_id}
             {...a}
@@ -1339,7 +1357,7 @@ export function App() {
               data={studio}
               error={
                 studioError ??
-                (publishErrors[studio.draft.id] === undefined || studio.publication?.status === "published"
+                (publishErrors[studio.draft.id] === undefined
                   ? null
                   : new ApiError(200, "PUBLISH_FAILED", t("desk.publishFailed", { error: publishErrors[studio.draft.id] }), ""))
               }

@@ -94,10 +94,12 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
     const value = asset.trim();
     setAssetError(!isHttps(value));
     if (isHttps(value) && (await onSave?.(slot.id, { asset_url: value })) !== false)
-      onEdit((prev) => ({ ...prev, asset: undefined }));
+      // Not what was typed while the save ran.
+      onEdit((prev) => (prev.asset?.trim() === value ? { ...prev, asset: undefined } : prev));
   };
   const saveText = async () => {
-    if ((await onSave?.(slot.id, textChanges)) !== false) closeText();
+    if ((await onSave?.(slot.id, textChanges)) !== false)
+      onEdit((prev) => (prev.text?.alt_text === alt && prev.text.prompt === prompt ? { ...prev, text: undefined } : prev));
   };
 
   return (

@@ -410,6 +410,7 @@
     }
   },
   "settings": {
+    "saving": "Saving…",
     "teamLoadFailed": "The features and team of {{name}} did not load.",
     "capabilities": "Capabilities",
     "capabilitiesHelp": "Turn features on or off for this workspace. Changes apply at once.",

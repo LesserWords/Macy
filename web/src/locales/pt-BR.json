@@ -410,6 +410,7 @@
     }
   },
   "settings": {
+    "saving": "Salvando…",
     "teamLoadFailed": "Os recursos e a equipe de {{name}} não carregaram.",
     "capabilities": "Recursos",
     "capabilitiesHelp": "Ligue ou desligue recursos deste espaço de trabalho. As mudanças valem na hora.",

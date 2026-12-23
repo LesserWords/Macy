@@ -7,6 +7,8 @@ const ROLES: Role[] = ["admin", "editor", "viewer"];
 export interface SettingsProps {
   available: Array<{ slug: string; always_enabled: boolean }>;
   enabled: string[];
+  /** A switch is being saved: the others wait, or they would send the list without it. */
+  saving?: boolean;
   members: Array<{ user_id: string; email: string; role: string }>;
   invites: Array<{ id: string; email: string; role: string }>;
   inviteLink: string | null;
@@ -48,20 +50,22 @@ export function Settings(p: SettingsProps) {
                 role="switch"
                 checked={cap.always_enabled || on.has(cap.slug)}
                 disabled={cap.always_enabled}
+                aria-disabled={p.saving || undefined}
                 onChange={(e) => {
+                  if (p.saving) return;
                   p.onSetCapabilities(
                     e.target.checked ? [...p.enabled, cap.slug] : p.enabled.filter((s) => s !== cap.slug),
                   );
                   setNotice(t(e.target.checked ? "settings.turnedOn" : "settings.turnedOff", { name }));
                 }}
-                className="relative h-5 w-9 shrink-0 appearance-none rounded-full bg-surface-sunk ring-1 ring-rule transition-colors before:absolute before:top-0.5 before:left-0.5 before:h-4 before:w-4 before:rounded-full before:bg-surface before:shadow before:transition-transform checked:bg-primary checked:before:translate-x-4 disabled:opacity-50"
+                className="relative h-5 w-9 shrink-0 appearance-none rounded-full bg-surface-sunk ring-1 ring-rule transition-colors before:absolute before:top-0.5 before:left-0.5 before:h-4 before:w-4 before:rounded-full before:bg-surface before:shadow before:transition-transform checked:bg-primary checked:before:translate-x-4 disabled:opacity-50 aria-disabled:opacity-50"
               />
               {name}
             </label>
           );
         })}
         <p role="status" className="text-meta font-semibold text-sourced">
-          {notice}
+          {p.saving ? t("settings.saving") : notice}
         </p>
       </section>
 
