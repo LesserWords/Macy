@@ -14,7 +14,7 @@ Macy Gate 2 Approved ──(Signed POST PublishRequest)──► n8n Webhook Nod
                                                Check Idempotency-Key
                                                             │
                                                             ▼
-                                               CMS Node (mode: draft/live/scheduled)
+                                               CMS Node (mode: draft/live)
                                                             │
                                                             ▼
 Macy stores URL & row ◄──(PublishedContent JSON)── Respond to Webhook Node
@@ -30,7 +30,7 @@ Unlike outbound lifecycle notifications ([`docs/guides/n8n-webhooks.md`](n8n-web
 2. Set **`endpoint_url`** to your n8n Webhook Trigger URL (configured with **Respond: Using 'Respond to Webhook' Node**), for example:
    - `https://n8n.example.com/webhook/macy-publish`
 3. Set **`signing_secret`** (`whsec_...` or any strong shared secret; stored encrypted at rest with Fernet per `ADR-008`).
-4. Set **`default_mode`** (`draft`, `scheduled`, or `live`). When `APP_ENV=staging`, Macy always forces `mode = "draft"`.
+4. Set **`default_mode`** (`draft` or `live`). When `APP_ENV=staging`, Macy always forces `mode = "draft"`.
 5. Click **Save Integration** and **Test Connection**.
 
 ---
@@ -128,7 +128,6 @@ return $input.first().json.body;
 1. **Deduplicate using `Idempotency-Key`** (`<draft_id>:<destination>`): Look up or upsert the post in your CMS by `external_id` / Macy `draft_id` metadata rather than creating a second post on retry.
 2. **Never publish live when `mode === "draft"`:**
    - Map `mode === "draft"` → WordPress `status: "draft"`, Ghost `status: "draft"`, Webflow `isDraft: true`.
-   - Map `mode === "scheduled"` → scheduled status with `scheduled_at` ISO timestamp.
    - Map `mode === "live"` → published status.
    - If Macy sees `raw.is_live === true`, `raw.live === true`, or `raw.public === true` in the response while `mode === "draft"`, Macy treats the response as a contract violation (`PublishError`).
 

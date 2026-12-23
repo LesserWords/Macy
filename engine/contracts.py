@@ -6,10 +6,22 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
+
+# A `scheduled` default stored before #331 reads as `draft`, never `live`.
+PublishDefaultMode = Annotated[
+    Literal["draft", "live"], BeforeValidator(lambda v: "draft" if v == "scheduled" else v)
+]
 
 
 class ScoringWeights(BaseModel):
@@ -564,7 +576,7 @@ class PublishRequest(BaseModel):
     draft: ContentDraft
     locale: str
     destination: str
-    mode: str = "draft"  # draft, scheduled, live
+    mode: str = "draft"  # draft, live
     scheduled_at: datetime | None = None
     schema_json_ld: dict[str, Any] | list[dict[str, Any]] | None = None
 
@@ -572,7 +584,7 @@ class PublishRequest(BaseModel):
     @classmethod
     def validate_mode(cls, value: str) -> str:
         norm = value.strip().lower()
-        if norm not in ("draft", "scheduled", "live"):
+        if norm not in ("draft", "live"):
             msg = f"Unsupported publish mode '{value}'"
             raise ValueError(msg)
         return norm

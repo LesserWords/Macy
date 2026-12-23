@@ -1,3 +1,4 @@
+import { draftRoutes } from "../test/appStub";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -84,5 +85,50 @@ describe("Home disables the idea decisions a viewer may not take (#309)", () => 
       await waitFor(() => expect(button.disabled).toBe(true));
       expect(button.getAttribute("aria-describedby")).toBe(note.id);
     }
+  });
+});
+
+describe("Draft Studio offers a viewer nothing the server refuses (#309)", () => {
+  it.each(["pass", "approved"])("disables the controls of a %s draft, with a readable reason", async (status) => {
+    stub("viewer", draftRoutes(status));
+    window.history.replaceState(null, "", "/rascunhos/d-1");
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Shade trees" });
+    const note = screen.getByText("Viewers can read drafts but not change them.");
+    const names = status === "pass" ? ["Edit text", "Publish", "Approve", "Decline"] : ["Edit text", "Publish"];
+    for (const name of names) {
+      const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect([name, button.disabled, button.getAttribute("aria-describedby")]).toEqual([name, true, note.id]);
+    }
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  });
+});
+
+describe("Home does not offer Approve and Skip before it knows who created the campaign (#331)", () => {
+  const ideas = (path: string) => (path.startsWith("/api/v1/ideas") ? json({ items: [{ id: "o-1", title: "Shade trees", total: 90 }] }) : undefined);
+  const buttons = async () => {
+    const card = within(await screen.findByRole("article", { name: "Shade trees" }));
+    return ["Approve", "Skip"].map((name) => card.getByRole("button", { name }) as HTMLButtonElement);
+  };
+
+  it("keeps them disabled for an admin who is not the creator", async () => {
+    stub("admin", (path) => (path.startsWith("/api/v1/campaign") ? json({ campaign: { created_by: "u-2" } }) : ideas(path)));
+    render(<App />);
+    for (const button of await buttons()) await waitFor(() => expect(button.disabled).toBe(true));
+  });
+
+  it("keeps them disabled while the campaign did not load, and says so", async () => {
+    let failing = true;
+    stub("admin", (path) => {
+      if (!path.startsWith("/api/v1/campaign")) return ideas(path);
+      return failing ? json({ code: "UNAVAILABLE" }, 503) : json({ campaign: { created_by: "u-1" } });
+    });
+    render(<App />);
+    expect((await screen.findAllByText("The campaign of Acme did not load.")).length).toBeGreaterThan(0);
+    for (const button of await buttons()) expect(button.disabled).toBe(true);
+
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(async () => expect((await buttons())[0].disabled).toBe(false));
   });
 });

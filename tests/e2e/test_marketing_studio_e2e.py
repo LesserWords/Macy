@@ -464,13 +464,13 @@ def _edit_passage_away(page: Page, panel: Locator) -> None:
 
 
 def _assert_wheel_stays_in_panel(wide: Page, panel: Locator) -> None:
-    # #257: wheel with the page pinned but still able to scroll down (10px short of its end)
-    # and the panel at its top: a leaked wheel moves the page, a kept one grows only the panel.
-    wide.evaluate(
-        "window.scrollTo({top: document.documentElement.scrollHeight - innerHeight - 10,"
-        " behavior: 'instant'})"
+    # #257: wheel with the page pinned but still able to scroll down, and the panel at its top:
+    # a leaked wheel moves the page, a kept one grows only the panel. The page scrolls to where
+    # the panel pins under the header, which moves with the height of the decision bar.
+    panel.evaluate(
+        "el => { window.scrollTo({top: el.parentElement.getBoundingClientRect().top + scrollY"
+        " - parseFloat(getComputedStyle(el).top), behavior: 'instant'}); el.scrollTop = 0; }"
     )
-    panel.evaluate("el => { el.scrollTop = 0; }")
     wide.wait_for_function(
         "el => el.scrollTop === 0 && el.getBoundingClientRect().bottom <= window.innerHeight",
         arg=panel.element_handle(),
@@ -1429,7 +1429,21 @@ def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None
         hero = page.get_by_role("region", name="Image slot: hero")
         expect(hero).to_be_visible()
         expect(page.get_by_role("region", name="Image slot: chart")).to_be_visible()
+        publish = page.get_by_role("button", name="Publish", exact=True)
+        bar = publish.locator("xpath=ancestor::div[contains(@class,'sticky')][1]")
+        page.set_viewport_size({"width": 375, "height": 800})
+        before = bar.bounding_box()
         hero.get_by_label("Asset delivered (https address)").fill(url)
+        # #325: unsaved slot text blocks Publish, keeps the bar size and asks before leaving.
+        expect(page.get_by_text("Save or discard your changes first.")).to_be_visible()
+        expect(publish).to_be_disabled()
+        after = bar.bounding_box()
+        assert before is not None and after is not None
+        assert (after["width"], after["height"]) == (before["width"], before["height"])
+        page.set_viewport_size({"width": 1280, "height": 720})
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        _nav(page, "^Home$")
+        expect(hero.get_by_label("Asset delivered (https address)")).to_have_value(url)
         hero.get_by_role("button", name="Save asset").click()
         expect(hero.get_by_text("Asset delivered", exact=True)).to_be_visible()
         page.get_by_role("tab", name="Images").click()
@@ -1768,6 +1782,14 @@ def test_j_studio_feedback_and_roles(studio: tuple[str, dict[str, Any]]) -> None
         language.select_option("pt-BR")
         approve = viewer.get_by_role("button", name="Aprovar", exact=True).first
         expect(approve).to_have_attribute("title", re.compile("decide as ideias"))
+        # #309: Draft Studio says why a viewer cannot act, and disables every action.
+        language.select_option("en-US")
+        _nav(viewer, "^Drafts$")
+        viewer.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        note = viewer.get_by_text("Viewers can read drafts but not change them.")
+        expect(note).to_be_visible()
+        for name in ("Edit text", "Publish", "Approve", "Decline"):
+            expect(viewer.get_by_role("button", name=name, exact=True)).to_be_disabled()
         browser.close()
 
 

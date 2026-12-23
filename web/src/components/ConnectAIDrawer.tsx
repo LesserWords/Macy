@@ -16,7 +16,11 @@ interface ConnectAIDrawerProps {
   workspaceSlug: string;
   onCreateToken: (name: string) => Promise<string>;
   tokens: PersonalToken[];
-  onRevokeToken: (tokenId: string) => void;
+  /** Rejects when the revoke failed. */
+  onRevokeToken: (tokenId: string) => unknown;
+  /** Set when the token list on screen could not be read again. */
+  listFailed?: boolean;
+  onReloadTokens?: () => void;
   onClose: () => void;
 }
 
@@ -58,11 +62,22 @@ export function ConnectAIDrawer({
   onCreateToken,
   tokens,
   onRevokeToken,
+  listFailed = false,
+  onReloadTokens,
   onClose,
 }: ConnectAIDrawerProps) {
   const { t } = useTranslation();
   const [token, setToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+  const revoke = async (tokenId: string) => {
+    setRevokeError(null);
+    try {
+      await onRevokeToken(tokenId);
+    } catch (err) {
+      setRevokeError(err instanceof Error ? err.message : String(err));
+    }
+  };
   const remote = enabledCapabilities.includes("remote-mcp") && mcpUrl !== null;
   const warn = remote ? addressWarnings(mcpUrl) : null;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -175,6 +190,19 @@ export function ConnectAIDrawer({
                   )}
                 </>
               )}
+              {revokeError !== null && (
+                <p role="alert" className="text-strike">
+                  {t("connect.revokeFailed", { error: revokeError })}
+                </p>
+              )}
+              {listFailed && (
+                <div role="alert" className="flex flex-wrap items-center gap-2 text-strike">
+                  <p>{t("connect.tokensLoadFailed")}</p>
+                  <button type="button" className="btn" onClick={onReloadTokens}>
+                    {t("nav.retry")}
+                  </button>
+                </div>
+              )}
               <ul aria-label={t("connect.tokensTitle")} className="space-y-1">
                 {tokens
                   .filter((tok) => !tok.revoked_at)
@@ -186,7 +214,7 @@ export function ConnectAIDrawer({
                       <button
                         type="button"
                         aria-label={t("connect.revokeToken", { name: tok.name })}
-                        onClick={() => onRevokeToken(tok.id)}
+                        onClick={() => void revoke(tok.id)}
                         className="text-xs text-strike underline"
                       >
                         {t("connect.revoke")}

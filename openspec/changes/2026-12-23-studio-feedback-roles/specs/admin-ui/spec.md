@@ -89,3 +89,48 @@ The form SHALL show the saved plugin and settings of the chosen app after they c
 - **THEN** the form shows the preset values without a page reload
 - **Slice:** S2
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioRoles.test.tsx`
+
+### Requirement: Draft Studio gates actions by role and confirms a save
+Draft Studio SHALL disable the actions a viewer may not take, say why, and report a save only after the server accepts it (`ADR-037`).
+
+#### Scenario: Viewer in Draft Studio
+- **WHEN** a viewer opens a draft
+- **THEN** **Edit**, **Publish**, **Approve** and **Decline** are disabled and the screen says why
+- **Slice:** S4
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/DraftStudioGate2.test.tsx`, `web/src/__tests__/StudioRoles.test.tsx`
+
+#### Scenario: A save is refused
+- **WHEN** the server refuses a save
+- **THEN** the screen does not say that the draft was saved and keeps the text
+- **Slice:** S4
+- **Tests:** `web/src/__tests__/DraftSafety.test.tsx`
+
+### Requirement: Unsaved image slot text is protected
+Draft Studio SHALL treat text typed in an image slot and not saved as unsaved work (`#325`).
+
+#### Scenario: Leave with unsaved slot text
+- **WHEN** a member types an asset address and opens another screen
+- **THEN** the Studio asks first, and **Publish** stays disabled until the text is saved or discarded
+- **Slice:** S4
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_image_slots`, `web/src/__tests__/DraftSafety.test.tsx`, `web/src/__tests__/ImageSlots.test.tsx`
+
+#### Scenario: Text typed during a save
+- **WHEN** a member types while the slot save runs
+- **THEN** the new text stays and counts as unsaved
+- **Slice:** S4
+- **Tests:** `web/src/__tests__/ImageSlots.test.tsx`
+
+### Requirement: A list reload does not undo an action
+Studio SHALL keep the result of a run, publish, draft approval or decline, import, new token or feature switch when the following list reload fails or answers with older data.
+
+#### Scenario: The reload fails after an action
+- **WHEN** an action works and the reload does not
+- **THEN** the screen keeps the result and says that the list did not load
+- **Slice:** S4
+- **Tests:** `web/src/__tests__/StudioFailures.test.tsx`
+
+#### Scenario: A feature switch is kept
+- **WHEN** a member changes a switch while an older read runs
+- **THEN** the switch keeps the saved value and the other switches wait until the save ends
+- **Slice:** S4
+- **Tests:** `web/src/__tests__/AdminSettings.test.tsx`

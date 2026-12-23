@@ -1,3 +1,6 @@
+import { DraftStudio } from "../pages/DraftStudio";
+import i18n from "../i18n";
+import { studioDraft } from "../test/appStub";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "../i18n";
@@ -33,5 +36,27 @@ describe("Published posts (M18-06 S13)", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "3 posts read: 1 new, 1 updated, 1 kept as already published by Macy.",
     );
+  });
+});
+
+describe("The publish destination has a label, not the internal name (#331)", () => {
+  it.each([
+    ["en-US", "Sent as draft to Markdown file on"],
+    ["pt-BR", "Enviado como rascunho para Arquivo Markdown em"],
+  ])("%s", async (lang, text) => {
+    await i18n.changeLanguage(lang);
+    const publications = [{ mode: "draft", status: "published", destination: "markdown_export", published_at: "2026-12-20T10:00:00Z", url: null }];
+    render(
+      <DraftStudio
+        data={studioDraft("published", { publications })}
+        error={null}
+        onSave={vi.fn()}
+        onCheck={vi.fn()}
+        onApprove={vi.fn()}
+        onPublish={vi.fn()}
+      />,
+    );
+    expect(screen.getByText((content) => content.startsWith(text))).toBeInTheDocument();
+    await i18n.changeLanguage("en-US");
   });
 });

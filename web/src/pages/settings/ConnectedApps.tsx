@@ -2,6 +2,16 @@ import { CircleCheck, CircleDashed, CircleX, type LucideIcon } from "lucide-reac
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+/** The server answers a saved value in its own form: decimals as strings, object keys reordered. */
+const canonical = (value: unknown) =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === "number"
+      ? String(v)
+      : v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).sort())
+        : v,
+  );
+
 export interface FieldSpec {
   name: string;
   title: string;
@@ -81,19 +91,36 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
   // A preset or an inherit changes the saved app under the form: follow it, or Save app undoes it (#313).
   const stored = JSON.stringify([port, saved?.plugin, saved?.settings]);
   const [seen, setSeen] = useState(stored);
+  // What Save app sent, and the fields as they were then, until the saved app comes back.
+  const [sent, setSent] = useState<Record<"posted" | "typed", Record<string, unknown>> | null>(null);
+  const [version, setVersion] = useState(0);
   if (stored !== seen) {
     setSeen(stored);
     // Not when the person chose another app: `choose` already filled its values.
     if (JSON.parse(seen)[0] === port) {
       const next = saved?.plugin ?? plugin;
       const specs = ports[port]?.find((p) => p.plugin === next)?.fields ?? [];
+      // The reload after this form's own save: what was typed since then stays.
+      const fresh = specs.filter((f) => !f.is_secret).map((f) => [f.name, saved?.settings[f.name] ?? f.default] as const);
+      // Any other saved values come from a preset or an inherit, also after a save that changed no setting.
+      const own = next === plugin && fresh.every(([k, v]) => canonical(v) === canonical(sent?.posted[k]));
+      const mine = own ? sent?.typed : undefined;
+      setSent(null);
       setPlugin(next);
-      setSecrets({});
-      setValues(Object.fromEntries(specs.filter((f) => !f.is_secret).map((f) => [f.name, saved?.settings[f.name] ?? f.default])));
+      setValues(
+        Object.fromEntries(
+          fresh.map(([k, v]) => [k, mine && JSON.stringify(values[k]) !== JSON.stringify(mine[k]) ? values[k] : v]),
+        ),
+      );
+      if (!mine) {
+        setSecrets({});
+        setVersion((n) => n + 1);
+      }
     }
   }
 
   const choose = (nextPort: string, nextPlugin: string) => {
+    setSent(null);
     setPort(nextPort);
     setPlugin(nextPlugin);
     setSecrets({});
@@ -191,6 +218,7 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
           ]),
         );
         onSave(port, plugin, clean, filled);
+        setSent({ posted: clean, typed: values });
         setSecrets({});
       }}
     >
@@ -219,7 +247,7 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
         .filter((f) => f.widget !== "stage_models")
         .map((f) => (
           // The JSON field is uncontrolled, so a changed saved app remounts it.
-          <label key={f.widget === "json" ? `${f.name} ${seen}` : f.name} className="block text-sm font-medium text-slate-700">
+          <label key={f.widget === "json" ? `${f.name} ${port} ${plugin} ${version}` : f.name} className="block text-sm font-medium text-slate-700">
             {t(`apps.fields.${f.name}`, { defaultValue: f.title })}
             {field(f)}
           </label>

@@ -335,3 +335,90 @@ describe("image slots in Draft Studio", () => {
     expect(await within(slot("hero")).findByText(/Could not copy/)).toBeInTheDocument();
   });
 });
+
+describe("unsaved image slot text counts as unsaved changes (#325)", () => {
+  const UNSAVED = "Save or discard your changes first.";
+  const full = () => screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+
+  it.each([
+    ["alt text", () => fireEvent.change(within(slot("hero")).getByLabelText("Alt text"), { target: { value: "New" } })],
+    [
+      "asset address",
+      () => fireEvent.change(within(slot("hero")).getByLabelText("Asset delivered (https address)"), { target: { value: URL_OK } }),
+    ],
+  ])("blocks the status actions with the reason and asks before leaving: %s", (_name, type) => {
+    const onUnsavedChange = vi.fn();
+    renderAi(draft(), { onUnsavedChange });
+    if (_name === "alt text") fireEvent.click(within(slot("hero")).getByRole("button", { name: "Edit alt text and prompt" }));
+    type();
+
+    expect(full().disabled).toBe(true);
+    expect(document.getElementById("studio-unsaved")).toHaveTextContent(UNSAVED);
+    expect(full().getAttribute("aria-describedby")).toBe("studio-unsaved");
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it("keeps the typed text across Edit text and Back to reading", async () => {
+    renderStudio(draft());
+    fireEvent.click(within(slot("hero")).getByRole("button", { name: "Edit alt text and prompt" }));
+    fireEvent.change(within(slot("hero")).getByLabelText("Alt text"), { target: { value: "Typed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit text" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back to reading" }));
+
+    expect(within(slot("hero")).getByLabelText("Alt text")).toHaveValue("Typed");
+  });
+});
+
+describe("unsaved slot text during and after a save (#325)", () => {
+  const openText = () => {
+    fireEvent.click(within(slot("hero")).getByRole("button", { name: "Edit alt text and prompt" }));
+    return within(slot("hero")).getByLabelText("Alt text");
+  };
+
+  it("keeps what was typed while the save ran", async () => {
+    const onSlotSave = renderStudio(draft());
+    let finish: (ok: boolean) => void = () => {};
+    onSlotSave.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
+    const alt = openText();
+    fireEvent.change(alt, { target: { value: "Sent" } });
+    fireEvent.click(within(slot("hero")).getByRole("button", { name: "Save text" }));
+    fireEvent.change(alt, { target: { value: "Typed later" } });
+    finish(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(slot("hero")).getByLabelText("Alt text")).toHaveValue("Typed later");
+  });
+
+  it("follows a new prompt while its form is open and untouched", () => {
+    const view = (slots: ImageSlot[]) => (
+      <DraftStudio data={draft("pass", slots)} error={null} onSave={vi.fn()} onCheck={vi.fn()} onApprove={vi.fn()} onPublish={vi.fn()} onSlotSave={vi.fn()} />
+    );
+    const { rerender } = render(view(SLOTS));
+    openText();
+    const alt = within(slot("hero")).getByLabelText("Alt text");
+    fireEvent.change(alt, { target: { value: "Typed" } });
+    fireEvent.change(alt, { target: { value: SLOTS[0].alt_text } });
+    rerender(view([{ ...SLOTS[0], alt_text: "New alt", prompt: "New prompt" }, SLOTS[1], SLOTS[2]]));
+    expect(within(slot("hero")).getByLabelText("Alt text")).toHaveValue("New alt");
+    expect(within(slot("hero")).getByLabelText("Prompt")).toHaveValue("New prompt");
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("offers Discard changes on the line under the bar, so slot text does not grow the bar", () => {
+    renderStudio(draft());
+    fireEvent.change(within(slot("hero")).getByLabelText("Asset delivered (https address)"), { target: { value: "x" } });
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    const line = screen.getByText("Save or discard your changes first.").closest("div") as HTMLElement;
+    expect(within(line).getByRole("button", { name: "Discard changes" })).toBeInTheDocument();
+  });
+
+  it("is dropped by Discard changes, also for an address that cannot be saved", () => {
+    renderStudio(draft());
+    const asset = () => within(slot("hero")).getByLabelText("Asset delivered (https address)");
+    fireEvent.change(asset(), { target: { value: "http://not-https" } });
+    fireEvent.click(within(slot("hero")).getByRole("button", { name: "Save asset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(asset()).toHaveValue("");
+    expect(within(slot("hero")).queryByRole("alert")).toBeNull();
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});

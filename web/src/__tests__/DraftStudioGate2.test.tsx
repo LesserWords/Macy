@@ -1,4 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "../App";
+import i18n from "../i18n";
+import { deferred, draftRoutes, json, stubApp } from "../test/appStub";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { DraftStudio, type StudioDraft } from "../pages/DraftStudio";
@@ -164,5 +167,58 @@ describe("DraftStudio Gate 2 (M18-06 S6)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(onApprove).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("The reason of a failed publish is kept (#331)", () => {
+  const REASON = "Publishing failed: Connection refused";
+  const failed = () => json({ status: "failed", error: "Connection refused" });
+
+  async function publish(answer: () => Response | Promise<Response>) {
+    await i18n.changeLanguage("en-US");
+    window.history.replaceState(null, "", "/rascunhos/d-1");
+    const routes = draftRoutes("approved", { publication: { status: "failed" } });
+    stubApp({ on: (path) => (path === "/api/v1/drafts/d-1/publish" ? answer() : routes(path)) });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, publish", hidden: true }));
+  }
+  const drafts = () =>
+    within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("button", { name: /^Drafts/ });
+
+  it("survives a click on the open Drafts tab", async () => {
+    await publish(failed);
+    await screen.findByText(REASON);
+    fireEvent.click(drafts());
+    expect(screen.getByText(REASON)).toBeInTheDocument();
+  });
+
+  it("survives leaving the draft before the publish answers", async () => {
+    const held = deferred();
+    await publish(() => held.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Back to drafts" }));
+    const card = await screen.findByRole("button", { name: /Shade trees/ });
+    await act(async () => {
+      held.release(failed());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    fireEvent.click(card);
+    expect(await screen.findByText(REASON)).toBeInTheDocument();
+  });
+});
+
+describe("A failed re-publish of a published draft says why (#331)", () => {
+  it("shows the reason", async () => {
+    await i18n.changeLanguage("en-US");
+    window.history.replaceState(null, "", "/rascunhos/d-1");
+    const routes = draftRoutes("published", { publication: { status: "published" } });
+    stubApp({
+      on: (path) => (path === "/api/v1/drafts/d-1/publish" ? json({ status: "failed", error: "Connection refused" }) : routes(path)),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, publish", hidden: true }));
+    expect(await screen.findByText("Publishing failed: Connection refused")).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });

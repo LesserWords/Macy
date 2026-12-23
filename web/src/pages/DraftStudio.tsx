@@ -8,7 +8,7 @@ import { parseDocument } from "../lib/mdparse";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
 import { draftMark, scoreMark, blockedKey } from "../lib/status";
-import { ImageSlotCard, type ImageSlot, type SlotChanges } from "../components/ImageSlots";
+import { ImageSlotCard, slotDirty, type ImageSlot, type SlotChanges, type SlotEdits } from "../components/ImageSlots";
 import { ProposalsInbox, type AiProposal } from "../components/ProposalsInbox";
 import {
   SendToAI,
@@ -72,7 +72,8 @@ export interface VerifyResult {
 interface DraftStudioProps {
   data: StudioDraft;
   error: ApiError | null;
-  onSave: (changes: Partial<Record<EditableField, string>>) => void;
+  /** Resolves false when the save failed. */
+  onSave: (changes: Partial<Record<EditableField, string>>) => Promise<boolean> | void;
   /** `true` runs only the free deterministic checks (Quick check). */
   onCheck: (deterministicOnly: boolean) => void;
   onApprove: () => void;
@@ -103,10 +104,14 @@ interface DraftStudioProps {
   onUnsavedChange?: (unsaved: boolean) => void;
   /** A request that reloads this draft is pending: the text fields stay read-only. */
   busy?: boolean;
+  /** Unsaved image slot text, kept by the parent across a remount of this draft. */
+  initialSlotEdits?: SlotEdits;
+  onSlotEdits?: (edits: SlotEdits) => void;
 }
 
 const UNSAVED_ID = "studio-unsaved";
 const WORKING_ID = "studio-working";
+const READ_ONLY_ID = "studio-read-only";
 /** The statuses the server lets a person edit (`EDITABLE_DRAFT_STATUSES`). */
 const EDITABLE = ["draft", "pass", "revision", "reject"];
 // Save remounts the studio when the status changes: the new one takes the focus back.
@@ -215,10 +220,14 @@ export function DraftStudio({
   readOnlyReason,
   onUnsavedChange,
   busy = false,
+  initialSlotEdits,
+  onSlotEdits,
 }: DraftStudioProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
-  const blocked = { disabled: readOnlyReason !== undefined, title: readOnlyReason };
+  const readOnly = readOnlyReason !== undefined;
+  const readOnlyBy = readOnly ? READ_ONLY_ID : undefined;
+  const blocked = { disabled: readOnly, title: readOnlyReason, "aria-describedby": readOnlyBy };
   const briefReadOnlyReason = readOnlyReason === undefined ? undefined : t("brief.readOnly");
   const d = data.draft;
   const [fields, setFields] = useState<Record<EditableField, string>>({
@@ -283,10 +292,23 @@ export function DraftStudio({
   const notesButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const changes = Object.fromEntries(FIELDS.filter((f) => fields[f] !== d[f]).map((f) => [f, fields[f]]));
-  const unsaved = Object.keys(changes).length > 0;
+  const textUnsaved = Object.keys(changes).length > 0;
+  const [slotEdits, setSlotEdits] = useState<SlotEdits>(() =>
+    // A slot that was saved meanwhile has nothing left to carry.
+    Object.fromEntries(
+      (d.image_slots ?? []).flatMap((s) => {
+        const edit = initialSlotEdits?.[s.id];
+        return edit && slotDirty(s, edit) ? [[s.id, edit]] : [];
+      }),
+    ),
+  );
+  useEffect(() => {
+    onSlotEdits?.(slotEdits);
+  }, [slotEdits]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unsaved = textUnsaved || (d.image_slots ?? []).some((s) => slotDirty(s, slotEdits[s.id]));
   const blockedBy = unsaved ? UNSAVED_ID : busy ? WORKING_ID : undefined;
   const blockedText = t(blockedKey(blockedBy));
-  const stop = blockedBy ? { disabled: true, title: blockedText, "aria-describedby": blockedBy } : {};
+  const stop = blockedBy && !readOnly ? { disabled: true, title: blockedText, "aria-describedby": blockedBy } : {};
   const editToggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (refocusDraft !== d.id) return;
@@ -340,7 +362,10 @@ export function DraftStudio({
       status={d.status}
       readOnlyReason={readOnlyReason}
       onSave={onSlotSave}
-      blockedBy={blockedBy}
+      // A slot's own save is not blocked by slot text: it is how that text gets saved.
+      blockedBy={textUnsaved ? UNSAVED_ID : busy ? WORKING_ID : undefined}
+      edit={slotEdits[slot.id]}
+      onEdit={(update) => setSlotEdits((prev) => ({ ...prev, [slot.id]: update(prev[slot.id] ?? {}) }))}
       onAskAi={onAiPreview && onAiAccept && onAiSlotAccept ? () => askSlot(slot) : undefined}
     />
   );
@@ -637,6 +662,21 @@ export function DraftStudio({
     </>
   );
 
+  const discard = (
+    <button
+      type="button"
+      disabled={!unsaved || busy}
+      className="btn"
+      onClick={() => {
+        setSlotEdits({});
+        setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
+        editToggle.current?.focus();
+      }}
+    >
+      {t("studio.discard")}
+    </button>
+  );
+
   return (
     <div className="space-y-4">
       {pub?.status === "failed" && error?.code !== "PUBLISH_FAILED" && (
@@ -681,7 +721,10 @@ export function DraftStudio({
           ))}
         {sent && (
           <p className="text-meta text-on-surface-muted">
-            {t("studio.sentAsDraftOn", { destination: sent.destination, date: dateOf(sent.published_at) })}
+            {t("studio.sentAsDraftOn", {
+                destination: t(`studio.destinations.${sent.destination}`, { defaultValue: sent.destination }),
+                date: dateOf(sent.published_at),
+              })}
           </p>
         )}
         {d.status === "declined" && d.decision_note && (
@@ -691,38 +734,39 @@ export function DraftStudio({
           </p>
         )}
         {(saved || d.status === "draft") && <p className="text-meta text-query">{t("studio.needsCheck")}</p>}
-        <p id={UNSAVED_ID} role="status" className="text-meta text-query">
-          {unsaved ? t("studio.unsaved") : ""}
-        </p>
-        <p id={WORKING_ID} role="status" className="text-meta text-query">
-          {busy ? t("studio.working") : ""}
-        </p>
-        {(editing || unsaved) && (
+        {readOnly && (
+          <p id={READ_ONLY_ID} className="text-meta text-on-surface-muted">
+            {readOnlyReason}
+          </p>
+        )}
+        {/* Hangs below the bar: a line that appears on the first change must not move it. */}
+        <div className="pointer-events-none absolute inset-x-0 top-full mt-1 flex flex-wrap justify-end gap-2 text-meta text-query">
+          <p id={UNSAVED_ID} role="status" className="rounded-sm not-empty:bg-query-soft not-empty:px-2">
+            {unsaved ? t("studio.unsaved") : ""}
+          </p>
+          {/* Image slot text alone: a button in the bar would grow it on the first change. */}
+          {!editing && !textUnsaved && unsaved && <div className="pointer-events-auto">{discard}</div>}
+          <p id={WORKING_ID} role="status" className="rounded-sm not-empty:bg-query-soft not-empty:px-2">
+            {busy ? t("studio.working") : ""}
+          </p>
+        </div>
+        {(editing || textUnsaved) && (
           <>
             <button
               type="button"
-              disabled={!unsaved || busy}
+              disabled={!textUnsaved || busy}
               onClick={() => {
                 refocusDraft = d.id;
                 editToggle.current?.focus();
-                onSave(changes);
-                setSaved(true);
+                void Promise.resolve(onSave(changes)).then((ok) => {
+                  if (ok !== false) setSaved(true);
+                });
               }}
               className="btn btn-primary"
             >
               {t("studio.save")}
             </button>
-            <button
-              type="button"
-              disabled={!unsaved || busy}
-              className="btn"
-              onClick={() => {
-                setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
-                editToggle.current?.focus();
-              }}
-            >
-              {t("studio.discard")}
-            </button>
+            {discard}
           </>
         )}
         <div className="ml-auto flex flex-wrap gap-2">
@@ -772,9 +816,9 @@ export function DraftStudio({
           )}
           <button
             type="button"
-            disabled={!canPublish || blockedBy !== undefined}
-            title={blockedBy ? blockedText : canPublish ? t("studio.publishReady") : t("studio.publishNotReady")}
-            aria-describedby={blockedBy}
+            disabled={readOnly || !canPublish || blockedBy !== undefined}
+            title={readOnlyReason ?? (blockedBy ? blockedText : canPublish ? t("studio.publishReady") : t("studio.publishNotReady"))}
+            aria-describedby={readOnlyBy ?? blockedBy}
             onClick={() => setConfirming(true)}
             className={`btn ${d.status === "pass" ? "" : "btn-primary"}`}
           >
@@ -806,8 +850,9 @@ export function DraftStudio({
           <button
             ref={editToggle}
             type="button"
-            disabled={!editing && !EDITABLE.includes(d.status)}
-            title={EDITABLE.includes(d.status) ? undefined : t("studio.notEditable")}
+            disabled={!editing && (readOnly || !EDITABLE.includes(d.status))}
+            title={readOnlyReason ?? (EDITABLE.includes(d.status) ? undefined : t("studio.notEditable"))}
+            aria-describedby={readOnlyBy}
             onClick={() => void withTransition(() => setEditing(!editing))}
             className="btn"
           >

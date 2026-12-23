@@ -591,3 +591,87 @@ describe("Delta review: an action keeps its own result, retries keep focus", () 
     await waitFor(() => expect(document.activeElement?.id).toBe("first-run"));
   });
 });
+
+describe("Notices about a reload name only what is really out of date (#331)", () => {
+  const SAVED_BUT = "Your change was saved, but Acme did not reload.";
+  const BRAND = { brand: { payload: { voice: "Warm", positioning: "Small shops" } } };
+  const SOURCE = { id: "s-1", name: "Desk News", domain: "news.example.test", url: "https://news.example.test/", fetch_mode: "feed", feed_url: null, tier: 1, role: "news", locales: ["en-US"], topics: null, enabled: true };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const held = () => {
+    let release!: (res: Response) => void;
+    return { promise: new Promise<Response>((resolve) => (release = resolve)), release: (res: Response) => release(res) };
+  };
+
+  it("does not say not reloaded when a later reload already read the value", async () => {
+    stub();
+    const first = held();
+    let writes = 0;
+    let parked = false;
+    ctl.on = (path, init) => {
+      if (init?.method && init.method !== "GET") {
+        writes += 1;
+        return json({});
+      }
+      if (path.startsWith("/api/v1/brand")) return json(BRAND);
+      if (path.startsWith("/api/v1/sources")) return json({ items: [SOURCE] });
+      if (path.startsWith("/api/v1/home") && writes === 1 && !parked) {
+        parked = true;
+        return first.promise;
+      }
+      return undefined;
+    };
+    open("/configuracoes/marca");
+    fireEvent.click(await screen.findByRole("button", { name: "Save brand" }));
+    await waitFor(() => expect(parked).toBe(true));
+    fireEvent.click(tile(/^Trusted Sources/));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Use Desk News" }));
+    await settle();
+
+    first.release(json({ code: "UNAVAILABLE" }, 503));
+    await settle();
+
+    expect(hasAlert(SAVED_BUT)).toBe(false);
+  });
+
+  it("shows no reload banner on a workspace that was left and opened again", async () => {
+    stub();
+    const reload = held();
+    let checked = false;
+    let parked = false;
+    const beta = { ...workspace, workspace_id: "ws-2", slug: "beta", name: "Beta Shop" };
+    const draft = {
+      draft: { id: "d-1", revision: 1, status: "draft", slug: "s", title: "Shade trees", meta_description: "", body_md: "Text." },
+      claims: [],
+      checklist: { verdict: null, score: null, checks: {}, findings: [] },
+      publication: null,
+      has_publisher: false,
+    };
+    ctl.on = (path) => {
+      if (path.startsWith("/api/v1/auth/me"))
+        return json({ user: { user_id: "u-1", email: "a@example.test" }, workspaces: [workspace, beta] });
+      if (path === "/api/v1/drafts/d-1/check") {
+        checked = true;
+        return json({});
+      }
+      if (path.startsWith("/api/v1/drafts/d-1?")) return json(draft);
+      if (checked && !parked && path.startsWith("/api/v1/home")) {
+        parked = true;
+        return reload.promise;
+      }
+      return undefined;
+    };
+    open("/rascunhos/d-1");
+    fireEvent.click(await screen.findByRole("button", { name: "Full check" }));
+    await waitFor(() => expect(parked).toBe(true));
+    const workspaces = () => within(screen.getByRole("navigation", { name: "Workspace" }));
+    fireEvent.click(workspaces().getByRole("button", { name: "Beta Shop" }));
+    await settle();
+    fireEvent.click(workspaces().getByRole("button", { name: "Acme" }));
+    await settle();
+
+    reload.release(json({ code: "UNAVAILABLE" }, 503));
+    await settle();
+
+    expect(hasAlert("did not load")).toBe(false);
+  });
+});

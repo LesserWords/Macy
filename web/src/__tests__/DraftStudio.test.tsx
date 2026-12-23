@@ -63,7 +63,7 @@ describe("DraftStudio", () => {
     expect(screen.getByText("92")).toBeInTheDocument();
   });
 
-  it("edits title, meta, and body inline without YAML frontmatter and saves only changes", () => {
+  it("edits title, meta, and body inline without YAML frontmatter and saves only changes", async () => {
     const { onSave } = renderStudio();
     fireEvent.click(screen.getByRole("button", { name: "Edit text" }));
     const body = screen.getByLabelText("Article body") as HTMLTextAreaElement;
@@ -73,7 +73,7 @@ describe("DraftStudio", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New title" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(onSave).toHaveBeenCalledWith({ title: "New title" });
-    expect(screen.getByText(/needs a new quality check/i)).toBeInTheDocument();
+    expect(await screen.findByText(/needs a new quality check/i)).toBeInTheDocument();
   });
 
   it("shows a full-check action when the draft is back in status draft", () => {

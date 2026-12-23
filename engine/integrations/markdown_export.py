@@ -7,12 +7,18 @@ import urllib.parse
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict
 
-from engine.contracts import DraftCTA, ImageSlot, PublishedContent, PublishRequest
+from engine.contracts import (
+    DraftCTA,
+    ImageSlot,
+    PublishDefaultMode,
+    PublishedContent,
+    PublishRequest,
+)
 
 _SEGMENT_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 _MARKER_RE = re.compile(r"<!-- macy:image ([^ >]+) -->")
@@ -113,7 +119,7 @@ class MarkdownExportPublisher:
         model_config = ConfigDict(extra="forbid")
         export_dir: str = "./exports"
         base_url: str | None = None
-        default_mode: Literal["draft", "scheduled", "live"] = "draft"
+        default_mode: PublishDefaultMode = "draft"
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or self.Settings()

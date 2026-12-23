@@ -249,7 +249,9 @@ def test_cli_invite_subcommands(
     rc_list = cli.main(["invite", "list", "--workspace", slug, "--user-id", admin_id])
     assert rc_list == 0
     list_out = capsys.readouterr().out
-    assert target_email in list_out
+    assert (
+        list_out == f"{created_json['id']}  {target_email:<28} {created_json['role']:<8} pending\n"
+    )
 
     rc_revoke = cli.main(
         ["invite", "revoke", str(created_json["id"]), "--workspace", slug, "--user-id", admin_id]
