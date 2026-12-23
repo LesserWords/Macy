@@ -134,7 +134,7 @@ Line numbers refer to `5546184`. From here to the end, a line number without a f
 
 **Status rule.** `ready` means that all checks passed. An edit or a new brand version returns the piece to `draft`. The free checks then run at once. The piece stays `draft` until the member confirms the evaluator's cost and the evaluator passes it. A decision changes only a `ready` row with the current brand version, in one guarded update. An approved piece is locked. A change to it is a new version.
 
-**When the article changes.** An approved article cannot be edited (`engine/db.py:4797`). A change is a newer draft of the same idea, so Macy can find it from `source_draft_id` and needs no hash. An article that is imported again becomes a new idea, so Macy does not link the two.
+**When the article changes.** An approved article cannot be edited (`engine/db.py:4797`). A change is a newer draft of the same idea, so Macy can find it from `source_draft_id` and needs no hash. An article that is imported again without its brief becomes a new idea, so Macy does not link the two.
 
 The channel comes from the format pack, so the table does not repeat it. The graph has one level: a piece never comes from another piece.
 
@@ -189,7 +189,7 @@ A fixed check cannot see a lost condition, such as "in one trial" or "up to". Th
 
 **Which run pays.** Each piece gets one ad hoc run of its own, for both writing and evaluation. `adapt_draft_for_workspace` (`:10801`) also uses ad hoc runs. The other choice is the article's run, which is how an idea's brief and draft are counted (`_check_idea_run_cap`, `:5914`). That run may have no cap left months later, so an old article could never get a piece.
 
-**Which campaign applies.** The source article's campaign gives the run cap and the approver. The monthly cap is read as it is for articles today. Views and defaults that pick the latest run must skip the runs of pieces.
+**Which campaign applies.** The source article's campaign gives the run cap and the approver. The ADR must also name the campaign that gives the monthly cap. Views and defaults that pick the latest run must skip the runs of pieces.
 
 **First estimates.** An estimate uses paid calls of the same `stage` from the last 90 days (`engine/db.py:825`). A new stage has none, so its first estimate is `unknown`. A plugin that reports no real cost always gives `not_tracked`. Give pieces their own stages, and borrow the `write` and `evaluate` rates until they have rows. Do not reuse the `write` stage itself. The article preview takes its expected length from recent `write` rows (`engine/db.py:855`), so short posts would make articles look too cheap.
 
