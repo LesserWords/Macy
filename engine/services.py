@@ -2894,12 +2894,12 @@ def _execute_set_source_enabled(
         allowed_roles=("admin",),
         action="updating sources",
     )
-    existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
-    if existing is None:
-        msg = f"Source {source_id} not found in workspace {workspace_id}"
-        raise ValueError(msg)
-
     with conn.transaction():
+        db.lock_source(conn, workspace_id=workspace_id, source_id=source_id)
+        existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
+        if existing is None:
+            msg = f"Source {source_id} not found in workspace {workspace_id}"
+            raise ValueError(msg)
         updated = db.update_source(
             conn,
             workspace_id=workspace_id,

@@ -11,5 +11,8 @@
 - [x] **S3. Runs record the pack version (#303)**
   - **Red:** `tests/test_issue_303_pack_version.py`.
   - **Green:** `engine/config.py`, `engine/scheduler.py`, `engine/services.py`.
+- [x] **S4. A source switch keeps a concurrent edit (#317)**
+  - **Red:** `tests/test_issue_317_source_switch.py`.
+  - **Green:** `engine/services.py`.
 
 **Verify:** `sh scripts/check.sh`.
