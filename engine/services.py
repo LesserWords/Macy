@@ -233,6 +233,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "set_enabled_capabilities",
             "set_integration_parent",
             "set_source_enabled",
+            "set_workspace_color",
             "set_workspace_member_role",
             "test_integration",
             "verify_workspace_sources",
@@ -410,6 +411,7 @@ def _execute_list_accessible_workspaces(
                 "name": member["name"],
                 "industry_pack": member["industry_pack"],
                 "timezone": member["timezone"],
+                "color": member.get("color"),
                 "role": member["role"],
                 "campaign_count": len(campaigns),
                 "campaign_id": primary["id"] if primary is not None else None,
@@ -10245,6 +10247,51 @@ def set_enabled_capabilities(
             workspace_id=workspace_id,
             user_id=user_id,
             enabled_capabilities=enabled_capabilities,
+        )
+
+
+_WORKSPACE_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _execute_set_workspace_color(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    color: str | None,
+) -> str | None:
+    normalized: str | None = None
+    if color is not None:
+        if not _WORKSPACE_COLOR_RE.fullmatch(color):
+            msg = "Use # and six hex digits, for example #0f766e."
+            raise ValueError(msg)
+        normalized = color.lower()
+    with conn.transaction():
+        before = db.set_workspace_color(conn, workspace_id=workspace_id, color=normalized)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="settings.changed",
+            entity_type="workspace",
+            entity_id=workspace_id,
+            payload={"before": {"color": before}, "after": {"color": normalized}},
+            actor_user_id=user_id,
+        )
+    return normalized
+
+
+@_authorized
+def set_workspace_color(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    color: str | None,
+) -> str | None:
+    """Set or clear the workspace colour (`#rrggbb`) and emit an audit event."""
+    with contextlib.nullcontext(conn) if conn is not None else db.get_connection() as active_conn:
+        return _execute_set_workspace_color(
+            active_conn, workspace_id=workspace_id, user_id=user_id, color=color
         )
 
 

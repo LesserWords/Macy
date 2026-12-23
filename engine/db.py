@@ -133,6 +133,38 @@ def update_workspace_config(
         return dict(row["config"])
 
 
+def set_workspace_color(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    color: str | None,
+) -> str | None:
+    """Write or remove only `config.color`; return the colour this write replaced.
+
+    Only that key, so a parallel config write is not undone. The row lock makes a second save
+    wait, then read the first one's colour.
+    """
+    row = conn.execute(
+        """
+        WITH prev AS (
+            SELECT id, config->>'color' AS color FROM workspaces
+            WHERE id = %(workspace_id)s
+            FOR NO KEY UPDATE
+        )
+        UPDATE workspaces w
+        SET config = CASE
+            WHEN %(color)s::text IS NULL THEN COALESCE(w.config, '{}'::jsonb) - 'color'
+            ELSE COALESCE(w.config, '{}'::jsonb) || jsonb_build_object('color', %(color)s::text)
+        END
+        FROM prev
+        WHERE w.id = prev.id
+        RETURNING prev.color
+        """,
+        {"workspace_id": workspace_id, "color": color},
+    ).fetchone()
+    return row[0] if row else None
+
+
 def get_membership(
     conn: psycopg.Connection[Any],
     *,
@@ -1298,7 +1330,8 @@ def list_user_memberships(
             SELECT m.workspace_id, m.user_id, m.role, m.created_at,
                    w.slug, w.name,
                    w.slug AS workspace_slug, w.name AS workspace_name,
-                   w.industry_pack, w.timezone
+                   w.industry_pack, w.timezone,
+                   w.config->>'color' AS color
             FROM memberships m
             JOIN workspaces w ON w.id = m.workspace_id
             WHERE m.user_id = %(user_id)s

@@ -224,11 +224,13 @@ def _sign_in(page: Page, base: str, email: str) -> None:
     with page.expect_response(re.compile(r"/api/v1/auth/login$"), timeout=30_000) as login:
         page.get_by_role("button", name=re.compile("^(Sign in|Entrar)$")).click()
     assert login.value.ok
-    expect(page.get_by_role("navigation")).to_be_visible()
+    expect(page.get_by_role("navigation", name="Main navigation")).to_be_visible()
 
 
 def _nav(page: Page, label: str) -> None:
-    page.get_by_role("navigation").get_by_role("button", name=re.compile(label)).click()
+    page.get_by_role("navigation", name="Main navigation").get_by_role(
+        "button", name=re.compile(label)
+    ).click()
 
 
 def _quick_check(page: Page) -> None:
@@ -1465,3 +1467,54 @@ def test_j_studio_m18_06_image_prompt(studio: tuple[str, dict[str, Any]]) -> Non
 
     assert axe == []
     assert saved() == ("draft", new_prompt)
+
+
+def test_j_studio_workspace_tabs(studio: tuple[str, dict[str, Any]]) -> None:
+    """#274: workspace tabs, per-workspace colour in Settings, reload memory, and axe."""
+    base, users = studio
+    slug = f"zulu-{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(users["db_url"]) as conn:
+        services.create_workspace(conn, slug=slug, name="Zulu Desk")
+        services.add_workspace_owner(conn, workspace_slug=slug, email=users["editor"])
+        conn.commit()
+
+    found: list[str] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["editor"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+
+        ws_nav = page.get_by_role("navigation", name="Workspace")
+        expect(ws_nav.get_by_role("button")).to_have_count(2)
+        ws_nav.get_by_role("button", name="Zulu Desk").click()
+        expect(ws_nav.get_by_role("button", name="Zulu Desk")).to_have_attribute(
+            "aria-current", "true"
+        )
+        found += _serious_axe_violations(page, "Workspace tabs Desk")
+
+        _nav(page, "^Settings$")
+        page.get_by_role("button", name=re.compile("^Workspace colour")).click()
+        page.get_by_role("radio", name="Teal").check()
+        page.get_by_role("button", name="Save colour").click()
+        expect(page.get_by_role("status")).to_contain_text("Colour saved")
+        found += _serious_axe_violations(page, "Workspace colour settings")
+
+        page.reload()
+        ws_nav = page.get_by_role("navigation", name="Workspace")
+        expect(ws_nav.get_by_role("button", name="Zulu Desk")).to_have_attribute(
+            "aria-current", "true"
+        )
+        expect(page.get_by_test_id("workspace-bar")).to_have_attribute(
+            "style", re.compile(r"#0f766e", re.IGNORECASE)
+        )
+
+        page.route("**/api/v1/home?*", lambda route: route.abort())
+        ws_nav.get_by_role("button").filter(has_not_text="Zulu Desk").click()
+        expect(page.get_by_role("alert")).to_contain_text("Could not open")
+        page.unroute("**/api/v1/home?*")
+        page.get_by_role("button", name="Try again").click()
+        expect(page.get_by_role("alert")).to_have_count(0)
+        browser.close()
+
+    assert found == []

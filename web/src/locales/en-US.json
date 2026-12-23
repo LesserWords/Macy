@@ -1,5 +1,9 @@
 {
   "nav": {
+    "opening": "Opening {{name}}…",
+    "openFailed": "Could not open {{name}}.",
+    "partFailed": "Some of {{name}} did not load.",
+    "retry": "Try again",
     "home": "Home",
     "ideas": "Ideas",
     "drafts": "Drafts",
@@ -527,7 +531,29 @@
     "brandSet": "Brand voice set",
     "brandUnset": "No brand voice yet",
     "turnedOn": "Turned on: {{name}}",
-    "turnedOff": "Turned off: {{name}}"
+    "turnedOff": "Turned off: {{name}}",
+    "color": {
+      "title": "Workspace colour",
+      "help": "Pick a colour for this workspace. It shows in the top bar of members who have two or more workspaces.",
+      "choose": "Workspace colour",
+      "default": "Default",
+      "custom": "Custom colour (#rrggbb)",
+      "customShort": "Custom",
+      "failed": "Could not save the colour. Try again.",
+      "invalid": "Use # and six hex digits, for example #0f766e.",
+      "save": "Save colour",
+      "saved": "Colour saved",
+      "names": {
+        "indigo": "Indigo",
+        "teal": "Teal",
+        "forest": "Forest",
+        "ochre": "Ochre",
+        "rust": "Rust",
+        "crimson": "Crimson",
+        "violet": "Violet",
+        "slate": "Slate"
+      }
+    }
   },
   "runs": {
     "title": "Runs",

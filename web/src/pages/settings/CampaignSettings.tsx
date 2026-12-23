@@ -29,6 +29,7 @@ export interface Estimate {
 }
 
 interface CampaignSettingsProps {
+  workspaceId: string;
   campaign: Campaign | null;
   onSave: (payload: Record<string, unknown>) => void;
   /** Rough monthly estimate at fixed rates; `cost_tracked` is false unless the AI app reports real costs (M18-06 S11). */
@@ -90,12 +91,12 @@ function savedForm(campaign: Campaign | null, pt: boolean): CampaignForm {
   };
 }
 
-export function CampaignSettings({ campaign, onSave, onEstimate }: CampaignSettingsProps) {
+export function CampaignSettings({ workspaceId, campaign, onSave, onEstimate }: CampaignSettingsProps) {
   const { t, i18n } = useTranslation();
   const pt = i18n.language === "pt-BR";
   const parsed = campaign ? cronToSchedule(campaign.schedule_cron) : { days: [], time: "09:00" };
   const saved = savedForm(campaign, pt);
-  const draftKey = `macy:campaign-draft:${campaign?.id ?? "new"}`;
+  const draftKey = `macy:campaign-draft:${workspaceId}:${campaign?.id ?? "new"}`;
   const base = JSON.stringify(campaign);
   const [form, setForm] = useState<CampaignForm>(() => ({ ...saved, ...readDraft(draftKey, base) }));
   const set = <K extends keyof CampaignForm>(key: K, value: CampaignForm[K]) => setForm((f) => ({ ...f, [key]: value }));

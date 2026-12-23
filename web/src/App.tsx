@@ -1,5 +1,5 @@
-import { ArrowLeft, Megaphone, Newspaper, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, Megaphone, Newspaper, PaintBucket, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
 import { ConnectAIDrawer, type PersonalToken } from "./components/ConnectAIDrawer";
@@ -8,6 +8,7 @@ import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
 import { pathToRoute, routeToPath } from "./lib/routes";
+import { WORKSPACE_COLORS, rememberWorkspace, rememberedWorkspace, workspaceColor } from "./lib/workspaceColor";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
 import type { DraftImport } from "./components/ImportDraft";
 import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
@@ -27,10 +28,11 @@ import { ConnectedApps, verifiedCount, type ConnectedAppsProps } from "./pages/s
 import { PublishedPosts, type Publication, type SitemapImport } from "./pages/settings/PublishedPosts";
 import { SourcesSettings, type Source, type SourceCheck } from "./pages/settings/SourcesSettings";
 import { Webhooks, type WebhooksProps } from "./pages/settings/Webhooks";
+import { WorkspaceColor } from "./pages/settings/WorkspaceColor";
 
 interface AuthMeResponse {
   user: { user_id: string; email: string; ui_locale?: string };
-  workspaces: Array<{ workspace_id: string; slug: string; name: string; role?: string }>;
+  workspaces: Array<{ workspace_id: string; slug: string; name: string; role?: string; color?: string | null }>;
 }
 
 function saveLocale(locale: string): Promise<unknown> {
@@ -76,7 +78,8 @@ export function App() {
   const [auditError, setAuditError] = useState<string | null>(null);
   const [crawl, setCrawl] = useState<SiteReport | null>(null);
   const [runs, setRuns] = useState<RunItem[]>([]);
-  const [runsBusy, setRunsBusy] = useState(false);
+  // Per workspace, so coming back while a run request is pending cannot start a second run.
+  const [runsBusy, setRunsBusy] = useState<Record<string, boolean>>({});
   const [runsError, setRunsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [admin, setAdmin] = useState<Pick<SettingsProps, "available" | "members" | "invites">>({
@@ -84,11 +87,12 @@ export function App() {
     members: [],
     invites: [],
   });
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("invite"));
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  // Undefined until this workspace's campaign has loaded: the form must not show another state first.
+  const [campaign, setCampaign] = useState<Campaign | null | undefined>(null);
+  const [campaignFailed, setCampaignFailed] = useState(false);
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [publications, setPublications] = useState<{ items: Publication[]; total: number }>({ items: [], total: 0 });
@@ -105,60 +109,87 @@ export function App() {
     subscriptions: [],
     deliveries: [],
   });
-  const [hookSecret, setHookSecret] = useState<string | null>(null);
+  // Shown once, so kept for the workspace that made it until its admin leaves Settings with its panel open.
+  const [oneTime, setOneTime] = useState<Record<string, { invite?: string; secret?: string }>>({});
   const [setup, setSetup] = useState<Pick<OnboardingWizardProps, "capabilities" | "presets"> | null>(null);
   const [setupBusy, setSetupBusy] = useState(false);
+  // The open workspace. A response or failure for another one never settles, so its loader stops
+  // there and no tab shows another workspace's data (#274).
+  const current = useRef<string | null>(null);
+  const tabCapabilities = useRef(["core-compliance"]);
+  const [openFailed, setOpenFailed] = useState(false);
+  // Counts every open, so Try again reloads the open screen and an older failure is ignored.
+  const openCount = useRef(0);
+  const [opened, setOpened] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const stale = (workspaceId: string) => current.current !== workspaceId;
+  // The history listener is set once, so it reaches the latest leaveSettings through this.
+  const leaving = useRef<() => void>(() => {});
+  async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
+    try {
+      const value = await apiFetch<T>(path);
+      if (!stale(workspaceId)) return value;
+    } catch (err) {
+      if (!stale(workspaceId)) throw err;
+    }
+    return new Promise<T>(() => {});
+  }
 
   /** Campaign, sources, brand, and apps: Settings edits them and the Home checklist reads them. */
   const loadSetup = async (workspaceId: string, editorial: boolean) => {
     const q = `workspace_id=${workspaceId}`;
-    setCampaign(editorial ? (await apiFetch<{ campaign: Campaign | null }>(`/api/v1/campaign?${q}`)).campaign : null);
-    setSources(editorial ? (await apiFetch<{ items: Source[] }>(`/api/v1/sources?${q}`)).items : []);
+    setCampaignFailed(false);
+    try {
+      setCampaign(editorial ? (await fetchFor<{ campaign: Campaign | null }>(workspaceId, `/api/v1/campaign?${q}`)).campaign : null);
+    } catch (err) {
+      setCampaignFailed(true);
+      throw err;
+    }
+    setSources(editorial ? (await fetchFor<{ items: Source[] }>(workspaceId, `/api/v1/sources?${q}`)).items : []);
     setPublications(
       editorial
-        ? await apiFetch<{ items: Publication[]; total: number }>(`/api/v1/publications?${q}`)
+        ? await fetchFor<{ items: Publication[]; total: number }>(workspaceId, `/api/v1/publications?${q}`)
         : { items: [], total: 0 },
     );
-    setBrand((await apiFetch<{ brand: { payload: BrandProfile } | null }>(`/api/v1/brand?${q}`)).brand?.payload ?? null);
-    setApps(await apiFetch<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(`/api/v1/integrations?${q}`));
+    setBrand((await fetchFor<{ brand: { payload: BrandProfile } | null }>(workspaceId, `/api/v1/brand?${q}`)).brand?.payload ?? null);
+    setApps(await fetchFor<Pick<ConnectedAppsProps, "items" | "ports" | "presets">>(workspaceId, `/api/v1/integrations?${q}`));
   };
 
   const loadSettings = async (workspaceId: string) => {
     const q = `workspace_id=${workspaceId}`;
-    const caps = await apiFetch<{ available_capabilities: SettingsProps["available"]; enabled_capabilities: string[] }>(
+    const caps = await fetchFor<{ available_capabilities: SettingsProps["available"]; enabled_capabilities: string[] }>(workspaceId,
       `/api/v1/capabilities?${q}`,
     );
     const team = caps.enabled_capabilities.includes("team-collab");
     await loadSetup(workspaceId, caps.enabled_capabilities.includes("editorial-pipeline"));
     setHooks({
-      subscriptions: (await apiFetch<{ items: WebhooksProps["subscriptions"] }>(`/api/v1/webhooks?${q}`)).items,
-      deliveries: (await apiFetch<{ items: WebhooksProps["deliveries"] }>(`/api/v1/webhooks/deliveries?${q}`)).items,
+      subscriptions: (await fetchFor<{ items: WebhooksProps["subscriptions"] }>(workspaceId, `/api/v1/webhooks?${q}`)).items,
+      deliveries: (await fetchFor<{ items: WebhooksProps["deliveries"] }>(workspaceId, `/api/v1/webhooks/deliveries?${q}`)).items,
     });
     setAdmin({
       available: caps.available_capabilities,
-      members: (await apiFetch<{ items: SettingsProps["members"] }>(`/api/v1/members?${q}`)).items,
-      invites: team ? (await apiFetch<{ items: SettingsProps["invites"] }>(`/api/v1/admin/invites?${q}`)).items : [],
+      members: (await fetchFor<{ items: SettingsProps["members"] }>(workspaceId, `/api/v1/members?${q}`)).items,
+      invites: team ? (await fetchFor<{ items: SettingsProps["invites"] }>(workspaceId, `/api/v1/admin/invites?${q}`)).items : [],
     });
   };
 
   const loadRuns = async (workspaceId: string) => {
-    setRuns((await apiFetch<{ items: RunItem[] }>(`/api/v1/runs?workspace_id=${workspaceId}`)).items);
+    setRuns((await fetchFor<{ items: RunItem[] }>(workspaceId, `/api/v1/runs?workspace_id=${workspaceId}`)).items);
   };
 
   const loadTokens = async (workspaceId: string) => {
-    const res = await apiFetch<{ items: PersonalToken[] }>(`/api/v1/mcp/tokens?workspace_id=${workspaceId}`);
+    const res = await fetchFor<{ items: PersonalToken[] }>(workspaceId, `/api/v1/mcp/tokens?workspace_id=${workspaceId}`);
     setTokens(res.items);
   };
 
   const loadWorkspace = async (workspaceId: string) => {
-    setWsId(workspaceId);
-    const homeData = await apiFetch<HomeResponse>(`/api/v1/home?workspace_id=${workspaceId}`);
+    const homeData = await fetchFor<HomeResponse>(workspaceId, `/api/v1/home?workspace_id=${workspaceId}`);
     setHome(homeData);
     if (homeData.enabled_capabilities.includes("editorial-pipeline"))
       void loadSetup(workspaceId, true).catch(() => undefined);
     if (homeData.enabled_capabilities.includes("remote-mcp")) await loadTokens(workspaceId);
     else setTokens([]);
-    const draftData = await apiFetch<{ items: Array<Record<string, unknown>> }>(
+    const draftData = await fetchFor<{ items: Array<Record<string, unknown>> }>(workspaceId,
       `/api/v1/drafts?workspace_id=${workspaceId}`,
     );
     setDrafts(
@@ -170,7 +201,7 @@ export function App() {
     );
     // ADR-042: the API refuses Gate 1 reads when editorial-pipeline is off.
     const ideaData = homeData.enabled_capabilities.includes("editorial-pipeline")
-      ? await apiFetch<{ items: Array<Record<string, unknown>> }>(
+      ? await fetchFor<{ items: Array<Record<string, unknown>> }>(workspaceId,
           `/api/v1/ideas?workspace_id=${workspaceId}`,
         )
       : { items: [] };
@@ -191,6 +222,40 @@ export function App() {
         runId: item.run_id ? String(item.run_id) : undefined,
       })),
     );
+    setOpenFailed(false);
+  };
+
+  const openWorkspace = async (workspaceId: string) => {
+    current.current = workspaceId;
+    rememberWorkspace(workspaceId);
+    setWsId(workspaceId);
+    setHome(null);
+    setOpenFailed(false);
+    setRetrying(false);
+    const attempt = ++openCount.current;
+    setOpened(attempt);
+    for (const clear of [setIdeasError, setRunsError, setAuditError, setSettingsError, setImportError, setError])
+      clear(null);
+    setStudioError(null);
+    setIdeas([]);
+    setDrafts([]);
+    setProposals([]);
+    setCampaign(undefined);
+    setCampaignFailed(false);
+    setSources([]);
+    setBrand(null);
+    setApps({ items: [], ports: {}, presets: [] });
+    setAppResults({});
+    setPublications({ items: [], total: 0 });
+    setLastImport(null);
+    setAdmin({ available: [], members: [], invites: [] });
+    setHooks({ subscriptions: [], deliveries: [] });
+    setRuns([]);
+    setAuditBusy(false);
+    setTokens([]);
+    await loadWorkspace(workspaceId).catch(() => {
+      if (attempt === openCount.current) setOpenFailed(true);
+    });
   };
 
   useEffect(() => {
@@ -203,6 +268,7 @@ export function App() {
   useEffect(() => {
     const onPop = () => {
       const route = pathToRoute(window.location.pathname);
+      if (route.tab !== "settings") leaving.current();
       setConnectOpen(route.tab === "connect_ai");
       setTab(route.tab === "connect_ai" ? "home" : route.tab);
       setPanel(route.panel ?? null);
@@ -217,7 +283,7 @@ export function App() {
     if (!wsId) return;
     if (tab === "settings") void loadSettings(wsId).catch(() => undefined);
     if (tab === "runs") void loadRuns(wsId).catch(() => undefined);
-  }, [wsId, tab]);
+  }, [wsId, tab, opened]);
 
   useEffect(() => {
     if (wsId && pendingDraft) void openDraft(wsId, pendingDraft).finally(() => setPendingDraft(null));
@@ -236,7 +302,8 @@ export function App() {
         if (next) return window.location.assign(next);
         setMe(data);
         if (data.user.ui_locale) void i18n.changeLanguage(data.user.ui_locale);
-        if (data.workspaces[0]) void loadWorkspace(data.workspaces[0].workspace_id);
+        const chosen = rememberedWorkspace(data.workspaces);
+        if (chosen) void openWorkspace(chosen.workspace_id);
       })
       .catch(() => {
         setMe(null);
@@ -269,7 +336,7 @@ export function App() {
             setInviteToken(null);
             await saveLocale(i18n.language);
             setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
-            await loadWorkspace(res.workspace_id);
+            await openWorkspace(res.workspace_id);
           } catch (err) {
             setJoinError(err instanceof Error ? err.message : String(err));
           }
@@ -289,7 +356,7 @@ export function App() {
       setSetup(null);
       await saveLocale(i18n.language);
       setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
-      await loadWorkspace(res.workspace_id);
+      await openWorkspace(res.workspace_id);
       if (res.seed_error) {
         setSettingsError(t("wizard.seedFailed", { error: res.seed_error }));
         setTab("settings");
@@ -323,7 +390,8 @@ export function App() {
             if (next) return window.location.assign(next);
             setMe(res);
             if (res.user.ui_locale) void i18n.changeLanguage(res.user.ui_locale);
-            if (res.workspaces[0]) await loadWorkspace(res.workspaces[0].workspace_id);
+            const chosen = rememberedWorkspace(res.workspaces);
+            if (chosen) await openWorkspace(chosen.workspace_id);
           } catch (err) {
             setError(err instanceof Error ? err.message : "Login failed");
           }
@@ -339,14 +407,17 @@ export function App() {
   async function openDraft(workspaceId: string, draftId: string) {
     setStudioError(null);
     try {
-      const data = await apiFetch<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
+      const data = await fetchFor<StudioDraft>(workspaceId, `/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
       // The inbox is optional: a failed load leaves the draft usable.
-      const inbox = await apiFetch<{ proposals: AiProposal[] }>(
+      const inbox = await fetchFor<{ proposals: AiProposal[] }>(
+        workspaceId,
         `/api/v1/drafts/${draftId}/ai-proposals?workspace_id=${workspaceId}`,
       ).catch(() => null);
       setProposals(inbox?.proposals ?? []);
       // The draft card morphs into the studio title (shared view-transition name).
       withTransition(() => {
+        // The transition runs later: the workspace may have changed by then.
+        if (stale(workspaceId)) return;
         setStudio(data);
         setTab("drafts");
       });
@@ -365,7 +436,7 @@ export function App() {
       await loadWorkspace(workspaceId);
       await openDraft(workspaceId, res.draft_id);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : String(err));
+      if (!stale(workspaceId)) setImportError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -408,7 +479,7 @@ export function App() {
         await loadWorkspace(workspaceId);
         return true;
       } catch (err) {
-        if (err instanceof ApiError) setStudioError(err);
+        if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
         if (rethrow) throw err;
         return false;
       }
@@ -421,7 +492,7 @@ export function App() {
           body: JSON.stringify({ workspace_id: workspaceId, preview }),
         });
       } catch (err) {
-        if (err instanceof ApiError) setStudioError(err);
+        if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
         throw err;
       }
     };
@@ -442,7 +513,7 @@ export function App() {
             body: JSON.stringify({ workspace_id: workspaceId, ...action }),
           });
         } catch (err) {
-          if (err instanceof ApiError) setStudioError(err);
+          if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
           throw err;
         }
       },
@@ -454,7 +525,7 @@ export function App() {
             body: JSON.stringify({ workspace_id: workspaceId, ...action }),
           });
         } catch (err) {
-          if (err instanceof ApiError) setStudioError(err);
+          if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
           throw err;
         }
       },
@@ -483,7 +554,7 @@ export function App() {
 
   function settingsActions(workspaceId: string) {
     const q = `?workspace_id=${workspaceId}`;
-    const run = async (path: string, method: string, body?: Record<string, unknown>) => {
+    const run = async (path: string, method: string, body?: Record<string, unknown>, done?: (res: { invite?: { token: string }; secret?: string }) => void) => {
       setSettingsError(null);
       try {
         const res = await apiFetch<
@@ -492,20 +563,24 @@ export function App() {
           method,
           body: body ? JSON.stringify({ workspace_id: workspaceId, ...body }) : undefined,
         });
+        // Before the reloads: they never finish once another workspace is open.
+        done?.(res);
         await loadWorkspace(workspaceId);
         await loadSettings(workspaceId);
         return res;
       } catch (err) {
-        setSettingsError(err instanceof Error ? err.message : String(err));
+        if (!stale(workspaceId)) setSettingsError(err instanceof Error ? err.message : String(err));
         return null;
       }
     };
+    const keep = (value: { invite?: string; secret?: string }) =>
+      setOneTime((prev) => ({ ...prev, [workspaceId]: { ...prev[workspaceId], ...value } }));
     return {
       onSetCapabilities: (enabled: string[]) =>
         void run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }),
       onInvite: (email: string, role: string) =>
-        void run("/api/v1/admin/invites", "POST", { email, role }).then((res) => {
-          if (res?.invite) setInviteLink(`${window.location.origin}/?invite=${res.invite.token}`);
+        void run("/api/v1/admin/invites", "POST", { email, role }, (res) => {
+          if (res.invite) keep({ invite: `${window.location.origin}/?invite=${res.invite.token}` });
         }),
       onRevokeInvite: (id: string) => void run(`/api/v1/admin/invites/${id}${q}`, "DELETE"),
       onSetRole: (userId: string, role: string) =>
@@ -541,8 +616,8 @@ export function App() {
         void run("/api/v1/admin/integrations/inherit/clear", "POST", { port });
       },
       onCreateHook: (url: string, eventTypes: string[]) =>
-        void run("/api/v1/admin/webhooks", "POST", { url, event_types: eventTypes }).then((res) => {
-          if (res?.secret) setHookSecret(res.secret);
+        void run("/api/v1/admin/webhooks", "POST", { url, event_types: eventTypes }, (res) => {
+          if (res.secret) keep({ secret: res.secret });
         }),
       onImportSitemap: (url: string, fetchTitles: boolean) => {
         setLastImport(null);
@@ -558,11 +633,34 @@ export function App() {
           method: "POST",
           body: JSON.stringify({ workspace_id: workspaceId }),
         }).catch((err: unknown) => ({ ok: false, message: err instanceof Error ? err.message : String(err) }));
+        if (stale(workspaceId)) return;
         setAppResults((prev) => ({ ...prev, [port]: { ...res, at: new Date().toISOString() } }));
+      },
+      onSaveColor: async (color: string | null): Promise<boolean> => {
+        try {
+          const res = await apiFetch<{ color: string | null }>("/api/v1/admin/workspace-color", {
+            method: "PUT",
+            body: JSON.stringify({ workspace_id: workspaceId, color }),
+          });
+          setMe((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  workspaces: prev.workspaces.map((w) =>
+                    w.workspace_id === workspaceId ? { ...w, color: res.color } : w,
+                  ),
+                }
+              : prev,
+          );
+          return true;
+        } catch {
+          return false;
+        }
       },
     };
   }
 
+  if (home) tabCapabilities.current = home.enabled_capabilities;
   const actions = ws ? settingsActions(ws.workspace_id) : null;
   const caps = home?.enabled_capabilities ?? [];
   const editorial = caps.includes("editorial-pipeline");
@@ -580,7 +678,7 @@ export function App() {
       await send();
     } catch (err) {
       ok = false;
-      setIdeasError(err instanceof Error ? err.message : String(err));
+      if (!stale(workspaceId)) setIdeasError(err instanceof Error ? err.message : String(err));
     }
     // A reload that fails (network down) must not hide the failed decision.
     await loadWorkspace(workspaceId).catch(() => undefined);
@@ -621,7 +719,27 @@ export function App() {
         title: t("settings.campaign.title"),
         summary: campaign ? t("settings.campaignSummary", { count: campaign.articles_per_week }) : "",
         icon: Megaphone,
-        content: <CampaignSettings key={`campaign-${JSON.stringify(campaign)}`} campaign={campaign} onSave={a.onSaveCampaign} onEstimate={a.onEstimateCampaign} />,
+        content:
+          campaign === undefined && campaignFailed ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+              <p>{t("nav.partFailed", { name: ws.name })}</p>
+              <button type="button" className="btn" onClick={() => void loadSettings(ws.workspace_id).catch(() => undefined)}>
+                {t("nav.retry")}
+              </button>
+            </div>
+          ) : campaign === undefined ? (
+            <p role="status" className="text-on-surface-muted">
+              {t("nav.opening", { name: ws.name })}
+            </p>
+          ) : (
+            <CampaignSettings
+              key={`campaign-${ws.workspace_id}-${JSON.stringify(campaign)}`}
+              workspaceId={ws.workspace_id}
+              campaign={campaign}
+              onSave={a.onSaveCampaign}
+              onEstimate={a.onEstimateCampaign}
+            />
+          ),
       },
       editorial && {
         id: "sources",
@@ -680,21 +798,41 @@ export function App() {
         content: (
           <Webhooks
             {...hooks}
-            newSecret={hookSecret}
+            newSecret={oneTime[ws.workspace_id]?.secret ?? null}
             onCreate={a.onCreateHook}
             onDelete={a.onDeleteHook}
             onResend={a.onResendHook}
-            onDismissSecret={() => setHookSecret(null)}
+            onDismissSecret={() => setOneTime((prev) => ({ ...prev, [ws.workspace_id]: { ...prev[ws.workspace_id], secret: undefined } }))}
           />
         ),
       },
+      ws
+        ? {
+            id: "color",
+            title: t("settings.color.title"),
+            summary: (() => {
+              if (!ws.color) return t("settings.color.default");
+              const preset = WORKSPACE_COLORS.find((c) => c.hex === ws.color?.toLowerCase());
+              return preset ? t(`settings.color.names.${preset.id}`) : t("settings.color.customShort");
+            })(),
+            icon: PaintBucket,
+            content: (
+              <WorkspaceColor
+                key={ws.workspace_id}
+                color={ws.color ?? null}
+                fallback={workspaceColor({ workspace_id: ws.workspace_id })}
+                onSave={a.onSaveColor}
+              />
+            ),
+          }
+        : false,
       {
         id: "features",
         title: t("settings.features"),
         summary: t("settings.featuresOn", { count: caps.length }),
         icon: Users,
         content: (
-          <Settings {...admin} enabled={caps} inviteLink={inviteLink} currentUserId={me!.user.user_id} {...a} />
+          <Settings {...admin} enabled={caps} inviteLink={oneTime[ws!.workspace_id]?.invite ?? null} currentUserId={me!.user.user_id} {...a} />
         ),
       },
     ];
@@ -703,30 +841,45 @@ export function App() {
 
   async function runCheck<T>(path: string, url: string, options: Record<string, unknown>, set: (value: T) => void) {
     if (!ws) return;
+    const workspaceId = ws.workspace_id;
     setAuditBusy(true);
     setAuditError(null);
     try {
-      set(await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: ws.workspace_id, url, ...options }) }));
+      const result = await apiFetch<T>(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, url, ...options }) });
+      if (stale(workspaceId)) return;
+      set(result);
     } catch (err) {
+      if (stale(workspaceId)) return;
       setAuditError(err instanceof Error ? err.message : String(err));
     } finally {
-      setAuditBusy(false);
+      if (!stale(workspaceId)) setAuditBusy(false);
     }
   }
 
   async function runAction(workspaceId: string, path: string, body: Record<string, unknown>) {
-    setRunsBusy(true);
+    setRunsBusy((prev) => ({ ...prev, [workspaceId]: true }));
     setRunsError(null);
     try {
       await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
-      await loadRuns(workspaceId);
+      if (stale(workspaceId)) return;
+      // Not loadRuns: it never settles after a switch, and Run now would stay busy.
+      const { items } = await apiFetch<{ items: RunItem[] }>(`/api/v1/runs?workspace_id=${workspaceId}`);
+      if (!stale(workspaceId)) setRuns(items);
     } catch (err) {
-      setRunsError(err instanceof Error ? err.message : String(err));
+      if (!stale(workspaceId)) setRunsError(err instanceof Error ? err.message : String(err));
     } finally {
-      setRunsBusy(false);
+      setRunsBusy((prev) => ({ ...prev, [workspaceId]: false }));
     }
   }
   const startRun = (workspaceId: string, options?: RunOptions) => runAction(workspaceId, "/api/v1/runs", { ...options });
+
+  /** Leaving Settings forgets the one-time value on screen: the one whose panel is open. */
+  const leaveSettings = () => {
+    const onScreen = panel === "hooks" ? "secret" : panel === "features" ? "invite" : null;
+    if (shown === "settings" && home && ws && onScreen)
+      setOneTime((prev) => ({ ...prev, [ws.workspace_id]: { ...prev[ws.workspace_id], [onScreen]: undefined } }));
+  };
+  leaving.current = leaveSettings;
 
   return (
     <AppShell
@@ -735,13 +888,15 @@ export function App() {
       workspaces={me.workspaces}
       activeWorkspaceId={ws?.workspace_id}
       onSwitchWorkspace={(id) => {
+        leaveSettings();
+        setPendingDraft(null);
         setTab("home");
         setStudio(null);
         setAudit(null);
         setCrawl(null);
-        void loadWorkspace(id);
+        void openWorkspace(id);
       }}
-      enabledCapabilities={home?.enabled_capabilities ?? ["core-compliance"]}
+      enabledCapabilities={home?.enabled_capabilities ?? tabCapabilities.current}
       activeTab={connectOpen ? "connect_ai" : shown}
       counts={{ ideas: home?.status.gate1_awaiting_count ?? 0, drafts: home?.status.gate2_awaiting_count ?? 0 }}
       onSelectTab={(next) => {
@@ -749,8 +904,7 @@ export function App() {
         setConnectOpen(false);
         setIdeasError(null);
         withTransition(() => setTab(next));
-        setInviteLink(null);
-        setHookSecret(null);
+        leaveSettings();
       }}
       onChangeLocale={(next) => {
         void i18n.changeLanguage(next);
@@ -779,7 +933,43 @@ export function App() {
           }}
         />
       )}
-      {shown === "settings" && actions ? (
+      {ws && openFailed && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+          <p>{t(retrying ? "nav.opening" : home ? "nav.partFailed" : "nav.openFailed", { name: ws.name })}</p>
+          <button
+            type="button"
+            className="btn"
+            aria-disabled={retrying || undefined}
+            onClick={(event) => {
+              // The button goes away once loading works, so keyboard focus moves to the open tab.
+              const button = event.currentTarget;
+              const focusTab = () =>
+                document.querySelector<HTMLElement>('nav [aria-current="true"], nav [aria-current="page"]')?.focus();
+              if (!home) {
+                focusTab();
+                void openWorkspace(ws.workspace_id);
+              } else if (!retrying) {
+                // The desk is open: load again without resetting it, so unsaved edits stay.
+                setRetrying(true);
+                void loadWorkspace(ws.workspace_id)
+                  .then(() => {
+                    // Not when the user moved on while it ran.
+                    if ([button, document.body].includes(document.activeElement as HTMLElement)) focusTab();
+                  }, () => undefined)
+                  .finally(() => setRetrying(false));
+              }
+            }}
+          >
+            {t("nav.retry")}
+          </button>
+        </div>
+      )}
+      {ws && openFailed && !home ? null : ws && !home ? (
+        // The delay keeps a quick switch from flashing this line.
+        <p role="status" className="settle text-on-surface-muted" style={{ "--i": 8 } as CSSProperties}>
+          {t("nav.opening", { name: ws.name })}
+        </p>
+      ) : shown === "settings" && actions && home ? (
         <>
           {settingsError && (
             <p role="alert" className="mb-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
@@ -792,7 +982,7 @@ export function App() {
         <Runs
           runs={runs}
           canStart={role !== "viewer"}
-          busy={runsBusy}
+          busy={Boolean(runsBusy[ws.workspace_id])}
           error={runsError}
           onStart={(options) => void startRun(ws.workspace_id, options)}
           onRerun={(runId, stage) => void runAction(ws.workspace_id, `/api/v1/runs/${runId}/rerun`, { stage })}

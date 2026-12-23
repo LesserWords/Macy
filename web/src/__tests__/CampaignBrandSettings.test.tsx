@@ -22,7 +22,7 @@ describe("Friendly schedule and strategy presets", () => {
 
   it("saves the picked days, time, and strategy", () => {
     const onSave = vi.fn();
-    render(<CampaignSettings campaign={null} onSave={onSave} />);
+    render(<CampaignSettings workspaceId="ws-1" campaign={null} onSave={onSave} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Monday" }));
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "09:00" } });
     fireEvent.change(screen.getByLabelText("Strategy"), { target: { value: "growth_seo" } });
@@ -40,7 +40,7 @@ describe("Friendly schedule and strategy presets", () => {
 describe("Disabled Save explains why (M18-04 Y5)", () => {
   it("asks for a day, then says when there is nothing to save", () => {
     sessionStorage.clear();
-    const { unmount } = render(<CampaignSettings campaign={null} onSave={vi.fn()} />);
+    const { unmount } = render(<CampaignSettings workspaceId="ws-1" campaign={null} onSave={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Save campaign" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save campaign" })).toHaveAccessibleDescription("Pick at least one day.");
     unmount();
@@ -55,7 +55,7 @@ describe("Disabled Save explains why (M18-04 Y5)", () => {
       run_cap_usd: 5,
       config: null,
     };
-    render(<CampaignSettings campaign={saved} onSave={vi.fn()} />);
+    render(<CampaignSettings workspaceId="ws-1" campaign={saved} onSave={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Save campaign" })).toHaveAccessibleDescription("Nothing to save.");
     fireEvent.click(screen.getByRole("checkbox", { name: "Tuesday" }));
     expect(screen.getByRole("button", { name: "Save campaign" })).toBeEnabled();
@@ -65,13 +65,13 @@ describe("Disabled Save explains why (M18-04 Y5)", () => {
 describe("Unsaved campaign changes (M18-03 R1)", () => {
   it("keeps a ticked day after the form closes and warns until saved", () => {
     sessionStorage.clear();
-    const first = render(<CampaignSettings campaign={null} onSave={vi.fn()} />);
+    const first = render(<CampaignSettings workspaceId="ws-1" campaign={null} onSave={vi.fn()} />);
     expect(screen.queryByText("Unsaved changes")).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: "Monday" }));
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
     first.unmount();
 
-    render(<CampaignSettings campaign={null} onSave={vi.fn()} />);
+    render(<CampaignSettings workspaceId="ws-1" campaign={null} onSave={vi.fn()} />);
     expect(screen.getByRole("checkbox", { name: "Monday" })).toBeChecked();
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
@@ -161,7 +161,7 @@ describe("Campaign research settings and monthly estimate (M18-06 S11)", () => {
   it("shows the estimate for 3 articles, 20 themes and deep research", async () => {
     sessionStorage.clear();
     const onEstimate = vi.fn().mockResolvedValue({ estimate_usd: "58.50", cost_tracked: true });
-    render(<CampaignSettings campaign={saved} onSave={vi.fn()} onEstimate={onEstimate} />);
+    render(<CampaignSettings workspaceId="ws-1" campaign={saved} onSave={vi.fn()} onEstimate={onEstimate} />);
     expect(screen.getByLabelText("Articles per week")).toHaveAttribute("max", "20");
     fireEvent.change(screen.getByLabelText("Articles per week"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("Candidate themes per run"), { target: { value: "20" } });
@@ -185,7 +185,7 @@ describe("Campaign research settings and monthly estimate (M18-06 S11)", () => {
     sessionStorage.clear();
     const onSave = vi.fn();
     const onEstimate = vi.fn().mockResolvedValue({ estimate_usd: "12.00", cost_tracked: false });
-    render(<CampaignSettings campaign={saved} onSave={onSave} onEstimate={onEstimate} />);
+    render(<CampaignSettings workspaceId="ws-1" campaign={saved} onSave={onSave} onEstimate={onEstimate} />);
     expect(await screen.findByText(/^Cost not tracked/)).toBeInTheDocument();
     expect(screen.queryByText(/Above your monthly cap/)).toBeNull();
     // Nothing in engine/ reads pillars or goal yet, so the form does not offer them.
@@ -221,7 +221,7 @@ describe("Campaign research settings and monthly estimate (M18-06 S11)", () => {
     sessionStorage.clear();
     const onSave = vi.fn();
     const stored = { ...saved, config: { ...saved.config, pillars: ["pricing"], goal: "conversion" } };
-    render(<CampaignSettings campaign={stored} onSave={onSave} />);
+    render(<CampaignSettings workspaceId="ws-1" campaign={stored} onSave={onSave} />);
     fireEvent.change(screen.getByLabelText("Candidate themes per run"), { target: { value: "15" } });
     fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
     expect(onSave).toHaveBeenCalledWith(

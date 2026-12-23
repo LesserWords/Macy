@@ -39,7 +39,7 @@ flowchart LR
     Fix --> Check
 ```
 
-The top bar shows only the screens that your role and the workspace capabilities allow. A number next to **Content Ideas** or **Draft Studio** tells you how many items wait for you. Studio is made for reading: forms open only when you ask for them.
+The top bar shows only the screens that your role and the workspace capabilities allow. If you belong to two or more workspaces, a workspace strip appears above the screen tabs: click any workspace tab to switch, and Studio remembers your last workspace on reload. A number next to **Content Ideas** or **Draft Studio** tells you how many items wait for you. Studio is made for reading: forms open only when you ask for them.
 
 | Screen | What you do there | Needs |
 |---|---|---|
@@ -128,6 +128,10 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
 6. **Connected Apps:** Pick a **Quick setup** and click **Apply preset**. To change one app, pick the **Service type** and the **App**, fill in the fields, and click **Save app**. Click **Test** to check it. Studio never shows a saved key; leave the key empty to keep it.
 7. **Share keys between workspaces:** In **Use apps from**, pick a workspace that you administer. Click **Use these apps**. Apps show **Inherited from** that workspace. Tick **Replace this workspace's own keys** to delete keys saved here; Studio names them and asks you to confirm. Click **Stop** on an app to stop inheriting it. Publishing and analytics are never shared. An app saved here gets the other workspace's key only if its settings are the same; with OpenRouter, the AI model may differ.
 8. **Webhooks:** Type the address that receives events, tick the events, and click **Add webhook**. Copy the signing secret at once, then click **I saved it**. See [n8n Webhooks Guide](n8n-webhooks.md).
+9. **Workspace colour:**
+   - Open **Workspace colour**.
+   - Pick a palette colour, type a custom `#rrggbb` value, or pick **Default**.
+   - Click **Save colour**. The top bar and open workspace tab update at once. Members with one workspace see no bar.
 
 | Service type | Apps | Key settings |
 |---|---|---|
