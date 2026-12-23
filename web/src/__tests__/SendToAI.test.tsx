@@ -446,6 +446,103 @@ describe("Send to AI, local target (M18-06 S5)", () => {
   });
 });
 
+describe("Send to AI, broken pasted answer (#310)", () => {
+  const BROKEN = "This answer is not valid JSON with body_md. Paste the whole answer again, or only the Markdown text.";
+  const BROKEN_SLOT = "This answer is not valid JSON with prompt. Paste it again, or only the new prompt.";
+  const paste = (dialog: HTMLElement, value: string) => {
+    fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+  };
+
+  it.each([
+    ["bare broken JSON", "{bad json"],
+    ["a fenced broken JSON block", "```json\n{bad json\n```"],
+    ["chatty text naming body_md", 'Sure! Here it is: {"title": "x", "body_md": "# New"} Hope this helps.'],
+    ["a bare fence around broken JSON", "```\n{bad json\n```"],
+    ["a bare fence with curly quotes", "```\n{“body_md”: “x”}\n```"],
+    ["prose followed by curly-quote JSON", "Here is the new text: {“body_md”: “x”}"],
+    ["a JSON array", '[{"title":"x","content":"y"}]'],
+    ["a bare JSON string", '"just a string"'],
+    ["prose followed by an object without body_md", 'Here it is:\n{"title":"x","content":"y"}'],
+    ["prose followed by a fenced JSON block", 'Here it is:\n```json\n{"title":"x"}\n```'],
+    ["prose followed by a pretty-printed object", 'Here it is:\n{\n  "title": "x"\n}'],
+  ])("shows an error and no changes for %s", (_name, value) => {
+    const { dialog } = renderDialog();
+    paste(dialog, value);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(BROKEN);
+    expect(within(dialog).queryByRole("region", { name: "Changes" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Accept changes" })).toBeNull();
+  });
+
+  it("marks the broken field with aria-invalid", () => {
+    const { dialog } = renderDialog();
+    const field = within(dialog).getByLabelText("Paste the AI's answer");
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+    paste(dialog, "{bad json");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("puts the error below the field and links it with aria-describedby", () => {
+    const { dialog } = renderDialog();
+    paste(dialog, "{bad json");
+    const field = within(dialog).getByLabelText("Paste the AI's answer");
+    const alert = within(dialog).getByRole("alert");
+    expect(field.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(alert.id).toBeTruthy();
+    expect((field.getAttribute("aria-describedby") ?? "").split(/\s+/)).toContain(alert.id);
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Show changes" }));
+  });
+
+  it.each([
+    ["plain Markdown", "# Guide\n\nOnly line."],
+    ["Markdown with an object inside a code fence", '# Guide\n\n```\n{"a": 1}\n```'],
+    ["Markdown that starts with a link", "[the report](https://example.test/r) says more.\n\nSecond line."],
+    ["valid JSON", JSON.stringify({ ...DRAFT, body_md: "# Guide\n\nNew line.\n\nKept line." })],
+  ])("still previews %s", (_name, value) => {
+    const { dialog } = renderDialog();
+    paste(dialog, value);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).getByRole("region", { name: "Changes" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Accept changes" })).toBeInTheDocument();
+  });
+
+  describe("on an image prompt", () => {
+    function renderSlot() {
+      render(
+        <SendToAI
+          draft={DRAFT}
+          findings={[]}
+          claims={[]}
+          dirty={false}
+          onPreview={vi.fn().mockResolvedValue(PREVIEW)}
+          onAccept={vi.fn()}
+          onSlotAccept={vi.fn()}
+          slots={[{ id: "hero", prompt: "Old prompt." }]}
+          request={{ findings: [], seq: 1, slotId: "hero" }}
+        />,
+      );
+      return screen.getByRole("dialog", { name: "Send to AI" });
+    }
+
+    it("shows the prompt error and no changes for broken JSON", () => {
+      const dialog = renderSlot();
+      paste(dialog, "{bad json");
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(BROKEN_SLOT);
+      expect(within(dialog).queryByRole("region", { name: "Changes" })).toBeNull();
+    });
+
+    it.each([
+      ["JSON with a prompt", '{"prompt": "New prompt."}'],
+      ["a plain prompt", "New prompt."],
+    ])("still previews %s", (_name, value) => {
+      const dialog = renderSlot();
+      paste(dialog, value);
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+      expect(within(dialog).getByRole("region", { name: "Changes" })).toBeInTheDocument();
+    });
+  });
+});
+
 describe("Send to AI, passage (#200)", () => {
   const passage = { text: "Old line.", occurrence: 0 };
   const ask = (extra: Partial<SendToAIProps> = {}, p = passage) =>

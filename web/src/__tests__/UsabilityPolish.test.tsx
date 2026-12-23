@@ -322,7 +322,10 @@ describe("Settings deck", () => {
 
 describe("Motion", () => {
   const stubMotion = (reduce: boolean) => {
-    const start = vi.fn((cb: () => void) => cb());
+    const start = vi.fn((cb: () => void) => {
+      cb();
+      return { updateCallbackDone: Promise.resolve() };
+    });
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: reduce && q.includes("reduce") }));
     Object.defineProperty(document, "startViewTransition", { value: start, configurable: true });
     return start;

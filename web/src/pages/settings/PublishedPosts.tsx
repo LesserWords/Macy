@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { draftMark } from "../../lib/status";
 
 export interface Publication {
   id: string;
   url: string;
   title: string;
   published_at: string | null;
+  /** `draft` when it was sent in draft mode; null (an imported post) or `live` read as live. */
+  mode?: string | null;
 }
 
 export interface SitemapImport {
@@ -70,7 +73,7 @@ export function PublishedPosts({ items, lastImport, onImport }: PublishedPostsPr
       ) : (
         <ul aria-label={t("posts.list")} className="space-y-1">
           {items.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-2">
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
               {/* Sitemap URLs are outside data: link only http(s). */}
               {/^https?:\/\//.test(p.url) ? (
                 <a href={p.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
@@ -84,6 +87,7 @@ export function PublishedPosts({ items, lastImport, onImport }: PublishedPostsPr
                   {new Date(p.published_at).toLocaleDateString(i18n.language)}
                 </span>
               )}
+              {p.mode === "draft" && <span className={`chip mark-${draftMark("sent_draft")}`}>{t("studio.status.sent_draft")}</span>}
             </li>
           ))}
         </ul>

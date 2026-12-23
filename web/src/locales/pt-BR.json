@@ -221,7 +221,9 @@
     "accept": "Aceitar mudanças",
     "discard": "Descartar",
     "forSlot": "Para o espaço de imagem: {{id}}",
-    "pasteHintSlot": "Cole a resposta em JSON ou só o novo prompt."
+    "pasteHintSlot": "Cole a resposta em JSON ou só o novo prompt.",
+    "pasteBroken": "Esta resposta não é um JSON válido com body_md. Cole a resposta inteira novamente ou apenas o texto em Markdown.",
+    "pasteBrokenSlot": "Esta resposta não é um JSON válido com prompt. Cole novamente ou apenas o novo prompt."
   },
   "studio": {
     "queueTitle": "Rascunhos para revisar",
@@ -233,6 +235,9 @@
       "body_md": "Texto do artigo"
     },
     "save": "Salvar alterações",
+    "working": "Trabalhando… aguarde para editar.",
+    "notEditable": "Este rascunho não pode mais ser editado.",
+    "showMore": "Mostrar mais",
     "quickCheck": "Verificação rápida (grátis)",
     "quickCheckOnly": "Só verificação rápida — sem revisão por IA",
     "fullCheck": "Verificação completa",
@@ -291,6 +296,7 @@
       "reject": "Não passou",
       "approved": "Aprovado",
       "declined": "Recusado",
+      "sent_draft": "Enviado como rascunho",
       "published": "Publicado"
     },
     "edit": "Editar texto",
@@ -323,8 +329,12 @@
     "cost": "Custo",
     "costValue": "Execução {{run}}, incluindo {{draft}} de verificações deste rascunho",
     "costHint": "O custo da execução cobre todos os artigos que ela escreveu. As verificações deste rascunho fazem parte dele.",
-    "publishedOn": "Publicado em {{date}}",
-    "readOnly": "Leitores veem os rascunhos, mas não os alteram."
+    "publishedOn": "Publicado (no ar) em {{date}}",
+    "sentAsDraftOn": "Enviado como rascunho para {{destination}} em {{date}}",
+    "readOnly": "Leitores veem os rascunhos, mas não os alteram.",
+    "unsaved": "Salve ou descarte suas alterações primeiro.",
+    "discard": "Descartar alterações",
+    "leaveUnsaved": "Este rascunho tem alterações não salvas. Sair e perdê-las?"
   },
   "seo": {
     "title": "Saúde do site e SEO",

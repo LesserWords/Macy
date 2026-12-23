@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { blockedKey } from "../lib/status";
 import { useTranslation } from "react-i18next";
 
 export type BriefKind = "regenerate_brief" | "revise_brief";
@@ -36,6 +37,8 @@ export interface BriefPanelProps {
   onRun: (action: BriefRunInput) => Promise<void>;
   onWritePreview: () => Promise<BriefPreview>;
   onWrite: (confirmUnknownCost: boolean) => Promise<void>;
+  /** Id of the element that says why Run and Write are blocked (unsaved text in the Studio). */
+  blockedBy?: string;
 }
 
 type Pending = { action: BriefActionInput | "write"; preview: BriefPreview };
@@ -44,7 +47,7 @@ const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-2 py-1 te
 const SOURCES = ["gsc", "autocomplete", "dataforseo"];
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
-export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePreview, onWrite }: BriefPanelProps) {
+export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePreview, onWrite, blockedBy }: BriefPanelProps) {
   const { t, i18n } = useTranslation();
   const ids = useId();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
@@ -108,8 +111,9 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
       ? t("brief.estimate.estimated", { cost: usd.format(Number(p.estimate.cost_usd)), count: p.estimate.calls })
       : t(`brief.estimate.${p.estimate.status}`);
   const blocked = (own?: string) => ({
-    disabled: busy || readOnlyReason !== undefined || own !== undefined,
-    "aria-describedby": [readOnlyReason && reasonId, own && notesReasonId].filter(Boolean).join(" ") || undefined,
+    disabled: busy || readOnlyReason !== undefined || own !== undefined || blockedBy !== undefined,
+    title: blockedBy ? t(blockedKey(blockedBy)) : undefined,
+    "aria-describedby": [readOnlyReason && reasonId, own && notesReasonId, blockedBy].filter(Boolean).join(" ") || undefined,
   });
   const unconfirmed = pending !== null && pending.preview.estimate.status !== "estimated" && !confirmed;
   const writing = pending?.action === "write";
@@ -253,7 +257,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
             </label>
           )}
           <span className="flex gap-2">
-            <button type="button" className="btn btn-primary" disabled={busy || unconfirmed} onClick={() => void run()}>
+            <button type="button" className="btn btn-primary" disabled={busy || unconfirmed || blockedBy !== undefined} title={blockedBy ? t(blockedKey(blockedBy)) : undefined} aria-describedby={blockedBy} onClick={() => void run()}>
               {writing ? t("brief.writeNow") : t("brief.createVersion")}
             </button>
             <button type="button" className="btn" disabled={busy} onClick={() => setPending(null)}>
@@ -280,7 +284,7 @@ export interface BriefTabApi {
 }
 
 /** Loads the idea's latest brief for the panel and reloads it after a new version. */
-export function BriefTab({ api, readOnlyReason }: { api: BriefTabApi; readOnlyReason?: string }) {
+export function BriefTab({ api, readOnlyReason, blockedBy }: { api: BriefTabApi; readOnlyReason?: string; blockedBy?: string }) {
   const { t } = useTranslation();
   const [data, setData] = useState<BriefData | null>(null);
   const [failed, setFailed] = useState(false);
@@ -303,6 +307,7 @@ export function BriefTab({ api, readOnlyReason }: { api: BriefTabApi; readOnlyRe
     <BriefPanel
       data={data}
       readOnlyReason={readOnlyReason}
+      blockedBy={blockedBy}
       onPreview={(a) => api.preview(id, a)}
       onRun={async (a) => {
         await api.run(id, a);

@@ -523,6 +523,7 @@ def _execute_get_workspace_status(
     *,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
+    latest_drafts_only: bool = False,
 ) -> dict[str, Any]:
     ws = _execute_get_workspace_for_member(conn, workspace_id=workspace_id, user_id=user_id)
     campaigns = db.list_campaigns(conn, workspace_id=workspace_id)
@@ -546,7 +547,11 @@ def _execute_get_workspace_status(
     )
     configured_ports = db.list_effective_integration_ports(conn, workspace_id=workspace_id)
     awaiting_topics = db.list_opportunities(conn, workspace_id=workspace_id, status="scored")
-    awaiting_drafts = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=("pass",))
+    drafts_awaiting = (
+        db.count_ideas_awaiting_review(conn, workspace_id=workspace_id)
+        if latest_drafts_only
+        else len(db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=("pass",)))
+    )
     runs = db.list_runs(conn, workspace_id=workspace_id)
     return {
         "workspace_id": uuid.UUID(str(ws["workspace_id"])),
@@ -569,7 +574,7 @@ def _execute_get_workspace_status(
         "configured_integrations_count": len(configured_ports),
         "configured_ports": configured_ports,
         "gate1_awaiting_count": len(awaiting_topics),
-        "gate2_awaiting_count": len(awaiting_drafts),
+        "gate2_awaiting_count": drafts_awaiting,
         "latest_run": _summarize_latest_run(_newest_run(runs)),
     }
 
@@ -579,13 +584,19 @@ def get_workspace_status(
     *,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
+    latest_drafts_only: bool = False,
 ) -> dict[str, Any]:
     """Summarize workspace spend, pending approvals, sources, integrations, and latest run."""
     if conn is not None:
-        return _execute_get_workspace_status(conn, workspace_id=workspace_id, user_id=user_id)
+        return _execute_get_workspace_status(
+            conn, workspace_id=workspace_id, user_id=user_id, latest_drafts_only=latest_drafts_only
+        )
     with db.get_connection() as managed_conn:
         return _execute_get_workspace_status(
-            managed_conn, workspace_id=workspace_id, user_id=user_id
+            managed_conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            latest_drafts_only=latest_drafts_only,
         )
 
 
@@ -7179,12 +7190,26 @@ def _execute_list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool,
+    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
     statuses: tuple[str, ...] = (
         ("pass", "approved", "declined", "published") if include_decided else ("pass",)
     )
-    rows = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=statuses)
+    if latest_per_idea:
+        statuses = (
+            "draft",
+            "evaluating",
+            "pass",
+            "revision",
+            "reject",
+            "approved",
+            "declined",
+            "published",
+        )
+    rows = db.list_drafts_for_review(
+        conn, workspace_id=workspace_id, statuses=statuses, latest_per_idea=latest_per_idea
+    )
     for row in rows:
         if row["status"] == "pass":
             _ensure_draft_awaiting_approval(
@@ -7215,11 +7240,16 @@ def list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool = True,
+    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     """List drafts in the Gate 2 review queue and recent decisions (F15 AC1)."""
     if conn is not None:
         return _execute_list_draft_reviews(
-            conn, workspace_id=workspace_id, user_id=user_id, include_decided=include_decided
+            conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            include_decided=include_decided,
+            latest_per_idea=latest_per_idea,
         )
     with db.get_connection() as managed_conn:
         return _execute_list_draft_reviews(
@@ -7227,6 +7257,7 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
+            latest_per_idea=latest_per_idea,
         )
 
 
@@ -7556,7 +7587,7 @@ def _record_failed_publication(
 ) -> dict[str, Any]:
     trimmed_error = error_msg.strip()[:1000] or "Publish failed"
     with conn.transaction():
-        return db.upsert_draft_publication(
+        row = db.upsert_draft_publication(
             conn,
             workspace_id=meta["workspace_id"],
             draft_id=meta["draft_id"],
@@ -7567,6 +7598,8 @@ def _record_failed_publication(
             error=trimmed_error,
             response={"mode": meta["mode"], "error": trimmed_error},
         )
+    # The stored row may still say published: this call failed.
+    return {**row, "status": "failed", "mode": meta["mode"]}
 
 
 def _record_successful_publication(

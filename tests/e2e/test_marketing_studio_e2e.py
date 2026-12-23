@@ -463,10 +463,12 @@ def _edit_passage_away(page: Page, panel: Locator) -> None:
 
 
 def _assert_wheel_stays_in_panel(wide: Page, panel: Locator) -> None:
-    # #257: wheel with the page pinned but still able to scroll down (the panel is pinned
-    # from 107px, the page ends at 120px) and the panel at its top: a leaked wheel moves the
-    # page, a kept one grows only the panel.
-    wide.evaluate("window.scrollTo({top: 110, behavior: 'instant'})")
+    # #257: wheel with the page pinned but still able to scroll down (10px short of its end)
+    # and the panel at its top: a leaked wheel moves the page, a kept one grows only the panel.
+    wide.evaluate(
+        "window.scrollTo({top: document.documentElement.scrollHeight - innerHeight - 10,"
+        " behavior: 'instant'})"
+    )
     panel.evaluate("el => { el.scrollTop = 0; }")
     wide.wait_for_function(
         "el => el.scrollTop === 0 && el.getBoundingClientRect().bottom <= window.innerHeight",
@@ -1661,3 +1663,113 @@ def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> No
         browser.close()
 
     assert found == []
+
+
+def _check_broken_paste(page: Page) -> None:
+    """A broken pasted answer is refused under the field and offers no change (#310)."""
+    page.get_by_role("button", name="Send to AI").click()
+    page.get_by_role("button", name="Preview prompt").click()
+    page.get_by_label("Paste the AI's answer").fill("{bad json")
+    page.get_by_role("button", name="Show changes").click()
+    expect(page.get_by_role("alert").filter(has_text="not valid JSON")).to_be_visible()
+    expect(page.get_by_role("button", name="Accept changes")).to_have_count(0)
+
+
+def _check_bar_clears_header(page: Page) -> None:
+    """The sticky decision bar stays below the page header while the draft scrolls (#312)."""
+    for width, height in ((375, 667), (768, 600), (1280, 400)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.goto(page.url)
+        expect(page.get_by_role("button", name="Approve", exact=True)).to_be_visible()
+        page.evaluate("window.scrollTo(0, 600)")
+        page.wait_for_function(
+            """() => {
+              const header = document.querySelector('header').getBoundingClientRect();
+              const bar = document.querySelector('.sticky:not(header)').getBoundingClientRect();
+              const side = document.querySelector('aside');
+              const clear = !side || side.getBoundingClientRect().left >= bar.right;
+              const whole = bar.bottom <= window.innerHeight;
+              return window.scrollY > 0 && bar.top >= header.bottom && whole && clear;
+            }"""
+        )
+
+
+def _check_late_open_and_long_list(page: Page) -> None:
+    """A list over 50 shows 50; an open that answers after the person left changes nothing."""
+
+    def pad(route: Route) -> None:
+        response = route.fetch()
+        body = response.json()
+        first = body["items"][0]
+        extra = [
+            {**first, "id": str(uuid.uuid4()), "payload": {"title": f"Filler {i}"}}
+            for i in range(60)
+        ]
+        route.fulfill(response=response, json={**body, "items": [*body["items"], *extra]})
+
+    page.route(re.compile(r"/api/v1/drafts\?"), pad)
+    page.reload()
+    _nav(page, "^Drafts")
+    page.get_by_role("button", name="Back to drafts").click()
+    filler = page.get_by_role("button", name=re.compile("Filler"))
+    expect(page.get_by_role("button", name="Show more")).to_be_visible()
+    expect(filler).not_to_have_count(60)
+    page.get_by_role("button", name="Show more").click()
+    expect(filler).to_have_count(60)
+
+    held: list[Route] = []
+    page.route(re.compile(r"/api/v1/drafts/[0-9a-f-]+\?"), held.append)
+    page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+    _nav(page, "^Home$")
+    with page.expect_response(re.compile(r"/api/v1/drafts/[0-9a-f-]+\?")):
+        held[0].continue_()
+    page.wait_for_timeout(200)  # the answer has no visible effect to wait for
+    expect(
+        page.get_by_role("navigation", name="Main navigation").get_by_role(
+            "button", name=re.compile("^Home$")
+        )
+    ).to_have_attribute("aria-current", "page")
+    page.unroute_all()
+
+
+def _check_busy_then_approved(page: Page) -> None:
+    """While Approve runs the actions wait; an approved draft cannot be edited."""
+    held: list[Route] = []
+    page.route("**/decide", held.append)
+    approve = page.get_by_role("button", name="Approve", exact=True)
+    approve.click()
+    expect(approve).to_be_disabled()
+    expect(page.get_by_role("button", name="Decline")).to_be_disabled()
+    held[0].continue_()
+    expect(page.get_by_role("button", name="Edit text")).to_be_disabled()
+
+
+def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
+    """Unsaved text blocks Approve, survives a refused page change, and Discard frees Approve."""
+    base, users = studio
+    typed = "A title typed but never saved"
+    with sync_playwright() as p:
+        browser, page = _open_varejo_draft(p, base, users["editor"])
+        approve = page.get_by_role("button", name="Approve", exact=True)
+        expect(approve).to_be_enabled()
+        page.get_by_role("button", name="Edit text").click()
+        title = page.get_by_label("Title", exact=True)
+        title.fill(typed)
+        expect(approve).to_be_disabled()
+        hint = page.get_by_role("status").filter(has_text="Save or discard your changes first.")
+        expect(hint).to_be_visible()
+        axe = _serious_axe_violations(page, "Draft Studio with unsaved text")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        _nav(page, "^Home$")
+        expect(title).to_have_value(typed)
+        page.get_by_role("button", name="Discard changes").click()
+        expect(approve).to_be_enabled()
+        _check_broken_paste(page)
+        _check_bar_clears_header(page)
+        _check_late_open_and_long_list(page)
+        page.get_by_role("button", name=re.compile("^Drafts")).click()
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        _check_busy_then_approved(page)
+        browser.close()
+
+    assert axe == []

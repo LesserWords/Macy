@@ -7,7 +7,7 @@ import type { ApiError } from "../lib/api";
 import { parseDocument } from "../lib/mdparse";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
-import { draftMark, scoreMark } from "../lib/status";
+import { draftMark, scoreMark, blockedKey } from "../lib/status";
 import { ImageSlotCard, type ImageSlot, type SlotChanges } from "../components/ImageSlots";
 import { ProposalsInbox, type AiProposal } from "../components/ProposalsInbox";
 import {
@@ -49,6 +49,8 @@ export interface StudioDraft {
   };
   review?: { verdict: string; human_input_notes: string[]; findings?: StudioFinding[] } | null;
   publication: Record<string, unknown> | null;
+  /** Every publication row of the draft; `mode` is `draft` or `live`. */
+  publications?: Array<{ mode?: string | null; status: string; destination: string; published_at: string | null; url: string | null }>;
   has_publisher: boolean;
   /** The brief this draft was written from (M18-06 S9). */
   brief?: { id: string; opportunity_id: string };
@@ -97,8 +99,18 @@ interface DraftStudioProps {
   onSlotSave?: (slotId: string, changes: SlotChanges) => Promise<boolean> | void;
   /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
   readOnlyReason?: string;
+  /** Reports whether the text has unsaved changes, so App can ask before the person leaves. */
+  onUnsavedChange?: (unsaved: boolean) => void;
+  /** A request that reloads this draft is pending: the text fields stay read-only. */
+  busy?: boolean;
 }
 
+const UNSAVED_ID = "studio-unsaved";
+const WORKING_ID = "studio-working";
+/** The statuses the server lets a person edit (`EDITABLE_DRAFT_STATUSES`). */
+const EDITABLE = ["draft", "pass", "revision", "reject"];
+// Save remounts the studio when the status changes: the new one takes the focus back.
+let refocusDraft: string | null = null;
 type InspectorTab = "findings" | "facts" | "quality" | "images" | "brief";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
 const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND", "DRAFT_CHANGED"];
@@ -201,6 +213,8 @@ export function DraftStudio({
   onProposalDiscard,
   onSlotSave,
   readOnlyReason,
+  onUnsavedChange,
+  busy = false,
 }: DraftStudioProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
@@ -269,11 +283,42 @@ export function DraftStudio({
   const notesButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const changes = Object.fromEntries(FIELDS.filter((f) => fields[f] !== d[f]).map((f) => [f, fields[f]]));
+  const unsaved = Object.keys(changes).length > 0;
+  const blockedBy = unsaved ? UNSAVED_ID : busy ? WORKING_ID : undefined;
+  const blockedText = t(blockedKey(blockedBy));
+  const stop = blockedBy ? { disabled: true, title: blockedText, "aria-describedby": blockedBy } : {};
+  const editToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (refocusDraft !== d.id) return;
+    refocusDraft = null;
+    editToggle.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The request settled and this studio stayed (a failed save): no later mount takes the focus.
+  useEffect(() => {
+    if (!busy && refocusDraft === d.id) refocusDraft = null;
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    onUnsavedChange?.(unsaved);
+  }, [unsaved]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () => () => {
+      onUnsavedChange?.(false);
+    },
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
   const canPublish = data.has_publisher && (d.status === "approved" || d.status === "published");
   const sourced = data.claims.filter((c) => c.document_url).length;
   const score = data.checklist.score;
   const approve = (send: () => void) => (score === null ? setApproveAsk(() => send) : send());
-  const mark = draftMark(d.status);
   const findings = studioFindings(data);
   const findingRefs: FindingRef[] = [
     ...data.checklist.findings.map((_, index) => ({ source: "quality" as const, index })),
@@ -295,6 +340,7 @@ export function DraftStudio({
       status={d.status}
       readOnlyReason={readOnlyReason}
       onSave={onSlotSave}
+      blockedBy={blockedBy}
       onAskAi={onAiPreview && onAiAccept && onAiSlotAccept ? () => askSlot(slot) : undefined}
     />
   );
@@ -363,7 +409,17 @@ export function DraftStudio({
   useModal(approveDialog, approveAsk !== null && d.status === "pass");
   const pub = data.publication;
   const pubUrl = pub?.status === "published" && typeof pub.url === "string" ? pub.url : null;
-  const pubDate = typeof pub?.published_at === "string" ? new Date(pub.published_at) : null;
+  // A published row whose mode is not "draft" is live; a draft-mode row alone is "sent as draft".
+  const published = (data.publications ?? []).filter((p) => p.status === "published");
+  const live = published.find((p) => p.mode !== "draft");
+  const sent = live ? undefined : published.find((p) => p.mode === "draft");
+  const shownStatus = d.status === "published" && sent ? "sent_draft" : d.status;
+  const mark = draftMark(shownStatus);
+  const dateOf = (value: string | null | undefined) => (value ? new Date(value).toLocaleDateString(i18n.language) : "");
+  const liveUrl = live ? live.url : pubUrl;
+  const liveDate = dateOf(live ? live.published_at : typeof pub?.published_at === "string" ? pub.published_at : null);
+  const liveText = liveDate ? t("studio.publishedOn", { date: liveDate }) : t("studio.status.published");
+  const liveLink = liveUrl && /^https?:\/\//.test(liveUrl) ? liveUrl : undefined;
   const verifyPrompt = (p: VerifyPreview) =>
     !p.cost_tracked
       ? t("studio.reverifyAskUntracked", { count: p.claims_count })
@@ -487,7 +543,7 @@ export function DraftStudio({
         </ul>
       )}
 
-      {tab === "brief" && briefApi && <BriefTab api={briefApi} readOnlyReason={briefReadOnlyReason} />}
+      {tab === "brief" && briefApi && <BriefTab api={briefApi} readOnlyReason={briefReadOnlyReason} blockedBy={blockedBy} />}
 
       {tab === "images" && (
         <div className="space-y-3 text-sm">
@@ -585,8 +641,11 @@ export function DraftStudio({
     <div className="space-y-4">
       {error && <ErrorBanner error={error} />}
 
-      <div className="sticky top-2 z-10 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-rule bg-surface/95 px-4 py-3 backdrop-blur">
-        <span className={`chip mark-${mark}`}>{t(`studio.status.${d.status}`, { defaultValue: d.status })}</span>
+      {/* Beside the side panel the bar stops at its column, so it never covers it (#312). */}
+      <div
+        className={`sticky top-[calc(var(--header-h,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-rule bg-surface/95 px-4 py-3 backdrop-blur ${wide ? "mr-[23.25rem]" : ""}`}
+      >
+        <span className={`chip mark-${mark}`}>{t(`studio.status.${shownStatus}`, { defaultValue: shownStatus })}</span>
         <Stat label={t("studio.quality")}>
           <span className={`count text-headline ${score === null ? "text-on-surface-muted" : SCORE_TEXT[scoreMark(score)]}`}>
             {score === null ? "–" : Math.round(score)}
@@ -607,10 +666,18 @@ export function DraftStudio({
             </span>
           </Stat>
         )}
-        {pubUrl && (
-          <a href={pubUrl} target="_blank" rel="noreferrer" className="text-meta text-primary underline">
-            {pubDate ? t("studio.publishedOn", { date: pubDate.toLocaleDateString(i18n.language) }) : t("studio.status.published")}
-          </a>
+        {(live || (pubUrl && !sent)) &&
+          (liveLink ? (
+            <a href={liveLink} target="_blank" rel="noreferrer" className="text-meta text-primary underline">
+              {liveText}
+            </a>
+          ) : (
+            <span className="text-meta text-on-surface-muted">{liveText}</span>
+          ))}
+        {sent && (
+          <p className="text-meta text-on-surface-muted">
+            {t("studio.sentAsDraftOn", { destination: sent.destination, date: dateOf(sent.published_at) })}
+          </p>
         )}
         {d.status === "declined" && d.decision_note && (
           <p className="text-meta text-on-surface-muted">
@@ -619,6 +686,40 @@ export function DraftStudio({
           </p>
         )}
         {(saved || d.status === "draft") && <p className="text-meta text-query">{t("studio.needsCheck")}</p>}
+        <p id={UNSAVED_ID} role="status" className="text-meta text-query">
+          {unsaved ? t("studio.unsaved") : ""}
+        </p>
+        <p id={WORKING_ID} role="status" className="text-meta text-query">
+          {busy ? t("studio.working") : ""}
+        </p>
+        {(editing || unsaved) && (
+          <>
+            <button
+              type="button"
+              disabled={!unsaved || busy}
+              onClick={() => {
+                refocusDraft = d.id;
+                editToggle.current?.focus();
+                onSave(changes);
+                setSaved(true);
+              }}
+              className="btn btn-primary"
+            >
+              {t("studio.save")}
+            </button>
+            <button
+              type="button"
+              disabled={!unsaved || busy}
+              className="btn"
+              onClick={() => {
+                setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
+                editToggle.current?.focus();
+              }}
+            >
+              {t("studio.discard")}
+            </button>
+          </>
+        )}
         <div className="ml-auto flex flex-wrap gap-2">
           {!wide && (
             <button
@@ -635,16 +736,16 @@ export function DraftStudio({
           )}
           {d.status === "draft" && (
             <>
-              <button type="button" onClick={() => onCheck(true)} className="btn" {...blocked}>
+              <button type="button" onClick={() => onCheck(true)} className="btn" {...blocked} {...stop}>
                 {t("studio.quickCheck")}
               </button>
-              <button type="button" onClick={() => onCheck(false)} className="btn" {...blocked}>
+              <button type="button" onClick={() => onCheck(false)} className="btn" {...blocked} {...stop}>
                 {t("studio.fullCheck")}
               </button>
             </>
           )}
           {d.status === "pass" && onDecline && (
-            <button type="button" onClick={() => setDeclining(true)} className="btn" {...blocked}>
+            <button type="button" onClick={() => setDeclining(true)} className="btn" {...blocked} {...stop}>
               {t("studio.decline")}
             </button>
           )}
@@ -654,19 +755,21 @@ export function DraftStudio({
               onClick={() => approve(onApprove)}
               className={`btn ${nextCount > 0 && onApproveNext ? "" : "btn-primary"}`}
               {...blocked}
+              {...stop}
             >
               {t("studio.approve")}
             </button>
           )}
           {d.status === "pass" && nextCount > 0 && onApproveNext && (
-            <button type="button" onClick={() => approve(onApproveNext)} className="btn btn-primary" {...blocked}>
+            <button type="button" onClick={() => approve(onApproveNext)} className="btn btn-primary" {...blocked} {...stop}>
               {t("studio.approveNext", { count: nextCount })}
             </button>
           )}
           <button
             type="button"
-            disabled={!canPublish}
-            title={canPublish ? t("studio.publishReady") : t("studio.publishNotReady")}
+            disabled={!canPublish || blockedBy !== undefined}
+            title={blockedBy ? blockedText : canPublish ? t("studio.publishReady") : t("studio.publishNotReady")}
+            aria-describedby={blockedBy}
             onClick={() => setConfirming(true)}
             className={`btn ${d.status === "pass" ? "" : "btn-primary"}`}
           >
@@ -692,9 +795,17 @@ export function DraftStudio({
               onSlotAccept={onAiSlotAccept}
               slots={slots}
               request={aiRequest}
+              blockedBy={blockedBy}
             />
           )}
-          <button type="button" onClick={() => withTransition(() => setEditing(!editing))} className="btn">
+          <button
+            ref={editToggle}
+            type="button"
+            disabled={!editing && !EDITABLE.includes(d.status)}
+            title={EDITABLE.includes(d.status) ? undefined : t("studio.notEditable")}
+            onClick={() => void withTransition(() => setEditing(!editing))}
+            className="btn"
+          >
             {editing ? <BookOpen size={14} /> : <Pencil size={14} />}
             {editing ? t("studio.doneEditing") : t("studio.edit")}
           </button>
@@ -707,6 +818,7 @@ export function DraftStudio({
           proposals={proposals}
           slots={slots}
           readOnlyReason={readOnlyReason}
+          blockedBy={blockedBy}
           onAccept={onProposalAccept}
           onDiscard={onProposalDiscard}
         />
@@ -722,26 +834,16 @@ export function DraftStudio({
                   {f === "body_md" ? (
                     <textarea
                       rows={20}
+                      readOnly={busy}
                       value={fields[f]}
                       onChange={(e) => setFields({ ...fields, [f]: e.target.value })}
                       className={`${field} font-mono text-sm`}
                     />
                   ) : (
-                    <input value={fields[f]} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className={field} />
+                    <input readOnly={busy} value={fields[f]} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className={field} />
                   )}
                 </label>
               ))}
-              <button
-                type="button"
-                disabled={Object.keys(changes).length === 0}
-                onClick={() => {
-                  onSave(changes);
-                  setSaved(true);
-                }}
-                className="btn btn-primary"
-              >
-                {t("studio.save")}
-              </button>
             </div>
           ) : (
             <>
@@ -768,7 +870,7 @@ export function DraftStudio({
         {wide && (
           <aside
             aria-label={t("studio.notes")}
-            className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"
+            className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-[max(5rem,calc(var(--header-h,0px)+0.5rem))] lg:max-h-[calc(100dvh-max(6rem,var(--header-h,0px)+1.5rem))] lg:overflow-y-auto"
           >
             {notes}
           </aside>
@@ -796,6 +898,7 @@ export function DraftStudio({
                 {t("studio.closeNotes")}
               </button>
             </div>
+            {unsaved && <p className="mb-3 text-meta text-query">{t("studio.unsaved")}</p>}
             {notes}
           </section>
         </dialog>

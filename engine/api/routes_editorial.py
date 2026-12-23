@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine import capabilities, services
-from engine.api.deps import get_current_user, require_csrf
+from engine.api.deps import PUBLICATION_FIELDS, get_current_user, require_csrf
 from engine.contracts import ResearchDepth
 
 router = APIRouter(prefix="/api/v1", tags=["editorial"])
@@ -81,7 +81,9 @@ def get_home(
 ) -> dict[str, Any]:
     """Return Home hub summary (workspace, status, budget, and enabled capabilities)."""
     ws = services.get_workspace_for_member(workspace_id=workspace_id, user_id=user["user_id"])
-    status = services.get_workspace_status(workspace_id=workspace_id, user_id=user["user_id"])
+    status = services.get_workspace_status(
+        workspace_id=workspace_id, user_id=user["user_id"], latest_drafts_only=True
+    )
     enabled = services.get_enabled_capabilities(workspace_id=workspace_id)
     return {
         "workspace": ws,
@@ -226,13 +228,14 @@ def rerun_run_stage(
 @router.get("/drafts")
 def list_drafts(
     workspace_id: uuid.UUID = Query(...),  # noqa: B008
-    limit: int = Query(default=30, ge=1, le=50),
+    limit: int | None = Query(default=None, ge=1, le=500),
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
-    """List evaluated drafts awaiting Gate 2 review."""
+    """List the latest draft of each idea in every status; no cut unless ``limit`` is set."""
     items = services.list_draft_reviews(
         workspace_id=workspace_id,
         user_id=user["user_id"],
+        latest_per_idea=True,
     )
     return {"items": items[:limit]}
 
@@ -368,6 +371,14 @@ def _bundle(workspace_id: uuid.UUID, draft_id: uuid.UUID, user: dict[str, Any]) 
     )
 
 
+def _publication_view(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The publication fields Studio reads; the publisher's raw response and error stay out."""
+    if row is None:
+        return None
+    # The list's fields, without `draft_id`: the caller asked for this draft.
+    return {k: row[k] for k in PUBLICATION_FIELDS if k != "draft_id"}
+
+
 @router.get("/drafts/{draft_id}")
 def get_draft_studio(
     draft_id: uuid.UUID,
@@ -388,7 +399,9 @@ def get_draft_studio(
             "findings": report.get("findings") or [],
         },
         "review": review and {k: review[k] for k in ("verdict", "human_input_notes", "findings")},
-        "publication": bundle["publication"],
+        "publication": _publication_view(bundle["publication"]),
+        # Draft mode and live can both exist, one per destination (#308).
+        "publications": [_publication_view(row) for row in bundle["publications"]],
         "has_publisher": bundle["has_publisher"],
         "brief": services.get_draft_brief_ref(
             workspace_id=workspace_id, draft_id=draft_id, user_id=user["user_id"]

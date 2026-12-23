@@ -81,6 +81,8 @@ export function App() {
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
+  // Pending requests per draft id that reload the draft; a counter, so overlapping requests work.
+  const [working, setWorking] = useState<Record<string, number>>({});
   const [proposals, setProposals] = useState<AiProposal[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
   const [google, setGoogle] = useState(false);
@@ -145,6 +147,15 @@ export function App() {
   const stale = (workspaceId: string) => current.current !== workspaceId;
   // The history listener is set once, so it reaches the latest leaveSettings through this.
   const leaving = useRef<() => void>(() => {});
+  // True while Draft Studio holds unsaved text; leaving the draft then asks first (#305).
+  const unsaved = useRef(false);
+  // The draft on screen: a reload that ends after the person left it must not replace the screen.
+  const openId = useRef<string | null>(null);
+  const opens = useRef(0);
+  openId.current = studio?.draft.id ?? null;
+  const confirmLeave = useRef<() => boolean>(() => true);
+  confirmLeave.current = () => !unsaved.current || window.confirm(t("studio.leaveUnsaved"));
+  const lastPath = useRef(window.location.pathname);
   async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
     try {
       const value = await apiFetch<T>(path);
@@ -245,7 +256,7 @@ export function App() {
       draftData.items.map((item) => ({
         id: String(item.id ?? ""),
         title: String((item.payload as { title?: string } | undefined)?.title ?? ""),
-        status: String(item.status ?? ""),
+        status: String(item.status ?? "") === "published" && item.publication_mode === "draft" ? "sent_draft" : String(item.status ?? ""),
       })),
     );
     // ADR-042: the API refuses Gate 1 reads when editorial-pipeline is off.
@@ -314,21 +325,30 @@ export function App() {
     const draftId = tab === "drafts" ? studio?.draft.id : undefined;
     const path = routeToPath({ tab, panel: panel ?? undefined, draftId });
     if (path !== window.location.pathname) window.history.pushState(null, "", path);
+    lastPath.current = path;
   }, [tab, panel, studio, pendingDraft]);
 
   useEffect(() => {
     const onPop = () => {
+      if (!confirmLeave.current()) return window.history.pushState(null, "", lastPath.current);
       const route = pathToRoute(window.location.pathname);
       if (route.tab !== "settings") leaving.current();
       setConnectOpen(route.tab === "connect_ai");
       setTab(route.tab === "connect_ai" ? "home" : route.tab);
       setPanel(route.panel ?? null);
+      opens.current += 1;
       setStudio(null);
       setPendingDraft(route.draftId ?? null);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // Leaving for another tab or workspace drops an open that has not answered. Declared before the
+  // effect that opens a deep link, so that open counts as the newer one.
+  useEffect(() => {
+    opens.current += 1;
+  }, [tab, wsId]);
 
   useEffect(() => {
     if (!wsId) return;
@@ -455,36 +475,60 @@ export function App() {
   // ADR-046: workspaces this member administers can lend their apps to this one.
   const appParents = me.workspaces.filter((w) => w.workspace_id !== ws?.workspace_id && studioRole(w.role) === "admin");
 
-  async function openDraft(workspaceId: string, draftId: string) {
-    setStudioError(null);
+  async function track<T>(draftId: string, work: () => Promise<T>): Promise<T> {
+    setWorking((prev) => ({ ...prev, [draftId]: (prev[draftId] ?? 0) + 1 }));
     try {
-      const data = await fetchFor<StudioDraft>(workspaceId, `/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
+      return await work();
+    } finally {
+      setWorking((prev) => ({ ...prev, [draftId]: (prev[draftId] ?? 1) - 1 }));
+    }
+  }
+
+  /**
+   * `from` names the draft whose request ends here (a reload, or the draft that follows it). It does
+   * nothing once that draft left the screen, keeps the current tab, and always settles: `fetchFor`
+   * never does after a workspace switch, which would leave the draft locked.
+   */
+  async function openDraft(workspaceId: string, draftId: string, from?: string) {
+    // An open the person asked for applies only while it is the newest one (a slow first answer loses).
+    const seq = from === undefined ? ++opens.current : 0;
+    const gone = () => stale(workspaceId) || (from === undefined ? seq !== opens.current : openId.current !== from);
+    const get = <T,>(path: string) => (from === undefined ? fetchFor<T>(workspaceId, path) : apiFetch<T>(path));
+    if (!gone()) setStudioError(null);
+    try {
+      const data = await get<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
       // The inbox is optional: a failed load leaves the draft usable.
-      const inbox = await fetchFor<{ proposals: AiProposal[] }>(
-        workspaceId,
+      const inbox = await get<{ proposals: AiProposal[] }>(
         `/api/v1/drafts/${draftId}/ai-proposals?workspace_id=${workspaceId}`,
       ).catch(() => null);
-      setProposals(inbox?.proposals ?? []);
-      // The draft card morphs into the studio title (shared view-transition name).
-      withTransition(() => {
+      if (gone()) return;
+      // The draft card morphs into the studio title (shared view-transition name). Awaited, so the
+      // fields stay read-only until the new draft is on screen.
+      await withTransition(() => {
         // The transition runs later: the workspace may have changed by then.
-        if (stale(workspaceId)) return;
+        if (stale(workspaceId) || gone()) return;
+        // Another draft never replaces text typed meanwhile.
+        if (unsaved.current && draftId !== openId.current) return;
+        setProposals(inbox?.proposals ?? []);
         setStudio(data);
-        setTab("drafts");
+        if (from === undefined) setTab("drafts");
       });
     } catch (err) {
-      setStudioError(err instanceof ApiError ? err : null);
+      if (!gone()) setStudioError(err instanceof ApiError ? err : null);
     }
   }
 
   async function importDraft(workspaceId: string, draft: DraftImport) {
     setImportError(null);
+    const from = { draft: openId.current, path: window.location.pathname, opens: opens.current };
     try {
       const res = await apiFetch<{ draft_id: string }>("/api/v1/drafts/import", {
         method: "POST",
         body: JSON.stringify({ workspace_id: workspaceId, ...draft }),
       });
       await loadWorkspace(workspaceId);
+      // An import takes a while: the person may be on another draft or tab by now.
+      if (openId.current !== from.draft || window.location.pathname !== from.path || opens.current !== from.opens) return;
       await openDraft(workspaceId, res.draft_id);
     } catch (err) {
       if (!stale(workspaceId)) setImportError(err instanceof Error ? err.message : String(err));
@@ -505,15 +549,19 @@ export function App() {
     return {
       load: () => apiFetch<BriefData>(`/api/v1/ideas/${brief.opportunity_id}/brief?workspace_id=${workspaceId}`),
       preview: (id: string, action: BriefActionInput) => post<BriefPreview>(`/api/v1/briefs/${id}/ai-actions/preview`, { ...action }),
-      run: async (id: string, action: BriefRunInput) => {
-        await post(`/api/v1/briefs/${id}/ai-actions`, { ...action, target: "integrated" });
-        await openDraft(workspaceId, draftId);
-      },
+      run: (id: string, action: BriefRunInput) =>
+        track(draftId, async () => {
+          await post(`/api/v1/briefs/${id}/ai-actions`, { ...action, target: "integrated" });
+          await openDraft(workspaceId, draftId, draftId);
+        }),
       writePreview: (id: string) => post<BriefPreview>(`/api/v1/briefs/${id}/write`, { preview: true }),
       write: async (id: string, confirm: boolean) => {
-        const res = await post<{ draft: { id: string } }>(`/api/v1/briefs/${id}/write`, { confirm_unknown_cost: confirm });
+        await track(draftId, async () => {
+          const res = await post<{ draft: { id: string } }>(`/api/v1/briefs/${id}/write`, { confirm_unknown_cost: confirm });
+          await openDraft(workspaceId, res.draft.id, draftId);
+        });
+        // Outside the lock: the list load never settles after a workspace switch.
         await loadWorkspace(workspaceId);
-        await openDraft(workspaceId, res.draft.id);
       },
     };
   }
@@ -522,11 +570,14 @@ export function App() {
     const run = (path: string, method: string, extra: Record<string, unknown> = {}, rethrow = false) => async () => {
       setStudioError(null);
       try {
-        await apiFetch(`/api/v1/drafts/${draftId}${path}`, {
-          method,
-          body: JSON.stringify({ workspace_id: workspaceId, ...extra }),
+        await track(draftId, async () => {
+          await apiFetch(`/api/v1/drafts/${draftId}${path}`, {
+            method,
+            body: JSON.stringify({ workspace_id: workspaceId, ...extra }),
+          });
+          await openDraft(workspaceId, draftId, draftId);
         });
-        await openDraft(workspaceId, draftId);
+        // Outside the lock: the list load never settles after a workspace switch.
         await loadWorkspace(workspaceId);
         return true;
       } catch (err) {
@@ -552,6 +603,9 @@ export function App() {
     const saveFromDialog = (changes: Record<string, string>, meta?: AiAcceptMeta) => run("", "PATCH", { ...changes, ...meta }, true)();
     const waiting = drafts.filter((d) => d.status === "pass" && d.id !== draftId);
     return {
+      onUnsavedChange: (value: boolean) => {
+        unsaved.current = value;
+      },
       readOnlyReason: studioRole(ws?.role) === "viewer" ? t("studio.readOnly") : undefined,
       onDecline: (note: string) => void run("/decide", "POST", { decision: "declined", note })(),
       onPreviewVerify: () => verify<VerifyPreview>(true),
@@ -584,7 +638,7 @@ export function App() {
       nextCount: waiting.length,
       onApproveNext: () =>
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {
-          if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id);
+          if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id, draftId);
         }),
       onSave: (changes: Record<string, string>) => void save(changes),
       onAiAccept: saveFromDialog,
@@ -595,7 +649,23 @@ export function App() {
       proposals,
       onProposalAccept: (id: string, confirmStale: boolean) =>
         void run(`/ai-proposals/${id}/accept`, "POST", { confirm_stale: confirmStale })(),
-      onProposalDiscard: (id: string) => void run(`/ai-proposals/${id}/discard`, "POST")(),
+      onProposalDiscard: (id: string) =>
+        void (async () => {
+          setStudioError(null);
+          try {
+            await apiFetch(`/api/v1/drafts/${draftId}/ai-proposals/${id}/discard`, {
+              method: "POST",
+              body: JSON.stringify({ workspace_id: workspaceId }),
+            });
+            const inbox = await fetchFor<{ proposals: AiProposal[] }>(
+              workspaceId,
+              `/api/v1/drafts/${draftId}/ai-proposals?workspace_id=${workspaceId}`,
+            );
+            if (openId.current === draftId) setProposals(inbox.proposals);
+          } catch (err) {
+            if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
+          }
+        })(),
       onCheck: (quick: boolean) => void run("/check", "POST", { deterministic_only: quick })(),
       onApprove: () => void run("/decide", "POST", { decision: "approved" })(),
       onPublish: (mode?: "draft" | "live") => void run("/publish", "POST", { mode })(),
@@ -975,6 +1045,8 @@ export function App() {
       workspaces={me.workspaces}
       activeWorkspaceId={ws?.workspace_id}
       onSwitchWorkspace={(id) => {
+        if (!confirmLeave.current()) return;
+        opens.current += 1;
         leaveSettings();
         setPendingDraft(null);
         setTab("home");
@@ -988,6 +1060,8 @@ export function App() {
       counts={{ ideas: home?.status.gate1_awaiting_count ?? 0, drafts: home?.status.gate2_awaiting_count ?? 0 }}
       onSelectTab={(next) => {
         if (next === "connect_ai") return setConnectOpen(true);
+        // The tab already open keeps the draft, so there is nothing to ask about.
+        if (next !== shown && !confirmLeave.current()) return;
         setConnectOpen(false);
         setIdeasError(null);
         withTransition(() => setTab(next));
@@ -1087,7 +1161,11 @@ export function App() {
       ) : shown === "drafts" && ws ? (
         studio ? (
           <div className="space-y-3">
-            <button type="button" onClick={() => withTransition(() => setStudio(null))} className="btn">
+            <button type="button" onClick={() => {
+              if (!confirmLeave.current()) return;
+              opens.current += 1;
+              void withTransition(() => setStudio(null));
+            }} className="btn">
               <ArrowLeft aria-hidden size={14} />
               {t("studio.back")}
             </button>
@@ -1095,6 +1173,7 @@ export function App() {
               key={`${studio.draft.id}-${studio.draft.status}-${studio.draft.revision}`}
               data={studio}
               error={studioError}
+              busy={(working[studio.draft.id] ?? 0) > 0}
               {...studioActions(ws.workspace_id, studio.draft.id)}
             />
           </div>

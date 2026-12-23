@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from engine import services
-from engine.api.deps import get_current_user, require_csrf
+from engine.api.deps import PUBLICATION_FIELDS, get_current_user, require_csrf
 from engine.api.errors import PlainAPIError
 from engine.contracts import normalize_workspace_role
 
@@ -564,10 +564,6 @@ class SitemapImportRequest(BaseModel):
     fetch_titles: bool = False
 
 
-# The publisher's raw response and error text stay on the server.
-_PUBLICATION_FIELDS = ("id", "draft_id", "destination", "status", "url", "title", "published_at")
-
-
 @router.get("/publications")
 def list_publications(
     workspace_id: uuid.UUID = Query(...),  # noqa: B008
@@ -576,7 +572,7 @@ def list_publications(
     """List the posts already published, so ideas skip them (F08 AC3)."""
     rows = services.list_publications(workspace_id=workspace_id, user_id=user["user_id"])
     return {
-        "items": [{key: row[key] for key in _PUBLICATION_FIELDS} for row in rows],
+        "items": [{key: row[key] for key in PUBLICATION_FIELDS} for row in rows],
         "total": rows[0]["total"] if rows else 0,
     }
 
