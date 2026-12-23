@@ -28,6 +28,8 @@ interface SourcesSettingsProps {
   onSave: (payload: Record<string, unknown>) => void;
   onToggle: (sourceId: string, enabled: boolean) => void;
   onVerify?: () => Promise<SourceCheck[] | null>;
+  /** A saved change is being read again: the rows on screen may be the old ones. */
+  reloading?: boolean;
 }
 
 const ROLES = ["news", "company", "data", "management"];
@@ -44,7 +46,7 @@ function hostOf(url: string): string {
 // The asterisk is CSS only, so labels keep their plain accessible names.
 const requiredMark = "after:ml-0.5 after:text-strike after:content-['*']";
 
-export function SourcesSettings({ sources, onSave, onToggle, onVerify }: SourcesSettingsProps) {
+export function SourcesSettings({ sources, onSave, onToggle, onVerify, reloading }: SourcesSettingsProps) {
   const { t, i18n } = useTranslation();
   const blank = { name: "", url: "", fetch_mode: "feed", feed_url: "", tier: 1, role: "news", locales: i18n.language };
   const [editing, setEditing] = useState<string | null>(null);
@@ -86,6 +88,8 @@ export function SourcesSettings({ sources, onSave, onToggle, onVerify }: Sources
             <button
               type="button"
               aria-label={t("settings.sources.edit", { name: s.name })}
+              disabled={reloading}
+              title={reloading ? t("settings.sources.reloading") : undefined}
               onClick={() => {
                 setEditing(s.id);
                 setForm({
@@ -98,7 +102,7 @@ export function SourcesSettings({ sources, onSave, onToggle, onVerify }: Sources
                   locales: s.locales.join(", "),
                 });
               }}
-              className="text-xs underline"
+              className="text-xs underline disabled:opacity-40"
             >
               {t("settings.sources.editShort")}
             </button>

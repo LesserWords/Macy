@@ -26,51 +26,72 @@ interface HomeProps {
   onOpenSettings?: (panel: string) => void;
   /** Set when this member may not decide ideas: Approve and Skip stay disabled and show it. */
   ideasReadOnlyReason?: string;
+  /** Set while the ideas or drafts are not loaded: their lanes say it instead of being empty. */
+  unloaded?: { ideas?: string; drafts?: string };
 }
 
+/** A value is undefined until it has loaded: the list never reads that as "not done". */
 export interface Readiness {
-  sources: number;
-  brand: boolean;
+  sources?: number;
+  brand?: boolean;
   appsVerified: number;
-  appsTotal: number;
-  runCapUsd: number | null;
-  published: number;
+  appsTotal?: number;
+  runCapUsd?: number | null;
+  published?: number;
+  /** Panel → message, for a value that did not load. */
+  failed?: Record<string, string | undefined>;
+  onRetry?: () => void;
 }
 
 /** Sources → brand voice → apps → published posts → run, so nobody starts a run blind (M18-03 R2, M18-06 S13). */
 function ReadinessList({ readiness: r, onOpenSettings, onStartRun }: { readiness: Readiness; onOpenSettings?: (panel: string) => void; onStartRun: () => void }) {
   const { t } = useTranslation();
   const steps = [
-    { panel: "sources", done: r.sources > 0, label: r.sources > 0 ? t("desk.ready.sourcesDone", { count: r.sources }) : t("desk.ready.sources") },
+    { panel: "sources", done: r.sources === undefined ? undefined : r.sources > 0, label: r.sources ? t("desk.ready.sourcesDone", { count: r.sources }) : t("desk.ready.sources") },
     { panel: "brand", done: r.brand, label: r.brand ? t("desk.ready.brandDone") : t("desk.ready.brand") },
-    { panel: "apps", done: r.appsTotal > 0 && r.appsVerified === r.appsTotal, label: t("apps.verified", { ok: r.appsVerified, count: r.appsTotal }) },
-    { panel: "posts", done: r.published > 0, label: r.published > 0 ? t("desk.ready.postsDone", { count: r.published }) : t("desk.ready.posts") },
+    { panel: "apps", done: r.appsTotal === undefined ? undefined : r.appsTotal > 0 && r.appsVerified === r.appsTotal, label: t("apps.verified", { ok: r.appsVerified, count: r.appsTotal }) },
+    { panel: "posts", done: r.published === undefined ? undefined : r.published > 0, label: r.published ? t("desk.ready.postsDone", { count: r.published }) : t("desk.ready.posts") },
   ];
   return (
     <ol aria-label={t("desk.ready.title")} className="mt-3 space-y-2">
       {steps.map(({ panel, done, label }) => {
         const Icon = done ? CircleCheck : CircleDashed;
+        const failed = done === undefined ? r.failed?.[panel] : undefined;
         return (
           <li key={panel} className="flex items-center gap-2">
             <Icon aria-hidden size={16} className={done ? "text-sourced" : "text-query"} />
-            {onOpenSettings ? (
+            {done === undefined ? (
+              <span role={failed ? "alert" : undefined} className={failed ? "text-strike" : "text-on-surface-muted"}>
+                {failed ?? t("desk.ready.loading")}
+              </span>
+            ) : onOpenSettings ? (
               <button type="button" onClick={() => onOpenSettings(panel)} className="text-left font-semibold text-primary hover:underline">
                 {label}
               </button>
             ) : (
               <span className="font-semibold">{label}</span>
             )}
-            <span className={`text-meta ${done ? "text-sourced" : "text-query"}`}>{done ? t("desk.ready.done") : t("desk.ready.todo")}</span>
+            {done !== undefined && (
+              <span className={`text-meta ${done ? "text-sourced" : "text-query"}`}>{done ? t("desk.ready.done") : t("desk.ready.todo")}</span>
+            )}
           </li>
         );
       })}
+      {steps.some(({ panel, done }) => done === undefined && r.failed?.[panel]) && (
+        <li>
+          <button type="button" onClick={r.onRetry} className="btn">
+            {t("nav.retry")}
+          </button>
+        </li>
+      )}
       <li className="flex flex-wrap items-center gap-3 pt-1">
         <button type="button" onClick={onStartRun} className="btn btn-primary">
           {t("runs.runNow")}
         </button>
-        {r.runCapUsd !== null ? (
+        {typeof r.runCapUsd === "number" ? (
           <span className="text-meta text-on-surface-muted">{t("desk.ready.runCap", { cap: r.runCapUsd.toFixed(2) })}</span>
         ) : (
+          r.runCapUsd === null &&
           onOpenSettings && (
             <button type="button" onClick={() => onOpenSettings("campaign")} className="text-meta font-semibold text-primary hover:underline">
               {t("desk.ready.setCap")}
@@ -85,16 +106,16 @@ function ReadinessList({ readiness: r, onOpenSettings, onStartRun }: { readiness
 const LANES: Lane[] = ["ideas", "writing", "review", "ready", "published"];
 const PER_LANE = 5;
 
-function LaneColumn({ lane, index, count, more, children }: { lane: Lane; index: number; count: number; more: ReactNode; children: ReactNode }) {
+function LaneColumn({ lane, index, count, missing, more, children }: { lane: Lane; index: number; count: number; missing?: string; more: ReactNode; children: ReactNode }) {
   const { t } = useTranslation();
   const id = `lane-${lane}`;
   return (
     <section aria-labelledby={id} className="lane settle" style={{ "--i": index } as CSSProperties}>
       <header id={id} className="flex items-baseline justify-between px-1.5 pb-1">
         <span className="text-label text-on-surface">{t(`desk.lanes.${lane}`)}</span>
-        <span className={`count ${count > 0 && LANE_MARK[lane] === "query" ? "text-query" : "text-on-surface-muted"}`}>{count}</span>
+        <span className={`count ${count > 0 && LANE_MARK[lane] === "query" ? "text-query" : "text-on-surface-muted"}`}>{missing ? "–" : count}</span>
       </header>
-      {count === 0 ? <p className="px-1.5 py-3 text-meta text-on-surface-muted">{t(`desk.empty.${lane}`)}</p> : children}
+      {missing || count === 0 ? <p className="px-1.5 py-3 text-meta text-on-surface-muted">{missing ?? t(`desk.empty.${lane}`)}</p> : children}
       {more}
     </section>
   );
@@ -134,6 +155,7 @@ export function Home({
   readiness,
   onOpenSettings,
   ideasReadOnlyReason,
+  unloaded = {},
 }: HomeProps) {
   const { t } = useTranslation();
   const [decided, setDecided] = useState<string[]>([]);
@@ -167,7 +189,7 @@ export function Home({
         <Budget spent={monthlySpentUsd} cap={monthlyCapUsd} />
       </header>
 
-      {ideas.length === 0 && drafts.length === 0 && (
+      {ideas.length === 0 && drafts.length === 0 && !unloaded.ideas && !unloaded.drafts && (
         <section aria-labelledby="first-run" className="card mark-work max-w-xl p-5">
           <h3 id="first-run" className="text-headline font-semibold text-on-surface">
             {t("desk.firstRun.title")}
@@ -190,7 +212,7 @@ export function Home({
         {lanes.map((lane, i) => {
           if (lane === "ideas") {
             return (
-              <LaneColumn key={lane} lane={lane} index={i} count={openIdeas.length} more={moreButton(openIdeas.length - PER_LANE, "ideas")}>
+              <LaneColumn key={lane} lane={lane} index={i} count={openIdeas.length} missing={unloaded.ideas} more={moreButton(openIdeas.length - PER_LANE, "ideas")}>
                 {openIdeas.slice(0, PER_LANE).map((item) => (
                   <IdeaCard key={item.id} item={item} onDecide={decide} disabledReason={ideasReadOnlyReason} />
                 ))}
@@ -199,7 +221,7 @@ export function Home({
           }
           const items = byLane(lane);
           return (
-            <LaneColumn key={lane} lane={lane} index={i} count={items.length} more={moreButton(items.length - PER_LANE, "drafts")}>
+            <LaneColumn key={lane} lane={lane} index={i} count={items.length} missing={unloaded.drafts} more={moreButton(items.length - PER_LANE, "drafts")}>
               {items.slice(0, PER_LANE).map((item) => (
                 <DraftCard key={item.id} item={item} onOpen={(id) => onOpenDraft?.(id)} />
               ))}

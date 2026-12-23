@@ -67,7 +67,6 @@ describe("A failed list load is an alert with a retry, never an empty state (#30
     ["/execucoes", "/api/v1/runs", "The runs of Acme did not load.", "No runs yet."],
     ["/rascunhos", "/api/v1/drafts", "The drafts of Acme did not load.", "No drafts are waiting"],
     ["/ideias", "/api/v1/ideas", "The ideas of Acme did not load.", "No new ideas"],
-    ["/", "/api/v1/drafts", "The ideas and drafts of Acme did not load.", "Nothing being written."],
   ])("%s with %s failing", async (path, prefix, message, empty) => {
     stub([prefix]);
     open(path);
@@ -79,6 +78,19 @@ describe("A failed list load is an alert with a retry, never an empty state (#30
 
     expect(await screen.findByText(empty, { exact: false })).toBeTruthy();
     expect(hasAlert(message)).toBe(false);
+  });
+
+  it("says in the Home lanes what did not load", async () => {
+    stub(["/api/v1/drafts"]);
+    open("/");
+    expect((await screen.findAllByText("The drafts of Acme did not load.")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Nothing being written.")).toBeNull();
+
+    ctl.failing = [];
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Nothing being written.")).toBeTruthy();
+    expect(screen.queryByText("The drafts of Acme did not load.")).toBeNull();
   });
 
   it("names what did not load in Portuguese", async () => {

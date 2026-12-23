@@ -639,6 +639,11 @@ export function DraftStudio({
 
   return (
     <div className="space-y-4">
+      {pub?.status === "failed" && (
+        <p role="alert" className="rounded-lg bg-strike-soft px-4 py-3 text-strike">
+          {t("desk.publishFailed", { error: String(pub.error ?? "") })}
+        </p>
+      )}
       {error && <ErrorBanner error={error} />}
 
       {/* Beside the side panel the bar stops at its column, so it never covers it (#312). */}
