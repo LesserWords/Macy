@@ -390,6 +390,11 @@ def get_draft_studio(
         },
         "review": review and {k: review[k] for k in ("verdict", "human_input_notes", "findings")},
         "publication": bundle["publication"],
+        # Draft mode and live can both exist, one per destination (#308). No raw publisher text.
+        "publications": [
+            {k: row[k] for k in ("mode", "status", "destination", "published_at", "url")}
+            for row in bundle["publications"]
+        ],
         "has_publisher": bundle["has_publisher"],
         "brief": services.get_draft_brief_ref(
             workspace_id=workspace_id, draft_id=draft_id, user_id=user["user_id"]

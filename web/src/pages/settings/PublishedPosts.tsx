@@ -72,7 +72,7 @@ export function PublishedPosts({ items, lastImport, onImport }: PublishedPostsPr
       ) : (
         <ul aria-label={t("posts.list")} className="space-y-1">
           {items.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-2">
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
               {/* Sitemap URLs are outside data: link only http(s). */}
               {/^https?:\/\//.test(p.url) ? (
                 <a href={p.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
