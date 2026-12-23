@@ -42,7 +42,7 @@ Without a run ID, MCP scoring SHALL use a queued or running run, or else the new
 - **Tests:** `tests/test_issues_295_299.py::test_scoring_refuses_a_stopped_run_without_its_id`
 
 ### Requirement: An ad-hoc run belongs to the active campaign
-An ad-hoc run SHALL belong to the first active campaign of the workspace, the same campaign that the monthly cap uses. It SHALL use another campaign only when none is active.
+An ad-hoc run SHALL belong to the newest active campaign of the workspace, the same campaign that the monthly cap uses. It SHALL use another campaign only when none is active.
 
 #### Scenario: A newer campaign is paused
 - **WHEN** the newest campaign is paused and a member imports a draft or ingests research
