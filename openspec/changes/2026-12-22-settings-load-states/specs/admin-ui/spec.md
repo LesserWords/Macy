@@ -27,6 +27,12 @@ Studio SHALL show the Campaign, Brand and Connected Apps forms of a workspace on
 - **Slice:** S1
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_settings_load_states`, `web/src/__tests__/SettingsLoadStates.test.tsx`
 
+#### Scenario: Values that could not be confirmed
+- **WHEN** a save works but the reload fails, or editorial is turned on and the campaign request fails
+- **THEN** the panel shows the alert, not a form
+- **Slice:** S1
+- **Tests:** `web/src/__tests__/SettingsLoadStates.test.tsx`
+
 #### Scenario: Retry keeps keyboard focus
 - **WHEN** a member presses **Try again** in a failed panel
 - **THEN** the button stays with `aria-disabled` while the retry runs, keeps focus if it fails, and focus moves to the loaded form if it works

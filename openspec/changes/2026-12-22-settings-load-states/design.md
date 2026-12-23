@@ -40,4 +40,4 @@ The retry button and the loading line reuse `nav.retry` and `nav.opening`.
 - `loadSetup` runs the five requests at the same time. One failure does not hide the other four.
 - A response for a workspace that is no longer open is still dropped.
 - A failed capabilities request marks the three panels as failed. Without it, a panel would show the loading line with no retry.
-- A later reload that fails keeps the values already loaded.
+- A later reload that fails keeps the values already loaded, except after a write of that value: then the panel shows the failure.

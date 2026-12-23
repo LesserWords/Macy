@@ -13,7 +13,7 @@ A settings panel that did not load shows an empty form. An admin can save it ove
 - The Brand and Connected Apps panels show a form only after their values load.
 - Each failed panel names what did not load, and offers **Try again**.
 - **Try again** keeps keyboard focus.
-- One failed settings request no longer stops the other settings requests.
+- One failed setup request no longer stops the other four setup requests.
 
 ## Out of Scope
 

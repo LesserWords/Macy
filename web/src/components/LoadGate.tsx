@@ -1,27 +1,31 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 interface LoadGateProps {
   loaded: boolean;
   failed: boolean;
+  retrying: boolean;
   name: string;
   message: string;
-  onRetry: () => Promise<unknown>;
+  onRetry: () => void;
   children: ReactNode;
 }
 
 /** Shows a settings panel only once its value has loaded; a failed load is an alert with a retry. */
-export function LoadGate({ loaded, failed, name, message, onRetry, children }: LoadGateProps) {
+export function LoadGate({ loaded, failed, retrying, name, message, onRetry, children }: LoadGateProps) {
   const { t } = useTranslation();
   const id = useId();
-  const [retrying, setRetrying] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
-  const pressed = useRef(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const held = useRef(false);
+
+  // Read before the commit removes the button: afterwards the focus is already lost.
+  if (loaded && button.current && document.activeElement === button.current) held.current = true;
 
   useEffect(() => {
-    if (!loaded || !pressed.current) return;
-    pressed.current = false;
-    // Not when the admin moved focus to another control while the retry ran.
+    if (!loaded || !held.current) return;
+    held.current = false;
+    // Not when the admin moved focus to another control meanwhile.
     if (document.activeElement !== document.body) return;
     const heading = panel.current?.querySelector("h3");
     if (!heading) return;
@@ -29,8 +33,7 @@ export function LoadGate({ loaded, failed, name, message, onRetry, children }: L
     heading.focus();
   }, [loaded]);
 
-  if (loaded)
-    return <div ref={panel}>{children}</div>;
+  if (loaded) return <div ref={panel}>{children}</div>;
   if (!failed)
     return (
       <p role="status" className="text-on-surface-muted">
@@ -41,17 +44,13 @@ export function LoadGate({ loaded, failed, name, message, onRetry, children }: L
     <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
       <p id={id}>{retrying ? t("nav.opening", { name }) : message}</p>
       <button
+        ref={button}
         type="button"
         className="btn"
         aria-describedby={id}
         aria-disabled={retrying || undefined}
         onClick={() => {
-          if (retrying) return;
-          pressed.current = true;
-          setRetrying(true);
-          onRetry()
-            .catch(() => undefined)
-            .finally(() => setRetrying(false));
+          if (!retrying) onRetry();
         }}
       >
         {t("nav.retry")}

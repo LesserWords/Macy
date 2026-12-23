@@ -57,6 +57,12 @@ interface HomeResponse {
 type SetupApps = Pick<ConnectedAppsProps, "items" | "ports" | "presets">;
 const NO_APPS: SetupApps = { items: [], ports: {}, presets: [] };
 type FailKey = "campaign" | "brand" | "apps";
+// A successful write to one of these makes the value on screen out of date.
+const WRITES: Array<[string, FailKey]> = [
+  ["/admin/brand", "brand"],
+  ["/admin/campaign", "campaign"],
+  ["/admin/integrations", "apps"],
+];
 
 export function App() {
   const { t, i18n } = useTranslation();
@@ -96,9 +102,12 @@ export function App() {
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   // Undefined until this workspace's campaign has loaded: the form must not show another state first.
-  const [campaign, setCampaign] = useState<Campaign | null | undefined>(null);
+  const [campaign, setCampaign] = useState<Campaign | null | undefined>(undefined);
   // A failed flag only shows while the value is still unloaded: a failed reload keeps loaded values.
   const [failed, setFailed] = useState<Partial<Record<FailKey, boolean>>>({});
+  const [panelRetrying, setPanelRetrying] = useState<Partial<Record<FailKey, boolean>>>({});
+  // Values a successful write changed: if their reload fails, the old value must not stay on screen.
+  const outdated = useRef(new Set<FailKey>());
   const [brand, setBrand] = useState<BrandProfile | null | undefined>(undefined);
   const [sources, setSources] = useState<Source[]>([]);
   const [publications, setPublications] = useState<{ items: Publication[]; total: number }>({ items: [], total: 0 });
@@ -142,17 +151,24 @@ export function App() {
     const q = `workspace_id=${workspaceId}`;
     const get = <T,>(path: string) => fetchFor<T>(workspaceId, `${path}?${q}`);
     const track = async <T,>(key: FailKey | null, load: () => Promise<T>, set: (value: T) => void) => {
+      const forget = { campaign: () => setCampaign(undefined), brand: () => setBrand(undefined), apps: () => setApps(undefined) };
       try {
         set(await load());
-        if (key) setFailed((prev) => ({ ...prev, [key]: false }));
+        if (key) {
+          outdated.current.delete(key);
+          setFailed((prev) => ({ ...prev, [key]: false }));
+        }
       } catch (err) {
-        if (key) setFailed((prev) => ({ ...prev, [key]: true }));
+        if (key) {
+          if (outdated.current.has(key)) forget[key]();
+          setFailed((prev) => ({ ...prev, [key]: true }));
+        }
         throw err;
       }
     };
     // One failure must not hide the other values.
     const results = await Promise.allSettled([
-      track("campaign", () => (editorial ? get<{ campaign: Campaign | null }>("/api/v1/campaign").then((r) => r.campaign) : Promise.resolve(null)), setCampaign),
+      track<Campaign | null | undefined>("campaign", () => (editorial ? get<{ campaign: Campaign | null }>("/api/v1/campaign").then((r) => r.campaign) : Promise.resolve(undefined)), setCampaign),
       track(null, () => (editorial ? get<{ items: Source[] }>("/api/v1/sources").then((r) => r.items) : Promise.resolve([])), setSources),
       track(
         null,
@@ -257,6 +273,8 @@ export function App() {
     setProposals([]);
     setCampaign(undefined);
     setFailed({});
+    setPanelRetrying({});
+    outdated.current.clear();
     setSources([]);
     setBrand(undefined);
     setApps(undefined);
@@ -580,6 +598,7 @@ export function App() {
         });
         // Before the reloads: they never finish once another workspace is open.
         done?.(res);
+        if (!stale(workspaceId)) for (const [part, key] of WRITES) if (path.includes(part)) outdated.current.add(key);
         await loadWorkspace(workspaceId);
         await loadSettings(workspaceId);
         return res;
@@ -733,9 +752,15 @@ export function App() {
         key={`${id}-gate-${ws.workspace_id}`}
         loaded={loaded}
         failed={Boolean(failed[id])}
+        retrying={Boolean(panelRetrying[id])}
         name={ws.name}
         message={message}
-        onRetry={() => loadSettings(ws.workspace_id)}
+        onRetry={() => {
+          setPanelRetrying((prev) => ({ ...prev, [id]: true }));
+          loadSettings(ws.workspace_id)
+            .catch(() => undefined)
+            .finally(() => setPanelRetrying((prev) => ({ ...prev, [id]: false })));
+        }}
       >
         {children}
       </LoadGate>
