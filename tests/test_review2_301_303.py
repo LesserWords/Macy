@@ -100,7 +100,7 @@ def test_a_banned_phrase_in_alt_text_goes_to_the_person_without_a_rewrite(
     db_conn.execute(
         """
         UPDATE brand_profiles SET payload = jsonb_set(
-          payload, '{voice,prohibited_patterns}', '["zzbanned"]'::jsonb)
+          payload, '{prohibited_phrases}', '["zzbanned"]'::jsonb)
         WHERE workspace_id = %s
         """,
         (ctx["workspace_id"],),
