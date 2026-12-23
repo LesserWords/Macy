@@ -1,4 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { App } from "../App";
+import i18n from "../i18n";
+import { down, json, stubApp } from "../test/appStub";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { Settings, type SettingsProps } from "../pages/Settings";
@@ -65,5 +68,41 @@ describe("Workspace Settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Revoke invite for pending@example.com" }));
     expect(p.onRevokeInvite).toHaveBeenCalledWith("i-1");
+  });
+});
+
+describe("A saved feature switch stays saved when the reload fails (#338)", () => {
+  it("turns on A, fails the reload, turns on B: both are on at the server", async () => {
+    await i18n.changeLanguage("en-US");
+    window.history.replaceState(null, "", "/configuracoes/recursos");
+    let server = ["editorial-pipeline"];
+    let failReload = false;
+    stubApp({
+      on: (path, init) => {
+        if (path.startsWith("/api/v1/admin/capabilities")) {
+          server = (JSON.parse(String(init?.body)) as { enabled_capabilities: string[] }).enabled_capabilities;
+          failReload = true;
+          return json({ enabled_capabilities: server });
+        }
+        if (failReload && path.startsWith("/api/v1/home")) return down();
+        if (path.startsWith("/api/v1/capabilities"))
+          return json({
+            available_capabilities: available.filter((c) => c.slug !== "core-compliance"),
+            enabled_capabilities: server,
+          });
+        return undefined;
+      },
+    });
+    render(<App />);
+    const a = () => screen.getByRole("switch", { name: /SEO & GEO Audit/ }) as HTMLInputElement;
+    await screen.findByRole("switch", { name: /SEO & GEO Audit/ });
+    fireEvent.click(a());
+    await screen.findByText("Your change was saved, but Acme did not reload.");
+    expect(a().checked).toBe(true);
+
+    fireEvent.click(screen.getByRole("switch", { name: /Team collaboration/ }));
+    await waitFor(() => expect(server).toContain("team-collab"));
+    expect(server).toContain("seo-audit");
+    vi.unstubAllGlobals();
   });
 });

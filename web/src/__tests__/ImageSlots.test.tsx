@@ -335,3 +335,36 @@ describe("image slots in Draft Studio", () => {
     expect(await within(slot("hero")).findByText(/Could not copy/)).toBeInTheDocument();
   });
 });
+
+describe("unsaved image slot text counts as unsaved changes (#325)", () => {
+  const UNSAVED = "Save or discard your changes first.";
+  const full = () => screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+
+  it.each([
+    ["alt text", () => fireEvent.change(within(slot("hero")).getByLabelText("Alt text"), { target: { value: "New" } })],
+    [
+      "asset address",
+      () => fireEvent.change(within(slot("hero")).getByLabelText("Asset delivered (https address)"), { target: { value: URL_OK } }),
+    ],
+  ])("blocks the status actions with the reason and asks before leaving: %s", (_name, type) => {
+    const onUnsavedChange = vi.fn();
+    renderAi(draft(), { onUnsavedChange });
+    if (_name === "alt text") fireEvent.click(within(slot("hero")).getByRole("button", { name: "Edit alt text and prompt" }));
+    type();
+
+    expect(full().disabled).toBe(true);
+    expect(document.getElementById("studio-unsaved")).toHaveTextContent(UNSAVED);
+    expect(full().getAttribute("aria-describedby")).toBe("studio-unsaved");
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it("keeps the typed text across Edit text and Back to reading", async () => {
+    renderStudio(draft());
+    fireEvent.click(within(slot("hero")).getByRole("button", { name: "Edit alt text and prompt" }));
+    fireEvent.change(within(slot("hero")).getByLabelText("Alt text"), { target: { value: "Typed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit text" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back to reading" }));
+
+    expect(within(slot("hero")).getByLabelText("Alt text")).toHaveValue("Typed");
+  });
+});

@@ -173,3 +173,31 @@ describe("Connected Apps", () => {
     expect(onSave).toHaveBeenCalledWith("llm", "openrouter", { default_model: "m-1" }, { api_key: "sk-new" });
   });
 });
+
+describe("Connected Apps form and the reload after Save app (#331)", () => {
+  const fields = [
+    { name: "default_model", title: "Default Model", widget: "text", is_secret: false, default: "m-0", options: null },
+    { name: "providers", title: "Providers", widget: "json", is_secret: false, default: {}, options: null },
+  ];
+  const props = (settings: Record<string, unknown>): ConnectedAppsProps => ({
+    ...base,
+    items: [{ port: "llm", plugin: "openrouter", settings, secret_set: {}, last_test_ok: null }],
+    ports: { llm: [{ plugin: "openrouter", fields }] },
+  });
+  const model = () => screen.getByLabelText("Default model");
+
+  it("keeps text typed between Save app and the end of its reload", () => {
+    const view = render(<ConnectedApps {...props({ default_model: "m-1", providers: {} })} />);
+    fireEvent.change(model(), { target: { value: "m-2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save app" }));
+    fireEvent.change(model(), { target: { value: "m-3" } });
+    view.rerender(<ConnectedApps {...props({ default_model: "m-2", providers: {} })} />);
+    expect(model()).toHaveValue("m-3");
+  });
+
+  it.each(["a preset", "an inherit"])("the JSON field follows the app saved by %s", () => {
+    const view = render(<ConnectedApps {...props({ default_model: "m-1", providers: { a: 1 } })} />);
+    view.rerender(<ConnectedApps {...props({ default_model: "m-9", providers: { b: 2 } })} />);
+    expect(screen.getByLabelText("Providers")).toHaveValue('{"b":2}');
+  });
+});

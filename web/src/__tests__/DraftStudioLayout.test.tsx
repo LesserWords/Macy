@@ -226,3 +226,11 @@ describe("Draft Studio reading layout (M18-06 S1)", () => {
     expect(within(panel).getByText("Finding 27").closest("li")).toHaveTextContent(/^AB\./);
   });
 });
+
+describe("The reason line does not move the decision bar (#331)", () => {
+  it("lies outside the flow of the bar", () => {
+    renderStudio();
+    const line = document.getElementById("studio-unsaved") as HTMLElement;
+    expect(line.parentElement?.className).toContain("absolute");
+  });
+});

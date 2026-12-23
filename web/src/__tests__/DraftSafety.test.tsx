@@ -1,6 +1,7 @@
 import { waitFor, act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { DraftStudio, type StudioDraft } from "../pages/DraftStudio";
 import i18n from "../i18n";
 
 const WORKSPACES = [
@@ -925,5 +926,56 @@ describe("A failed save does not leave focus waiting", () => {
     await screen.findByRole("heading", { level: 1, name: TITLE });
     await act(flush);
     expect(document.activeElement).not.toBe(button("Edit text"));
+  });
+});
+
+describe("Saved is said only after the server confirmed the save (#309)", () => {
+  const NEEDS_CHECK = "Your edit needs a new quality check before approval.";
+
+  it("waits for the answer", async () => {
+    await openStudio("pass");
+    makeUnsaved();
+    const release = hold("PATCH", "/api/v1/drafts/d-1");
+    fireEvent.click(button("Save changes"));
+    await act(flush);
+    expect(screen.queryByText(NEEDS_CHECK)).toBeNull();
+    await releaseAndSettle(release);
+    expect(screen.getByText(NEEDS_CHECK)).toBeInTheDocument();
+  });
+
+  it("shows one message when the save fails", async () => {
+    await openStudio("pass");
+    makeUnsaved();
+    state.fail = "PATCH";
+    fireEvent.click(button("Save changes"));
+    await screen.findByRole("alert");
+    await act(flush);
+    expect(screen.queryByText(NEEDS_CHECK)).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+});
+
+describe("A second broken paste is announced again (#331)", () => {
+  it("renders a new alert on each press", async () => {
+    render(
+      <DraftStudio
+        data={studioData("pass") as unknown as StudioDraft}
+        error={null}
+        onSave={vi.fn()}
+        onCheck={vi.fn()}
+        onApprove={vi.fn()}
+        onPublish={vi.fn()}
+        onAiPreview={vi.fn().mockResolvedValue({ prompt_text: "p", base_body_sha256: "", estimate: { status: "unknown", cost_usd: null, calls: 0 }, budget: { monthly_cap_usd: "1", monthly_spend_usd: "0", monthly_remaining_usd: "1" } })}
+        onAiAccept={vi.fn()}
+      />,
+    );
+    fireEvent.click(button("Send to AI"));
+    fireEvent.click(await screen.findByRole("button", { name: "Preview prompt" }));
+    fireEvent.change(await screen.findByLabelText("Paste the AI's answer"), { target: { value: '{"body_md": ' } });
+    fireEvent.click(button("Show changes"));
+    const first = document.getElementById("ai-paste-broken");
+    expect(first).not.toBeNull();
+    fireEvent.click(button("Show changes"));
+    expect(document.getElementById("ai-paste-broken")).not.toBe(first);
   });
 });

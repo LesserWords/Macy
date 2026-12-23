@@ -397,3 +397,23 @@ def test_finding_quote_is_optional_and_additive() -> None:
     assert quoted.model_dump(mode="json").get("quote") == "Our customers love it"
     assert QualityReport(verdict="PASS", findings=[quoted]).schema_version == 1
     assert ReviewReport(verdict="PASS", findings=[quoted]).schema_version == 1
+
+
+def test_publish_request_rejects_scheduled_mode() -> None:
+    from engine.contracts import ContentDraft, PublishRequest
+
+    draft = ContentDraft(
+        title="Title",
+        meta_description="Meta",
+        slug="title",
+        body_md="# Body",
+        cta={"copy": "Explore", "url": "https://example.com"},
+    )
+    with pytest.raises(ValidationError, match="Unsupported publish mode 'scheduled'"):
+        PublishRequest(
+            draft_id=uuid.uuid4(),
+            draft=draft,
+            locale="en-US",
+            destination="markdown_export",
+            mode="scheduled",
+        )

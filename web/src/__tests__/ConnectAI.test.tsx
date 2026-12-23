@@ -1,4 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { App } from "../App";
+import i18n from "../i18n";
+import { down, json, stubApp } from "../test/appStub";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { ConnectAIDrawer } from "../components/ConnectAIDrawer";
@@ -84,5 +87,55 @@ describe("Connect AI as a modal (M18-04 Y1-Y3)", () => {
   it("does not warn about localhost for a public MCP address", () => {
     render(<ConnectAIDrawer {...props} mcpUrl="https://studio.example.com/mcp" onClose={vi.fn()} />);
     expect(screen.getByRole("note")).not.toHaveTextContent(/cannot reach localhost/i);
+  });
+});
+
+describe("Personal tokens report the action, not the list reload (#339)", () => {
+  const token = { id: "t-1", name: "Cursor", token_prefix: "macy_pat_ab", last_used_at: null, revoked_at: null };
+
+  async function openDrawer(on: Parameters<typeof stubApp>[0]) {
+    await i18n.changeLanguage("en-US");
+    window.history.replaceState(null, "", "/conectar-ia");
+    stubApp({ caps: ["remote-mcp"], ...on });
+    render(<App />);
+    await screen.findByRole("button", { name: "Create personal token" });
+  }
+  const mcp = (path: string) => (path.startsWith("/api/v1/mcp/connect") ? json({ mcp_url: "https://s.example.com/mcp" }) : undefined);
+
+  it("shows the new token when the list reload fails", async () => {
+    let created = false;
+    const shownOnce = ["macy", "pat", "new"].join("_");
+    await openDrawer({
+      on: (path, init) => {
+        if (path === "/api/v1/mcp/tokens" && init?.method === "POST") {
+          created = true;
+          return json({ token: { token: shownOnce } });
+        }
+        if (created && path.startsWith("/api/v1/mcp/tokens?")) return down();
+        return mcp(path);
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create personal token" }));
+
+    expect(await screen.findByText(shownOnce)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The token list did not reload.");
+    created = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    vi.unstubAllGlobals();
+  });
+
+  it("says that a revoke failed", async () => {
+    await openDrawer({
+      on: (path, init) => {
+        if (init?.method === "DELETE") return json({ code: "NOPE", user_message: "Not allowed" }, 403);
+        if (path.startsWith("/api/v1/mcp/tokens?")) return json({ items: [token] });
+        return mcp(path);
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke Cursor" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not revoke the token: Not allowed");
+    vi.unstubAllGlobals();
   });
 });

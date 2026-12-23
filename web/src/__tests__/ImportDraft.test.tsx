@@ -1,3 +1,6 @@
+import { App } from "../App";
+import i18n from "../i18n";
+import { down, json, stubApp, studioDraft } from "../test/appStub";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "../i18n";
@@ -51,5 +54,34 @@ describe("Import draft (M18-06 S14)", () => {
     render(<ImportDraft canImport={false} onImport={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Import draft" })).toBeDisabled();
     expect(screen.getByText("Viewers cannot import drafts.")).toBeInTheDocument();
+  });
+});
+
+describe("An import that worked is not reported as failed when the list reload fails (#339)", () => {
+  it("opens the imported draft and reports the reload on its own", async () => {
+    await i18n.changeLanguage("en-US");
+    window.history.replaceState(null, "", "/rascunhos");
+    let imported = false;
+    stubApp({
+      on: (path) => {
+        if (path === "/api/v1/drafts/import") {
+          imported = true;
+          return json({ draft_id: "d-1" });
+        }
+        if (imported && path.startsWith("/api/v1/drafts?")) return down();
+        if (path.startsWith("/api/v1/drafts/d-1?")) return json(studioDraft());
+        return undefined;
+      },
+    });
+    render(<App />);
+    await screen.findByText(/No drafts are waiting/);
+    open();
+    fireEvent.change(screen.getByLabelText("Draft in Markdown"), { target: { value: "# T" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Shade trees" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Some of Acme did not load.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });
