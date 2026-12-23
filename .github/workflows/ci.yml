@@ -123,6 +123,8 @@ jobs:
   openspec-validate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      OPENSPEC_TELEMETRY: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -200,11 +202,15 @@ jobs:
       - name: Boot Team stack
         id: team_up
         continue-on-error: true
-        run: docker compose -f infra/compose.team.yaml up -d --build --wait --wait-timeout 300
+        run: |
+          sudo ss -ltnp '( sport = :80 or sport = :443 )' || true
+          docker compose -f infra/compose.team.yaml -f infra/compose.smoke.yaml up -d --build --wait --wait-timeout 300
       - name: Probe Team routes (ADR-041)
         id: team_probe
         continue-on-error: true
-        run: python3 scripts/stack_smoke.py team --url https://localhost --insecure --attempts 12
+        run: |
+          port=$(docker compose -f infra/compose.team.yaml port caddy 443 | cut -d: -f2)
+          python3 scripts/stack_smoke.py team --url "https://localhost:$port" --insecure --attempts 12
       - name: Team stack status and logs
         if: always()
         run: |
@@ -214,15 +220,19 @@ jobs:
       - name: Boot Pocket stack with --profile mcp
         id: pocket_up
         continue-on-error: true
-        run: docker compose -f infra/compose.pocket.yaml --profile mcp up -d --build --wait --wait-timeout 300
+        run: docker compose -f infra/compose.pocket.yaml -f infra/compose.smoke-pocket.yaml --profile mcp up -d --build --wait --wait-timeout 300
       - name: Probe Pocket MCP
         id: pocket_probe
         continue-on-error: true
-        run: python3 scripts/stack_smoke.py pocket --url http://localhost:8765 --attempts 12
+        run: |
+          port=$(docker compose -f infra/compose.pocket.yaml --profile mcp port mcp 8765 | cut -d: -f2)
+          python3 scripts/stack_smoke.py pocket --url "http://localhost:$port" --attempts 12
       - name: Probe Pocket Studio
         id: pocket_studio_probe
         continue-on-error: true
-        run: python3 scripts/stack_smoke.py pocket-studio --url http://localhost:8000 --attempts 12
+        run: |
+          port=$(docker compose -f infra/compose.pocket.yaml --profile mcp port macy 8000 | cut -d: -f2)
+          python3 scripts/stack_smoke.py pocket-studio --url "http://localhost:$port" --attempts 12
       - name: Pocket stack status and logs
         if: always()
         run: |

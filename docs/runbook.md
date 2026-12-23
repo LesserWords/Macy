@@ -269,7 +269,7 @@ On the host: `dc ps --format '{{.Name}} {{.Ports}}'` must show published ports f
 
 ## Deployed-Shape Smoke Test (`H2-02`)
 
-CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, then probes each public route. Each probe checks that the service named in `ADR-041` answers. The job is green since `H1-04`; `H2-07` makes it a required check.
+CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, then probes each public route. Each probe checks that the service named in `ADR-041` answers. The job is green since `H1-04`; `H2-07` makes it a required check. CI adds `infra/compose.smoke.yaml` and `infra/compose.smoke-pocket.yaml`, so the stacks publish free loopback ports (#340).
 
 ```mermaid
 flowchart LR
