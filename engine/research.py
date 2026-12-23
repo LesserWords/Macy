@@ -648,9 +648,9 @@ def _warn_no_sources(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> 
     workspace = db.get_workspace(conn, workspace_id=workspace_id)
     pack = str(workspace["industry_pack"]) if workspace else ""
     _LOG.warning(
-        "run has no enabled sources (workspace %s, pack %s); run: macy seed-sources --pack %s",
+        "run has no enabled sources (workspace %s, pack %s); check the sources in Settings, "
+        "and seed the pack only if it was never seeded",
         workspace_id,
-        pack,
         pack,
     )
 

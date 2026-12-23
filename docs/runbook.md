@@ -588,10 +588,12 @@ macy mcp --transport stdio --stateless --check
 
 A run now reads the workspace's own sources and the shared sources of its industry pack. Before, it read the shared sources of every pack.
 
-1. Run `macy seed-sources --pack <pack>` for each pack that a workspace uses.
-2. Open **Settings → Sources** in each workspace and check that the list is not empty.
+1. In each workspace, open **Settings → Trusted Sources** and check that at least one shared source of its pack is on.
+2. Only if a pack has no shared source yet, run `macy seed-sources --pack <pack>`.
 
-A run with no source writes a warning in the `worker` log. Two packs that list the same domain share one shared source, and the last seeded pack owns it (#316).
+Seeding a pack again resets its shared sources to the pack file.
+
+A run with no source writes a warning in the `worker` log (Pocket: `macy`). Two packs that list the same domain share one shared source, and the last seeded pack owns it (#316).
 
 ## Troubleshooting
 

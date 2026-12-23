@@ -17,7 +17,7 @@ A run SHALL collect from the workspace's own enabled sources and the enabled sha
 
 #### Scenario: A run resolves no source
 - **WHEN** a run finds no enabled source
-- **THEN** the log holds a warning that names the pack and `seed-sources`
+- **THEN** the log holds a warning that names the pack and says to seed it only if it was never seeded
 - **Slice:** S1
 - **Tests:** `tests/test_issue_291_run_sources.py::test_a_run_with_no_sources_logs_a_warning`
 
