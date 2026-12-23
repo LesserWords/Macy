@@ -1684,7 +1684,9 @@ def _check_bar_clears_header(page: Page) -> None:
             """() => {
               const header = document.querySelector('header').getBoundingClientRect();
               const bar = document.querySelector('.sticky:not(header)').getBoundingClientRect();
-              return window.scrollY > 0 && bar.top >= header.bottom;
+              const side = document.querySelector('aside');
+              const clear = !side || side.getBoundingClientRect().top >= bar.bottom;
+              return window.scrollY > 0 && bar.top >= header.bottom && clear;
             }"""
         )
 
