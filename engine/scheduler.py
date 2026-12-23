@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from collections.abc import Callable
@@ -15,11 +16,15 @@ from engine import budget, config, db
 from engine.monitors import runner as monitor_runner
 from engine.pipeline import ActiveRunExistsError
 
+logger = logging.getLogger(__name__)
 CURRENT_CODE_VERSION: str = "0.1.0"
 
 
 def workspace_pack_version(conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID) -> str:
-    """Hash the workspace industry pack, every format pack and the prompts (issue #303)."""
+    """Hash the workspace industry pack, every format pack and the prompts (issue #303).
+
+    Never blocks run creation: an unreadable file gives the marker `unavailable`.
+    """
     workspace = db.get_workspace(conn, workspace_id=workspace_id) or {}
     industry = str(workspace.get("industry_pack") or config.get_default_industry_pack())
     stored = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
@@ -32,7 +37,11 @@ def workspace_pack_version(conn: psycopg.Connection[Any], *, workspace_id: uuid.
             snapshot = None  # the folder loads, so the run reads it and not the snapshot
         except config.PackValidationError:
             pass
-    return config.compute_pack_version(industry, None, industry_snapshot=snapshot)
+    try:
+        return config.compute_pack_version(industry, None, industry_snapshot=snapshot)
+    except Exception:  # noqa: BLE001 - an ingest creates its run in its own transaction
+        logger.warning("Pack version of workspace %s is unavailable", workspace_id, exc_info=True)
+        return "unavailable"
 
 
 def trigger_campaign_run(  # noqa: PLR0913

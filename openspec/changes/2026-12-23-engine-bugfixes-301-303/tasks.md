@@ -15,4 +15,6 @@
   - **Red:** `tests/test_issue_317_source_switch.py`.
   - **Green:** `engine/services.py`.
 
+The review tests of S1 to S3 are in `tests/test_review2_301_303.py`.
+
 **Verify:** `sh scripts/check.sh`.

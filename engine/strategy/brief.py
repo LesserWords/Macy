@@ -78,12 +78,7 @@ def _safe_load_industry_pack(
 
 
 def _load_format_pack(format_slug: str = "blog") -> dict[str, Any]:
-    config.require_format_slug(format_slug)
-    try:
-        return config.load_format_pack(format_slug).model_dump(mode="json")
-    except config.PackValidationError as exc:
-        msg = f"Format pack '{format_slug}' is invalid: {exc}"
-        raise ValueError(msg) from exc
+    return config.require_format_pack(format_slug).model_dump(mode="json")
 
 
 def build_brief_system_prompt(

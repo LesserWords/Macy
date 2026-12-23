@@ -20,3 +20,21 @@ A brief or draft SHALL NOT use a built-in format when the named format pack is u
 - **THEN** the pack is invalid and the error names the problem
 - **Slice:** S1
 - **Tests:** `tests/test_review_pack_version_and_format.py::test_an_invalid_format_pack_is_a_pack_error`
+
+#### Scenario: Invalid pack at import, adaptation or evaluation
+- **WHEN** an invalid format pack is used to import, adapt, check or evaluate a draft
+- **THEN** it is refused before any model call or new row, and a stored draft keeps its status
+- **Slice:** S1
+- **Tests:** `tests/test_review2_301_303.py::test_an_invalid_format_pack_is_refused_before_any_call_or_row`, `tests/test_review2_301_303.py::test_an_invalid_format_pack_leaves_the_draft_status`
+
+#### Scenario: A revised brief
+- **WHEN** a revision is routed to the brief
+- **THEN** the new brief keeps the format and funnel stage
+- **Slice:** S1
+- **Tests:** `tests/test_review2_301_303.py::test_a_revised_brief_keeps_its_format_and_funnel_stage`
+
+#### Scenario: A stored format that cannot be written
+- **WHEN** a stored brief holds a format that no pack has
+- **THEN** a request for a known format makes a new brief, and the write preview refuses the old one and names the repair
+- **Slice:** S1
+- **Tests:** `tests/test_review2_301_303.py::test_a_stored_format_with_other_case_is_made_again`, `tests/test_review2_301_303.py::test_the_write_preview_refuses_a_brief_with_an_unknown_format`

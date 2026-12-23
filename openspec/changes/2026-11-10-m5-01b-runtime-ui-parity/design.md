@@ -32,7 +32,7 @@ Verification against OpenRouter's live catalog (`https://openrouter.ai/api/v1/mo
 - Change `prompts_path.glob("*.md")` → `prompts_path.rglob("*.md")` in `engine/config.py:compute_pack_version`.
 - In `engine/scheduler.py`:
   - Resolve runtime `code_version` via `os.environ.get("APP_TAG") or metadata.version("macy-macy")` (falling back safely to `"0.1.0"` in editable/uninstalled imports via `engine.__version__`).
-  - Resolve `workspace = db.get_workspace(conn, workspace_id=workspace_id)` in `trigger_campaign_run`, extract `industry_pack = str(workspace["industry_pack"])` and pass `pack_version = workspace_pack_version(conn, workspace_id=workspace_id)` (all format packs, done in #303) when `pack_version` is not explicitly supplied by the caller.
+  - Resolve `workspace = db.get_workspace(conn, workspace_id=workspace_id)` in `trigger_campaign_run`, and pass `pack_version = workspace_pack_version(conn, workspace_id=workspace_id)` (all format packs, done in #303) when `pack_version` is not explicitly supplied by the caller.
 
 ### Decision 5: `run-stage` Input Validation & Worker-Race-Free `run-now --offline`
 - **Files:** `engine/pipeline.py`, `engine/services.py`, `engine/scheduler.py`, `engine/db.py`, `engine/cli.py`, `tests/test_pipeline.py`, `tests/test_cli.py`.

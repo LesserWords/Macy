@@ -316,6 +316,16 @@ def require_format_slug(format_slug: str) -> str:
     return format_slug
 
 
+def require_format_pack(format_slug: str) -> FormatPack:
+    """Return the loaded format pack, else raise ValueError: unknown or invalid."""
+    require_format_slug(format_slug)
+    try:
+        return load_format_pack(format_slug)
+    except (PackValidationError, UnicodeDecodeError, OSError) as exc:
+        msg = f"Format pack '{format_slug}' is invalid: {exc}"
+        raise ValueError(msg) from exc
+
+
 def _safe_load_yaml(file_path: Path, filename_for_error: str) -> dict[str, Any]:
     if not file_path.exists():
         raise PackValidationError(filename_for_error, "file", "File does not exist")
@@ -330,6 +340,13 @@ def _safe_load_yaml(file_path: Path, filename_for_error: str) -> dict[str, Any]:
 
 def load_industry_pack(pack_slug: str, base_dir: Path | str | None = None) -> IndustryPack:
     """Load and validate an industry pack across layered search paths."""
+    try:
+        return _read_industry_pack(pack_slug, base_dir)
+    except (ValidationError, UnicodeDecodeError, OSError, TypeError) as exc:
+        raise PackValidationError(pack_slug, "value", str(exc)) from exc
+
+
+def _read_industry_pack(pack_slug: str, base_dir: Path | str | None) -> IndustryPack:
     pack_dir = _resolve_pack_dir(_industry_search_dirs(base_dir), pack_slug)
 
     profile_path = pack_dir / "profile.yaml"
@@ -480,8 +497,11 @@ def compute_pack_version(
         all_files.extend((f"prompts/{f.name}", f) for f in prompts_path.glob("*.md") if f.is_file())
 
     for name, file_path in sorted(all_files):
-        hasher.update(name.encode("utf-8"))
-        hasher.update(file_path.read_bytes())
+        if file_path.suffix not in {".yaml", ".yml", ".md"}:
+            continue  # editor and OS files are not pack content
+        content = file_path.read_bytes().replace(b"\r\n", b"\n")
+        hasher.update(f"{name}\0{len(content)}\0".encode())
+        hasher.update(content)
     if industry_snapshot is not None:
         hasher.update(json.dumps(dict(industry_snapshot), sort_keys=True, default=str).encode())
 
