@@ -1,4 +1,4 @@
-# Tasks — #307, #309, #311, #313
+# Tasks — #307, #309, #311, #313, #325, #331, #338, #339
 
 ## Vertical Slices (`Red → Green → Refactor`)
 
@@ -12,5 +12,7 @@
   - **Red:** `web/src/__tests__/StudioFailures.test.tsx`.
   - **Green:** `web/src/App.tsx`, `web/src/pages/`, `web/src/locales/`.
   - **Verify:** `npm --prefix web test`, `npm --prefix web run typecheck`, `npm --prefix web run build`.
-- [ ] **S4. Draft Studio role gating and confirmed save (#309)**
-  - Follows the draft safety change.
+- [ ] **S4. Draft Studio roles, unsaved text, action results and publish mode (#309, #325, #331, #338, #339)**
+  - **Red:** `web/src/__tests__/`, `tests/test_contracts.py`, `tests/test_publishing.py`.
+  - **Green:** `web/src/`, `engine/contracts.py`, `engine/integrations/`.
+  - **Verify:** `npm --prefix web test`, `npm --prefix web run typecheck`, `npm --prefix web run build`, `sh scripts/check.sh`.

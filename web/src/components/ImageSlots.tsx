@@ -20,15 +20,14 @@ export type SlotChanges = Partial<Record<"asset_url" | "alt_text" | "prompt", st
 /** What the person typed into a slot's fields and has not saved. */
 export interface SlotEdit {
   asset?: string;
-  /** Set while the alt text and prompt fields are open. */
-  text?: { alt_text: string; prompt: string };
+  /** Set while the alt text and prompt fields are open; holds only the fields that differ. */
+  text?: { alt_text?: string; prompt?: string };
 }
 export type SlotEdits = Record<string, SlotEdit | undefined>;
 
 export const slotDirty = (slot: ImageSlot, edit: SlotEdit | undefined): boolean =>
   (edit?.asset !== undefined && edit.asset.trim() !== (slot.asset_url ?? "")) ||
-  (edit?.text !== undefined &&
-    (edit.text.alt_text.trim() !== slot.alt_text.trim() || edit.text.prompt.trim() !== slot.prompt.trim()));
+  (["alt_text", "prompt"] as const).some((k) => (edit?.text?.[k] ?? slot[k]).trim() !== slot[k].trim());
 
 export interface ImageSlotCardProps {
   edit?: SlotEdit;
@@ -64,8 +63,13 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
   const editing = edit?.text !== undefined;
   const alt = edit?.text?.alt_text ?? slot.alt_text;
   const prompt = edit?.text?.prompt ?? slot.prompt;
-  const setText = (change: Partial<NonNullable<SlotEdit["text"]>>) =>
-    onEdit((prev) => ({ ...prev, text: { alt_text: alt, prompt, ...change } }));
+  // An untouched field keeps following the slot, which an accepted AI answer changes under the form.
+  const setText = (change: NonNullable<SlotEdit["text"]>) =>
+    onEdit((prev) => {
+      const text = { ...prev.text, ...change };
+      for (const k of ["alt_text", "prompt"] as const) if (text[k] === slot[k]) delete text[k];
+      return { ...prev, text };
+    });
   const closeText = () => onEdit((prev) => ({ ...prev, text: undefined }));
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const assetOk = TEXT_STATUSES.includes(status) || status === "approved";
@@ -98,8 +102,12 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
       onEdit((prev) => (prev.asset?.trim() === value ? { ...prev, asset: undefined } : prev));
   };
   const saveText = async () => {
+    const sent = edit?.text;
     if ((await onSave?.(slot.id, textChanges)) !== false)
-      onEdit((prev) => (prev.text?.alt_text === alt && prev.text.prompt === prompt ? { ...prev, text: undefined } : prev));
+      // Not what was typed while the save ran.
+      onEdit((prev) =>
+        prev.text?.alt_text === sent?.alt_text && prev.text?.prompt === sent?.prompt ? { ...prev, text: undefined } : prev,
+      );
   };
 
   return (
@@ -197,7 +205,7 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
             value={asset}
             disabled={assetWhy !== undefined}
             aria-describedby={assetWhy ? assetId : undefined}
-            aria-invalid={assetError || undefined}
+            aria-invalid={(assetError && edit?.asset !== undefined) || undefined}
             onChange={(e) => {
               const value = e.target.value;
               onEdit((prev) => ({ ...prev, asset: value }));
@@ -206,7 +214,7 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
             className={input}
           />
         </label>
-        {assetError && (
+        {assetError && edit?.asset !== undefined && (
           <p role="alert" className="mt-1 text-meta text-strike">
             {t("images.httpsOnly")}
           </p>

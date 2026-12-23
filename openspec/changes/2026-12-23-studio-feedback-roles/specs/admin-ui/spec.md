@@ -97,7 +97,7 @@ Draft Studio SHALL disable the actions a viewer may not take, say why, and repor
 - **WHEN** a viewer opens a draft
 - **THEN** **Edit**, **Publish**, **Approve** and **Decline** are disabled and the screen says why
 - **Slice:** S4
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/DraftStudioGate2.test.tsx`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/DraftStudioGate2.test.tsx`, `web/src/__tests__/StudioRoles.test.tsx`
 
 #### Scenario: A save is refused
 - **WHEN** the server refuses a save
@@ -112,7 +112,7 @@ Draft Studio SHALL treat text typed in an image slot and not saved as unsaved wo
 - **WHEN** a member types an asset address and opens another screen
 - **THEN** the Studio asks first, and **Publish** stays disabled until the text is saved or discarded
 - **Slice:** S4
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_image_slots`, `web/src/__tests__/DraftSafety.test.tsx`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_m18_06_image_slots`, `web/src/__tests__/DraftSafety.test.tsx`, `web/src/__tests__/ImageSlots.test.tsx`
 
 #### Scenario: Text typed during a save
 - **WHEN** a member types while the slot save runs
@@ -121,7 +121,7 @@ Draft Studio SHALL treat text typed in an image slot and not saved as unsaved wo
 - **Tests:** `web/src/__tests__/ImageSlots.test.tsx`
 
 ### Requirement: A list reload does not undo an action
-Studio SHALL keep the result of a completed action when the following list reload fails or answers with older data.
+Studio SHALL keep the result of a run, publish, approve, decline, import, new token or feature switch when the following list reload fails or answers with older data.
 
 #### Scenario: The reload fails after an action
 - **WHEN** an action works and the reload does not

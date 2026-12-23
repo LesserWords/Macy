@@ -803,7 +803,7 @@ export function App() {
         const settle = () => setSavingSwitch((prev) => (prev === workspaceId ? null : prev));
         setSavingSwitch(workspaceId);
         // The next switch is built from this list: apply it now, even if the reload fails.
-        void run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }, (res) => {
+        return run("/api/v1/admin/capabilities", "PUT", { enabled_capabilities: enabled }, (res) => {
           answered = true;
           settle();
           if (!stale(workspaceId))
@@ -811,6 +811,7 @@ export function App() {
         }).then(() => {
           // A refused save: nothing is on its way any more.
           if (!answered) settle();
+          return answered;
         });
       },
       onInvite: (email: string, role: string) =>

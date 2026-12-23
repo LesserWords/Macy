@@ -1,8 +1,8 @@
 # Proposal
 
-**Plan Item:** none — issues #307, #309, #311 and #313
+**Plan Item:** none — issues #307, #309, #311, #313, #325, #331, #338 and #339
 **Features:** `F19`
-**ADRs:** `ADR-037`, `ADR-044`
+**ADRs:** `ADR-021`, `ADR-037`, `ADR-044`
 
 ## Why
 
@@ -16,13 +16,12 @@ A failed load or action in Studio is silent, or looks like an empty workspace. A
 - The invite list holds only open invites (API, CLI and Studio).
 - The Connected Apps form follows the saved app.
 - An older read or a failed older reload does not undo a newer write. A later reload drops the "did not reload" message.
-
-## Out of Scope
-
-- The Draft Studio half of #309: **Edit text**, **Save**, **Publish** and the "saved" message. It follows the draft safety change.
+- Draft Studio gates actions by role, says "saved" only after the server accepts, and protects unsaved image slot text.
+- A publish request and a publisher default accept only `draft` or `live`; a stored `scheduled` reads as `draft`.
 
 ## Capabilities
 
 ### Modified Capabilities
-- `admin-ui`: load and action feedback, role gating on Home, Connected Apps form.
+- `admin-ui`: load and action feedback, role gating on Home and Draft Studio, unsaved text, Connected Apps form.
+- `publishing`: the publish mode.
 - `team-invites`: the invite list.

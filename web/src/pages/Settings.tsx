@@ -13,7 +13,8 @@ export interface SettingsProps {
   invites: Array<{ id: string; email: string; role: string }>;
   inviteLink: string | null;
   currentUserId: string;
-  onSetCapabilities: (enabled: string[]) => void;
+  /** Resolves `false` when the server did not take the change. */
+  onSetCapabilities: (enabled: string[]) => Promise<boolean> | void;
   onInvite: (email: string, role: Role) => void;
   onRevokeInvite: (inviteId: string) => void;
   onSetRole: (userId: string, role: Role) => void;
@@ -53,10 +54,11 @@ export function Settings(p: SettingsProps) {
                 aria-disabled={p.saving || undefined}
                 onChange={(e) => {
                   if (p.saving) return;
-                  p.onSetCapabilities(
+                  const done = p.onSetCapabilities(
                     e.target.checked ? [...p.enabled, cap.slug] : p.enabled.filter((s) => s !== cap.slug),
                   );
                   setNotice(t(e.target.checked ? "settings.turnedOn" : "settings.turnedOff", { name }));
+                  void Promise.resolve(done).then((ok) => ok === false && setNotice(""));
                 }}
                 className="relative h-5 w-9 shrink-0 appearance-none rounded-full bg-surface-sunk ring-1 ring-rule transition-colors before:absolute before:top-0.5 before:left-0.5 before:h-4 before:w-4 before:rounded-full before:bg-surface before:shadow before:transition-transform checked:bg-primary checked:before:translate-x-4 disabled:opacity-50 aria-disabled:opacity-50"
               />

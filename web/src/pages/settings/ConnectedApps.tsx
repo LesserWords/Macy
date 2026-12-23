@@ -2,6 +2,16 @@ import { CircleCheck, CircleDashed, CircleX, type LucideIcon } from "lucide-reac
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+/** The server answers a saved value in its own form: decimals as strings, object keys reordered. */
+const canonical = (value: unknown) =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === "number"
+      ? String(v)
+      : v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).sort())
+        : v,
+  );
+
 export interface FieldSpec {
   name: string;
   title: string;
@@ -93,7 +103,7 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
       // The reload after this form's own save: what was typed since then stays.
       const fresh = specs.filter((f) => !f.is_secret).map((f) => [f.name, saved?.settings[f.name] ?? f.default] as const);
       // Any other saved values come from a preset or an inherit, also after a save that changed no setting.
-      const own = next === plugin && fresh.every(([k, v]) => JSON.stringify(v) === JSON.stringify(sent?.posted[k]));
+      const own = next === plugin && fresh.every(([k, v]) => canonical(v) === canonical(sent?.posted[k]));
       const mine = own ? sent?.typed : undefined;
       setSent(null);
       setPlugin(next);
