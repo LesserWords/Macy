@@ -103,10 +103,7 @@ def _resolve_word_bounds(
     has_words = base.min_words is not None or base.max_words is not None
     if has_words and base.image_slots is not None:
         return base
-    try:
-        fmt = config.load_format_pack(format_slug)
-    except (FileNotFoundError, ValueError, config.PackValidationError):
-        return base
+    fmt = config.require_format_pack(format_slug)
     update: dict[str, Any] = {"image_slots": base.image_slots or fmt.image_slots}
     if not has_words:
         update |= {"min_words": fmt.min_words, "max_words": fmt.max_words}
@@ -544,6 +541,24 @@ def _load_draft_evidence_docs(
     return docs
 
 
+def _require_brief_format(brief_payload: Mapping[str, Any] | None) -> None:
+    config.require_format_pack((brief_payload or {}).get("format") or "blog")
+
+
+def _revision_for_routing(det_report: checks.DeterministicReport, revision: int) -> int:
+    """Return the last revision when only image alt text failed, so no rewrite is paid.
+
+    A revision keeps the previous image slots, so it cannot change their alt text.
+    """
+    failed = [c for c in det_report.checks.values() if not c.passed and c.severity == "critical"]
+    only_alt_text = bool(failed) and all(
+        c.check == "prohibited_phrases"
+        and all(m.startswith("image_alt:") for m in c.metadata.get("matches", []))
+        for c in failed
+    )
+    return MAX_EVAL_REVISION if only_alt_text else revision
+
+
 def _resolve_persistence_outcome(
     route: RouteTarget,
     revision: int,
@@ -592,7 +607,9 @@ def _emit_draft_awaiting_approval_if_needed(
             "revision": int(ctx["revision"]),
             "verdict": report.verdict,
             "score": report.score,
-            "surfaced_after_max_revisions": surfaced_after_max,
+            # An alt-text-only failure is surfaced earlier, with no rewrite (#302).
+            "surfaced_after_max_revisions": surfaced_after_max
+            and int(ctx["revision"]) >= MAX_EVAL_REVISION,
         },
         actor_user_id=actor_user_id,
     )
@@ -627,6 +644,9 @@ def evaluate_persisted_draft(
     if ctx is None:
         msg = f"Draft {spec.draft_id} not found in workspace {spec.workspace_id}"
         raise ValueError(msg)
+
+    # Refuse a bad format pack while the draft is still in `draft`.
+    _require_brief_format(ctx["brief_payload"])
 
     evaluating_row = db.transition_draft_status(
         conn,
@@ -719,7 +739,9 @@ def evaluate_persisted_draft(
 
     route = determine_revision_route(report)
     qr_verdict, new_status, surfaced, returned = _resolve_persistence_outcome(
-        route, int(ctx["revision"]), idea_from_import=bool(ctx.get("idea_from_import"))
+        route,
+        _revision_for_routing(det_report, int(ctx["revision"])),
+        idea_from_import=bool(ctx.get("idea_from_import")),
     )
     qr_row = db.upsert_quality_report(
         conn,

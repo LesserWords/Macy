@@ -29,7 +29,7 @@ from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
 from engine.strategy.brief import (
     _coerce_mapping,
-    _safe_load_format_pack,
+    _load_format_pack,
     _safe_load_industry_pack,
     image_plan,
 )
@@ -169,6 +169,18 @@ def _apply_image_switch(
     return draft.model_copy(update={"image_slots": [], "body_md": re.sub(r"\n{3,}", "\n\n", body)})
 
 
+def load_stored_format_pack(format_slug: str | None) -> dict[str, Any]:
+    """Load the format of a stored brief; a refusal names how to make a new brief."""
+    try:
+        return _load_format_pack(format_slug or "blog")
+    except ValueError as exc:
+        msg = (
+            f"{exc}. Make a new brief with a known format: "
+            "`macy brief --force --format-slug <slug>` or MCP `force_regenerate`."
+        )
+        raise ValueError(msg) from exc
+
+
 def _previous_image_slots(latest_draft: dict[str, Any] | None) -> list[ImageSlot]:
     payload = (latest_draft or {}).get("payload") or {}
     return [ImageSlot.model_validate(s) for s in payload.get("image_slots") or []]
@@ -288,7 +300,7 @@ def write_draft_with_prompt(  # noqa: PLR0913
         if isinstance(brand_profile, BrandProfile)
         else BrandProfile.model_validate(brand_profile)
     )
-    resolved_format = format_pack or _safe_load_format_pack(validated_brief.format or "blog")
+    resolved_format = format_pack or _load_format_pack(validated_brief.format or "blog")
     base_prompt, prompt_ver = get_write_prompt_and_version()
     system_prompt = build_write_system_prompt(
         base_prompt=base_prompt,
@@ -409,7 +421,7 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
     industry_pack = _safe_load_industry_pack(
         brief_ctx.get("industry_pack"), brief_ctx.get("workspace_config")
     )
-    format_pack = _safe_load_format_pack(brief_model.format or "blog")
+    format_pack = load_stored_format_pack(brief_model.format)
     image_briefs = image_briefs_enabled(brief_ctx.get("campaign_config"))
     keep_slots = _previous_image_slots(latest_draft)
     base_prompt, prompt_ver = get_write_prompt_and_version()

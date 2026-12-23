@@ -451,16 +451,23 @@ def test_evaluate_normalization_pack_fallbacks_and_edge_cases() -> None:
     )
     assert fake_reject.verdict == "REJECT"
 
-    fallback_report = quality.evaluate(
-        minimal_draft,
-        brief={"format": "unknown-format", "primary_keyword": "gestao de estoque otica"},
-        evidence=[{"id": doc_id, "title": "Guia", "url": "https://ex.com", "facts": []}],
-        industry_pack="nonexistent-industry",
-        rubric=[{"criterion": "factual_accuracy", "weight": 100, "critical": True}],
-        model="custom/eval-model",
-        llm_adapter=_RecordingEvalLLM(),
-    )
-    assert fallback_report.verdict == "PASS"
+    def _evaluate(format_slug: str, **kwargs: Any) -> QualityReport:
+        return quality.evaluate(
+            minimal_draft,
+            brief={"format": format_slug, "primary_keyword": "gestao de estoque otica"},
+            evidence=[{"id": doc_id, "title": "Guia", "url": "https://ex.com", "facts": []}],
+            industry_pack="nonexistent-industry",
+            rubric=[{"criterion": "factual_accuracy", "weight": 100, "critical": True}],
+            model="custom/eval-model",
+            llm_adapter=_RecordingEvalLLM(),
+            **kwargs,
+        )
+
+    # An unknown format is refused, not evaluated without its word bounds (#301).
+    with pytest.raises(ValueError, match="unknown-format"):
+        _evaluate("unknown-format")
+    short = quality.checks.DeterministicRunOptions(min_words=1, max_words=2500)
+    assert _evaluate("blog", options=short).verdict == "PASS"
 
     rubric = load_rubric(format_slug="blog")
     det_short = quality.checks.run(

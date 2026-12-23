@@ -703,6 +703,10 @@ def _extract_prohibited_patterns(
 
 
 def _draft_text_surfaces(draft: ContentDraft) -> list[tuple[str, str]]:
+    """Return the published text surfaces of a draft.
+
+    Image alt text is included. Image prompts are not: they are not published.
+    """
     faq_text = " ".join(
         f"{item.get('question', '')} {item.get('answer', '')}" for item in draft.faq
     )
@@ -714,6 +718,7 @@ def _draft_text_surfaces(draft: ContentDraft) -> list[tuple[str, str]]:
         ("faq", faq_text),
         ("cta", " ".join(str(v) for v in draft.cta.values())),
         ("claims", " ".join(c.text for c in draft.claims)),
+        *((f"image_alt:{slot.id}", slot.alt_text) for slot in draft.image_slots),
     ]
 
 

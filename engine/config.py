@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 from collections.abc import Mapping
@@ -10,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from engine.contracts import ImageSlotLimits
 
@@ -315,6 +316,16 @@ def require_format_slug(format_slug: str) -> str:
     return format_slug
 
 
+def require_format_pack(format_slug: str) -> FormatPack:
+    """Return the loaded format pack, else raise ValueError: unknown or invalid."""
+    require_format_slug(format_slug)
+    try:
+        return load_format_pack(format_slug)
+    except (PackValidationError, UnicodeDecodeError, OSError) as exc:
+        msg = f"Format pack '{format_slug}' is invalid: {exc}"
+        raise ValueError(msg) from exc
+
+
 def _safe_load_yaml(file_path: Path, filename_for_error: str) -> dict[str, Any]:
     if not file_path.exists():
         raise PackValidationError(filename_for_error, "file", "File does not exist")
@@ -323,12 +334,19 @@ def _safe_load_yaml(file_path: Path, filename_for_error: str) -> dict[str, Any]:
         if not isinstance(data, dict):
             raise PackValidationError(filename_for_error, "root", "Expected YAML mapping")
         return data
-    except yaml.YAMLError as e:
+    except (yaml.YAMLError, ValueError) as e:  # PyYAML: ValueError on an impossible date
         raise PackValidationError(filename_for_error, "syntax", str(e)) from e
 
 
 def load_industry_pack(pack_slug: str, base_dir: Path | str | None = None) -> IndustryPack:
     """Load and validate an industry pack across layered search paths."""
+    try:
+        return _read_industry_pack(pack_slug, base_dir)
+    except (ValidationError, UnicodeDecodeError, OSError, TypeError) as exc:
+        raise PackValidationError(pack_slug, "value", str(exc)) from exc
+
+
+def _read_industry_pack(pack_slug: str, base_dir: Path | str | None) -> IndustryPack:
     pack_dir = _resolve_pack_dir(_industry_search_dirs(base_dir), pack_slug)
 
     profile_path = pack_dir / "profile.yaml"
@@ -387,22 +405,32 @@ def load_format_pack(format_slug: str, base_dir: Path | str | None = None) -> Fo
         if field not in format_data:
             raise PackValidationError("format.yaml", field, f"Missing required field '{field}'")
 
+    # A brief stores this slug and later loads the pack by it, so it must name the directory.
+    if format_data["slug"] != format_slug:
+        msg = f"Slug '{format_data['slug']}' differs from the directory '{format_slug}'"
+        raise PackValidationError("format.yaml", "slug", msg)
+
     rubric_path = pack_dir / "rubric.yaml"
     rubric_items: list[RubricCriterion] = []
     if rubric_path.exists():
         rubric_data = _safe_load_yaml(rubric_path, "rubric.yaml")
-        raw_rubric = rubric_data.get("rubric", [])
-        rubric_items = [RubricCriterion(**item) for item in raw_rubric]
+        try:
+            rubric_items = [RubricCriterion(**item) for item in rubric_data.get("rubric", [])]
+        except (TypeError, ValidationError) as exc:
+            raise PackValidationError("rubric.yaml", "rubric", str(exc)) from exc
 
-    return FormatPack(
-        name=format_data["name"],
-        slug=format_data["slug"],
-        min_words=format_data["min_words"],
-        max_words=format_data["max_words"],
-        structure=format_data["structure"],
-        rubric=rubric_items,
-        image_slots=format_data.get("image_slots"),
-    )
+    try:
+        return FormatPack(
+            name=format_data["name"],
+            slug=format_data["slug"],
+            min_words=format_data["min_words"],
+            max_words=format_data["max_words"],
+            structure=format_data["structure"],
+            rubric=rubric_items,
+            image_slots=format_data.get("image_slots"),
+        )
+    except ValidationError as exc:
+        raise PackValidationError("format.yaml", "value", str(exc)) from exc
 
 
 def load_prompt(prompt_name: str, base_dir: Path | str = "prompts") -> str:
@@ -432,27 +460,49 @@ def _optional_pack_subdir(
 
 def compute_pack_version(
     industry_slug: str,
-    format_slug: str,
+    format_slug: str | None,
     packs_dir: Path | str | None = None,
-    prompts_dir: Path | str = "prompts",
+    prompts_dir: Path | str = REPO_ROOT / "prompts",
+    industry_snapshot: Mapping[str, Any] | None = None,
 ) -> str:
-    """Compute a deterministic SHA-256 hash across resolved pack and prompt files."""
+    """Compute a deterministic SHA-256 hash across resolved pack and prompt files.
+
+    A `format_slug` of None hashes every format pack found in the search dirs.
+    `industry_snapshot` is for an industry pack that does not load from its directory.
+    Only names relative to each pack are hashed, so an install path changes nothing.
+    """
     hasher = hashlib.sha256()
 
     industry_path = _optional_pack_subdir("industries", industry_slug, packs_dir)
-    format_path = _optional_pack_subdir("formats", format_slug, packs_dir)
+    format_slugs = (
+        list_available_format_packs(None if packs_dir is None else Path(packs_dir) / "formats")
+        if format_slug is None
+        else [format_slug]
+    )
     prompts_path = Path(prompts_dir)
 
-    all_files: list[Path] = []
-    if industry_path is not None:
-        all_files.extend(f for f in industry_path.rglob("*") if f.is_file())
-    if format_path is not None:
-        all_files.extend(f for f in format_path.rglob("*") if f.is_file())
+    all_files: list[tuple[str, Path]] = []
+    roots = [(f"industries/{industry_slug}", industry_path)]
+    roots += [
+        (f"formats/{s}", _optional_pack_subdir("formats", s, packs_dir)) for s in format_slugs
+    ]
+    for prefix, root in roots:
+        if root is not None:
+            all_files.extend(
+                (f"{prefix}/{f.relative_to(root).as_posix()}", f)
+                for f in root.rglob("*")
+                if f.is_file()
+            )
     if prompts_path.exists():
-        all_files.extend(f for f in prompts_path.glob("*.md") if f.is_file())
+        all_files.extend((f"prompts/{f.name}", f) for f in prompts_path.glob("*.md") if f.is_file())
 
-    for file_path in sorted(all_files, key=lambda p: p.as_posix()):
-        hasher.update(file_path.as_posix().encode("utf-8"))
-        hasher.update(file_path.read_bytes())
+    for name, file_path in sorted(all_files):
+        if file_path.suffix not in {".yaml", ".yml", ".md"}:
+            continue  # editor and OS files are not pack content
+        content = file_path.read_bytes().replace(b"\r\n", b"\n")
+        hasher.update(f"{name}\0{len(content)}\0".encode())
+        hasher.update(content)
+    if industry_snapshot is not None:
+        hasher.update(json.dumps(dict(industry_snapshot), sort_keys=True, default=str).encode())
 
     return hasher.hexdigest()

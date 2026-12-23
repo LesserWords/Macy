@@ -2894,12 +2894,12 @@ def _execute_set_source_enabled(
         allowed_roles=("admin",),
         action="updating sources",
     )
-    existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
-    if existing is None:
-        msg = f"Source {source_id} not found in workspace {workspace_id}"
-        raise ValueError(msg)
-
     with conn.transaction():
+        db.lock_source(conn, workspace_id=workspace_id, source_id=source_id)
+        existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
+        if existing is None:
+            msg = f"Source {source_id} not found in workspace {workspace_id}"
+            raise ValueError(msg)
         updated = db.update_source(
             conn,
             workspace_id=workspace_id,
@@ -5196,7 +5196,14 @@ def _execute_revise_brief(
         msg = f"Cannot revise brief for opportunity {opportunity_id}: no prior brief version exists"
         raise ValueError(msg)
 
-    params_with_findings = {**params, "revision_findings": findings}
+    stored = existing.get("payload") or {}
+    params_with_findings = {
+        **params,
+        "revision_findings": findings,
+        "format_slug": params.get("format_slug") or stored.get("format"),
+        "funnel_stage": params.get("funnel_stage") or stored.get("funnel_stage"),
+        "research_depth": params.get("research_depth") or stored.get("research_depth"),
+    }
     return _execute_generate_brief(conn, params_with_findings)
 
 
@@ -6716,6 +6723,7 @@ def _execute_preview_write_draft(
     ws_id = params["workspace_id"]
     row = _latest_approved_brief(conn, params)
     _check_draft_revision_left(conn, ws_id, row)
+    writer_mod.load_stored_format_pack(row["payload"].get("format"))
     template, _ = writer_mod.get_write_prompt_and_version()
     stored = json.dumps(row["payload"], ensure_ascii=False)
     return {
@@ -9301,9 +9309,10 @@ def _brief_needs_regeneration(
 ) -> bool:
     if existing is None or params.get("force_regenerate"):
         return True
-    req_format = str(params.get("format_slug") or "blog").strip().lower()
+    # Exact: a stored "Blog" from the old fallback cannot be written, so it is made again.
+    req_format = str(params.get("format_slug") or "blog")
     existing_payload = existing.get("payload") or {}
-    existing_format = str(existing_payload.get("format") or "blog").strip().lower()
+    existing_format = str(existing_payload.get("format") or "blog")
     if existing_format != req_format:
         return True
     req_funnel = params.get("funnel_stage")
@@ -9346,6 +9355,8 @@ def _execute_get_or_create_mcp_brief(
         conn, workspace_id=workspace_id, opportunity_id=opportunity_id
     )
     created = False
+    # Also for a reused brief: a stored format that no pack has could not be written.
+    config.require_format_pack(str(params.get("format_slug") or "blog"))
     if existing is None or _brief_needs_regeneration(existing, opp_ctx, params):
         _execute_preflight_mcp_spend(
             conn, workspace_id=workspace_id, run_id=run_id, estimated_cost=Decimal("0.000000")
@@ -9641,6 +9652,8 @@ def _create_completed_adhoc_run(
     user_id: uuid.UUID,
 ) -> uuid.UUID:
     """Create a completed ad-hoc run without colliding with runs_one_active."""
+    from engine import scheduler
+
     camp = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
     if camp is None:
         msg = f"Workspace {workspace_id} has no campaign configured."
@@ -9655,7 +9668,7 @@ def _create_completed_adhoc_run(
         window_end=now,
         run_cap_usd=Decimal(str(camp.get("run_cap_usd") or "10.00")),
         code_version=_ADHOC_RUN_VERSION,
-        pack_version="v1",
+        pack_version=scheduler.workspace_pack_version(conn, workspace_id=workspace_id),
         created_by=user_id,
         status="completed",
     )
@@ -10008,6 +10021,8 @@ def _execute_import_external_draft(
         if brief_ctx is None:
             msg = f"Brief {brief_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
+        # The stored format, not the request's, is what the draft is evaluated with (#301).
+        writer.load_stored_format_pack(brief_ctx["brief_payload"].get("format"))
         resolved_brief_id, resolved_run_id = brief_id, uuid.UUID(str(brief_ctx["run_id"]))
     if not params.get("deterministic_only", True) and not params.get("offline"):
         # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).
@@ -10100,7 +10115,7 @@ def check_draft_stateless(  # noqa: PLR0913
     from engine.production import schema as schema_mod
     from engine.quality import evaluate as evaluate_fn
 
-    config.require_format_slug(format_slug)
+    config.require_format_pack(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -10147,7 +10162,7 @@ def import_external_draft(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Import an external .md/.pdf or Markdown draft and evaluate compliance (M5-07)."""
-    config.require_format_slug(format_slug)
+    config.require_format_pack(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -10833,7 +10848,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
     from engine.production import rewrite as rewrite_mod
     from engine.quality import evaluate as evaluate_fn
 
-    config.require_format_slug(format_slug)
+    config.require_format_pack(format_slug)
     source_draft = _load_draft_model(file_path=file_path, markdown_text=markdown_text)
     source_urls = _extract_source_url_map(file_path=file_path, markdown_text=markdown_text)
     fixture_path = (
@@ -11037,7 +11052,7 @@ def adapt_draft_for_workspace(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Adapt a pass-by-value draft to a target workspace and stage it at Gate 2 (ADR-034)."""
-    config.require_format_slug(format_slug)
+    config.require_format_pack(format_slug)
     params: dict[str, Any] = {
         "workspace_id": workspace_id,
         "user_id": user_id,

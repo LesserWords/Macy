@@ -15,7 +15,7 @@ As the campaign creator, I review each draft next to its sources and the evaluat
 - Out: a rich-text editor. Draft Studio (`M15-03`) edits title, meta description, and Markdown body as plain text.
 
 ## Acceptance criteria
-- **AC1** WHEN a draft reaches PASS, or is surfaced after 2 revisions, THEN a `draft.awaiting_approval` event is emitted and the draft appears in the review queue.
+- **AC1** WHEN a draft reaches PASS, or is surfaced after 2 revisions, or is surfaced without a rewrite because only image alt text failed (#302), THEN a `draft.awaiting_approval` event is emitted and the draft appears in the review queue.
 - **AC2** WHEN the owner opens the draft, THEN each claim shows its source title, URL, publication date and date status.
 - **AC3** WHEN the campaign creator approves, THEN the status becomes `approved`, a `draft.decided` event is emitted, and publishing is queued.
 - **AC4** WHEN the owner declines, THEN the status becomes `declined` with a note, and the topic is not re-recommended.

@@ -178,7 +178,9 @@ def test_adapt_draft_stateless_offline_and_openrouter_resolution(
     pack_dir = tmp_path / "packs" / "industries" / "specialty-retail"
     pack_dir.mkdir(parents=True)
     (tmp_path / "packs" / "formats" / "blog").mkdir(parents=True)
-    (tmp_path / "packs" / "formats" / "blog" / "format.yaml").touch()
+    (tmp_path / "packs" / "formats" / "blog" / "format.yaml").write_text(
+        "name: Blog\nslug: blog\nmin_words: 1\nmax_words: 9000\nstructure: []\n", encoding="utf-8"
+    )
     (pack_dir / "profile.yaml").write_text(
         "name: Specialty\nslug: specialty-retail\nmarket: BR\n"
         "locales:\n  - pt-BR\ndescription: Ops\n",

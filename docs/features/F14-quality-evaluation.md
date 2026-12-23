@@ -25,7 +25,7 @@ As an owner, every draft is checked by code and by an independent evaluator befo
 - Out: human-in-the-loop edits inside the evaluator.
 
 ## Acceptance criteria
-- **AC1** WHEN a draft is evaluated, THEN the deterministic checks run first. Any critical failure gives REVISION without an LLM call.
+- **AC1** WHEN a draft is evaluated, THEN the deterministic checks run first. Any critical failure gives REVISION without an LLM call. The banned-phrase check also reads image alt text (#302). When that alt text is the only critical failure, the draft goes to the person with the finding and no rewrite, because a revision keeps the image slots.
 - **AC2** WHEN the deterministic checks pass, THEN the LLM evaluator returns a `QualityReport` with per-criterion findings, each naming a `responsible_module`.
 - **AC3** WHEN the verdict is REVISION and findings name `brief`, THEN a new brief version is created. If they name `write`, a new draft revision is created. If they name `research`, the topic goes back to the pool (REJECT); an idea that a draft import created stays decided (#297).
 - **AC4** WHEN a draft at revision 2 still fails, THEN it is surfaced to the owner as-is, with its findings.
