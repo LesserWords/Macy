@@ -689,7 +689,7 @@ export function DraftStudio({
             </button>
             <button
               type="button"
-              disabled={!unsaved}
+              disabled={!unsaved || busy}
               className="btn"
               onClick={() => {
                 setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });

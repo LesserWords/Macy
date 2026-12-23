@@ -476,15 +476,19 @@ export function App() {
     }
   }
 
-  /** `onlyIfOpen` makes it a reload: it does nothing once another screen replaced this draft. */
-  async function openDraft(workspaceId: string, draftId: string, onlyIfOpen = false) {
-    const gone = () => onlyIfOpen && openId.current !== draftId;
+  /**
+   * `from` names the draft whose request ends here (a reload, or the draft that follows it). It does
+   * nothing once that draft left the screen, keeps the current tab, and always settles: `fetchFor`
+   * never does after a workspace switch, which would leave the draft locked.
+   */
+  async function openDraft(workspaceId: string, draftId: string, from?: string) {
+    const gone = () => from !== undefined && (openId.current !== from || stale(workspaceId));
+    const get = <T,>(path: string) => (from === undefined ? fetchFor<T>(workspaceId, path) : apiFetch<T>(path));
     if (!gone()) setStudioError(null);
     try {
-      const data = await fetchFor<StudioDraft>(workspaceId, `/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
+      const data = await get<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
       // The inbox is optional: a failed load leaves the draft usable.
-      const inbox = await fetchFor<{ proposals: AiProposal[] }>(
-        workspaceId,
+      const inbox = await get<{ proposals: AiProposal[] }>(
         `/api/v1/drafts/${draftId}/ai-proposals?workspace_id=${workspaceId}`,
       ).catch(() => null);
       if (gone()) return;
@@ -494,7 +498,7 @@ export function App() {
         // The transition runs later: the workspace may have changed by then.
         if (stale(workspaceId) || gone()) return;
         setStudio(data);
-        setTab("drafts");
+        if (from === undefined) setTab("drafts");
       });
     } catch (err) {
       if (!gone()) setStudioError(err instanceof ApiError ? err : null);
@@ -532,36 +536,40 @@ export function App() {
       run: (id: string, action: BriefRunInput) =>
         track(draftId, async () => {
           await post(`/api/v1/briefs/${id}/ai-actions`, { ...action, target: "integrated" });
-          await openDraft(workspaceId, draftId, true);
+          await openDraft(workspaceId, draftId, draftId);
         }),
       writePreview: (id: string) => post<BriefPreview>(`/api/v1/briefs/${id}/write`, { preview: true }),
-      write: (id: string, confirm: boolean) =>
-        track(draftId, async () => {
+      write: async (id: string, confirm: boolean) => {
+        await track(draftId, async () => {
           const res = await post<{ draft: { id: string } }>(`/api/v1/briefs/${id}/write`, { confirm_unknown_cost: confirm });
-          await loadWorkspace(workspaceId);
-          if (openId.current === draftId) await openDraft(workspaceId, res.draft.id);
-        }),
+          await openDraft(workspaceId, res.draft.id, draftId);
+        });
+        // Outside the lock: the list load never settles after a workspace switch.
+        await loadWorkspace(workspaceId);
+      },
     };
   }
 
   function studioActions(workspaceId: string, draftId: string) {
-    const run = (path: string, method: string, extra: Record<string, unknown> = {}, rethrow = false) => () =>
-      track(draftId, async () => {
-        setStudioError(null);
-        try {
+    const run = (path: string, method: string, extra: Record<string, unknown> = {}, rethrow = false) => async () => {
+      setStudioError(null);
+      try {
+        await track(draftId, async () => {
           await apiFetch(`/api/v1/drafts/${draftId}${path}`, {
             method,
             body: JSON.stringify({ workspace_id: workspaceId, ...extra }),
           });
-          await openDraft(workspaceId, draftId, true);
-          await loadWorkspace(workspaceId);
-          return true;
-        } catch (err) {
-          if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
-          if (rethrow) throw err;
-          return false;
-        }
-      });
+          await openDraft(workspaceId, draftId, draftId);
+        });
+        // Outside the lock: the list load never settles after a workspace switch.
+        await loadWorkspace(workspaceId);
+        return true;
+      } catch (err) {
+        if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
+        if (rethrow) throw err;
+        return false;
+      }
+    };
     const verify = async <T,>(preview: boolean): Promise<T> => {
       setStudioError(null);
       try {
@@ -614,7 +622,7 @@ export function App() {
       nextCount: waiting.length,
       onApproveNext: () =>
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {
-          if (ok && waiting[0] && openId.current === draftId) void openDraft(workspaceId, waiting[0].id);
+          if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id, draftId);
         }),
       onSave: (changes: Record<string, string>) => void save(changes),
       onAiAccept: saveFromDialog,
