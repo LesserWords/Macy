@@ -29,22 +29,28 @@ def _events(
     return [r["payload"] for r in rows if r["entity_type"] == entity_type]
 
 
-def test_source_switched_off_during_an_edit_stays_off(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws, admin = make_workspace(db_conn, "i287-source")
-    domain = f"feed-{uuid.uuid4().hex[:8]}.example.com"
+def _source_fields(ws: uuid.UUID, admin: uuid.UUID, mode: str) -> dict[str, Any]:
+    domain = f"src-{uuid.uuid4().hex[:8]}.example.com"
     fields: dict[str, Any] = {
         "workspace_id": ws,
         "user_id": admin,
         "domain": domain,
         "url": f"https://{domain}/",
-        "fetch_mode": "feed",
+        "fetch_mode": mode,
         "tier": 1,
         "role": "news",
         "locales": ["en-US"],
-        "feed_url": f"https://{domain}/feed.xml",
     }
+    if mode == "feed":
+        fields["feed_url"] = f"https://{domain}/feed.xml"
+    return fields
+
+
+def test_source_switched_off_during_an_edit_stays_off(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, admin = make_workspace(db_conn, "i287-source")
+    fields = _source_fields(ws, admin, "feed")
     source_ids: list[uuid.UUID] = []
     calls: list[str] = []
 
@@ -52,22 +58,77 @@ def test_source_switched_off_during_an_edit_stays_off(
         calls.append("fetch")
         if len(calls) == 2:
             with db.get_connection(TEST_DATABASE_URL) as other:
-                services.set_source_enabled(
-                    other, workspace_id=ws, user_id=admin, source_id=source_ids[0], enabled=False
+                services.save_source(
+                    other,
+                    name="Feed news",
+                    source_id=source_ids[0],
+                    enabled=False,
+                    topics=["frames"],
+                    **fields,
                 )
         return str(feed_url), True, datetime.now(UTC)
 
     monkeypatch.setattr(services, "_validate_and_fetch_feed", fake_fetch)
-    created = services.save_source(db_conn, name="Feed news", **fields)
+    created = services.save_source(db_conn, name="Feed news", topics=["lenses"], **fields)
     source_ids.append(created["id"])
     services.save_source(db_conn, name="Feed news daily", source_id=created["id"], **fields)
 
     stored = db.get_source(db_conn, workspace_id=ws, source_id=created["id"])
     assert stored is not None
     assert stored["enabled"] is False
+    assert stored["topics"] == ["frames"]
     edit = [p for p in _events(db_conn, ws, "settings.changed", "source") if _is_edit(p)]
     assert len(edit) == 1
     assert edit[0]["before"]["enabled"] is False
+    assert edit[0]["before"]["topics"] == ["frames"]
+
+
+def test_source_deleted_during_an_edit_is_refused(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, admin = make_workspace(db_conn, "i287-source-gone")
+    fields = _source_fields(ws, admin, "site_search")
+    created = services.save_source(db_conn, name="Feed news", **fields)
+
+    def delete(other: psycopg.Connection[Any]) -> None:
+        other.execute(
+            "DELETE FROM sources WHERE workspace_id = %s AND id = %s", (ws, created["id"])
+        )
+
+    second = after_first_read(monkeypatch, "get_source", db_conn, delete)
+    with pytest.raises(ValueError, match="not found"):
+        services.save_source(db_conn, name="Feed news daily", source_id=created["id"], **fields)
+    assert second.finish() is None
+    edit = [p for p in _events(db_conn, ws, "settings.changed", "source") if _is_edit(p)]
+    assert edit == []
+
+
+def test_a_document_is_stored_while_a_source_edit_holds_its_row(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, admin = make_workspace(db_conn, "i287-source-doc")
+    fields = _source_fields(ws, admin, "site_search")
+    created = services.save_source(db_conn, name="Feed news", **fields)
+    url = f"https://{fields['domain']}/2026/11/03/story"
+    second = after_first_read(
+        monkeypatch,
+        "lock_source",
+        db_conn,
+        lambda other: db.upsert_document(
+            other,
+            workspace_id=ws,
+            source_id=created["id"],
+            url=url,
+            canonical_url=url,
+            title="Story",
+            date_status="verified",
+            fetch_status="ok",
+        ),
+    )
+    services.save_source(db_conn, name="Feed news daily", source_id=created["id"], **fields)
+    error = second.finish()
+    assert second.blocked is False
+    assert error is None
 
 
 def _is_edit(payload: dict[str, Any]) -> bool:
@@ -146,6 +207,26 @@ def test_webhook_delete_records_the_row_it_removed(
     assert len(deletes) == 1
     expected = updates[0]["after"] if updates else _original(sub_id)
     assert deletes[0]["before"] == expected
+
+
+def test_an_event_is_delivered_while_a_webhook_save_holds_its_row(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _webhook_setup(monkeypatch)
+    ws, admin = make_workspace(db_conn, "i287-hook-lock")
+    sub_id = _save(db_conn, ws, admin, ["settings.changed"])["id"]
+    second = after_first_read(
+        monkeypatch,
+        "get_webhook_subscription",
+        db_conn,
+        lambda other: services.set_workspace_color(
+            other, workspace_id=ws, user_id=admin, color="#0f766e"
+        ),
+    )
+    _save(db_conn, ws, admin, ["settings.changed"], subscription_id=sub_id)
+    error = second.finish()
+    assert second.blocked is False
+    assert error is None
 
 
 def test_capability_save_records_the_list_it_replaced(

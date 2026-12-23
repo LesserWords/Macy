@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import psycopg
@@ -9,6 +10,15 @@ import pytest
 
 from engine import db, services
 from tests.concurrency import after_first_read, make_workspace
+
+
+def test_config_key_write_for_an_unknown_workspace_is_refused(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    with pytest.raises(ValueError, match="not found"):
+        db.set_workspace_config_key(
+            db_conn, workspace_id=uuid.uuid4(), key="color", value="#0f766e"
+        )
 
 
 def test_capability_save_keeps_a_colour_saved_during_it(

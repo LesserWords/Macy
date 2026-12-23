@@ -9,19 +9,20 @@ from typing import Any
 import psycopg
 
 from engine import db
-from engine.strategy.score import _fetch_verified_records_for_scoring
+from engine.integrations.fakes import FakeLLM
+from engine.strategy import score
 from tests.run_seed import seed_run
 
 
 def test_scoring_names_a_shared_source(db_conn: psycopg.Connection[Any]) -> None:
     tag = uuid.uuid4().hex[:8]
-    seeded = seed_run(db_conn, industry_pack=f"pack-292-{tag}")
+    seeded = seed_run(db_conn, industry_pack="general")
     ws_id = seeded["workspace_id"]
     run_id = seeded["run"]["id"]
     domain = f"shared-292-{tag}.example.com"
     source = db.upsert_pack_source(
         db_conn,
-        industry_pack=f"pack-292-{tag}",
+        industry_pack="general",
         name="Shared Gazette 292",
         domain=domain,
         url=f"https://{domain}/",
@@ -53,5 +54,13 @@ def test_scoring_names_a_shared_source(db_conn: psycopg.Connection[Any]) -> None
         schema_version=1,
         payload={},
     )
-    rows = _fetch_verified_records_for_scoring(db_conn, ws_id, run_id)
-    assert [row["source"] for row in rows] == ["Shared Gazette 292"]
+    prompts: list[str] = []
+
+    class SpyLLM(FakeLLM):
+        def complete(self, prompt: str, schema: type[Any] | None = None, **kwargs: Any) -> Any:
+            prompts.append(prompt)
+            return super().complete(prompt, schema, **kwargs)
+
+    score.score_run(db_conn, seeded["run"], llm_adapter=SpyLLM())
+    assert len(prompts) == 1
+    assert "Shared Gazette 292" in prompts[0]

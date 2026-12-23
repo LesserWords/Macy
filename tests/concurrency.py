@@ -24,6 +24,7 @@ class SecondWriter:
         self._writer = writer
         self._thread = threading.Thread(target=self._run)
         self.started = False
+        self.blocked = False
         self.error: BaseException | None = None
 
     def _run(self) -> None:
@@ -38,6 +39,7 @@ class SecondWriter:
         self.started = True
         self._thread.start()
         self._thread.join(timeout=WAIT_SECONDS)
+        self.blocked = self._thread.is_alive()
 
     def finish(self) -> BaseException | None:
         """Wait for the writer; return the exception it raised, if any."""

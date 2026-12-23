@@ -7,6 +7,7 @@ from datetime import date, datetime
 from typing import Any
 
 import psycopg
+import pytest
 
 from engine import db, research, services
 from engine.contracts import ResearchRecord
@@ -136,3 +137,16 @@ def test_run_reads_the_enabled_sources_settings_lists(db_conn: psycopg.Connectio
     assert len(queries) == 1
     spy = _collect(db_conn, seeded)
     assert (spy.feeds, spy.queries) == (feeds, queries)
+
+
+def test_collection_for_an_unknown_workspace_is_refused(db_conn: psycopg.Connection[Any]) -> None:
+    spy = _Spy()
+    with pytest.raises(ValueError, match="not found"):
+        research.collect_feed_sources(
+            db_conn,
+            workspace_id=uuid.uuid4(),
+            run_id=uuid.uuid4(),
+            since=None,
+            feed_adapter=spy,
+            extractor_adapter=spy,
+        )
