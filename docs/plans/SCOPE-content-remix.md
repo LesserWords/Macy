@@ -11,7 +11,7 @@ This document scopes how Macy could turn one approved article into other content
 - **Problem:** Macy writes blog articles only. A member who wants a social version writes it outside Macy, without the source checks or the approval record.
 - **Recommendation:** Build option A first: one approved article becomes one LinkedIn text post. A person approves it, copies it, and posts it.
 - **The issue's suggestion, tested:** "Blog post to LinkedIn post plus reel script" is half right. The LinkedIn post fits what Macy does today. The reel script does not, so it moves to a second slice ([section 9](#9-options-for-the-first-slice)).
-- **Data:** Store derived pieces in one new table that points to the source article. Do not reuse `drafts`: four rules there break for a sibling piece ([section 5](#5-data-model-from-idea-to-pieces)).
+- **Data:** Store derived pieces in one new table that points to the source article. Do not reuse `drafts`: four rules around it get in the way of a sibling piece ([section 5](#5-data-model-from-idea-to-pieces)).
 - **Publishing:** Export only. The LinkedIn and Instagram APIs both need account or app steps that a first slice does not justify.
 - **Evidence limit:** No source found here compares adapted posts with identical cross-posts in a controlled test. The case for adapting rests on platform rules and vendor advice.
 
@@ -117,17 +117,17 @@ One survey reports that 89% of marketers who use AI check its output by hand [8]
 
 ## 5. Data Model: from Idea to Pieces
 
-Line numbers refer to `5546184`. Unless a row gives a path, services are in `engine/services.py` and tables in `db/schema.sql`.
+Line numbers refer to `5546184`. From here to the end, a line number without a file means `engine/services.py` for services and `db/schema.sql` for tables. In a table cell that names another file, it means that file.
 
 **Today:** one `opportunities` row (`:329`) has `briefs` (`:107`), which have `drafts` (`:207`), which have `draft_claims` (`:188`). No column records a channel, a hook, or a link from one draft to another.
 
-**Four rules stop a second format under the same idea:**
+**Four rules get in the way of a second format under the same idea:**
 
 | Rule today | Where | Effect on a sibling piece |
 |---|---|---|
-| An idea has at most three draft revisions, counted over all its briefs | `engine/production/writer.py:386`–`399`; `drafts_revision_check` (`:220`) | A LinkedIn post uses up the article's revisions. |
-| Only the latest brief of an idea is usable | `_latest_approved_brief` (`:6432`) | A LinkedIn brief replaces the article's brief. |
-| A different format is a reason to write the brief again | `_brief_needs_regeneration` (`:9225`) | The two formats overwrite each other in turn. |
+| When Macy writes, an idea has at most three draft revisions, counted over all its briefs | `engine/production/writer.py:386`–`399`; `drafts_revision_check` (`:220`) | A LinkedIn post uses up the article's revisions. |
+| Studio's brief actions and write preview accept only the latest brief of an idea | `_latest_approved_brief` (`:6432`) | After a LinkedIn brief, Studio refuses the article's brief. |
+| Through MCP, a different format makes a new brief version | `_brief_needs_regeneration` (`:9225`) | Each switch of format becomes the latest brief, and costs money again. |
 | Approval publishes when a publisher is connected | `_execute_decide_draft` (`:7311`–`7322`) | An approved LinkedIn post goes to the blog. |
 
 **Options:**
@@ -136,7 +136,7 @@ Line numbers refer to `5546184`. Unless a row gives a path, services are in `eng
 |---|---|---|---|
 | **How** | Each piece becomes its own ad hoc idea, brief, and draft, as an import does (`_ensure_external_brief`, `:9679`) | Add `source_draft_id` and `channel`; relax the rules above | One row per piece version, with a tenant-safe link to the source draft |
 | **Graph** | The link lives in an event payload only | A real link | A real link |
-| **Services touched** | `import_external_draft` (`:9918`), rewrite, evaluation | Writer, brief, evaluation, both draft gates, publishing, run list, sameness | New services only. Existing ones stay as they are. |
+| **Services touched** | `import_external_draft` (`:9918`), rewrite, evaluation | Writer, brief, evaluation, both draft gates, publishing, run list, sameness | New services. Article services change in one way: they refuse derived formats ([section 6](#6-engine-fit)). |
 | **Cost now** | Low | High | Medium: a migration, tenant tests, an ADR |
 | **Cost later** | High. Fake ideas enter the idea list, and each needs a title, a slug, and a meta description. | High. Every query on `drafts` must filter by channel. | Low. A new format adds a pack, not a table. |
 | **Main risk** | Wrong counts, and no way to list the pieces of an article | Breaks the article flow | A second, smaller approval path to keep safe |
@@ -147,20 +147,23 @@ Line numbers refer to `5546184`. Unless a row gives a path, services are in `eng
 |---|---|
 | `workspace_id`, `id` | Tenant key, as `ADR-010` requires |
 | `source_draft_id` | Composite foreign key `(workspace_id, source_draft_id)` to `drafts` |
-| `source_body_sha256` | Shows that the article changed after the piece was made. `ai_proposals` already uses this method (`:1996`). |
-| `format_slug`, `hook_slug`, `version` | What it is, which pattern it used, and which try |
+| `format_slug`, `hook_slug`, `version` | What it is, which pattern it used, and which try. Unique per workspace, source draft, format, and version. |
 | `status` | `draft`, `ready`, `approved`, `declined` |
 | `payload` | Text and the claims it uses, by their index in the source draft |
 | `prompt_version`, `pack_version` | What produced it |
+| `created_by`, `created_at` | Who started it, and when |
 | `decided_by`, `decided_at`, `decision_note` | The human decision |
 | `posted_url`, `posted_at` | Filled by the member after they post |
 
+**Status rule.** `ready` means that all checks passed. An edit returns the piece to `draft`, and the checks run again. A decision changes only a `ready` row, as Gate 2 does with `pass`.
+
+**When the article changes.** An approved article cannot be edited (`engine/db.py:4797`). A change is a newer draft of the same idea, so Macy can find it from `source_draft_id` and needs no hash.
+
 The channel comes from the format pack, so the table does not repeat it. The graph has one level: a piece never comes from another piece. This keeps every fact one step from its article.
 
-**Do not record social posts in `publications` in slice 1.** Three things read that table or its event as blog articles:
+**Do not record social posts in `publications` in slice 1.** Two things treat that table or its event as blog articles:
 
 - New ideas are dropped when their title is close to any published title (`engine/db.py:3760`, called at `engine/strategy/score.py:281`).
-- Run totals count each published draft as an article (`engine/db.py:5406`).
 - The event is named `article.published` (`:7543`), and webhooks may listen for it.
 
 ---
@@ -171,10 +174,11 @@ The channel comes from the format pack, so the table does not repeat it. The gra
 |---|---|---|
 | **Format packs** | Folder layout, layered search, and slug check (`engine/config.py:90`, `:300`, `:309`) | `FormatPack` (`engine/config.py:53`) holds words, structure, rubric, and image limits. Add channel, character limits, hashtag limit, and hooks. |
 | **Pack failure** | — | An unknown or broken pack silently becomes an 800 to 2,500 word blog pack (`engine/strategy/brief.py:80`). A derived piece must stop with an error instead. |
-| **Format lists** | — | Three lists name the blog formats in code: `engine/api/routes_editorial.py:34`, `web/src/pages/ContentIdeas.tsx:28`, `web/src/components/ImportDraft.tsx:11`. Keep new formats out of the article pickers. |
+| **Format lists** | Fixed lists keep new formats out of Studio's pickers, the REST API, and one CLI command: `engine/api/routes_editorial.py:34` and `:681`, `engine/cli.py:1194`, `web/src/pages/ContentIdeas.tsx:28`, `web/src/components/ImportDraft.tsx:11` | — |
+| **Format guard** | — | `require_format_slug` (`engine/config.py:309`) accepts any pack folder, and MCP takes any text as a format (`engine/mcp/tools_editorial.py:54`). A LinkedIn pack could so become a normal draft, and its approval would send it to the blog. Give each pack a kind, `article` or `derived`. Article services must refuse `derived`. |
 | **Prompt** | Prompt loading with a version tag, and `llm.structured_call` (`engine/llm.py:519`) | One new prompt file. `prompts/write_blog.md:22`–`27` asks for an H1, H2 sections, an FAQ, and a meta description. |
 | **Rewrite** | The rule that passes on only facts that have a source (`engine/production/rewrite.py:48`) | A new output contract. `rewrite_draft` (`:78` in that file) returns a `ContentDraft`, which needs a title, a slug, and a meta description (`engine/contracts.py:505`). |
-| **Fixed checks** | Banned phrases (`engine/quality/checks.py:720`), language (`:835`), and numbers in claims (`engine/quality/claims.py:171`) | Character and hashtag limits. Skip keyword placement (`:609`), meta length (`:647`), and slug (`:670`). |
+| **Fixed checks** | Banned phrases (`engine/quality/checks.py:720`), language (`:835`), and numbers in claims (`engine/quality/claims.py:171`) | Character and hashtag limits. Skip keyword placement, meta length, and slug (`engine/quality/checks.py:609`, `:647`, `:670`). |
 | **AI evaluator** | The separate-reviewer pattern | A short rubric. Today's prompt fails a draft under 100 words or without an FAQ (`prompts/evaluate.md:35`), and the blog rubric gives 20 points to search (`packs/formats/blog/rubric.yaml:8`). |
 | **Idea scoring** | Not needed. The article already passed it. | — |
 | **Sameness** | The idea of comparing recent work | A comparison with recent pieces of the same format. The current one compares H2, FAQ, and CTA shape (`engine/quality/sameness.py:85`). |
@@ -201,19 +205,21 @@ A fixed check cannot see a lost condition, such as "in one trial" or "up to". Th
 | **Gate 2** | A person approves one draft, and only in status `pass` (`_execute_decide_draft`, `:7245`, `:7273`) | The same rule for each piece, with the same approver check (`_validate_topic_approver`, `:4779`) and an event that names the person. |
 | **A batch of pieces** | The only bulk decision is reject (`bulk_reject_topics`, `:5001`) | One screen may list all pieces of an article. Each piece gets its own decision. No "approve all". |
 | **Meaning of approval** | Approval can publish at once (`:7311`) | Approval means "this text may be posted". It sends nothing. |
-| **The article changes later** | — | The piece shows "the article changed". The member checks it or makes a new version. |
-| **Banned phrases** | Fixed check on every text field (`engine/quality/checks.py:720`) | The same, over the hook, body, hashtags, and on-screen text. A match blocks approval. |
+| **An edit to a piece** | An edited article returns to `draft` and needs a new check (`edit_draft`, `:5402`) | The same rule. Nobody can approve text that the checks did not see. |
+| **The article changes later** | An approved article is locked; a change is a newer draft | The piece shows "a newer version of the article exists". The member checks it or makes a new version. |
+| **Banned phrases** | Fixed check on the article's text fields (`engine/quality/checks.py:720`); image slots are not covered | The same, over the hook, body, hashtags, and on-screen text. A match blocks approval. |
 | **Banned claims** | Prompt and AI evaluator only (`prompts/evaluate.md:32`) | The same, plus the brand's list beside the text on the review screen. |
 
 **Spend.** The member sees the estimate before any model call:
 
 1. Build the full prompt and show it with its estimate, as `build_ai_action` (`:5858`) does without a model call.
-2. Show one total for all chosen formats, and the budget left this month (`_monthly_budget_view`, `:5825`).
-3. Check the monthly cap with the existing safety factor of 1.5 (`:5892`, `:5895`).
+2. Count both paid calls: writing the piece, and the AI evaluator (`engine/quality/evaluate.py:419`). Show one total for all chosen formats, and the budget left this month (`_monthly_budget_view`, `:5825`).
+3. Before each paid call, check the monthly cap with the existing safety factor of 1.5 (`:5892`, `:5895`).
 4. Ask for a clear confirmation when the cost is unknown.
-5. Write the cost to `usage_ledger` with the piece as `entity_type` and `entity_id` (`:562`).
+5. Run the free checks again after an edit. Show a new estimate before the AI evaluator runs again.
+6. Write each call to `usage_ledger` with the piece as `entity_type` and `entity_id` (`:562`).
 
-**One gap to design for.** The estimate uses paid calls of the same `stage` from the last 90 days (`engine/db.py:825`). A new stage has none, so the first estimate is always "unknown". Use the `write` stage's rate until the new stage has its own.
+**One gap to design for.** The estimate uses paid calls of the same `stage` from the last 90 days (`engine/db.py:825`). A new stage has none, so its first estimate is `unknown`, or `not_tracked` when the plugin reports no real cost. The simplest answer is to run under the existing `write` and `evaluate` stages. `rewrite_draft` already runs under `write`.
 
 ---
 
@@ -232,7 +238,7 @@ Three facts in the code also favour export:
 
 - A workspace has one publisher, because the key of `workspace_integrations` is `(workspace_id, port)` (`:1066`). A LinkedIn publisher would replace the blog's publisher.
 - `PublishRequest` carries a `ContentDraft` (`engine/contracts.py:551`), so the port cannot carry a social post today.
-- The analytics port has the same limit, and keyword data can already use it (`engine/integrations/gsc_keywords.py:88`).
+- The analytics port also allows one plugin per workspace, and keyword data can already use it (`engine/integrations/gsc_keywords.py:88`).
 
 Scraping, browser automation, and unofficial APIs stay out, in every slice.
 
@@ -299,8 +305,8 @@ Start with three to five hooks inside the format pack. Each entry has a slug, a 
 | PR | Files | Rough size, without tests |
 |---|---|---|
 | 1. Decision and table | New ADR, an OpenSpec change, `db/migrations/`, `db/schema.sql`, `engine/contracts.py`, `engine/db.py` | 300 lines |
-| 2. Create a piece | `packs/formats/linkedin-post/`, `prompts/`, `engine/config.py`, a new module in `engine/production/`, short-text checks in `engine/quality/` | 400 lines |
-| 3. Services and routes | `engine/services.py` (estimate, create, edit, decide, list), `ACTION_ROLES` (`:134`), `engine/capabilities/builtins.py`, `engine/api/` | 350 lines |
+| 2. Create a piece | `packs/formats/linkedin-post/`, `prompts/`, `engine/config.py`, a new module in `engine/production/`, short-text checks and rubric in `engine/quality/` | 400 lines |
+| 3. Services and routes | `engine/services.py` (estimate, create, check, edit, decide, list; refuse derived formats in article services), `ACTION_ROLES` (`:134`), `engine/mcp/tools_editorial.py`, `engine/capabilities/builtins.py`, `engine/api/` | 350 lines |
 | 4. Studio | A panel on the article screen, strings in `pt-BR` and `en-US`, the offline journey test | 350 lines |
 
 These sizes are estimates, not measurements. The repo limit is about 400 lines per PR.
@@ -323,6 +329,9 @@ These sizes are estimates, not measurements. The repo limit is about 400 lines p
 - [ ] A member of another workspace, or a `viewer`, cannot create or decide a piece.
 - [ ] Approval sends nothing to the connected publisher and adds no row to `publications`.
 - [ ] The article keeps its revision count, its latest brief, and its status.
+- [ ] The article services, MCP, and CLI refuse a derived format.
+- [ ] An edited piece cannot be approved until its checks pass again.
+- [ ] The estimate covers writing and evaluation, and each call has its own ledger row.
 - [ ] An unknown format stops with an error and does not fall back to the blog pack.
 
 ---
