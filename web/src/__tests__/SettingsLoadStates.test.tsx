@@ -347,3 +347,188 @@ describe("A panel never shows a form for a value it could not confirm", () => {
     expect(screen.queryByDisplayValue("Acme voice")).toBeNull();
   });
 });
+
+describe("Review findings on the settings load states", () => {
+  const SAVED = { payload: { voice: "Warm and plain", positioning: "For small shops" } };
+  const OLD = { brand: { payload: { voice: "Old voice", positioning: "Old" } } };
+  const SOURCES_FAILED = "The trusted sources of Acme did not load.";
+  const SAVED_BUT = "Your change was saved, but Acme did not reload.";
+  const SOURCES = { prefix: "/api/v1/sources", tile: /^Trusted Sources/ };
+  const alertTexts = () => screen.queryAllByRole("alert").map((a) => a.textContent ?? "");
+  const hasAlert = (text: string) => alertTexts().some((t) => t.includes(text));
+  const isWrite = (path: string, init?: RequestInit) => path.startsWith("/api/v1/admin/") && init?.method !== undefined && init.method !== "GET";
+  const hold = (prefix: string) => {
+    let release!: (res: Response) => void;
+    ctl.held = { prefix, promise: new Promise<Response>((resolve) => (release = resolve)) };
+    return release;
+  };
+  const brandBox = () => screen.getByRole("button", { name: "Save brand" });
+
+  it("A: the Sources panel shows an alert and no form when its request fails", async () => {
+    stub([SOURCES.prefix]);
+    await openPanel(SOURCES.tile);
+
+    expect(hasAlert(SOURCES_FAILED)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save source" })).toBeNull();
+    expect(screen.queryByText(/0 sources/)).toBeNull();
+  });
+
+  it.each([
+    ["Brand", BRAND.tile, BRAND.prefix, BRAND_FAILED, "Save brand", async () => undefined],
+    [
+      "Campaign",
+      CAMPAIGN.tile,
+      CAMPAIGN.prefix,
+      CAMPAIGN_FAILED,
+      "Save campaign",
+      async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Monday" })),
+    ],
+    ["Apps", APPS.tile, APPS.prefix, APPS_FAILED, "Apply preset", async () => undefined],
+    [
+      "Sources",
+      SOURCES.tile,
+      SOURCES.prefix,
+      SOURCES_FAILED,
+      "Save source",
+      async () => {
+        fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "Desk Search" } });
+        fireEvent.change(screen.getByLabelText("Address", { exact: true }), { target: { value: "https://search.example.test/" } });
+      },
+    ],
+  ])("B: %s shows its alert and no save control when the reload after a write fails", async (_name, tile, prefix, message, save, prepare) => {
+    stub([], SAVED);
+    ctl.on = (path, init) => {
+      if (!isWrite(path, init)) return undefined;
+      ctl.failing = [prefix];
+      return json({});
+    };
+    await openPanel(tile);
+    await prepare();
+    fireEvent.click(screen.getByRole("button", { name: save }));
+    await flush();
+
+    expect(hasAlert(message)).toBe(true);
+    expect(screen.queryByRole("button", { name: save })).toBeNull();
+  });
+
+  it("C: ignores an older brand response that returns after a newer write", async () => {
+    stub([], SAVED);
+    let writes = 0;
+    let release!: (res: Response) => void;
+    ctl.on = (path, init) => {
+      if (!isWrite(path, init)) return undefined;
+      if (++writes === 1) release = hold(BRAND.prefix);
+      else {
+        ctl.held = null;
+        ctl.failing = [BRAND.prefix];
+      }
+      return json({});
+    };
+    await openPanel(BRAND.tile);
+    fireEvent.click(brandBox());
+    await flush();
+    fireEvent.click(brandBox());
+    await flush();
+    release(json(OLD));
+    await flush();
+
+    expect(screen.queryByDisplayValue("Old voice")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save brand" })).toBeNull();
+    expect(hasAlert(BRAND_FAILED)).toBe(true);
+  });
+
+  it("D: a failed brand request does not stop webhooks, members and invites from loading", async () => {
+    const caps = ["editorial-pipeline", "team-collab"];
+    stub([BRAND.prefix], null, caps);
+    ctl.on = (path) => {
+      if (path.startsWith("/api/v1/capabilities"))
+        return json({ available_capabilities: [{ slug: "team-collab", always_enabled: false }], enabled_capabilities: caps });
+      if (path.startsWith("/api/v1/webhooks/deliveries")) return json({ items: [] });
+      if (path.startsWith("/api/v1/webhooks"))
+        return json({ items: [{ id: "h-1", url: "https://hooks.example.test/a", event_types: [], enabled: true }] });
+      if (path.startsWith("/api/v1/members")) return json({ items: [{ user_id: "u-2", email: "member@example.test", role: "editor" }] });
+      if (path.startsWith("/api/v1/admin/invites")) return json({ items: [{ id: "i-1", email: "invited@example.test", role: "viewer" }] });
+      return undefined;
+    };
+    await openPanel(/^Webhooks/);
+    expect((await screen.findAllByText(/hooks\.example\.test/)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Features and team/ }));
+    expect(await screen.findByText("member@example.test")).toBeTruthy();
+    expect(screen.queryByText(/invited@example\.test/)).toBeTruthy();
+  });
+
+  it("E: a refused write leaves the form and the typed text while an earlier reload is pending", async () => {
+    stub([], SAVED);
+    let writes = 0;
+    ctl.on = (path, init) => {
+      if (!isWrite(path, init)) return undefined;
+      if (++writes === 1) {
+        hold(BRAND.prefix);
+        return json({});
+      }
+      return json({ code: "INVALID", user_message: "Voice is too long" }, 400);
+    };
+    await openPanel(BRAND.tile);
+    fireEvent.click(brandBox());
+    await flush();
+    fireEvent.change(screen.getByDisplayValue("Warm and plain"), { target: { value: "Typed words" } });
+    fireEvent.click(brandBox());
+    await flush();
+
+    expect(screen.queryByDisplayValue("Typed words")).toBeTruthy();
+    expect(hasAlert("did not load")).toBe(false);
+  });
+
+  it("F: focus moves to Try again and the page says the change was saved, until the retry works", async () => {
+    stub([], SAVED);
+    ctl.on = (path, init) => {
+      if (!isWrite(path, init)) return undefined;
+      ctl.failing = [BRAND.prefix];
+      return json({});
+    };
+    await openPanel(BRAND.tile);
+    brandBox().focus();
+    fireEvent.click(brandBox());
+    await flush();
+
+    expect(hasAlert(SAVED_BUT)).toBe(true);
+    expect(document.activeElement).toBe(retryButton());
+    ctl.failing = [];
+    fireEvent.click(retryButton());
+    await flush();
+    expect(hasAlert(SAVED_BUT)).toBe(false);
+    expect(screen.queryByRole("button", { name: "Save brand" })).toBeTruthy();
+  });
+
+  it("G: lists no Campaign tile when the capabilities say editorial is now off", async () => {
+    stub([], null, CAPS);
+    ctl.on = (path) =>
+      path.startsWith("/api/v1/capabilities") ? json({ available_capabilities: [], enabled_capabilities: [] }) : undefined;
+    await openSettings();
+
+    expect(screen.queryByRole("button", { name: /^Campaign/ })).toBeNull();
+    expect(screen.queryByText("Opening Acme…")).toBeNull();
+  });
+
+  it("H: a retry pending in one workspace leaves nothing in the next", async () => {
+    stub([]);
+    ctl.on = (path) => (path.startsWith("/api/v1/brand") ? json({ code: "UNAVAILABLE" }, 503) : undefined);
+    await openPanel(BRAND.tile);
+    const release = hold("/api/v1/brand?workspace_id=ws-1");
+    fireEvent.click(retryButton());
+    await flush();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("button", { name: "Beta Shop" }));
+    await flush();
+    fireEvent.click(mainNav().getByRole("button", { name: "Settings" }));
+    await flush();
+    const tile = screen.getByRole("button", { name: BRAND.tile });
+    if (tile.getAttribute("aria-expanded") !== "true") fireEvent.click(tile);
+    await flush();
+    release(json({ brand: { payload: { voice: "Acme voice", positioning: "Acme only" } } }));
+    await flush();
+
+    expect(screen.queryByDisplayValue("Acme voice")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save brand" })).toBeNull();
+    expect(retryButton().getAttribute("aria-disabled")).toBeNull();
+  });
+});
