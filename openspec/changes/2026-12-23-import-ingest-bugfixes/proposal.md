@@ -11,7 +11,7 @@ A research ingest replaces a stored document that has the same address. A draft 
 ## What Changes
 
 - An ingest looks up the canonical address, the same form that runs store. When a document has that address, the new research record links to it and the document does not change. The result lists those documents in `reused_document_ids`.
-- An ad-hoc run (draft import or research ingest) does not count as the latest run in the re-run check. Gate 1 lists the ideas of an ad-hoc run only when no other run has open ideas.
+- An ad-hoc run (draft import or research ingest) does not count as the latest run in the re-run check. Gate 1 lists the ideas of an ad-hoc run only when no other run has open ideas. The workspace status, the weekly report and MCP scoring use the same rule.
 - A rejected imported draft leaves its own idea decided. The idea does not go back to Gate 1.
 - An ingest is one transaction and emits `research.ingested`. An imported draft emits `draft.created` in the transaction that stores it.
 - Role texts name the `admin` role and the `team-collab` rule.
@@ -19,6 +19,7 @@ A research ingest replaces a stored document that has the same address. A draft 
 
 ## Out of Scope
 
+- The campaign that an ad-hoc run takes, and the two ad-hoc runs of one draft adaptation.
 - The fetch and date status that an ingested document gets (#296).
 - A database migration: `runs.code_version` already marks an ad-hoc run.
 
@@ -28,5 +29,6 @@ A research ingest replaces a stored document that has the same address. A draft 
 - `mcp-server`: an ingest keeps stored documents and is audited; tool texts match the approver rule.
 - `runs`: an ad-hoc run does not block a re-run.
 - `approvals`: an ad-hoc run does not hide the weekly ideas.
+- `quality`: a rejected import does not reopen its idea.
 - `writing`: an imported draft emits `draft.created`.
 - `integrations`: key rotation reports skipped secrets.

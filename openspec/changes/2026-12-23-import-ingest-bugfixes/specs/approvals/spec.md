@@ -17,6 +17,12 @@ Without a run ID, Gate 1 SHALL list the open ideas of the newest run that is not
 - **Slice:** S2
 - **Tests:** `tests/test_issues_295_299.py::test_gate1_falls_back_to_the_adhoc_run`
 
+#### Scenario: Ideas of an ad-hoc run by run ID
+- **WHEN** a client lists Gate 1 with the run ID of an ad-hoc run while weekly ideas are open
+- **THEN** Gate 1 lists the ideas of that run
+- **Slice:** S2
+- **Tests:** `tests/test_issues_295_299.py::test_gate1_lists_an_adhoc_run_by_its_id`
+
 ### Requirement: A rejected imported draft keeps its idea decided
 When the quality check rejects a draft that was imported without a brief, the idea that the import created SHALL stay decided and SHALL NOT return to Gate 1.
 

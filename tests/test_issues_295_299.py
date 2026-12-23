@@ -249,6 +249,7 @@ def test_role_texts_match_the_rule() -> None:
         "macy_decide_draft",
         "macy_publish_draft",
         "macy_decide_topic",
+        "macy_list_topics_awaiting_approval",
     ):
         text = tools[name].lower()
         assert "team-collab" in text, name
@@ -306,3 +307,52 @@ def test_import_leaves_draft_created_event(db_conn: psycopg.Connection[Any]) -> 
     assert payload["run_id"] == str(out["run_id"])
     assert payload["revision"] == 0
     assert payload["title"] == out["title"]
+
+
+def test_status_report_and_scoring_use_the_weekly_run(db_conn: psycopg.Connection[Any]) -> None:
+    env = _seed(db_conn)
+    ws, user = env["workspace_id"], env["creator_id"]
+    _ingest(env, PAGE)
+    status = services.get_workspace_status(workspace_id=ws, user_id=user)
+    report = services.get_weekly_report_resource(workspace_id=ws, user_id=user)
+    scored = services.score_mcp_topics(workspace_id=ws, user_id=user, offline=True)
+    shown = [str(r) for r in (status["latest_run"]["id"], report["run_id"], scored["run_id"])]
+    assert shown == [str(env["run_id"])] * 3
+
+
+def test_gate1_lists_an_adhoc_run_by_its_id(db_conn: psycopg.Connection[Any]) -> None:
+    env = _seed(db_conn)
+    idea = _scored_adhoc_idea(db_conn, env)
+    row = db.get_opportunity(db_conn, workspace_id=env["workspace_id"], opportunity_id=idea)
+    assert row is not None
+    topics = services.list_topics_for_approval(
+        workspace_id=env["workspace_id"], user_id=env["creator_id"], run_id=row["run_id"]
+    )
+    assert [t["id"] for t in topics] == [idea]
+
+
+def test_ingest_keeps_the_record_a_run_extracted(db_conn: psycopg.Connection[Any]) -> None:
+    env = _seed(db_conn)
+    ws, run_id = env["workspace_id"], env["run_id"]
+    before = db.list_research_records(db_conn, workspace_id=ws, run_id=run_id)[0]
+    doc = db.get_document(db_conn, workspace_id=ws, document_id=before["document_id"])
+    assert doc is not None
+    res = services.ingest_external_research(
+        workspace_id=ws,
+        user_id=env["creator_id"],
+        topic="Lens optics",
+        documents=[{"title": "Other", "url": doc["canonical_url"], "summary": "Other."}],
+        run_id=run_id,
+    )
+    after = db.list_research_records(db_conn, workspace_id=ws, run_id=run_id)
+    assert after == [before]
+    assert res["record_ids"] == [before["id"]]
+
+
+def test_ingest_keeps_the_first_of_two_variants(db_conn: psycopg.Connection[Any]) -> None:
+    env = _seed(db_conn)
+    res = _ingest(env, PAGE, f"{PAGE}?utm_source=newsletter")
+    records = db.list_research_records(
+        db_conn, workspace_id=env["workspace_id"], run_id=res["run_id"]
+    )
+    assert [r["payload"]["headline"] for r in records] == [f"Doc {PAGE}"]

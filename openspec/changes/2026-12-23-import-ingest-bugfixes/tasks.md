@@ -7,7 +7,7 @@
   - **Green:** `engine/services.py`; `engine/db.py`; `engine/mcp/mock_store.py`.
 
 - [x] **S2. Ad-hoc runs stay out of the way of the weekly run (#297)**
-  - **Red:** `tests/test_issues_295_299.py -k rerun or gate1 or rejected_import`.
+  - **Red:** `tests/test_issues_295_299.py -k rerun or gate1 or rejected_import or weekly_run`.
   - **Green:** `engine/services.py`; `engine/db.py`; `engine/quality/evaluate.py`.
 
 - [x] **S3. Audit events and role texts (#298)**
