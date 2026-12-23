@@ -7894,6 +7894,9 @@ def _delete_subscription_audited(
     user_id: uuid.UUID,
 ) -> bool:
     with conn.transaction():
+        db.lock_webhook_subscription_for_delete(
+            conn, workspace_id=workspace_id, subscription_id=subscription_id
+        )
         before = db.get_webhook_subscription(
             conn, workspace_id=workspace_id, subscription_id=subscription_id, for_update=True
         )

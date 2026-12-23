@@ -3315,21 +3315,6 @@ def expire_previous_opportunities(
         return int(cur.rowcount)
 
 
-def _lock_webhook_subscriptions(
-    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, *, shared: bool
-) -> None:
-    """Transaction lock on the webhook subscriptions of a workspace (#318).
-
-    Events share it. A change or a delete holds it alone, so no event schedules a delivery
-    for a subscription that is being deleted, and two changes cannot deadlock.
-    """
-    function = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
-    conn.execute(
-        f"SELECT {function}(hashtextextended(%(key)s, 0))",  # noqa: S608
-        {"key": f"macy.webhooks:{workspace_id}"},
-    )
-
-
 def insert_webhook_deliveries_for_event(
     conn: psycopg.Connection[Any],
     *,
@@ -3337,9 +3322,12 @@ def insert_webhook_deliveries_for_event(
     event_id: uuid.UUID,
     event_type: str,
 ) -> int:
-    """Schedule pending webhook delivery records for matching enabled subscriptions (F06 AC1)."""
-    with conn.transaction(), conn.cursor() as cur:
-        _lock_webhook_subscriptions(conn, workspace_id, shared=True)
+    """Schedule pending webhook delivery records for matching enabled subscriptions (F06 AC1).
+
+    The key-share lock waits for a delete of a subscription and then skips it (#318). A save
+    of a subscription does not block it.
+    """
+    with conn.cursor() as cur:
         cur.execute(
             """
             INSERT INTO webhook_deliveries (
@@ -3356,6 +3344,7 @@ def insert_webhook_deliveries_for_event(
             WHERE s.workspace_id = %(workspace_id)s
               AND s.enabled = true
               AND %(event_type)s = ANY(s.event_types)
+            FOR KEY SHARE OF s
             ON CONFLICT (subscription_id, event_id) DO NOTHING
             """,
             {"workspace_id": workspace_id, "event_id": event_id, "event_type": event_type},
@@ -3410,8 +3399,6 @@ def get_webhook_subscription(
 ) -> dict[str, Any] | None:
     """Retrieve a single webhook subscription by workspace and id; `for_update` locks it."""
     lock = "FOR NO KEY UPDATE" if for_update else ""
-    if for_update:
-        _lock_webhook_subscriptions(conn, workspace_id, shared=False)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
@@ -3475,6 +3462,28 @@ def list_webhook_subscriptions(
             {"workspace_id": workspace_id},
         )
         return [dict(r) for r in cur.fetchall()]
+
+
+def lock_webhook_subscription_for_delete(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    subscription_id: uuid.UUID,
+) -> None:
+    """Locks to take, in the caller's transaction, before a subscription is deleted (#318).
+
+    One delete of a workspace at a time: the event of a delete locks the other subscriptions,
+    so two deletes would wait for each other. The row lock stops new deliveries for this one.
+    """
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%(key)s, 0))",
+        {"key": f"macy.webhooks:{workspace_id}"},
+    )
+    conn.execute(
+        "SELECT id FROM webhook_subscriptions "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(subscription_id)s FOR UPDATE",
+        {"workspace_id": workspace_id, "subscription_id": subscription_id},
+    )
 
 
 def delete_webhook_subscription(
