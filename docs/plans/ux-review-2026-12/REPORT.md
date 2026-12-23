@@ -1,6 +1,6 @@
 # UX Review 2026-12: Report
 
-This report lists what slows, misleads or stops a person in Macy Studio, with evidence from a real browser and a proposed fix for each finding.
+This report lists what slows, misleads or stops a person in Macy Studio. Each finding has evidence from a real browser and a proposed fix.
 
 > **Reference:** Issue #279 · [Critical journeys](JOURNEYS.md) · [`web/DESIGN.md`](../../../web/DESIGN.md) · [ADR-044](../../adr/ADR-044-open-design-system-design-md.md) (reading-first) · [ADR-037](../../adr/ADR-037-team-rbac-and-magic-invites.md) (roles) · [F19](../../features/F19-admin-ui-i18n.md) · [User Guide](../../guides/user-guide.md)
 
@@ -63,10 +63,10 @@ The order puts severity 4 first, then the owner's points and the problems that t
 #### UX-01 Approve also publishes
 
 - **Where:** Draft Studio, ready for review · Editor · en-US · 1280 · journey J2
-- **What happens:** **Approve** and **Approve & next** send the draft to the connected publisher at once. The bar shows a separate, disabled **Publish** button, so approval looks like a safe step. Only the dialog for a draft without AI review says it: "approving it publishes it when a publisher is connected". After one click on **Approve**, a draft with a quality score of 86 opened no dialog and the bar read "Published 12/23/2026". The user guide describes **Publish** as a separate, confirmed step.
+- **What happens:** **Approve** and **Approve & next** send the draft to the connected publisher at once. The bar shows a separate, disabled **Publish** button, so approval looks like a safe step. Only the dialog for a draft without AI review says it: "approving it publishes it when a publisher is connected". After one click on **Approve**, a draft with a quality score of 86 opened no dialog and the bar read "Published 12/23/2026". The specification asks for this: [F15](../../features/F15-draft-review-gate.md) AC3 and [F16](../../features/F16-publishing.md) AC1. The user guide describes **Publish** as a separate, confirmed step.
 - **Why it matters:** H1 visibility, H5 error prevention. WCAG 3.3.4 covers legal and data actions; a public post needs the same care.
 - **Evidence:** [draft-ready-1280-en](screens/draft-ready-1280-en.jpg) · [draft-approve-published-1280-en](screens/draft-approve-published-1280-en.jpg)
-- **Fix:** Name the button **Approve and publish** when a publisher is connected, and confirm it. Or stop the automatic publish. The owner decides which one.
+- **Fix:** Name the button **Approve and publish** when a publisher is connected, and confirm it; this changes Studio only. Or stop the automatic publish; this changes the specification. The owner decides.
 
 #### UX-02 Drafts vanish from every list
 
@@ -97,7 +97,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 #### UX-05 The decision bar hides under the header
 
 - **Where:** Draft Studio, scrolled · All · both · 1280, 375, 200% zoom · journey J2
-- **What happens:** The bar sticks 8 px from the top, below a 99 px header with a higher layer. At 1280 px with the workspace strip, the two-row bar is hidden after a scroll, apart from about 2 px. At 375 px its status rows are hidden. Header and bar cover 254 of 812 px for a published draft and 295 px for one that is ready. At 200% zoom they cover 33% to 50% of the height, by draft status.
+- **What happens:** The bar sticks 8 px from the top, below a 99 px header with a higher layer. At 1280 px with the workspace strip, the two-row bar is hidden after a scroll, apart from about 2 px. At 375 px its status rows are hidden. Header and bar cover 254 of 812 px for a published draft and 295 px for one that is ready. At 200% zoom they cover 33% to 50% of the height, by draft status. The 200% image shows a demo draft that was published once and reopened, so it shows both a link and **Aprovar**.
 - **Why it matters:** H7 efficiency; `web/DESIGN.md` calls it the sticky decision bar.
 - **Evidence:** [draft-scrolled-1280-pt](screens/draft-scrolled-1280-pt.jpg) · [draft-scrolled-375-pt](screens/draft-scrolled-375-pt.jpg) · [draft-zoom-200-pt](screens/draft-zoom-200-pt.jpg)
 - **Fix:** Offset the bar by the header height. On phones keep one row: status, **Approve** and a menu.
@@ -129,7 +129,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 #### UX-09 Viewers can edit a whole draft but cannot save it
 
 - **Where:** Draft Studio, editing · Viewer · en-US · 1280 · journey J6
-- **What happens:** **Edit text** opens active fields and **Save changes** is active. The save fails: "Your role cannot do this. Ask a workspace admin to verify your workspace access and role." The message appears above the visible area. The bar then says "Your edit needs a new quality check before approval.", which is false. **Publish** is also active for a viewer on a published draft, and the server refuses it.
+- **What happens:** **Edit text** opens active fields and **Save changes** is active. The save fails: "Your role cannot do this. Ask a workspace admin to verify your workspace access and role." The message appears above the visible area. The bar then says "Your edit needs a new quality check before approval.", which is false. **Publish** is also active for a viewer on a published draft, and the server refuses it. The user guide says that viewers see these controls disabled.
 - **Why it matters:** H5 error prevention.
 - **Evidence:** [draft-viewer-edit-1280-en](screens/draft-viewer-edit-1280-en.jpg)
 - **Fix:** Disable **Edit text** and **Publish** for viewers and show the reason.
@@ -185,7 +185,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 #### UX-16 Settings errors show raw code text, out of view
 
 - **Where:** Brand, Campaign · Admin · en-US · 1280 · journey J1
-- **What happens:** An empty voice shows "1 validation error for BrandProfile voice Value error, Field 'voice' must not be empty" plus a link to a developer site. It appears 308 px above the visible area, so the person sees nothing. Campaign shows "run_cap_usd must be less than or equal to monthly_cap_usd". May be fixed in part by #289 / #290.
+- **What happens:** An empty voice shows "1 validation error for BrandProfile voice Value error, Field 'voice' must not be empty" plus a link to a developer site. It appears 308 px above the visible area, so the person sees nothing. Campaign shows "run_cap_usd must be less than or equal to monthly_cap_usd".
 - **Why it matters:** H9 errors, H2 real-world words. WCAG 3.3.1 Error Identification.
 - **Evidence:** [settings-brand-error-1280-en](screens/settings-brand-error-1280-en.jpg)
 - **Fix:** Write field errors in plain words next to the field and move the focus there.
@@ -193,7 +193,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 #### UX-17 Settings lose unsaved text and do not confirm a save
 
 - **Where:** Brand, Sources, Apps · Admin · en-US · 1280 · journey J1
-- **What happens:** New brand text is gone after a click on another tile, with no warning. **Save brand** ends with no message. Campaign does both well: "Unsaved changes", then "Nothing to save." Brand was tested; Sources and Apps are from code, not seen. May be fixed by #289.
+- **What happens:** New brand text is gone after a click on another tile, with no warning. **Save brand** ends with no message. Campaign does both well: "Unsaved changes", then "Nothing to save." Brand was tested; Sources and Apps are from code, not seen.
 - **Why it matters:** H1 visibility, H4 consistency.
 - **Evidence:** Text: the old voice returns after a tile switch; no status text after **Save brand**.
 - **Fix:** Use the Campaign save pattern in every panel.
@@ -251,7 +251,7 @@ The order puts severity 4 first, then the owner's points and the problems that t
 #### UX-24 Recommended and covered ideas are not marked
 
 - **Where:** Content Ideas · All · both · 1280 · journey J2
-- **What happens:** **Approve recommended (4)** does not say which four. Five ideas match posts that are already published, and no card says so. Settings says "Macy skips ideas about posts you already published."
+- **What happens:** **Approve recommended (4)** does not say which four. Five demo ideas match published posts, and no card says so, although the server marks them. Demo ideas were seeded. In a real run Macy drops such ideas before it scores them, so this appears when a similar post arrives later.
 - **Why it matters:** H1 visibility, H6 recognition.
 - **Evidence:** [ideas-1280-pt](screens/ideas-1280-pt.jpg)
 - **Fix:** Add a "Recommended" chip and a "Similar post exists" chip.
@@ -464,17 +464,23 @@ The order puts severity 4 first, then the owner's points and the problems that t
 | Drafts | Yes | Fails (UX-06) | Yes, with the empty text below | Not reached: the list shows few statuses (UX-02) | From code, not seen | — |
 | Import draft | Yes | Fails (UX-41) | Not reached: short text was accepted | Yes | From code, not seen | Not reviewed |
 | Draft Studio | — | Fails (UX-36) | Fails (UX-36) | Yes | Fails (UX-22, UX-09) | Fails (UX-03) |
+| Draft Studio: Brief | Not reached: each demo draft had a brief | Not reached: no brief action ran | Not reviewed | Yes | Yes (**Revise** says "Write the notes first.") | Not reviewed |
+| Draft Studio: Images | — (the tab hides without images) | Not reviewed | Not reviewed | Yes | Yes ("As imagens não podem ser alteradas neste status.") | Not reviewed |
+| Draft Studio: AI proposals | — (the block hides without proposals) | Not reviewed | Not reviewed | Fails (UX-07) | Not reviewed | — |
 | Send to AI | Yes | Not reached: only a test AI app was connected | Fails (UX-19) | Yes | Yes ("Not set up") | Fails (UX-19) |
 | Runs | Yes | Fails (UX-06) | Fails (UX-06) | Yes | None seen | — |
 | SEO | Yes | Not reviewed: answers came at once | Private address: yes. Second check: fails (UX-48) | Results reviewed with a simulated answer | None seen | — |
 | Connect AI | Yes | Not reviewed: answers came at once | Not reviewed | Yes | — | — |
 | Campaign | Yes | Yes (may change with #290) | Load: yes (may change with #290). Save: fails (UX-16) | — | Yes | Yes |
 | Brand | Yes | Fails (may be fixed by #289) | Load: fails (may be fixed by #289). Save: fails (UX-16) | Yes | None seen | Fails (UX-17) |
-| Sources, Published posts, Apps, Webhooks | Yes | Fails (UX-06) | Fails (UX-06) | Yes | None seen | From code, not seen |
+| Trusted Sources | Yes | Fails (UX-06) | Fails (UX-06) | Yes (10 rows) | None seen | From code, not seen |
+| Published posts | Yes | Fails (UX-06) | Fails (UX-06) | Yes (25 rows) | None seen | Not reviewed |
+| Connected Apps | Yes | Fails (UX-06) | Fails (UX-06) | Yes (6 rows) | None seen | From code, not seen |
+| Webhooks | Yes | Fails (UX-06) | Fails (UX-06) | Yes (5 deliveries) | None seen | Not reviewed |
 | Features and team | Yes | Fails (UX-06) | Fails (UX-06) | Yes | None seen | — |
 | Workspace colour | Yes | Not reviewed | Not reviewed | — | None seen | Not reviewed |
 
-**Not reached:** sign-in with Google (not configured), a live AI run, a real SEO check of a public site, and a finished first run with real sources.
+**Not reached:** sign-in with Google (not configured), a live AI run, and a real SEO check of a public site. No first run with real sources was completed.
 
 ## Consistency with the design system
 
@@ -491,8 +497,8 @@ The order puts severity 4 first, then the owner's points and the problems that t
 
 Studio has no dark theme, and it does not need one now.
 
-- People mostly read long text on a white sheet, in an office or on a phone. No journey fails because of the light theme.
-- No person asked for it. [ADR-044](../../adr/ADR-044-open-design-system-design-md.md) keeps a second theme as a reason to revisit the decision.
+- We assume that people read in an office or on a phone by day. No journey fails because of the light theme.
+- [ADR-044](../../adr/ADR-044-open-design-system-design-md.md) records no request for it, and names such a request as a reason to revisit.
 - The proof colours carry meaning. A second theme needs a second measured set for each colour and tint, and twice the visual checks.
 - Older screens still use fixed colour classes. Move them to the design tokens first; the theme is cheap after that.
 
@@ -510,9 +516,11 @@ Start with UX-02: it needs a change in the drafts list on the server and in two 
 
 ## Appendix: functional bugs
 
+The first row is a gap between the specification and the screen. The other rows are bugs.
+
 | Bug | Steps to reproduce | Result | Expected |
 |---|---|---|---|
-| UX-01 | Connect a publisher. Open a draft that is ready for review. Click **Approve**. | The draft is published. | The interface states it first, or a separate **Publish** step stays. |
+| UX-01 | Connect a publisher. Open a draft that is ready for review. Click **Approve**. | The draft is published. The specification asks for this, but the bar does not say so. | The interface states it first. |
 | UX-02 | Open a draft that is ready. Edit the title and save. Open Drafts. | The draft is not in the list or on Home. | The draft shows with its status. |
 | UX-03 | Open a draft. Click **Edit text**, change the title, open Home, then come back. | The change is gone. | A warning before the page changes. |
 | UX-04 | Open Home in a workspace with no campaign. Click **Run now**. | Nothing visible happens. The server answers 400. | The message shows on Home. |
