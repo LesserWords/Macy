@@ -463,10 +463,12 @@ def _edit_passage_away(page: Page, panel: Locator) -> None:
 
 
 def _assert_wheel_stays_in_panel(wide: Page, panel: Locator) -> None:
-    # #257: wheel with the page pinned but still able to scroll down (the panel is pinned
-    # from 107px, the page ends at 120px) and the panel at its top: a leaked wheel moves the
-    # page, a kept one grows only the panel.
-    wide.evaluate("window.scrollTo({top: 110, behavior: 'instant'})")
+    # #257: wheel with the page pinned but still able to scroll down (10px short of its end)
+    # and the panel at its top: a leaked wheel moves the page, a kept one grows only the panel.
+    wide.evaluate(
+        "window.scrollTo({top: document.documentElement.scrollHeight - innerHeight - 10,"
+        " behavior: 'instant'})"
+    )
     panel.evaluate("el => { el.scrollTop = 0; }")
     wide.wait_for_function(
         "el => el.scrollTop === 0 && el.getBoundingClientRect().bottom <= window.innerHeight",
@@ -1685,7 +1687,7 @@ def _check_bar_clears_header(page: Page) -> None:
               const header = document.querySelector('header').getBoundingClientRect();
               const bar = document.querySelector('.sticky:not(header)').getBoundingClientRect();
               const side = document.querySelector('aside');
-              const clear = !side || side.getBoundingClientRect().top >= bar.bottom;
+              const clear = !side || side.getBoundingClientRect().left >= bar.right;
               return window.scrollY > 0 && bar.top >= header.bottom && clear;
             }"""
         )

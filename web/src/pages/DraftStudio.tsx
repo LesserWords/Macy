@@ -637,7 +637,10 @@ export function DraftStudio({
     <div className="space-y-4">
       {error && <ErrorBanner error={error} />}
 
-      <div className="sticky top-[calc(var(--header-h,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-rule bg-surface/95 px-4 py-3 backdrop-blur">
+      {/* Beside the side panel the bar stops at its column, so it never covers it (#312). */}
+      <div
+        className={`sticky top-[calc(var(--header-h,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-rule bg-surface/95 px-4 py-3 backdrop-blur ${wide ? "mr-[23.25rem]" : ""}`}
+      >
         <span className={`chip mark-${mark}`}>{t(`studio.status.${shownStatus}`, { defaultValue: shownStatus })}</span>
         <Stat label={t("studio.quality")}>
           <span className={`count text-headline ${score === null ? "text-on-surface-muted" : SCORE_TEXT[scoreMark(score)]}`}>
