@@ -92,6 +92,7 @@ export function App() {
   const [joinError, setJoinError] = useState<string | null>(null);
   // Undefined until this workspace's campaign has loaded: the form must not show another state first.
   const [campaign, setCampaign] = useState<Campaign | null | undefined>(null);
+  const [campaignFailed, setCampaignFailed] = useState(false);
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [publications, setPublications] = useState<{ items: Publication[]; total: number }>({ items: [], total: 0 });
@@ -137,7 +138,13 @@ export function App() {
   /** Campaign, sources, brand, and apps: Settings edits them and the Home checklist reads them. */
   const loadSetup = async (workspaceId: string, editorial: boolean) => {
     const q = `workspace_id=${workspaceId}`;
-    setCampaign(editorial ? (await fetchFor<{ campaign: Campaign | null }>(workspaceId, `/api/v1/campaign?${q}`)).campaign : null);
+    setCampaignFailed(false);
+    try {
+      setCampaign(editorial ? (await fetchFor<{ campaign: Campaign | null }>(workspaceId, `/api/v1/campaign?${q}`)).campaign : null);
+    } catch (err) {
+      setCampaignFailed(true);
+      throw err;
+    }
     setSources(editorial ? (await fetchFor<{ items: Source[] }>(workspaceId, `/api/v1/sources?${q}`)).items : []);
     setPublications(
       editorial
@@ -234,6 +241,7 @@ export function App() {
     setDrafts([]);
     setProposals([]);
     setCampaign(undefined);
+    setCampaignFailed(false);
     setSources([]);
     setBrand(null);
     setApps({ items: [], ports: {}, presets: [] });
@@ -712,7 +720,14 @@ export function App() {
         summary: campaign ? t("settings.campaignSummary", { count: campaign.articles_per_week }) : "",
         icon: Megaphone,
         content:
-          campaign === undefined ? (
+          campaign === undefined && campaignFailed ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-strike-soft px-4 py-3 text-strike">
+              <p>{t("nav.partFailed", { name: ws.name })}</p>
+              <button type="button" className="btn" onClick={() => void loadSettings(ws.workspace_id).catch(() => undefined)}>
+                {t("nav.retry")}
+              </button>
+            </div>
+          ) : campaign === undefined ? (
             <p role="status" className="text-on-surface-muted">
               {t("nav.opening", { name: ws.name })}
             </p>
@@ -861,7 +876,7 @@ export function App() {
   /** Leaving Settings forgets the one-time value on screen: the one whose panel is open. */
   const leaveSettings = () => {
     const onScreen = panel === "hooks" ? "secret" : panel === "features" ? "invite" : null;
-    if (shown === "settings" && ws && onScreen)
+    if (shown === "settings" && home && ws && onScreen)
       setOneTime((prev) => ({ ...prev, [ws.workspace_id]: { ...prev[ws.workspace_id], [onScreen]: undefined } }));
   };
   leaving.current = leaveSettings;
