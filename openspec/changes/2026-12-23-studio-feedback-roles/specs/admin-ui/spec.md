@@ -43,7 +43,7 @@ Studio SHALL show a failed load with what failed and a retry, and SHALL show an 
 - **WHEN** a failed reload replaces the form that has focus
 - **THEN** focus moves to **Try again**
 - **Slice:** S3
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/SettingsLoadStates.test.tsx`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_settings_load_states`, `web/src/__tests__/SettingsLoadStates.test.tsx`
 
 ### Requirement: Studio says why an action failed
 Studio SHALL show the reason of a failed action where the member started it.
@@ -62,46 +62,13 @@ Studio SHALL show the reason of a failed action where the member started it.
 
 #### Scenario: A publish failed
 - **WHEN** a publish fails
-- **THEN** the draft shows the reason from the publish answer; on a later open it says that publishing failed, without the publisher's error text
+- **THEN** the draft shows the reason from the publish answer; a draft with no earlier successful publish says on a later open that publishing failed, without the publisher's error text
 - **Slice:** S3
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
 
 #### Scenario: A run was blocked or failed
 - **WHEN** a run has a `blocked_reason` or an error
 - **THEN** the Runs list shows it
-- **Slice:** S3
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
-
-### Requirement: Settings stays truthful around writes
-A read or a failed reload SHALL not replace a newer write.
-
-#### Scenario: Older capabilities read
-- **WHEN** a capabilities read sent before a toggle returns after it
-- **THEN** the toggle stays
-- **Slice:** S3
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
-
-#### Scenario: Sources reload pending
-- **WHEN** a source change is saved and not yet read again
-- **THEN** **Edit** is disabled until the reload ends
-- **Slice:** S3
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
-
-#### Scenario: Older reload fails
-- **WHEN** the reload of an older write fails while a newer one is pending
-- **THEN** the form stays and no message appears
-- **Slice:** S3
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
-
-#### Scenario: Saved but not reloaded ends
-- **WHEN** a later reload works, with `en-US` or `pt-BR`
-- **THEN** the message goes away
-- **Slice:** S3
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
-
-#### Scenario: Retry keeps another message
-- **WHEN** a panel retry works while a refused write is shown
-- **THEN** the refusal stays
 - **Slice:** S3
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
 

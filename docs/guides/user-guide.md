@@ -114,7 +114,7 @@ flowchart LR
 Open **Workspace Settings**. Each section is a tile with a one-line summary, for example "2 articles a week". Click a tile to open its form. One form opens at a time. A tile shows only when its capability is on.
 
 1. **Features and team → Capabilities:** Tick or clear a capability. The top bar changes at once.
-2. **Features and team → Team** (`team-collab`): Type an email, pick a role, and click **Send invite**. Copy the link at once, because it does not show again. Change a member's role in the list, or click **Remove**. Click **Revoke** to cancel a pending invite.
+2. **Features and team → Team** (`team-collab`): Type an email, pick a role, and click **Send invite**. Copy the link at once, because it does not show again. Change a member's role in the list, or click **Remove**. The list holds only open invites; click **Revoke** to cancel one.
 3. **Campaign** (`editorial-pipeline`):
    - Tick the **Publishing days** and set the **Time**. Studio shows the result, for example "Every Monday at 09:00".
    - Set **Articles per week**, **Monthly spend cap (USD)**, and **Spend cap per run (USD)**. The run cap must not be more than the monthly cap.

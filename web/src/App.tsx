@@ -72,6 +72,9 @@ const WRITES: Array<[string, FailKey]> = [
 ];
 // Shown as "saved, but did not reload"; a later successful reload drops it.
 const NOT_RELOADED = "not-reloaded";
+/** A dropped network or a non-JSON answer must show too, not only the API's own errors. */
+const asApiError = (err: unknown) =>
+  err instanceof ApiError ? err : new ApiError(0, "UNKNOWN", err instanceof Error ? err.message : String(err), "");
 
 export function App() {
   const { t, i18n } = useTranslation();
@@ -89,6 +92,8 @@ export function App() {
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
+  // Why the draft the person asked for did not open; actions on the open draft use `studioError`.
+  const [openError, setOpenError] = useState<string | null>(null);
   // Pending requests per draft id that reload the draft; a counter, so overlapping requests work.
   const [working, setWorking] = useState<Record<string, number>>({});
   const [proposals, setProposals] = useState<AiProposal[]>([]);
@@ -222,9 +227,10 @@ export function App() {
       setFailed((prev) => ({ ...prev, campaign: true, brand: true, apps: true, sources: true, posts: true, hooks: true, team: true }));
       throw err;
     });
-    // A toggle saved meanwhile has its own load: this older answer must not undo it.
-    if ((writes.current.capabilities ?? 0) === toggles)
-      setHome((prev) => prev && { ...prev, enabled_capabilities: caps.enabled_capabilities });
+    // A toggle saved meanwhile has its own load: this older answer must not undo any of it.
+    if ((writes.current.capabilities ?? 0) !== toggles) return;
+    outdated.current.delete("capabilities");
+    setHome((prev) => prev && { ...prev, enabled_capabilities: caps.enabled_capabilities });
     const team = caps.enabled_capabilities.includes("team-collab");
     // One failure must not stop the other loads.
     const results = await Promise.allSettled([
@@ -249,7 +255,8 @@ export function App() {
     ]);
     const bad = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     if (bad) throw bad.reason;
-    setSettingsError((prev) => (prev === NOT_RELOADED ? null : prev));
+    // Only once nothing written is still unread: an older load can finish after a newer one failed.
+    if (outdated.current.size === 0) setSettingsError((prev) => (prev === NOT_RELOADED ? null : prev));
   };
 
   const loadRuns = (workspaceId: string) =>
@@ -369,6 +376,7 @@ export function App() {
   // effect that opens a deep link, so that open counts as the newer one.
   useEffect(() => {
     opens.current += 1;
+    setOpenError(null);
   }, [tab, wsId]);
 
   useEffect(() => {
@@ -520,7 +528,10 @@ export function App() {
     const seq = from === undefined ? ++opens.current : 0;
     const gone = () => stale(workspaceId) || (from === undefined ? seq !== opens.current : openId.current !== from);
     const get = <T,>(path: string) => (from === undefined ? fetchFor<T>(workspaceId, path) : apiFetch<T>(path));
-    if (!gone()) setStudioError(null);
+    if (!gone()) {
+      setStudioError(null);
+      if (from === undefined) setOpenError(null);
+    }
     try {
       const data = await get<StudioDraft>(`/api/v1/drafts/${draftId}?workspace_id=${workspaceId}`);
       // The inbox is optional: a failed load leaves the draft usable.
@@ -540,7 +551,9 @@ export function App() {
         if (from === undefined) setTab("drafts");
       });
     } catch (err) {
-      if (!gone()) setStudioError(err instanceof ApiError ? err : null);
+      if (gone()) return;
+      if (from === undefined) setOpenError(asApiError(err).message);
+      else setStudioError(asApiError(err));
     }
   }
 
@@ -593,6 +606,10 @@ export function App() {
   }
 
   function studioActions(workspaceId: string, draftId: string) {
+    // An error that ends after the person left this draft is not shown anywhere else.
+    const fail = (err: unknown) => {
+      if (!stale(workspaceId) && openId.current === draftId) setStudioError(asApiError(err));
+    };
     const run = (path: string, method: string, extra: Record<string, unknown> = {}, rethrow = false) => async () => {
       setStudioError(null);
       try {
@@ -610,7 +627,7 @@ export function App() {
         await loadWorkspace(workspaceId);
         return true;
       } catch (err) {
-        if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
+        fail(err);
         if (rethrow) throw err;
         return false;
       }
@@ -623,7 +640,7 @@ export function App() {
           body: JSON.stringify({ workspace_id: workspaceId, preview }),
         });
       } catch (err) {
-        if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
+        fail(err);
         throw err;
       }
     };
@@ -647,7 +664,7 @@ export function App() {
             body: JSON.stringify({ workspace_id: workspaceId, ...action }),
           });
         } catch (err) {
-          if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
+          fail(err);
           throw err;
         }
       },
@@ -659,7 +676,7 @@ export function App() {
             body: JSON.stringify({ workspace_id: workspaceId, ...action }),
           });
         } catch (err) {
-          if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
+          fail(err);
           throw err;
         }
       },
@@ -692,7 +709,7 @@ export function App() {
             );
             if (openId.current === draftId) setProposals(inbox.proposals);
           } catch (err) {
-            if (err instanceof ApiError && !stale(workspaceId)) setStudioError(err);
+            fail(err);
           }
         })(),
       onCheck: (quick: boolean) => void run("/check", "POST", { deterministic_only: quick })(),
@@ -1067,13 +1084,23 @@ export function App() {
     setRunsBusy((prev) => ({ ...prev, [workspaceId]: true }));
     setRunsError(null);
     try {
-      await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
+      try {
+        await apiFetch(path, { method: "POST", body: JSON.stringify({ workspace_id: workspaceId, ...body }) });
+      } catch (err) {
+        if (!stale(workspaceId)) setRunsError(t("desk.runFailed", { error: asApiError(err).message }));
+        return;
+      }
       if (stale(workspaceId)) return;
+      // The run is queued: a failed read is the list's failure, not the run's.
       // Not loadRuns: it never settles after a switch, and Run now would stay busy.
-      const { items } = await apiFetch<{ items: RunItem[] }>(`/api/v1/runs?workspace_id=${workspaceId}`);
-      if (!stale(workspaceId)) setRuns(items);
-    } catch (err) {
-      if (!stale(workspaceId)) setRunsError(t("desk.runFailed", { error: err instanceof Error ? err.message : String(err) }));
+      try {
+        const { items } = await apiFetch<{ items: RunItem[] }>(`/api/v1/runs?workspace_id=${workspaceId}`);
+        if (!stale(workspaceId)) setRuns(items);
+      } catch {
+        if (stale(workspaceId)) return;
+        setRuns(undefined);
+        setFailed((prev) => ({ ...prev, runs: true }));
+      }
     } finally {
       setRunsBusy((prev) => ({ ...prev, [workspaceId]: false }));
     }
@@ -1116,7 +1143,7 @@ export function App() {
         {message}
       </p>
     ) : null;
-  const draftAlert = alertLine(studioError && !studio ? t("desk.draftFailed", { error: studioError.message }) : null);
+  const draftAlert = alertLine(openError ? t("desk.draftFailed", { error: openError }) : null);
 
   return (
     <AppShell
