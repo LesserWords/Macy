@@ -114,7 +114,7 @@ def run(
 ) -> dict[str, Any]:
     """One transaction for each workspace; without `apply` each one is rolled back."""
     report: dict[str, Any] = {"applied": apply, "merged": [], "readdressed": [], "skipped": []}
-    workspaces = db.list_workspace_ids(conn)
+    workspaces = [w["workspace_id"] for w in db.list_workspaces(conn)]
     if workspace_id is not None:
         if workspace_id not in workspaces:
             msg = f"Workspace {workspace_id} not found"

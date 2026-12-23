@@ -2497,11 +2497,6 @@ def upsert_pack_source(  # noqa: PLR0913
         return row
 
 
-def list_workspace_ids(conn: psycopg.Connection[Any]) -> list[uuid.UUID]:
-    """Every workspace, for a maintenance command."""
-    return [row[0] for row in conn.execute("SELECT id FROM workspaces ORDER BY id").fetchall()]
-
-
 def list_document_addresses(
     conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID
 ) -> list[dict[str, Any]]:
@@ -3476,8 +3471,9 @@ def lock_webhook_subscription_for_delete(
     so two deletes would wait for each other. The row lock stops new deliveries for this one.
     """
     conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended(%(key)s, 0))",
-        {"key": f"macy.webhooks:{workspace_id}"},
+        "SELECT pg_advisory_xact_lock("
+        "hashtextextended('macy.webhooks:' || %(workspace_id)s::text, 0))",
+        {"workspace_id": workspace_id},
     )
     conn.execute(
         "SELECT id FROM webhook_subscriptions "
