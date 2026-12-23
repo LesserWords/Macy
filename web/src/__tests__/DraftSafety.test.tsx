@@ -487,6 +487,21 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     expect(screen.queryByLabelText("Title")).toHaveValue(TYPED);
   });
 
+  it("keeps text typed while Approve & next opens the next draft", async () => {
+    const release = hold("GET", "/api/v1/drafts/d-2");
+    await openStudio("pass", {}, [listItem("d-1", TITLE, "pass"), listItem("d-2", "Other draft", "pass")]);
+    fireEvent.click(button(/^Approve & next/));
+    await flush();
+    await flush();
+    ensureEditing();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+
+    release();
+    await flush();
+    await flush();
+    expect(screen.queryByLabelText("Title")).toHaveValue(TYPED);
+  });
+
   it("locks the fields during Save", async () => {
     const release = hold("PATCH", "/api/v1/drafts/d-1");
     await openStudio("draft");
