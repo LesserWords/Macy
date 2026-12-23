@@ -1603,6 +1603,12 @@ def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> No
         expect(page.get_by_role("button", name="Save brand")).to_be_visible()
         expect(page.get_by_role("heading", name="Brand Voice", level=3)).to_be_focused()
 
+        # A save that works but cannot be read back must not leave the old form on screen.
+        page.route(brand, unavailable)
+        page.get_by_role("button", name="Save brand").click()
+        expect(alerts.filter(has_text="The brand voice of ")).to_be_visible()
+        expect(page.get_by_role("button", name="Save brand")).to_have_count(0)
+
         page.get_by_role("button", name=re.compile("^Connected Apps")).click()
         expect(alerts.filter(has_text="The connected apps of ")).to_be_visible()
         expect(page.get_by_role("button", name="Apply preset")).to_have_count(0)
