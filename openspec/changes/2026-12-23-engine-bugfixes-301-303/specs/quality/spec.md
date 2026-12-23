@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The banned-phrase check reads image alt text
-The banned-phrase check SHALL read the `alt_text` of each image slot. It SHALL NOT read the image `prompt`, which is not published (`F13`).
+The banned-phrase check SHALL read the `alt_text` of each image slot. It SHALL NOT read the image `prompt`, which is not published (`F14`).
 
 #### Scenario: Banned phrase in alt text
 - **WHEN** a draft's only banned phrase is in an image's alt text

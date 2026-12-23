@@ -20,7 +20,7 @@ As an owner, the weekly run happens on schedule without me, I can trigger it wit
 - Out: parallel workers (the schema already supports them).
 
 ## Acceptance criteria
-- **AC1** WHEN the schedule fires, THEN a `scheduled` run is created with a window, a snapshot of the cap, `code_version` and `pack_version`.
+- **AC1** WHEN the schedule fires, THEN a `scheduled` run is created with a window, a snapshot of the cap, `code_version` and `pack_version`. `pack_version` is a hash of the workspace's industry pack, the format packs and the prompts (#303).
 - **AC2** WHEN Run now is clicked while a run is queued or running for that campaign, THEN it is refused (partial unique index).
 - **AC3** WHEN a stage fails for one row, THEN the other rows continue, and the failed row can be re-run with `cli run-stage <id>`.
 - **AC4** WHEN a run is blocked (missing integration or cap reached) and the cause is fixed, THEN resuming continues from the blocked stage.
