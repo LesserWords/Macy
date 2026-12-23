@@ -128,9 +128,10 @@ CREATE TABLE sources (
   last_fetched_at timestamptz,
   added_by       uuid REFERENCES users(id),
   created_at     timestamptz NOT NULL DEFAULT now(),
-  CHECK (fetch_mode <> 'feed' OR feed_url IS NOT NULL),
-  UNIQUE NULLS NOT DISTINCT (workspace_id, domain)
+  CHECK (fetch_mode <> 'feed' OR feed_url IS NOT NULL)
 );
+CREATE UNIQUE INDEX sources_workspace_domain_key ON sources (workspace_id, domain) WHERE workspace_id IS NOT NULL;
+CREATE UNIQUE INDEX sources_pack_domain_key ON sources (industry_pack, domain) WHERE workspace_id IS NULL;
 
 CREATE TABLE workspace_integrations (
   workspace_id   uuid NOT NULL REFERENCES workspaces(id),

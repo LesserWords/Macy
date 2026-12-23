@@ -174,7 +174,7 @@ def test_composite_foreign_key_cross_tenant_rejection(db_conn: psycopg.Connectio
         assert run_id is not None
 
 
-def test_sources_unique_nulls_not_distinct(db_conn: psycopg.Connection[Any]) -> None:
+def test_sources_unique_per_scope(db_conn: psycopg.Connection[Any]) -> None:
     domain = f"news-{uuid.uuid4().hex[:8]}.com.br"
     with db_conn.cursor() as cur:
         # 1. First global source (workspace_id = NULL) succeeds
@@ -193,7 +193,7 @@ def test_sources_unique_nulls_not_distinct(db_conn: psycopg.Connection[Any]) -> 
         )
 
         # 2. Duplicate global source with workspace_id = NULL and same domain
-        # violates UNIQUE NULLS NOT DISTINCT
+        # violates the per-pack unique index
         with pytest.raises(psycopg.errors.UniqueViolation) as exc_info_global:
             cur.execute(
                 """
@@ -209,6 +209,20 @@ def test_sources_unique_nulls_not_distinct(db_conn: psycopg.Connection[Any]) -> 
                 (domain, domain, domain),
             )
         assert exc_info_global.value.sqlstate == "23505"
+
+        # Another pack may list the same domain (#316)
+        cur.execute(
+            """
+            INSERT INTO sources (
+                workspace_id, industry_pack, name, domain, url, fetch_mode, tier, role, locales
+            )
+            VALUES (
+                NULL, 'other-pack', 'Other News', %s, 'https://' || %s, 'site_search',
+                1, 'news', ARRAY['pt-BR']
+            )
+            """,
+            (domain, domain),
+        )
 
         # 3. Workspace-specific source with same domain succeeds (workspace overrides global)
         ws_id = _create_workspace(cur, "src-ws")

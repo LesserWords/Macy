@@ -2461,9 +2461,8 @@ def upsert_pack_source(  # noqa: PLR0913
                 %(feed_url)s, %(fetch_mode)s, %(tier)s, %(role)s,
                 %(locales)s, %(topics)s, %(enabled)s
             )
-            ON CONFLICT (workspace_id, domain) DO UPDATE
-            SET industry_pack = EXCLUDED.industry_pack,
-                name = EXCLUDED.name,
+            ON CONFLICT (industry_pack, domain) WHERE workspace_id IS NULL DO UPDATE
+            SET name = EXCLUDED.name,
                 url = EXCLUDED.url,
                 feed_url = EXCLUDED.feed_url,
                 fetch_mode = EXCLUDED.fetch_mode,

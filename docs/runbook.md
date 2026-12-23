@@ -595,7 +595,19 @@ A run now reads the workspace's own sources and the shared sources of its indust
 
 Seeding a pack again resets its shared sources to the pack file.
 
-A run with no source writes a warning in the `worker` log (Pocket: `macy`). Two packs that list the same domain share one shared source, and the last seeded pack owns it (#316).
+A run with no source writes a warning in the `worker` log (Pocket: `macy`).
+
+### Upgrading: one shared source per pack and domain (#316)
+
+The migration `20261223000001_sources_domain_per_pack.sql` keeps all rows. Before it, two packs that list the same domain shared one row, and the last seeded pack owned it.
+
+1. Deploy as usual. The `migrate` service applies the migration before the engine services start.
+2. Write down the shared sources that are switched off. A new seed switches them on again.
+3. In each workspace, open **Settings → Trusted Sources**. If a domain of its pack is missing, run `macy seed-sources --pack <pack>`. Only that pack needs it.
+
+Seeding resets the name, address, topics, and on or off state of the pack's shared sources.
+
+After a rollback to an image from before this release, `macy seed-sources` fails until you upgrade again. Runs and Settings work as before.
 
 ## Troubleshooting
 
