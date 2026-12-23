@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 from scripts import stack_smoke
 
+ROOT = Path(__file__).resolve().parent.parent
 Route = tuple[int, dict[str, str], str]
 JSON = {"Content-Type": "application/json"}
 HTML = {"Content-Type": "text/html"}
@@ -130,3 +135,57 @@ def test_unreachable_stack_reports_connection_failure() -> None:
     status, _, body = stack_smoke.fetch("http://127.0.0.1:9/", "GET", timeout=2)
     assert status == 0
     assert body
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """Reads the Compose `!override` tag, which replaces a list instead of merging it."""
+
+
+def _construct_override(loader: yaml.SafeLoader, node: yaml.Node) -> list[object]:
+    assert isinstance(node, yaml.SequenceNode)
+    return loader.construct_sequence(node, deep=True)
+
+
+_ComposeLoader.add_constructor("!override", _construct_override)
+
+
+def _compose(name: str) -> dict[str, Any]:
+    path = ROOT / "infra" / name
+    if not path.exists():
+        return {}
+    data: dict[str, Any] = yaml.load(path.read_text(encoding="utf-8"), _ComposeLoader)  # noqa: S506
+    services: dict[str, Any] = data.get("services", {})
+    return services
+
+
+def test_no_fixed_host_port() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    runs = "\n".join(step.get("run", "") for step in workflow["jobs"]["stack-smoke"]["steps"])
+    stacks = {
+        "compose.team.yaml": ("compose.smoke.yaml", {"caddy": "443"}),
+        "compose.pocket.yaml": ("compose.smoke-pocket.yaml", {"macy": "8000", "mcp": "8765"}),
+    }
+    for base, (overlay, probed) in stacks.items():
+        published = {n for n, svc in _compose(base).items() if svc.get("ports")}
+        ports = {n: svc.get("ports", []) for n, svc in _compose(overlay).items()}
+        assert set(ports) == published, overlay
+        for name, container_port in probed.items():
+            assert ports[name] == [f"127.0.0.1::{container_port}"], name
+            assert re.search(rf"port {name} {container_port}\b", runs), name
+        ups = [line for line in runs.splitlines() if base in line and " up " in line]
+        assert ups
+        assert all(f"-f infra/{base} -f infra/{overlay} " in line for line in ups), base
+        raw = (ROOT / "infra" / overlay).read_text(encoding="utf-8")
+        assert raw.count("ports: !override") == len(published), overlay
+    assert not re.search(r"localhost:\d", runs)
+
+
+def test_runbook_names_port_flake() -> None:
+    runbook = ROOT / "docs/guides/milestone-delivery-runbook.md"
+    rows = [
+        line
+        for line in runbook.read_text(encoding="utf-8").splitlines()
+        if line.startswith("|") and "address already in use" in line
+    ]
+    assert len(rows) == 1
+    assert "#340" in rows[0]

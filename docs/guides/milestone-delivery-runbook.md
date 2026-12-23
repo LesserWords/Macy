@@ -134,7 +134,7 @@ Run every item. Paste the checklist with results into the PR body.
 |---------|--------|
 | Fails before repo code runs (registry auth, rate limit) | Re-run once. If it fails again, file a CI issue. |
 | Fails only in a known flaky test | Re-run once. Link the flaky-test issue in the PR. |
-| `stack-smoke` fails with "address already in use" on host port 443 while it boots the Team stack (`caddy` in `infra/compose.team.yaml`) | Known runner flake. Re-run once (#214). |
+| `stack-smoke` fails with "address already in use" on a host port while it boots a smoke stack | The CI overlays `infra/compose.smoke*.yaml` publish free ports (#340). On a branch without them, re-run once and link #340. With them, treat it as real. |
 | Fails in `check_traceability` | Read the slice named in the failure. A scenario without a `- **Slice:**` line is checked as soon as any box is ticked. An unknown slice fails: add its box to `tasks.md` or fix the `Slice:` line. |
 | Any other failure | Treat it as real. Send the log lines to the session. |
 

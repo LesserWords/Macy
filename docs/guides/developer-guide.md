@@ -140,7 +140,7 @@ The script exits `2` before its first step when `GIT_DIR` or `GIT_WORK_TREE` is 
 7. **Migration Safety:** `npx --yes squawk-cli --no-error-on-unmatched-pattern db/migrations/*.sql`.
 8. **Unit, Contract & Offline E2E Tests:** `uv run pytest` against `TEST_DATABASE_URL` (`H2-01`; default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
 9. **Diff Coverage:** `uv run diff-cover coverage.xml --fail-under=100` against `origin/dev` / `origin/main`.
-10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`.
+10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`. Set `OPENSPEC_TELEMETRY=0` when you run `openspec` by hand.
 
 ### Security-Stub Guard (`H2-03`)
 
