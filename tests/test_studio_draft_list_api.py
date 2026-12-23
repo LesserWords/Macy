@@ -164,6 +164,14 @@ def _items(client: TestClient, ws_id: Any) -> list[dict[str, Any]]:
     return list(res.json()["items"])
 
 
+def _get(base: dict[str, Any], monkeypatch: pytest.MonkeyPatch, path: str) -> Any:
+    client = _client(base, monkeypatch)
+    try:
+        return client.get(f"{path}?workspace_id={base['workspace_id']}")
+    finally:
+        client.__exit__(None, None, None)
+
+
 def test_draft_list_has_latest_revision_of_every_idea(
     db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -341,11 +349,7 @@ def test_publications_route_returns_mode(
     _publish(db_conn, base, sent, "draft")
     db_conn.commit()
 
-    client = _client(base, monkeypatch)
-    try:
-        res = client.get(f"/api/v1/publications?workspace_id={base['workspace_id']}")
-    finally:
-        client.__exit__(None, None, None)
+    res = _get(base, monkeypatch, "/api/v1/publications")
 
     assert res.status_code == 200
     items = res.json()["items"]
@@ -363,11 +367,7 @@ def test_draft_detail_names_every_publication_mode(
     _publish(db_conn, base, sent, "draft")
     db_conn.commit()
 
-    client = _client(base, monkeypatch)
-    try:
-        res = client.get(f"/api/v1/drafts/{sent['id']}?workspace_id={base['workspace_id']}")
-    finally:
-        client.__exit__(None, None, None)
+    res = _get(base, monkeypatch, f"/api/v1/drafts/{sent['id']}")
 
     assert res.status_code == 200
     rows = res.json().get("publications", [])
