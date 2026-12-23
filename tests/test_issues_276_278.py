@@ -311,7 +311,7 @@ def test_app_link_set_records_the_previous_parent(
     db_conn: psycopg.Connection[Any],
     family: dict[str, Any],
 ) -> None:
-    first = _link(db_conn, family)
+    _link(db_conn, family)
     parent2, _slug = _workspace(db_conn, "i276-parent2")
     db.create_membership(db_conn, workspace_id=parent2, user_id=family["user"], role="owner")
     services.save_integration(
@@ -332,7 +332,7 @@ def test_app_link_set_records_the_previous_parent(
     )
     child = _link_events(db_conn, family["child"])
     by_parent = {p["parent_workspace_id"]: p for p in child}
-    assert by_parent[str(family["parent"])]["previous"] == {p: None for p in first["ports"]}
+    assert by_parent[str(family["parent"])]["previous"] == {"llm": None}
     assert by_parent[str(parent2)]["previous"] == {"llm": str(family["parent"])}
     parent_side = _link_events(db_conn, parent2)
     assert parent_side
