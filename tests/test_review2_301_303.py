@@ -146,22 +146,21 @@ def test_an_industry_pack_that_cannot_be_read_does_not_block_the_version(
 
 
 def test_a_revised_brief_keeps_its_format_and_funnel_stage(
-    monkeypatch: pytest.MonkeyPatch,
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: dict[str, Any] = {}
     stored = {"payload": {"format": "newsletter", "funnel_stage": "bofu", "research_depth": "deep"}}
-    monkeypatch.setattr(services, "require_member", lambda *a, **k: "admin")
-    monkeypatch.setattr(services, "_authorize", lambda *a, **k: None)
+    ws, owner = make_workspace(db_conn, "i301-revise")
     monkeypatch.setattr(db, "get_latest_brief_for_opportunity", lambda *a, **k: stored)
     monkeypatch.setattr(
         services, "_execute_generate_brief", lambda conn, params: seen.update(params) or {}
     )
 
     services.revise_brief(
-        MagicMock(),
-        workspace_id=uuid.uuid4(),
+        db_conn,
+        workspace_id=ws,
         opportunity_id=uuid.uuid4(),
-        user_id=uuid.uuid4(),
+        user_id=owner,
         findings=["x"],
     )
 
@@ -176,10 +175,10 @@ def test_a_stored_format_with_other_case_is_made_again() -> None:
 
 
 def test_the_write_preview_refuses_a_brief_with_an_unknown_format(
-    monkeypatch: pytest.MonkeyPatch,
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     row = {"id": uuid.uuid4(), "version": 1, "payload": {"format": "nope"}}
-    monkeypatch.setattr(services, "_authorize", lambda *a, **k: None)
+    ws, owner = make_workspace(db_conn, "i301-preview")
     monkeypatch.setattr(services, "_latest_approved_brief", lambda *a, **k: row)
     monkeypatch.setattr(services, "_check_draft_revision_left", lambda *a, **k: None)
     monkeypatch.setattr(services, "_ai_action_estimate", lambda *a, **k: {})
@@ -188,10 +187,10 @@ def test_the_write_preview_refuses_a_brief_with_an_unknown_format(
 
     err = _raised(
         lambda: services.preview_write_draft(
-            MagicMock(),
-            workspace_id=uuid.uuid4(),
+            db_conn,
+            workspace_id=ws,
             brief_id=uuid.uuid4(),
-            user_id=uuid.uuid4(),
+            user_id=owner,
         )
     )
 
@@ -218,20 +217,19 @@ def test_the_pack_version_ignores_stray_files_and_line_endings(tmp_path: Path) -
 
 
 def test_a_stored_brief_with_an_unknown_format_is_not_returned(
-    monkeypatch: pytest.MonkeyPatch,
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     existing = {"id": uuid.uuid4(), "payload": {"format": "nope"}}
-    monkeypatch.setattr(services, "_authorize", lambda *a, **k: None)
-    monkeypatch.setattr(services, "require_member", lambda *a, **k: "admin")
+    ws, owner = make_workspace(db_conn, "i301-stored")
     monkeypatch.setattr(db, "get_opportunity_context", lambda *a, **k: {"run_id": uuid.uuid4()})
     monkeypatch.setattr(db, "get_latest_brief_for_opportunity", lambda *a, **k: existing)
 
     err = _raised(
         lambda: services.get_or_create_mcp_brief(
-            MagicMock(),
-            workspace_id=uuid.uuid4(),
+            db_conn,
+            workspace_id=ws,
             opportunity_id=uuid.uuid4(),
-            user_id=uuid.uuid4(),
+            user_id=owner,
             format_slug="nope",
         )
     )
