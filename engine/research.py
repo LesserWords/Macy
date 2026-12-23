@@ -688,7 +688,7 @@ def collect_feed_sources(  # noqa: PLR0913
             items = feed_adapter.fetch_feed(str(feed_url), since=since)
         except Exception as exc:
             failures.append(exc)
-            _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+            _LOG.warning("research feed source skipped (%s): %s", src.get("domain"), exc)
             continue
         results.extend(
             _process_collected_items(
@@ -885,7 +885,7 @@ def _fetch_feed_batches(
             batches.append((src, feed_adapter.fetch_feed(str(feed_url), since=since)))
         except Exception as exc:
             failures.append(exc)
-            _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+            _LOG.warning("research feed source skipped (%s): %s", src.get("domain"), exc)
     if failures and len(failures) == attempted:
         raise failures[0]
     return batches

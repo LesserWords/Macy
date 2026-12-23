@@ -287,7 +287,11 @@ def validate_safe_url(url: str, is_production: bool | None = None) -> None:
     if not url or not isinstance(url, str):
         raise UnsafeURLError("URL must be a non-empty string")
 
-    parsed = urllib.parse.urlsplit(url.strip())
+    # No error here repeats the URL: it can hold a credential, and callers log or store the text.
+    try:
+        parsed = urllib.parse.urlsplit(url.strip())
+    except ValueError:
+        raise UnsafeURLError("URL has a malformed host") from None
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https"):
         raise InsecureSchemeError(f"Unsupported scheme: {parsed.scheme}")
@@ -297,9 +301,15 @@ def validate_safe_url(url: str, is_production: bool | None = None) -> None:
         raise InsecureSchemeError("HTTPS is required in production")
 
     if not parsed.hostname:
-        raise UnsafeURLError(f"URL missing valid hostname: {url}")
+        raise UnsafeURLError("URL missing valid hostname")
 
-    resolve_and_validate_host(parsed.hostname)
+    try:
+        resolve_and_validate_host(parsed.hostname)
+    except UnsafeURLError as exc:
+        if "@" in url.partition(parsed.netloc)[2]:
+            # `user:pa/ss@host`: the "host" is the user part, so keep it out of the error.
+            raise type(exc)("URL has a malformed or blocked host") from None
+        raise
 
 
 class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -443,6 +453,8 @@ def safe_request(  # noqa: PLR0913
 
     try:
         response = _execute_request(req, timeout=timeout, is_production=prod)
+    except http.client.InvalidURL:
+        raise UnsafeURLError("URL has a malformed host or port") from None
     except urllib.error.HTTPError as err:
         body = _read_body_with_cap(err, max_bytes=max_bytes, deadline=deadline)
         resp_headers = {k: v for k, v in err.headers.items()}

@@ -17,7 +17,7 @@ We need to debug failures, see the cost and latency of each call, and know when 
 A.
 - **Every LLM and paid API call** gets a ledger row with stage, model, tokens, cached tokens, cost, latency, `prompt_version` and `generation_id`.
 - **Request and response bodies** go in `llm_payloads`, which is purged after 90 days.
-- **Sentry** captures exceptions, tagged with `workspace_id` and `run_id`.
+- **Sentry** captures exceptions, tagged with `workspace_id` and `run_id`. It does not collect local variables, request bodies or outgoing requests, because a URL in them can hold a key (2026-12-22).
 - **A heartbeat ping** is sent at the end of each run; a missed ping triggers an alert.
 - **Streamlit** shows a run-history and cost view.
 

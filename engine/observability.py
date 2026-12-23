@@ -108,6 +108,12 @@ def scrub_sensitive_data(
     return _scrub_value(event)  # type: ignore[no-any-return]
 
 
+def _drop_http_breadcrumb(crumb: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] | None:
+    """Drop the trail of outgoing requests: it repeats each URL with its path and query."""
+    del hint
+    return None if crumb.get("category") == "httplib" else crumb
+
+
 def init_sentry(
     dsn: str | None = None,
     environment: str | None = None,
@@ -130,6 +136,9 @@ def init_sentry(
         environment=target_env,
         release=release,
         before_send=scrub_sensitive_data,
+        before_breadcrumb=_drop_http_breadcrumb,
+        # Frame locals and request bodies can hold a feed URL with a key that no pattern catches.
+        data_collection={"stack_frame_variables": False, "http_bodies": []},
     )
     logger.info("Sentry initialized (environment: %s)", target_env)
     return True

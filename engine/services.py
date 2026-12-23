@@ -2694,8 +2694,8 @@ def _source_snapshot(row: dict[str, Any]) -> dict[str, Any]:
         "workspace_id": str(row["workspace_id"]) if row.get("workspace_id") is not None else None,
         "name": str(row["name"]),
         "domain": str(row["domain"]),
-        "url": str(row["url"]),
-        "feed_url": str(row["feed_url"]) if row.get("feed_url") is not None else None,
+        "url": _audit_url(str(row["url"])),
+        "feed_url": _audit_url(str(row["feed_url"])) if row.get("feed_url") is not None else None,
         "fetch_mode": str(row["fetch_mode"]),
         "tier": int(row["tier"]),
         "role": str(row["role"]),
@@ -2703,6 +2703,31 @@ def _source_snapshot(row: dict[str, Any]) -> dict[str, Any]:
         "topics": list(row["topics"]),
         "enabled": bool(row["enabled"]),
     }
+
+
+def _emit_source_event(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    before: dict[str, Any] | None,
+    after: dict[str, Any],
+) -> None:
+    """Audit a source write; the flags show a URL change that masking hides."""
+    old = before or {}
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="source",
+        entity_id=uuid.UUID(str(after["id"])),
+        payload={
+            "before": _source_snapshot(before) if before is not None else None,
+            "after": _source_snapshot(after),
+            "url_changed": old.get("url") != after["url"],
+            "feed_url_changed": old.get("feed_url") != after["feed_url"],
+        },
+        actor_user_id=user_id,
+    )
 
 
 def list_sources(
@@ -2858,18 +2883,7 @@ def _execute_save_source(
                     raise RuntimeError(msg)
                 saved = updated
 
-            events.emit(
-                conn,
-                workspace_id=workspace_id,
-                event_type="settings.changed",
-                entity_type="source",
-                entity_id=uuid.UUID(str(saved["id"])),
-                payload={
-                    "before": _source_snapshot(existing) if existing is not None else None,
-                    "after": _source_snapshot(saved),
-                },
-                actor_user_id=user_id,
-            )
+            _emit_source_event(conn, workspace_id, user_id, existing, saved)
     except psycopg.errors.UniqueViolation as exc:
         msg = f"Duplicate source domain '{validated['domain']}' already exists"
         raise ValueError(msg) from exc
@@ -2945,18 +2959,7 @@ def _execute_set_source_enabled(
             msg = f"Failed to update source {source_id}"
             raise RuntimeError(msg)
 
-        events.emit(
-            conn,
-            workspace_id=workspace_id,
-            event_type="settings.changed",
-            entity_type="source",
-            entity_id=source_id,
-            payload={
-                "before": _source_snapshot(existing),
-                "after": _source_snapshot(updated),
-            },
-            actor_user_id=user_id,
-        )
+        _emit_source_event(conn, workspace_id, user_id, existing, updated)
     return updated
 
 
@@ -7953,9 +7956,16 @@ def save_subscription(  # noqa: PLR0913
 
 def _audit_url(url: str) -> str:
     """Keep only scheme://host[:port]; drop credentials, path and query (audit logs)."""
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises on a port that is no number
+    except ValueError:
+        return "hidden address"
     if parts.scheme not in ("http", "https"):
         return "local file"
+    if not parts.netloc or "@" in url.partition(parts.netloc)[2]:
+        # `user:pa/ss@host` parses as host `user`, so a later "@" can follow a credential.
+        return "hidden address"
     return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
 
 
