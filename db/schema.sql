@@ -995,14 +995,6 @@ ALTER TABLE ONLY public.sources
 
 
 --
--- Name: sources sources_workspace_id_domain_key; Type: CONSTRAINT; Schema: public; Owner: owner
---
-
-ALTER TABLE ONLY public.sources
-    ADD CONSTRAINT sources_workspace_id_domain_key UNIQUE NULLS NOT DISTINCT (workspace_id, domain);
-
-
---
 -- Name: url_monitors url_monitors_pkey; Type: CONSTRAINT; Schema: public; Owner: owner
 --
 
@@ -1206,6 +1198,20 @@ CREATE UNIQUE INDEX runs_one_active ON public.runs USING btree (campaign_id) WHE
 --
 
 CREATE INDEX site_audits_ws_created_idx ON public.site_audits USING btree (workspace_id, created_at DESC);
+
+
+--
+-- Name: sources_pack_domain_key; Type: INDEX; Schema: public; Owner: owner
+--
+
+CREATE UNIQUE INDEX sources_pack_domain_key ON public.sources USING btree (industry_pack, domain) WHERE (workspace_id IS NULL);
+
+
+--
+-- Name: sources_workspace_domain_key; Type: INDEX; Schema: public; Owner: owner
+--
+
+CREATE UNIQUE INDEX sources_workspace_domain_key ON public.sources USING btree (workspace_id, domain) WHERE (workspace_id IS NOT NULL);
 
 
 --
