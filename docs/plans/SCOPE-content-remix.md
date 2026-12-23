@@ -216,7 +216,7 @@ Scraping, browser automation, and unofficial APIs stay out, in every slice.
 
 The PRD lists `linkedin` as a later publisher (`docs/prd/MVP-PRD.md:193`). It places social formats in phase 3, each as "new format pack + rubric" (`docs/prd/MVP-PRD.md:45`). A pack alone is not enough ([section 5](#5-data-model-from-idea-to-pieces)).
 
-**Library.** Keep formats and hooks in packs in git, not in a database table. A maintainer edits them by PR, and an operator can add an overlay folder. Git holds the versions, and `compute_pack_version` (`engine/config.py:433`) gives a version tag. `ADR-032` rejected pack tables, because packs must work without a database.
+**Library.** Keep formats and hooks in packs in git, not in a database table. A maintainer edits them by PR, and an operator can add an overlay folder. Git holds the versions, and `compute_pack_version` (`engine/config.py:473`) gives a version tag. `ADR-032` rejected pack tables, because packs must work without a database.
 
 Start with three to five hooks inside the format pack. Each entry has a slug, a one-line rule, and a neutral example. Add a table only when people who do not use git need to edit hooks often.
 

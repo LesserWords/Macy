@@ -175,7 +175,7 @@ CREATE TABLE public.documents (
     meta jsonb DEFAULT '{}'::jsonb NOT NULL,
     fetched_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT documents_date_status_check CHECK ((date_status = ANY (ARRAY['verified'::text, 'inferred'::text, 'unverified'::text]))),
-    CONSTRAINT documents_fetch_status_check CHECK ((fetch_status = ANY (ARRAY['ok'::text, 'http_error'::text, 'blocked'::text, 'extraction_failed'::text, 'paywalled'::text])))
+    CONSTRAINT documents_fetch_status_check CHECK ((fetch_status = ANY (ARRAY['ok'::text, 'http_error'::text, 'blocked'::text, 'extraction_failed'::text, 'paywalled'::text, 'not_fetched'::text])))
 );
 
 

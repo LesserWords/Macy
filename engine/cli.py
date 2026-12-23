@@ -157,6 +157,34 @@ def _handle_integrations_preset_apply(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_copies(item: dict[str, Any]) -> None:
+    for role in ("removed", "kept"):
+        copy = item[role]
+        print(
+            f"  {role}: {copy['id']}, {copy['title']!r}, {copy['characters']} characters, "
+            f"{copy['fetch_status']}, date {copy['date_status']}"
+        )
+
+
+def _handle_dedupe_documents(args: argparse.Namespace) -> int:
+    ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
+    report = services.merge_duplicate_documents(workspace_id=ws_id, apply=args.apply)
+    for item in report["merged"]:
+        print(f"Merge: workspace {item['workspace_id']}, {item['address']}")
+        _print_copies(item)
+    for item in report["readdressed"]:
+        print(f"New address: workspace {item['workspace_id']}, document {item['document_id']}")
+    for item in report["skipped"]:
+        print(
+            f"Skipped: workspace {item['workspace_id']}, document {item['document_id']}: "
+            f"{item['reason']}"
+        )
+        _print_copies(item)
+    totals = ", ".join(f"{len(report[k])} {k}" for k in ("merged", "readdressed", "skipped"))
+    print(f"Done: {totals}." if args.apply else f"Dry run, nothing changed: {totals}.")
+    return 0
+
+
 def _handle_rotate_key(args: argparse.Namespace) -> int:
     current_keys = [k.strip() for k in args.current_keys.split(",") if k.strip()]
     ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
@@ -921,6 +949,11 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     rotate_parser.add_argument("--new-key", required=True)
     rotate_parser.add_argument("--workspace-id", default=None)
     rotate_parser.set_defaults(func=_handle_rotate_key)
+
+    dedupe_parser = subparsers.add_parser("dedupe-documents")
+    dedupe_parser.add_argument("--workspace-id", default=None)
+    dedupe_parser.add_argument("--apply", action="store_true", help="Change the database")
+    dedupe_parser.set_defaults(func=_handle_dedupe_documents)
 
     # create-workspace
     create_ws_parser = subparsers.add_parser("create-workspace")

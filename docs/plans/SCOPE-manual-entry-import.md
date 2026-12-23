@@ -265,7 +265,7 @@ A brief import has the same problem: each required fact must name a document. Ac
 
 **Ideas are the safest stage for grounding.** An idea holds no published claim. After approval, the brief step runs its own evidence search (`engine/strategy/brief.py:633`). Two rules apply:
 
-- **A hand-written idea is never evidence for its own brief.** The build adds a fetch status, such as `not_fetched`, that the evidence step excludes.
+- **A hand-written idea is never evidence for its own brief.** The build adds a fetch status, such as `idea_only`, that the evidence step excludes.
 - **With no evidence, stop before the model call.** The evidence search needs a search app and an extractor app (`engine/strategy/brief.py:651`). The brief prompt demands facts with real document IDs (`prompts/brief.md:35`). Documents that do not relate to the idea do not count. When no document is left, say: "No sources found. Connect a search app or add a source." The approval stands. The idea stays in the approved list. The build adds a button there to try the brief again.
 
 ### 6.3 Duplicates

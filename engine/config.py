@@ -326,6 +326,18 @@ def require_format_pack(format_slug: str) -> FormatPack:
         raise ValueError(msg) from exc
 
 
+def require_stored_format_pack(format_slug: str | None) -> FormatPack:
+    """Load the format of a stored brief; a refusal names how to make a new brief."""
+    try:
+        return require_format_pack(format_slug or "blog")
+    except ValueError as exc:
+        msg = (
+            f"{exc}. Make a new brief with a known format: "
+            "`macy brief --force --format-slug <slug>` or MCP `force_regenerate`."
+        )
+        raise ValueError(msg) from exc
+
+
 def _safe_load_yaml(file_path: Path, filename_for_error: str) -> dict[str, Any]:
     if not file_path.exists():
         raise PackValidationError(filename_for_error, "file", "File does not exist")

@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from engine import config, db, events, llm
 from engine.config import FormatPack, RubricCriterion
 from engine.contracts import (
+    UNCHECKED_SOURCES_CRITERION,
     BrandProfile,
     ContentDraft,
     EditorialBrief,
@@ -258,9 +259,10 @@ def determine_revision_route(report: QualityReport) -> RouteTarget:
         return "pass"
     if verdict == "REJECT":
         return "research"
+    findings = _verdict_findings(report.findings)
     for tier in _SEVERITY_TIERS:
         tier_modules = [
-            f.responsible_module for f in report.findings if f.severity.strip().lower() == tier
+            f.responsible_module for f in findings if f.severity.strip().lower() == tier
         ]
         if tier_modules:
             chosen = min(tier_modules, key=lambda m: _MODULE_PRIORITY.get(m, 9))
@@ -269,11 +271,17 @@ def determine_revision_route(report: QualityReport) -> RouteTarget:
     return "write"
 
 
+def _verdict_findings(findings: Sequence[Finding]) -> list[Finding]:
+    """Findings that count for the verdict and the route: not the source warning (#296)."""
+    return [f for f in findings if f.criterion != UNCHECKED_SOURCES_CRITERION]
+
+
 def _merge_findings(
     raw_findings: Sequence[Finding],
     det_findings: Sequence[Finding],
 ) -> list[Finding]:
-    merged = [_normalize_finding(f) for f in raw_findings]
+    # Only the deterministic check writes the source warning, so a judge cannot raise it (#296).
+    merged = _verdict_findings([_normalize_finding(f) for f in raw_findings])
     seen_criteria = {f.criterion for f in merged}
     return [
         *merged,
@@ -302,7 +310,7 @@ def _coerce_verdict_and_score(
         score is not None and score < DEFAULT_PASS_SCORE
     )
     if verdict == "PASS" and needs_downgrade:
-        has_research = any(f.responsible_module == "research" for f in merged)
+        has_research = any(f.responsible_module == "research" for f in _verdict_findings(merged))
         verdict = "REJECT" if has_research else "REVISION"
         if score is not None and score >= DEFAULT_PASS_SCORE:
             score = 60.0
@@ -320,7 +328,7 @@ def _normalize_quality_report(
     verdict, score = _coerce_verdict_and_score(
         raw_report.verdict, raw_report.score, merged, critical_criteria
     )
-    if verdict in {"REVISION", "REJECT"} and not merged:
+    if verdict in {"REVISION", "REJECT"} and not _verdict_findings(merged):
         merged.append(
             Finding(
                 criterion="overall_quality",
@@ -542,7 +550,7 @@ def _load_draft_evidence_docs(
 
 
 def _require_brief_format(brief_payload: Mapping[str, Any] | None) -> None:
-    config.require_format_pack((brief_payload or {}).get("format") or "blog")
+    config.require_stored_format_pack((brief_payload or {}).get("format"))
 
 
 def _revision_for_routing(det_report: checks.DeterministicReport, revision: int) -> int:
