@@ -8,7 +8,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import cast
 
+import psycopg
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
@@ -18,7 +20,12 @@ from starlette.types import Scope
 from engine import __main__ as engine_main
 from engine import __version__, bootstrap, capabilities, services
 from engine.api.consent import CONSENT_ROUTES
-from engine.api.errors import PlainAPIError, plain_error_handler
+from engine.api.errors import (
+    PlainAPIError,
+    plain_error_handler,
+    request_validation_handler,
+    unsaved_text_handler,
+)
 from engine.api.google_oidc import load_google_config
 from engine.api.routes_admin import router as admin_router
 from engine.api.routes_audit import router as audit_router
@@ -27,6 +34,9 @@ from engine.api.routes_editorial import router as editorial_router
 from engine.api.routes_mcp import router as mcp_router
 from engine.mcp.oauth import build_authorization_server_routes, resolve_issuer
 from engine.pipeline import ActiveRunExistsError
+
+# The longest article (200,000 characters) fits, also with escaped accents. Same value: Caddyfiles.
+MAX_BODY_BYTES = 2 * 1024 * 1024
 
 
 class _StudioFiles(StaticFiles):
@@ -60,7 +70,12 @@ def create_api_app(
         engine_main.start_embedded_worker()  # no-op unless EMBEDDED_WORKER=true (Pocket)
         yield
 
-    app = FastAPI(title="Macy Studio API", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="Macy Studio API",
+        version=__version__,
+        lifespan=lifespan,
+        max_body_size=MAX_BODY_BYTES,
+    )
     app.state.google = load_google_config(source)
     app.state.issuer = issuer
     for exc_type in (
@@ -74,6 +89,9 @@ def create_api_app(
         services.DraftChanged,
     ):
         app.add_exception_handler(cast(type[Exception], exc_type), plain_error_handler)
+
+    app.add_exception_handler(RequestValidationError, request_validation_handler)
+    app.add_exception_handler(psycopg.DataError, unsaved_text_handler)
 
     app.include_router(auth_router)
     app.include_router(editorial_router)

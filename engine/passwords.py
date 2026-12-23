@@ -70,6 +70,22 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
     return hmac.compare_digest(candidate, expected)
 
 
+# No password matches this hash; to check one costs the same as a check against a real hash.
+_NO_PASSWORD_HASH = "$".join(
+    (
+        "pbkdf2_sha256",
+        str(PBKDF2_ITERATIONS),
+        base64.b64encode(bytes(16)).decode("ascii"),
+        base64.b64encode(bytes(32)).decode("ascii"),
+    )
+)
+
+
+def verify_sign_in(password: str, stored_hash: str | None) -> bool:
+    """Verify a sign-in password at the same cost with and without a stored hash."""
+    return verify_password(password, stored_hash or _NO_PASSWORD_HASH)
+
+
 def _prune_attempts(email_key: str, *, now: float) -> list[float]:
     cutoff = now - LOCKOUT_WINDOW_SECONDS
     recent = [ts for ts in _FAILED_ATTEMPTS.get(email_key, []) if ts >= cutoff]

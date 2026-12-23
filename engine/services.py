@@ -10545,7 +10545,8 @@ def _execute_authenticate_local_user(
     clean_email = email.strip().lower()
     passwords.check_local_rate_limit(clean_email)
     row = db.get_user_auth_by_email(conn, email=clean_email)
-    if row is None or not passwords.verify_password(password, row.get("password_hash")):
+    verified = passwords.verify_sign_in(password, row.get("password_hash") if row else None)
+    if row is None or not verified:
         passwords.record_local_login_failure(clean_email)
         msg = "Invalid email or password"
         raise passwords.AuthError(msg)

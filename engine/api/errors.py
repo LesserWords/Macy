@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from engine import services
 from engine.passwords import PasswordLengthError
 from engine.pipeline import ActiveRunExistsError
+
+logger = logging.getLogger(__name__)
 
 
 class PlainAPIError(Exception):
@@ -36,6 +41,13 @@ class PlainAPIError(Exception):
             "user_message": self.user_message,
             "recovery_hint": self.recovery_hint,
         }
+
+
+def _message(exc: Exception) -> str:
+    """Return the text of an error; a validation error names its fields and not the values."""
+    if not isinstance(exc, ValidationError):
+        return str(exc)
+    return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
 
 
 def map_domain_exception(exc: Exception) -> PlainAPIError:
@@ -128,7 +140,7 @@ def _bad_request(exc: Exception) -> PlainAPIError:
     return PlainAPIError(
         status_code=400,
         code=code,
-        user_message=str(exc) or "Invalid request.",
+        user_message=_message(exc) or "Invalid request.",
         recovery_hint=hint,
     )
 
@@ -137,3 +149,24 @@ async def plain_error_handler(_request: Request, exc: Exception) -> JSONResponse
     """FastAPI exception handler returning plain-language JSON error envelopes."""
     mapped = map_domain_exception(exc)
     return JSONResponse(status_code=mapped.status_code, content=mapped.to_payload())
+
+
+async def request_validation_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """Name each refused field and the reason; the answer does not repeat the request body."""
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else ()
+    detail = [{"loc": error["loc"], "msg": error["msg"]} for error in errors]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
+# psycopg refuses a text value; PostgreSQL refuses the same character inside JSON.
+_NUL_ERRORS = ("NUL (0x00)", "\\u0000")
+
+
+async def unsaved_text_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Answer 400 for a NUL character, which PostgreSQL cannot store; other errors stay errors."""
+    if any(text in str(exc) for text in _NUL_ERRORS):
+        # The text can also come from the server, such as a model answer: leave a trace.
+        logger.warning("NUL character refused: %s %s", request.method, request.url.path)
+        msg = "The text has a character that cannot be saved (NUL). Remove it."
+        return await plain_error_handler(request, ValueError(msg))
+    raise exc
