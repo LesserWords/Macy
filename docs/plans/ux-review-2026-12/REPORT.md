@@ -7,7 +7,7 @@ This report lists what slows, misleads or stops a person in Macy Studio. Each fi
 ## Quick Summary
 
 - **Result:** 50 findings: 5 of severity 4, 17 of severity 3, 25 of severity 2 and 3 of severity 1.
-- **Main risk:** Work disappears or goes out wrong. Drafts leave every list, unsaved text goes away, and **Approve** uses the old text.
+- **Main risk:** Work disappears or goes out wrong. Drafts leave every list, unsaved text goes away, and **Approve** uses the old text (from code).
 - **Main surprise:** **Approve** publishes the draft when a publisher is connected, and the bar does not say so.
 - **What works well:** The workspace strip, visible focus rings, body text contrast, the Campaign save pattern and the full-page load error.
 - **Dark theme:** Not now. See [Dark theme](#dark-theme).
@@ -25,7 +25,7 @@ flowchart LR
 | Order | Finding | Title | Severity | Journey | Owner's rank |
 |---|---|---|---|---|---|
 | 1 | UX-01 | Approve also publishes | 4 | J2 | |
-| 2 | UX-49 | Approve ignores unsaved edits | 4 | J2 | |
+| 2 | UX-49 | Approve ignores unsaved edits (from code) | 4 | J2 | |
 | 3 | UX-02 | Drafts vanish from every list | 4 | J2, J3 | |
 | 4 | UX-03 | Unsaved draft text is lost without a warning | 4 | J2 | |
 | 5 | UX-04 | First Run now fails in silence | 4 | J1 | |
@@ -37,7 +37,7 @@ flowchart LR
 
 The order puts severity 4 first, then the problems that touch the weekly routine and two of the owner's points. Rank UX-50 together with UX-43: both hide what happened to a post. UX-19 is in the blocking group because the fix is small and protects the text. It is not in the top ten because it needs a broken paste, and the dialog shows the damage first.
 
-Ids are fixed names. They do not follow the order, because two findings came from a later review.
+Ids are fixed names. They do not follow the order, because a later review added two findings and changed the severity of UX-43, UX-44 and UX-47.
 
 ## How the review was done
 
@@ -84,7 +84,7 @@ Ids are fixed names. They do not follow the order, because two findings came fro
 - **What happens:** From code, not seen. **Approve** stays active while the editor holds unsaved text, also after **Back to reading**. It sends only the decision. Macy approves the old saved text, and publishes it when a publisher is connected. The new status then reloads the editor, and the edit is lost.
 - **Why it matters:** H5 error prevention. The wrong text goes out under the person's approval.
 - **Evidence:** From code, not seen: `web/src/pages/DraftStudio.tsx` disables **Approve** by role only and gives the unsaved flag to **Send to AI** only. `web/src/App.tsx` sends `{decision}` and remounts the editor when the status changes.
-- **Fix:** Block **Approve** and **Decline** while unsaved text exists, with the visible reason "Save or discard your edit first".
+- **Fix:** While unsaved text exists, block every action that changes the status: **Approve**, **Approve & next**, **Decline**, **Publish**, **Quick check** and **Full check**. Show the reason "Save or discard your edit first".
 
 #### UX-03 Unsaved draft text is lost without a warning
 
@@ -110,7 +110,7 @@ Ids are fixed names. They do not follow the order, because two findings came fro
 - **What happens:** The bar sticks 8 px from the top, below a 99 px header with a higher layer. At 1280 px with the workspace strip, the two-row bar is hidden after a scroll, apart from about 2 px. At 375 px its status rows are hidden. Header and bar cover 254 of 812 px for a published draft and 295 px for one that is ready. At 200% zoom they cover 33% to 50% of the height, by draft status. The 200% image shows a demo draft that was published once and reopened, so it shows both a link and **Aprovar**.
 - **Why it matters:** H7 efficiency; `web/DESIGN.md` calls it the sticky decision bar.
 - **Evidence:** [draft-scrolled-1280-pt](screens/draft-scrolled-1280-pt.jpg) · [draft-scrolled-375-pt](screens/draft-scrolled-375-pt.jpg) · [draft-zoom-200-pt](screens/draft-zoom-200-pt.jpg)
-- **Fix:** Offset the bar by the header height. On phones keep the status, a short cost and **Approve** visible, and put the other actions in a menu. To hide the cost would amend [F15](../../features/F15-draft-review-gate.md) AC11 and [F19](../../features/F19-admin-ui-i18n.md) AC26.
+- **Fix:** Offset the bar by the header height. On phones keep the status, both cost amounts in shorter words and **Approve** visible, and put the other actions in a menu. To hide an amount would amend [F15](../../features/F15-draft-review-gate.md) AC11 and [F19](../../features/F19-admin-ui-i18n.md) AC26.
 
 #### UX-06 A failed load looks like an empty workspace
 
@@ -187,10 +187,10 @@ Ids are fixed names. They do not follow the order, because two findings came fro
 #### UX-50 A failed publish is silent
 
 - **Where:** Draft Studio, after Approve or Publish · Admin, editor · both · all sizes · journey J2
-- **What happens:** From code, not seen. When the publisher refuses the post, the server records the failure and answers as a success. Studio shows no error. The draft stays "Approved" with no reason, and nobody learns that the post did not go out.
+- **What happens:** From code, not seen. When the publisher refuses the post, the server records the failure and answers as a success. Studio shows no error. The draft stays "Approved" with no reason, or "Published" when a second publish fails, and nobody learns that the post did not go out.
 - **Why it matters:** H1 visibility, H9 errors. It breaks step 6 of J2: "Publish, and see the result."
 - **Evidence:** From code, not seen: `_execute_publish_draft` in `engine/services.py` turns the error into a normal result with status `failed`. `web/src/pages/DraftStudio.tsx` reads the publication only when its status is `published`.
-- **Fix:** Show "Publishing failed" with the reason and **Try again** in the bar. Mark the draft in its list.
+- **Fix:** Show "Publishing failed" with a plain reason, not the stored publisher error, and **Try again** in the bar. Mark the draft in its list.
 
 #### UX-15 Tables are cut off on phones
 
@@ -256,7 +256,7 @@ Ids are fixed names. They do not follow the order, because two findings came fro
 - **What happens:** Up to six buttons and five facts sit in the bar. **Approve** and **Approve & next** sit side by side. At 375 px the buttons take three rows. The cost reads "Run $0.00, including $0.00 of re-checks on this draft".
 - **Why it matters:** H8 minimalist design. `web/DESIGN.md`: one primary button per screen.
 - **Evidence:** [draft-ready-1280-en](screens/draft-ready-1280-en.jpg) · [draft-proposals-375-pt](screens/draft-proposals-375-pt.jpg)
-- **Fix:** Show **Approve & next** as the only primary. Put AI and edit in a menu, and shorten the cost to one amount with details on demand. To move the cost off the bar would amend [F15](../../features/F15-draft-review-gate.md) AC11 and [F19](../../features/F19-admin-ui-i18n.md) AC26.
+- **Fix:** Show **Approve & next** as the only primary. Put AI and edit in a menu, and shorten the cost wording, but keep both amounts. To remove an amount from the bar would amend [F15](../../features/F15-draft-review-gate.md) AC11 and [F19](../../features/F19-admin-ui-i18n.md) AC26.
 
 #### UX-22 Reasons for disabled controls are hidden or wrong
 
@@ -470,7 +470,7 @@ Ids are fixed names. They do not follow the order, because two findings came fro
 
 ## Screens by state
 
-"Yes" means reviewed in the browser. "Fails" means the state exists and a finding covers it. "—" means the state does not apply.
+"Yes" means reviewed in the browser. "Fails" means the state exists and a finding covers it. "—" means the state does not apply. "Not reviewed" without a reason means not tried.
 
 | Screen | Empty | Loading | Error | Long content | Disabled with a reason | Unsaved changes |
 |---|---|---|---|---|---|---|
@@ -552,15 +552,15 @@ The first row is a gap between the specification and the screen. The other rows 
 | Bug | Steps to reproduce | Result | Expected |
 |---|---|---|---|
 | UX-01 | Connect a publisher. Open a draft that is ready for review. Click **Approve**. | The draft is published. The specification asks for this, but the bar does not say so. | The interface states it first. |
-| UX-02 | Open a draft that is ready. Edit the title and save. Open Drafts. | The draft is not in the list or on Home. | The draft shows with its status. |
-| UX-03 | Open a draft. Click **Edit text**, change the title, open Home, then come back. | The change is gone. | A warning before the page changes. |
-| UX-49 | Open a draft that is ready. Click **Edit text**, change the title, click **Approve** without a save. | Expected from code: the old text is approved and the edit is lost. | **Approve** waits until the edit is saved or discarded. |
-| UX-50 | Connect a publisher that refuses the post. Click **Approve**. | Expected from code: the draft reads "Approved" with no error. | The failure and its reason show. |
-| UX-04 | Open Home in a workspace with no campaign. Click **Run now**. | Nothing visible happens. The server answers 400. | The message shows on Home. |
-| UX-06 | Make the runs request fail. Open Runs. | "No runs yet." | An error with **Try again**. |
-| UX-08 | Sign in as a viewer. Click **Approve** on a Home card. | A permission error. | The button is disabled with a reason. |
-| UX-09 | Sign in as a viewer. Open a draft, click **Edit text**, change it, save. | A role error. | **Edit text** is disabled. |
-| UX-19 | Open **Send to AI**. Paste `{bad json`. Click **Show changes**. | The text replaces the article in the preview. | An error under the field. |
-| UX-05 | Open a draft with two or more workspaces. Scroll down. | The bar is behind the header. | The bar stays visible. |
-| UX-44 | Accept an invite. Open Features and team as the admin. | The invite shows with **Revoke**. | Only open invites show. |
-| UX-43 | Approve a draft while the publisher saves in draft mode. | The bar reads "Published" with a date. | The status says that the post is a draft at the destination. |
+| UX-02 (#306) | Open a draft that is ready. Edit the title and save. Open Drafts. | The draft is not in the list or on Home. | The draft shows with its status. |
+| UX-03 (#305) | Open a draft. Click **Edit text**, change the title, open Home, then come back. | The change is gone. | A warning before the page changes. |
+| UX-49 (#305) | Open a draft that is ready. Click **Edit text**, change the title, click **Approve** without a save. | Expected from code: the old text is approved and the edit is lost. | **Approve** waits until the edit is saved or discarded. |
+| UX-50 (#307) | Connect a publisher that refuses the post. Click **Approve**. | Expected from code: the draft reads "Approved" with no error. | The failure and its reason show. |
+| UX-04 (#307) | Open Home in a workspace with no campaign. Click **Run now**. | Nothing visible happens. The server answers 400. | The message shows on Home. |
+| UX-06 (#307) | Make the runs request fail. Open Runs. | "No runs yet." | An error with **Try again**. |
+| UX-08 (#309) | Sign in as a viewer. Click **Approve** on a Home card. | A permission error. | The button is disabled with a reason. |
+| UX-09 (#309) | Sign in as a viewer. Open a draft, click **Edit text**, change it, save. | A role error. | **Edit text** is disabled. |
+| UX-19 (#310) | Open **Send to AI**. Paste `{bad json`. Click **Show changes**. | The text replaces the article in the preview. | An error under the field. |
+| UX-05 (#312) | Open a draft with two or more workspaces. Scroll down. | The bar is behind the header. | The bar stays visible. |
+| UX-44 (#311) | Accept an invite. Open Features and team as the admin. | The invite shows with **Revoke**. | Only open invites show. |
+| UX-43 (#308) | Approve a draft while the publisher saves in draft mode. | The bar reads "Published" with a date. | The status says that the post is a draft at the destination. |
