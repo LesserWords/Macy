@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A run records the pack content it used
-Each new run SHALL store a hash of the workspace's industry pack, the format packs, and the prompts (`F18`).
+Each new run SHALL store a hash of the workspace's industry pack, the format packs, and the prompts (`F18`). When the hash cannot be computed, the run SHALL be created with the pack version `unavailable`.
 
 #### Scenario: A pack file changes between two runs
 - **WHEN** a file of the industry pack or of a format pack changes between two runs

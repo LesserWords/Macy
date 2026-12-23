@@ -136,6 +136,9 @@ def test_an_industry_pack_that_cannot_be_read_does_not_block_the_version(
     (folder / "sources.yaml").write_text("sources:\n", encoding="utf-8")
     ws, _ = make_workspace(db_conn, "i303-empty")
     db_conn.execute("UPDATE workspaces SET industry_pack = %s WHERE id = %s", (pack, ws))
+    db.set_workspace_config_key(
+        db_conn, workspace_id=ws, key="industry_pack_snapshot", value={"slug": pack}
+    )
     monkeypatch.setattr(config, "get_packs_roots", lambda: [tmp_path])
 
     err = _raised(lambda: config.load_industry_pack(pack))

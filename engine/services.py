@@ -10021,6 +10021,8 @@ def _execute_import_external_draft(
         if brief_ctx is None:
             msg = f"Brief {brief_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
+        # The stored format, not the request's, is what the draft is evaluated with (#301).
+        writer.load_stored_format_pack(brief_ctx["brief_payload"].get("format"))
         resolved_brief_id, resolved_run_id = brief_id, uuid.UUID(str(brief_ctx["run_id"]))
     if not params.get("deterministic_only", True) and not params.get("offline"):
         # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).
