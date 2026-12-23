@@ -84,3 +84,25 @@ def test_snapshot_only_packs_give_different_versions(
         versions.append(scheduler.workspace_pack_version(db_conn, workspace_id=ws))
 
     assert versions[0] != versions[1]
+
+
+def test_a_broken_pack_folder_leaves_the_snapshot_in_the_version(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pack = f"broken-{uuid.uuid4().hex[:8]}"
+    (tmp_path / "industries" / pack).mkdir(parents=True)  # no profile.yaml
+    ws = services.create_workspace(db_conn, slug=pack, name=pack)["workspace_id"]
+    db_conn.execute("UPDATE workspaces SET industry_pack = %s WHERE id = %s", (pack, ws))
+    monkeypatch.setattr(config, "get_packs_roots", lambda: [tmp_path])
+
+    versions = []
+    for market in ("one", "two"):
+        db.set_workspace_config_key(
+            db_conn,
+            workspace_id=ws,
+            key="industry_pack_snapshot",
+            value={"slug": pack, "market": market},
+        )
+        versions.append(scheduler.workspace_pack_version(db_conn, workspace_id=ws))
+
+    assert versions[0] != versions[1]
