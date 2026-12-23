@@ -84,7 +84,9 @@ function stub() {
       if (path.startsWith("/api/v1/mcp/connect")) return json({ mcp_url: null });
       if (path === "/api/v1/drafts/import") return json({ draft_id: "d-9" });
       if (path.startsWith("/api/v1/drafts/")) {
-        if (path.includes("/ai-proposals")) return json({ proposals: state.proposals });
+        if (path.includes("/ai-proposals")) {
+          return json({ proposals: state.proposals.filter((p) => (p as Json).id !== "p-2" || path.includes("/drafts/d-2/")) });
+        }
         const id = path.split("?")[0].split("/")[4];
         const title = state.studioTitles[id] ?? (state.studio.draft as Json).title;
         return json({ ...state.studio, draft: { ...(state.studio.draft as Json), id, title } });
@@ -490,6 +492,8 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
   it("keeps text typed while Approve & next opens the next draft", async () => {
     const release = hold("GET", "/api/v1/drafts/d-2");
     await openStudio("pass", {}, [listItem("d-1", TITLE, "pass"), listItem("d-2", "Other draft", "pass")]);
+    // Only the next draft has a proposal: it must not show on the draft that stays.
+    state.proposals = [{ id: "p-2", body_md: "A proposed line.", title: null, meta_description: null, note: "For the other draft", stale: false, kind: "draft_edit" }];
     fireEvent.click(button(/^Approve & next/));
     await flush();
     await flush();
@@ -500,6 +504,7 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     await flush();
     await flush();
     expect(screen.queryByLabelText("Title")).toHaveValue(TYPED);
+    expect(screen.queryByText("For the other draft")).toBeNull();
   });
 
   it("locks the fields during Save", async () => {
