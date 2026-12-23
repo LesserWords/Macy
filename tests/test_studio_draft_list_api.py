@@ -374,4 +374,39 @@ def test_draft_detail_names_every_publication_mode(
     assert [(r["mode"], r["status"], r["destination"]) for r in rows] == [
         ("draft", "published", "markdown_export")
     ]
-    assert not {"response", "error"} & set(rows[0])
+    keys = {"id", "destination", "mode", "status", "url", "title", "published_at"}
+    assert set(rows[0]) == keys
+    assert set(res.json()["publication"]) == keys
+
+
+def test_a_failed_retry_keeps_the_publication_that_succeeded(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    base = _bed(db_conn, "retry")
+    draft = _add_idea(db_conn, base, "sent", ("published",))[-1]
+    first = _publish(db_conn, base, draft, "draft")
+    db_conn.commit()
+
+    db.upsert_draft_publication(
+        db_conn,
+        workspace_id=base["workspace_id"],
+        draft_id=draft["id"],
+        destination="markdown_export",
+        mode="live",
+        status="failed",
+        title="Other title",
+        error="HTTP 500",
+        response={"error": "HTTP 500"},
+    )
+    row = db.get_publication_for_draft(
+        db_conn,
+        workspace_id=base["workspace_id"],
+        draft_id=draft["id"],
+        destination="markdown_export",
+    )
+
+    assert row is not None
+    assert (row["mode"], row["status"], row["url"]) == ("draft", "published", first["url"])
+    assert row["title"] == first["title"]
+    assert row["response"] == first["response"]
+    assert row["error"] == "HTTP 500"

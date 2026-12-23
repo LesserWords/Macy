@@ -461,6 +461,10 @@ describe("Send to AI, broken pasted answer (#310)", () => {
     ["a bare fence around broken JSON", "```\n{bad json\n```"],
     ["a bare fence with curly quotes", "```\n{“body_md”: “x”}\n```"],
     ["prose followed by curly-quote JSON", "Here is the new text: {“body_md”: “x”}"],
+    ["a JSON array", '[{"title":"x","content":"y"}]'],
+    ["a bare JSON string", '"just a string"'],
+    ["prose followed by an object without body_md", 'Here it is:\n{"title":"x","content":"y"}'],
+    ["prose followed by a fenced JSON block", 'Here it is:\n```json\n{"title":"x"}\n```'],
   ])("shows an error and no changes for %s", (_name, value) => {
     const { dialog } = renderDialog();
     paste(dialog, value);

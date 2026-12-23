@@ -705,3 +705,119 @@ describe("A draft that did not pass is still on the board", () => {
     expect(lane(/^Writing/).getByText("Did not pass")).toBeInTheDocument();
   });
 });
+
+describe("Only the newest open reaches the screen", () => {
+  const TWO = [listItem("d-1", TITLE, "draft"), listItem("d-2", "Other draft", "draft")];
+  const expectTypedOnOther = () => {
+    expect(screen.getByRole("heading", { level: 1, name: "Other draft" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Title")).toHaveValue(TYPED);
+  };
+
+  it("drops a slow first open after a second card was opened and edited", async () => {
+    state.studioTitles = { "d-2": "Other draft" };
+    state.drafts = TWO;
+    state.studio = studioData("draft");
+    await openDrafts();
+    const release = hold("GET", "/api/v1/drafts/d-1");
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
+    fireEvent.click(screen.getByRole("button", { name: /Other draft/ }));
+    await screen.findByRole("heading", { level: 1, name: "Other draft" });
+    makeUnsaved();
+
+    release();
+    await flush();
+    await flush();
+    expectTypedOnOther();
+  });
+
+  it("drops the draft an import opens after another draft was opened and edited", async () => {
+    state.studioTitles = { "d-2": "Other draft", "d-9": "Imported draft" };
+    state.drafts = TWO;
+    state.studio = studioData("draft");
+    await openDrafts();
+    const release = hold("GET", "/api/v1/drafts/d-9");
+    fireEvent.click(await screen.findByRole("button", { name: "Import draft" }));
+    fireEvent.change(screen.getByLabelText("Draft in Markdown"), { target: { value: "# Other" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Import draft" }));
+    await waitFor(() => expect(state.calls.some((c) => c.includes("/drafts/d-9"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /Other draft/ }));
+    await screen.findByRole("heading", { level: 1, name: "Other draft" });
+    makeUnsaved();
+
+    release();
+    await flush();
+    await flush();
+    expectTypedOnOther();
+  });
+});
+
+describe("While a request runs the actions wait", () => {
+  it("disables Full check with the working line as its reason and sends one request", async () => {
+    const release = hold("POST", "/api/v1/drafts/d-1/check");
+    await openStudio("draft");
+    fireEvent.click(button("Full check"));
+    await flush();
+    const region = screen.getByText(WORKING).closest("[role='status']") as HTMLElement;
+    expect(button("Full check")).toBeDisabled();
+    expect(button(/^Quick check/)).toBeDisabled();
+    expect(region.id).toBeTruthy();
+    expect((button("Full check").getAttribute("aria-describedby") ?? "").split(/\s+/)).toContain(region.id);
+    fireEvent.click(button("Full check"));
+    release();
+    await waitFor(() => expect(screen.queryByText(WORKING)).toBeNull());
+    expect(state.calls.filter((c) => c.startsWith("POST /api/v1/drafts/d-1/check"))).toHaveLength(1);
+  });
+
+  it("keeps the fields read-only until the view transition applied the new draft", async () => {
+    await openStudio("draft");
+    fireEvent.click(button("Edit text"));
+    const queued: Array<() => void> = [];
+    Object.assign(document, {
+      startViewTransition: (update: () => void) => {
+        let done: () => void = () => undefined;
+        const updateCallbackDone = new Promise<void>((resolve) => {
+          done = resolve;
+        });
+        queued.push(() => {
+          act(update);
+          done();
+        });
+        return { updateCallbackDone };
+      },
+    });
+    try {
+      fireEvent.click(button("Full check"));
+      await waitFor(() => expect(queued.length).toBeGreaterThan(0));
+      await flush();
+      expect(titleField()).toHaveAttribute("readonly");
+      queued.splice(0).forEach((run) => run());
+      await waitFor(() => expect(screen.queryByText(WORKING)).toBeNull());
+    } finally {
+      delete (document as { startViewTransition?: unknown }).startViewTransition;
+    }
+  });
+});
+
+describe("Editing and focus", () => {
+  it.each([["approved"], ["published"]])("disables Edit text with a reason for a %s draft", async (status) => {
+    await openStudio(status);
+    const edit = button("Edit text");
+    expect(edit).toBeDisabled();
+    expect(edit.getAttribute("title") || edit.getAttribute("aria-describedby")).toBeTruthy();
+  });
+
+  it("keeps keyboard focus on the edit toggle after Save remounts the studio", async () => {
+    await openStudio("pass");
+    fireEvent.click(button("Edit text"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+    button("Save changes").focus();
+    state.studio = studioData("draft");
+    fireEvent.click(button("Save changes"));
+    await waitFor(() => expect(document.activeElement).toBe(button(/^(Edit text|Back to reading)$/)));
+  });
+
+  it("publishes the header height for the sticky bar", async () => {
+    await openStudio("pass");
+    expect(document.documentElement.style.getPropertyValue("--header-h")).toMatch(/px$/);
+  });
+});
