@@ -54,7 +54,7 @@ def test_an_invalid_format_pack_stops_the_brief(
     _overlay_format_pack(tmp_path, monkeypatch, "broken-fmt", "name: Broken\nslug: broken-fmt\n")
     env = _setup_approved_opportunity_env(db_conn, "i301b")
 
-    with pytest.raises(ValueError, match="broken-fmt"):
+    with pytest.raises(ValueError, match="broken-fmt.*min_words"):
         services.get_or_create_mcp_brief(
             db_conn,
             workspace_id=env["workspace_id"],
