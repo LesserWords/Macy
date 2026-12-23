@@ -5,7 +5,8 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from sentry_sdk.types import Event
+import sentry_sdk
+from sentry_sdk.types import Event, Hint
 
 from engine.observability import (
     _is_sensitive_key,
@@ -324,3 +325,28 @@ def test_mcp_tool_tag_and_token_scrub() -> None:
     assert "Bearer [REDACTED]" in err_val
 
     assert observability.scrub_text("Header Bearer live-token-123") == "Header Bearer [REDACTED]"
+
+
+def test_init_sentry_sends_no_local_variables() -> None:
+    with patch("sentry_sdk.init") as mock_init:
+        init_sentry("https://public@example.ingest.sentry.io/1")
+    options = dict(mock_init.call_args.kwargs)
+    scrub = options.pop("before_send")
+    reports: list[Event] = []
+
+    def keep(event: Event, hint: Hint) -> None:
+        report = scrub(event, hint)
+        assert report is not None
+        reports.append(report)  # returns None: nothing leaves the process
+
+    client = sentry_sdk.Client(**options, before_send=keep, default_integrations=False)
+    with sentry_sdk.new_scope() as scope:
+        scope.set_client(client)
+        local_marker = "only-in-a-local"
+        try:
+            raise ValueError(len(local_marker))
+        except ValueError as exc:
+            sentry_sdk.capture_exception(exc)
+
+    frames = reports[0]["exception"]["values"][0]["stacktrace"]["frames"]
+    assert [frame for frame in frames if "vars" in frame] == []
