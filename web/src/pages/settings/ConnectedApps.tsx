@@ -78,6 +78,20 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
     );
   const [values, setValues] = useState<Record<string, unknown>>(initial);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
+  // A preset or an inherit changes the saved app under the form: follow it, or Save app undoes it (#313).
+  const stored = JSON.stringify([port, saved?.plugin, saved?.settings]);
+  const [seen, setSeen] = useState(stored);
+  if (stored !== seen) {
+    setSeen(stored);
+    // Not when the person chose another app: `choose` already filled its values.
+    if (JSON.parse(seen)[0] === port) {
+      const next = saved?.plugin ?? plugin;
+      const specs = ports[port]?.find((p) => p.plugin === next)?.fields ?? [];
+      setPlugin(next);
+      setSecrets({});
+      setValues(Object.fromEntries(specs.filter((f) => !f.is_secret).map((f) => [f.name, saved?.settings[f.name] ?? f.default])));
+    }
+  }
 
   const choose = (nextPort: string, nextPlugin: string) => {
     setPort(nextPort);
@@ -204,7 +218,8 @@ function AppForm({ items, ports, onSave }: Pick<ConnectedAppsProps, "items" | "p
       {fields
         .filter((f) => f.widget !== "stage_models")
         .map((f) => (
-          <label key={f.name} className="block text-sm font-medium text-slate-700">
+          // The JSON field is uncontrolled, so a changed saved app remounts it.
+          <label key={f.widget === "json" ? `${f.name} ${seen}` : f.name} className="block text-sm font-medium text-slate-700">
             {t(`apps.fields.${f.name}`, { defaultValue: f.title })}
             {field(f)}
           </label>

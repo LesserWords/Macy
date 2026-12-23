@@ -24,6 +24,8 @@ interface HomeProps {
   onStartRun?: () => void;
   readiness?: Readiness;
   onOpenSettings?: (panel: string) => void;
+  /** Set when this member may not decide ideas: Approve and Skip stay disabled and show it. */
+  ideasReadOnlyReason?: string;
 }
 
 export interface Readiness {
@@ -131,6 +133,7 @@ export function Home({
   onStartRun,
   readiness,
   onOpenSettings,
+  ideasReadOnlyReason,
 }: HomeProps) {
   const { t } = useTranslation();
   const [decided, setDecided] = useState<string[]>([]);
@@ -189,7 +192,7 @@ export function Home({
             return (
               <LaneColumn key={lane} lane={lane} index={i} count={openIdeas.length} more={moreButton(openIdeas.length - PER_LANE, "ideas")}>
                 {openIdeas.slice(0, PER_LANE).map((item) => (
-                  <IdeaCard key={item.id} item={item} onDecide={decide} />
+                  <IdeaCard key={item.id} item={item} onDecide={decide} disabledReason={ideasReadOnlyReason} />
                 ))}
               </LaneColumn>
             );

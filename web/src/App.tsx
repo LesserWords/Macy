@@ -1211,6 +1211,7 @@ export function App() {
             monthlyCapUsd={Number(home?.status.monthly_cap_usd ?? 25)}
             onNavigate={(next) => withTransition(() => setTab(next))}
             ideas={ideas}
+            ideasReadOnlyReason={canDecideIdeas ? undefined : t("ideas.readOnly")}
             drafts={drafts}
             showIdeas={home ? editorial : true}
             onDecideIdea={(id, decision) => decideIdea(id, decision)}
