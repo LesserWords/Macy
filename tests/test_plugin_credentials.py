@@ -2,22 +2,28 @@
 
 from __future__ import annotations
 
+import importlib
 import json
+import pkgutil
+import re
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import psycopg
 import pytest
 from cryptography.fernet import Fernet
 from psycopg.types.json import Jsonb
+from pydantic import AfterValidator, SecretStr, create_model
 
-from engine import cli, db, services
+from engine import cli, db, integrations, pipeline, services
 from engine.integrations.config import decrypt_secrets, encrypt_secrets
 from engine.integrations.gsc import GSCAnalyticsSource
 from engine.safe_http import SafeResponse
 from tests import test_m16_01_admin_api as admin_api
+from tests import test_m18_05_integration_inheritance as inheritance
 from tests.test_m16_01_admin_api import _client, _login
+from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
 
 team = admin_api.team
 APPS = "/api/v1/admin/integrations/analytics_source"
@@ -342,15 +348,240 @@ def test_encrypt_credentials_reports_a_row_it_cannot_change(
     )
 
 
+def _all_plugins() -> list[type[Any]]:
+    """Every class with `Settings` in the package, also those that no port registers."""
+    names = [m.name for m in pkgutil.iter_modules(integrations.__path__)]
+    modules = [importlib.import_module(f"engine.integrations.{name}") for name in names]
+    return [c for m in modules for c in vars(m).values() if hasattr(c, "Settings")]
+
+
 def test_credential_fields_of_all_plugins_are_secrets() -> None:
-    words = ("api_key", "credential", "password", "private", "secret", "service_account", "token")
+    plugins = _all_plugins()
+    assert {"GSCAnalyticsSource", "SerpRankTracker"} <= {p.__name__ for p in plugins}
     plain = {
-        f"{plugin['plugin']}.{field['name']}"
-        for plugins in services.list_port_plugins().values()
+        f"{plugin.__name__}.{name}"
         for plugin in plugins
-        for field in plugin["fields"]
-        if not field["is_secret"]
-        and field["field_type"] not in ("integer", "number", "boolean")
-        and any(word in field["name"] for word in words)
+        for name, field in plugin.Settings.model_fields.items()
+        if re.search("key$|secret|token$|service_account|password", name)
+        and "SecretStr" not in str(field.annotation)
     }
     assert plain == set()
+
+
+def test_plugin_with_an_untyped_credential_is_not_saved(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+) -> None:
+    ws = team["workspace_id"]
+    fields: dict[str, Any] = {
+        "login": (Annotated[SecretStr, "note"] | None, None),
+        "signing_key": (str, ""),
+        "auth": (str | None, None),
+        "auth_mode": (Literal["basic", "bearer"], "basic"),
+        "max_tokens": (int, 1),
+        "token_url": (str, ""),
+        "api_key": (SecretStr | None, None),
+    }
+    members = {"Settings": create_model("Settings", **fields), "plain_settings": ("token_url",)}
+    outside = type("outside", (), members)
+    monkeypatch.setattr(services, "get_plugin", lambda port, plugin: outside)
+    with pytest.raises(ValueError, match="as SecretStr: auth, signing_key$"):
+        services.save_integration(
+            db_conn,
+            workspace_id=ws,
+            user_id=team["admin"],
+            port="analytics_source",
+            plugin="outside",
+        )
+    assert db.get_workspace_integration(db_conn, workspace_id=ws, port="analytics_source") is None
+
+    monkeypatch.setattr(
+        "engine.integrations.credentials.discover_plugins",
+        lambda port: {port: {"gsc": outside}},
+    )
+    _put(db_conn, team, {"signing_key": "VALUE-key", "login": "VALUE-login", "token_url": "t"})
+    [app] = services.list_integrations(db_conn, workspace_id=ws, user_id=team["viewer"])
+    assert app["settings"] == {"token_url": "t"}
+    assert app["masked_secrets"] == {"signing_key": "********", "login": "********"}
+
+
+def test_text_that_a_plugin_writes_about_a_setting_is_not_repeated(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _refuse(value: str) -> str:
+        raise ValueError(f"bad {value}")
+
+    fields: dict[str, Any] = {"region": (Annotated[str, AfterValidator(_refuse)], "")}
+    outside = type("Outside", (), {"Settings": create_model("Settings", **fields)})
+    monkeypatch.setattr(services, "get_plugin", lambda port, plugin: outside)
+    with pytest.raises(ValueError, match="^Invalid settings: region: refused by the plugin$"):
+        services.save_integration(
+            db_conn,
+            workspace_id=team["workspace_id"],
+            user_id=team["admin"],
+            port="publisher",
+            plugin="outside",
+            settings={"region": "VALUE-r"},
+        )
+
+
+def test_stored_settings_that_a_plugin_refuses_are_named_without_their_values(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+) -> None:
+    ws = team["workspace_id"]
+    _put(db_conn, team, {**SHOWN, "refreshtoken": "VALUE-two"})
+    [app] = services.list_integrations(db_conn, workspace_id=ws, user_id=team["viewer"])
+    assert app["settings"] == SHOWN
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+        tested = client.post(f"{APPS}/test", json={"workspace_id": str(ws)}, headers=hdrs)
+    assert "refreshtoken" in tested.text
+    assert "VALUE" not in tested.text
+    with pytest.raises(ValueError, match="refreshtoken") as read:
+        GSCAnalyticsSource.from_workspace_integration(db_conn, workspace_id=ws)
+    assert "VALUE" not in str(read.value)
+
+
+def test_failed_run_names_a_refused_setting_without_its_value(
+    db_conn: psycopg.Connection[Any], key: str
+) -> None:
+    ws, user, campaign = _setup_test_workspace_and_campaign(db_conn)
+    db.upsert_workspace_integration(
+        db_conn,
+        workspace_id=ws,
+        port="news_search",
+        plugin="brave",
+        settings={"apikey": "VALUE-key"},
+        secrets=None,
+        updated_by=user,
+    )
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws, campaign_id=campaign, user_id=user)
+    try:
+        pipeline.execute_run(db_conn, run_id, workspace_id=ws, offline=False)
+    except ValueError as exc:
+        pytest.fail(f"the run did not end: {type(exc).__name__}")
+    run = db.get_run(db_conn, workspace_id=ws, run_id=run_id)
+    assert run is not None
+    [event] = db.list_events(db_conn, workspace_id=ws, event_type="run.failed")
+    assert "apikey" in event["payload"]["error"]
+    assert "VALUE" not in json.dumps([run["error"], event["payload"]])
+
+
+def test_null_clears_a_credential_and_an_empty_text_keeps_it(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], key: str
+) -> None:
+    ws = team["workspace_id"]
+    _put(db_conn, team, SHOWN, encrypt_secrets(CREDENTIALS, key))
+    services.save_integration(
+        db_conn,
+        workspace_id=ws,
+        user_id=team["admin"],
+        port="analytics_source",
+        plugin="gsc",
+        settings=SHOWN,
+        secrets={"service_account_json": None, "client_secret": ""},
+    )
+    kept = {k: v for k, v in CREDENTIALS.items() if k != "service_account_json"}
+    assert decrypt_secrets(_stored(db_conn, ws)["secrets"], key) == kept
+
+
+def test_plugin_reads_a_credential_before_and_after_the_move(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], cli_key: str
+) -> None:
+    ws = team["workspace_id"]
+    _put(db_conn, team, {**SHOWN, **CREDENTIALS})
+
+    def _read() -> dict[str, Any]:
+        source = GSCAnalyticsSource.from_workspace_integration(db_conn, workspace_id=ws)
+        return {n: getattr(source.settings, n).get_secret_value() for n in CREDENTIALS}
+
+    assert _read() == CREDENTIALS
+    assert _command(["encrypt-credentials"]) == 0
+    assert _read() == CREDENTIALS
+    events = db.list_events(
+        db_conn, workspace_id=ws, event_type="integration.credentials_encrypted"
+    )
+    fields = sorted(CREDENTIALS)
+    assert [e["payload"] for e in events] == [
+        {"port": "analytics_source", "plugin": "gsc", "fields": fields}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        ({"refreshtoken": "VALUE-typo"}, "Unknown settings: refreshtoken"),
+        ({"auth_mode": "VALUE-mode"}, "Invalid settings: auth_mode: "),
+    ],
+)
+def test_encrypt_credentials_names_settings_that_the_plugin_refuses(  # noqa: PLR0913
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    capsys: pytest.CaptureFixture[str],
+    cli_key: str,
+    extra: dict[str, Any],
+    reason: str,
+) -> None:
+    _put(db_conn, team, {**SHOWN, **CREDENTIALS, **extra})
+    before = _stored(db_conn, team["workspace_id"])
+    assert _command(["encrypt-credentials", "--check"]) == 1
+    assert _command(["encrypt-credentials"]) == 1
+    out = capsys.readouterr().out
+    assert f"FAILED ({reason}" in out
+    assert "VALUE" not in out
+    assert _stored(db_conn, team["workspace_id"]) == before
+
+
+def test_encrypt_credentials_without_a_key_changes_nothing(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cli_key: str,
+) -> None:
+    _put(db_conn, team, {**SHOWN, **CREDENTIALS})
+    before = _stored(db_conn, team["workspace_id"])
+    monkeypatch.delenv("APP_ENCRYPTION_KEY")
+    assert _command(["encrypt-credentials"]) == 1
+    assert "FAILED (ValueError)" in capsys.readouterr().out
+    assert _stored(db_conn, team["workspace_id"]) == before
+
+
+def test_preset_and_inherited_app_show_no_stored_credential(
+    db_conn: psycopg.Connection[Any], key: str
+) -> None:
+    parent, parent_slug = inheritance._workspace(db_conn, "cred-parent")
+    child, child_slug = inheritance._workspace(db_conn, "cred-child")
+    owner = services.add_workspace_owner(
+        db_conn, workspace_slug=parent_slug, email=f"{uuid.uuid4().hex}@example.com"
+    )["user"]
+    services.add_workspace_owner(db_conn, workspace_slug=child_slug, email=owner["email"])
+    user = owner["user_id"]
+    db.upsert_workspace_integration(
+        db_conn,
+        workspace_id=parent,
+        port="llm",
+        plugin="openrouter",
+        settings={"api_key": "VALUE-key"},
+        secrets=None,
+        updated_by=user,
+    )
+    services.set_integration_parent(
+        db_conn, workspace_id=child, user_id=user, parent_workspace_id=parent, port="llm"
+    )
+    for ws in (parent, child):
+        [app] = services.list_integrations(db_conn, workspace_id=ws, user_id=user)
+        assert "VALUE" not in json.dumps(app, default=str)
+        assert app["masked_secrets"] == {"api_key": "********"}
+    services.apply_integration_preset(
+        db_conn, workspace_id=parent, user_id=user, preset_name="pro_cloud"
+    )
+    row = db.get_workspace_integration(db_conn, workspace_id=parent, port="llm")
+    assert row is not None
+    assert "VALUE" not in json.dumps(row["settings"])
+    assert decrypt_secrets(row["secrets"], key) == {"api_key": "VALUE-key"}

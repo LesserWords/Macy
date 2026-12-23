@@ -35,6 +35,11 @@ TASK_PRICE = Decimal("0.09")
 CREDS = {"dataforseo_login": "chain-login", "dataforseo_password": "chain-pass"}
 
 
+@pytest.fixture(autouse=True)
+def _encryption_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+
+
 class FakeAutocomplete:
     """Answers each autocomplete request from a table of phrases per term; 500 when `down`."""
 

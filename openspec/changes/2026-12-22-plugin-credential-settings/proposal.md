@@ -10,11 +10,13 @@
 
 ## What Changes
 
-- The Search Console plugin types its service account, client secret and refresh token as `SecretStr`.
+- The Search Console plugin and the rank tracker type their credentials as `SecretStr`.
 - A credential that arrives in `settings` is stored in `secrets`.
 - `macy encrypt-credentials` moves stored values to `secrets`. `--check` lists the apps to change.
 - `services` hides a credential that is still in `settings`, and keeps it when an admin saves the app.
-- A test checks the field types of every registered plugin.
+- An error about plugin settings names the fields only.
+- `null` in `secrets` clears a credential.
+- An app is not saved when its plugin has an untyped credential field.
 
 ## Out of Scope
 
