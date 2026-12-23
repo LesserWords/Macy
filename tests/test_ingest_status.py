@@ -70,3 +70,34 @@ def test_gate2_warning_does_not_change_the_verdict(db_conn: psycopg.Connection[A
     assert determine_revision_route(out["report"]) == "write"
     warning = next(f for f in out["report"].findings if f.criterion == "sources_checked_by_macy")
     assert "no date" in warning.detail
+
+
+def _echoing_judge(**_kwargs: Any) -> QualityReport:
+    """A judge that repeats the source warning as its own critical finding."""
+    echo = Finding(
+        criterion="sources_checked_by_macy",
+        severity="critical",
+        detail="Unchecked.",
+        responsible_module="research",
+    )
+    return QualityReport(verdict="PASS", score=90.0, findings=[echo])
+
+
+def test_judge_cannot_raise_the_source_warning(db_conn: psycopg.Connection[Any]) -> None:
+    _, ws, owner = _seed_vertical(db_conn)
+    draft_id = _adapt(db_conn, ws, owner, [_FISCAL_SOURCE])["draft_id"]
+    db_conn.execute("UPDATE drafts SET status = 'draft' WHERE id = %s", (draft_id,))
+    db_conn.commit()
+
+    out = services.evaluate_draft(
+        db_conn,
+        workspace_id=ws,
+        draft_id=draft_id,
+        user_id=owner,
+        llm_evaluator=_echoing_judge,
+    )
+
+    assert out["report"].verdict == "PASS"
+    warnings = [f for f in out["report"].findings if f.criterion == "sources_checked_by_macy"]
+    assert [f.severity for f in warnings] == ["minor"]
+    assert "https://example.org/fiscal-guide" in warnings[0].detail

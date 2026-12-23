@@ -312,3 +312,127 @@ def test_cli_dedupe_documents_names_each_change(
     assert f"document {old}: only this copy has text" in out
     assert "New address:" in out
     assert "Done: 0 merged, 1 readdressed, 1 skipped." in out
+
+
+FULL = "Integrating till and tax work cuts retyping at closing time."
+
+
+def _copy(
+    db_conn: psycopg.Connection[Any], ws: uuid.UUID, address: str, **fields: Any
+) -> uuid.UUID:
+    row = db.upsert_document(
+        db_conn,
+        workspace_id=ws,
+        url=address,
+        canonical_url=address,
+        **{
+            "title": "Page",
+            "date_status": "unverified",
+            "fetch_status": "ok",
+            "extracted_text": FULL,
+            **fields,
+        },
+    )
+    return uuid.UUID(str(row["id"]))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ({}, {"extracted_text": "https://example.org/page"}, "text"),
+        ({}, {"extracted_text": None}, "text"),
+        ({"meta": {"facts": ["One."]}}, {}, "text or details"),
+        ({"published_at": "2026-11-02T00:00:00Z"}, {}, "date"),
+        ({"date_status": "verified"}, {}, "date"),
+        ({}, {"fetch_status": "not_fetched"}, "fetch status"),
+    ],
+)
+def test_merge_skips_when_the_kept_copy_holds_less(
+    db_conn: psycopg.Connection[Any], old: dict[str, Any], new: dict[str, Any], reason: str
+) -> None:
+    _, ws, _ = _seed_vertical(db_conn)
+    removed = _copy(db_conn, ws, "https://example.org/page?utm_source=mail", **old)
+    kept = _copy(db_conn, ws, "https://example.org/page", **new)
+    db_conn.commit()
+
+    out = services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    assert _ids(db_conn, "documents", ws) == {removed, kept}
+    (skipped,) = out["skipped"]
+    assert skipped["document_id"] == removed
+    assert reason in skipped["reason"]
+
+
+def test_merge_takes_a_copy_that_holds_more(db_conn: psycopg.Connection[Any]) -> None:
+    _, ws, _ = _seed_vertical(db_conn)
+    _copy(db_conn, ws, "https://example.org/page?utm_source=mail", extracted_text="till and tax")
+    kept = _copy(db_conn, ws, "https://example.org/page", date_status="verified")
+    db_conn.commit()
+
+    services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    assert _ids(db_conn, "documents", ws) == {kept}
+
+
+def test_merge_keeps_pages_that_differ_after_the_hash(db_conn: psycopg.Connection[Any]) -> None:
+    _, ws, _ = _seed_vertical(db_conn)
+    pages = {
+        _copy(db_conn, ws, "https://app.example.org/#/prices"),
+        _copy(db_conn, ws, "https://app.example.org/#/security"),
+    }
+    db_conn.commit()
+
+    out = services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    assert _ids(db_conn, "documents", ws) == pages
+    assert (out["merged"], out["readdressed"]) == ([], [])
+    assert {s["document_id"] for s in out["skipped"]} == pages
+    assert all("after '#'" in s["reason"] for s in out["skipped"])
+
+
+def test_cli_dedupe_documents_describes_both_copies(
+    db_conn: psycopg.Connection[Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, ws, _ = _seed_vertical(db_conn)
+    _copy(db_conn, ws, "https://example.org/page?utm_source=mail", title="Old title")
+    _copy(db_conn, ws, "https://example.org/page", title="New title", extracted_text="Short.")
+    db_conn.commit()
+
+    cli.main(["dedupe-documents", "--workspace-id", str(ws)])
+
+    out = capsys.readouterr().out
+    assert f"'Old title', {len(FULL)} characters, ok, date unverified" in out
+    assert "'New title', 6 characters, ok, date unverified" in out
+
+
+@pytest.mark.parametrize("unusable", ["failed", "duplicate"])
+def test_merge_prefers_the_usable_record(db_conn: psycopg.Connection[Any], unusable: str) -> None:
+    """Neither record has an idea: the record that a brief can read stays."""
+    ws, old, new, _ = _old_and_new_document(db_conn)
+    run = db_conn.execute(
+        "SELECT run_id, id FROM research_records WHERE workspace_id = %s AND document_id = %s",
+        (ws, new),
+    ).fetchone()
+    assert run is not None
+    other = db.upsert_research_record(
+        db_conn,
+        workspace_id=ws,
+        run_id=run[0],
+        document_id=old,
+        status="extracted",
+        schema_version=1,
+        payload={"summary": "Readable."},
+    )["id"]
+    db_conn.execute(
+        "UPDATE research_records SET status = %s, duplicate_of = %s WHERE id = %s",
+        (unusable, other if unusable == "duplicate" else None, run[1]),
+    )
+    db_conn.commit()
+
+    services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    kept = db_conn.execute(
+        "SELECT id, status FROM research_records WHERE workspace_id = %s AND run_id = %s",
+        (ws, run[0]),
+    ).fetchall()
+    assert kept == [(other, "extracted")]
