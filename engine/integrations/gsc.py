@@ -14,7 +14,7 @@ from typing import Any, Literal
 import psycopg
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SecretStr
 
 from engine import db, events, safe_http
 from engine.integrations.config import _resolve_keys, decrypt_secrets
@@ -32,6 +32,10 @@ class GSCAuthError(RuntimeError):
 
 class GSCQueryError(RuntimeError):
     """Raised by a strict Search Analytics query that Google answered with an error status."""
+
+
+def _plain(secret: SecretStr | None) -> str:
+    return secret.get_secret_value() if secret is not None else ""
 
 
 def _b64url(raw: bytes) -> str:
@@ -72,10 +76,10 @@ class GSCAnalyticsSource:
 
         site_url: str = "https://example.com/"
         auth_mode: Literal["service_account", "oauth2"] = "service_account"
-        service_account_json: str | None = None
+        service_account_json: SecretStr | None = None
         client_id: str | None = None
-        client_secret: str | None = None
-        refresh_token: str | None = None
+        client_secret: SecretStr | None = None
+        refresh_token: SecretStr | None = None
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or self.Settings()
@@ -132,7 +136,7 @@ class GSCAnalyticsSource:
             return self._access_token
 
         if self.settings.auth_mode == "service_account":
-            sa_info = json.loads(self.settings.service_account_json or "{}")
+            sa_info = json.loads(_plain(self.settings.service_account_json) or "{}")
             token_uri = str(sa_info.get("token_uri") or TOKEN_URI)
             assertion = _sign_service_account_jwt(sa_info, token_uri)
             form_data = {
@@ -143,8 +147,8 @@ class GSCAnalyticsSource:
             token_uri = TOKEN_URI
             form_data = {
                 "client_id": self.settings.client_id or "",
-                "client_secret": self.settings.client_secret or "",
-                "refresh_token": self.settings.refresh_token or "",
+                "client_secret": _plain(self.settings.client_secret),
+                "refresh_token": _plain(self.settings.refresh_token),
                 "grant_type": "refresh_token",
             }
 

@@ -394,6 +394,75 @@ The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-ht
 - The GHCR pull token in CI is the workflow's short-lived `GITHUB_TOKEN` piped over SSH stdin; no long-lived registry credentials are stored on the host.
 - Staging and production never receive `MACY_TEST_USER_EMAIL`; users sign in to Studio with a password or Google.
 
+## Encrypt plugin credentials
+
+Macy stores plugin credentials in the encrypted `secrets` column. Do this procedure one time after you deploy the version that has the `encrypt-credentials` command. Do it again after you restore an older backup, or after a rollback to an older version.
+
+The commands are for staging. For production, use `dc_prod` and `-d macy_prod`. For Pocket, set these names first, then use the commands with `macy` in place of `studio` and `worker`. Studio is not available until step 8:
+
+```sh
+dc() { docker compose -f infra/compose.pocket.yaml "$@"; }
+```
+
+For the team stack, use `-f infra/compose.team.yaml` in the same way, and keep the service names.
+
+For a managed database, run the SQL as the table owner in the database console, and run the `macy` commands in the `studio` service.
+
+1. Stop the worker. A webhook delivery reads its event when it is sent, so do not resend a delivery in Studio before step 8:
+
+   ```sh
+   dc stop worker
+   ```
+
+2. List the apps to change. The output has field names, not values. Keep the list:
+
+   ```sh
+   dc run --rm --no-deps studio macy encrypt-credentials --check
+   ```
+
+3. Move the values:
+
+   ```sh
+   dc run --rm --no-deps studio macy encrypt-credentials
+   ```
+
+   You can run this command again without risk. Do not run it at the same time as `rotate-key`. A line with `FAILED` names a row that did not change:
+
+   | Error | Action |
+   |---|---|
+   | `InvalidToken` | Add the earlier key of this row to `APP_ENCRYPTION_KEY`. Run the command again. |
+   | `ValueError` | Set a correct `APP_ENCRYPTION_KEY`. Run the command again. |
+   | `IntegrationMissing` | Install the plugin again, or select another plugin for this port in **Connected Apps**. In Pocket, do this after step 8, then do the procedure again. |
+
+4. Do step 2 again. The list must be empty, or have only `IntegrationMissing` rows in Pocket. `--check` does not test the key.
+5. Count the audit events to clean. Keep the list of workspaces:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT workspace_id, count(*), min(occurred_at), max(occurred_at) FROM events WHERE type = 'settings.changed' AND entity_type = 'integration' AND COALESCE(payload #>> '{before,settings,service_account_json}', payload #>> '{before,settings,client_secret}', payload #>> '{before,settings,refresh_token}', payload #>> '{after,settings,service_account_json}', payload #>> '{after,settings,client_secret}', payload #>> '{after,settings,refresh_token}') IS NOT NULL GROUP BY workspace_id;"
+   ```
+
+6. Clean these events:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "UPDATE events SET payload = payload #- '{before,settings,service_account_json}' #- '{before,settings,client_secret}' #- '{before,settings,refresh_token}' #- '{after,settings,service_account_json}' #- '{after,settings,client_secret}' #- '{after,settings,refresh_token}' WHERE type = 'settings.changed' AND entity_type = 'integration' AND COALESCE(payload #>> '{before,settings,service_account_json}', payload #>> '{before,settings,client_secret}', payload #>> '{before,settings,refresh_token}', payload #>> '{after,settings,service_account_json}', payload #>> '{after,settings,client_secret}', payload #>> '{after,settings,refresh_token}') IS NOT NULL;"
+   ```
+
+7. Do step 5 again. The list must be empty.
+8. Start the worker:
+
+   ```sh
+   dc start worker
+   ```
+
+9. Rotate the credentials of each workspace in the lists of steps 2 and 5:
+   1. Create a new service account key, or a new client secret and refresh token, in the Google Cloud console.
+   2. Save it in **Connected Apps**.
+   3. Choose **Test**.
+   4. Revoke the earlier credential.
+10. If a workspace in the list of step 5 has a `settings.changed` webhook, ask its receiver to delete these fields from stored copies.
+
+Backups keep earlier data until they expire. Audit events older than 24 months are not in the list of step 5. Thus, also rotate a Search Console credential that was in use before this version and is not in these lists.
+
 ## Two projects on one host
 
 Both `macy-staging` and `macy-prod` share `compose.yaml` + `compose.prod.yaml` and run cleanly side by side locally or on a single VPS:

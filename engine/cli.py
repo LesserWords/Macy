@@ -15,6 +15,7 @@ from typing import Any
 from engine import bootstrap, capabilities, config, observability, services
 from engine.contracts import CrawlConfig
 from engine.integrations.config import rotate_workspace_integration_keys
+from engine.integrations.credentials import encrypt_credentials
 from engine.integrations.registry import list_plugins
 from engine.mcp import server as mcp_server
 
@@ -238,6 +239,18 @@ def _handle_rotate_key(args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
     return 1
+
+
+def _handle_encrypt_credentials(args: argparse.Namespace) -> int:
+    bootstrap.ensure_pocket_secrets()  # Pocket keeps the key in a file, not in the environment
+    rows = encrypt_credentials(check=args.check)
+    failed = [row for row in rows if row["error"]]
+    for row in rows:
+        state = f"FAILED ({row['error']})" if row["error"] else ", ".join(row["fields"])
+        print(f"{row['workspace_id']} {row['port']} {row['plugin']}: {state}")
+    verb = "to encrypt" if args.check else "encrypted"
+    print(f"{len(rows) - len(failed)} app(s) {verb}, {len(failed)} failed")
+    return 1 if failed or (args.check and rows) else 0
 
 
 def _handle_create_workspace(args: argparse.Namespace) -> int:
@@ -1007,6 +1020,11 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     correct_parser.add_argument("--workspace-id", default=None)
     correct_parser.add_argument("--apply", action="store_true", help="Change the database")
     correct_parser.set_defaults(func=_handle_correct_ingested_documents)
+
+    # encrypt-credentials
+    encrypt_parser = subparsers.add_parser("encrypt-credentials")
+    encrypt_parser.add_argument("--check", action="store_true")
+    encrypt_parser.set_defaults(func=_handle_encrypt_credentials)
 
     # create-workspace
     create_ws_parser = subparsers.add_parser("create-workspace")

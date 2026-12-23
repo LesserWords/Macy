@@ -19,11 +19,11 @@ As an owner, I connect the external services myself, entering keys once and test
 
 ## Acceptance criteria
 - **AC1** WHEN the owner picks a plugin for a port, THEN a form is rendered from its `Settings` JSON Schema, with `SecretStr` fields as password inputs.
-- **AC2** WHEN it is saved, THEN non-secret fields go to `settings` and secrets are Fernet-encrypted in `secrets`. Neither the UI, the logs, `services` nor `events` ever contain a secret value.
+- **AC2** WHEN it is saved, THEN non-secret fields go to `settings` and secrets are Fernet-encrypted in `secrets`. Neither the UI, the logs, `services` nor `events` ever contain a secret value. A credential sent in `settings` is stored in `secrets` too. An empty credential keeps the stored value. A refused save names the fields, not their values. Every plugin field with a credential-like name must be a `SecretStr`.
 - **AC3** WHEN Test connection is clicked, THEN the plugin's `healthcheck()` runs and `last_test_ok` / `last_tested_at` are stored.
 - **AC4** WHEN a run needs a port that has no configured plugin, THEN the run becomes `blocked(integration_missing:<port>)` and a `run.failed` event names the port. WHEN the saved AI app address is refused (AC7), THEN the run fails, also a run from a chat, and a draft check or import stops before anything changes. The error names the cause and the repair: an admin saves the app again and writes such an `@` as `%40`.
 - **AC5** WHEN the LLM model for a stage is changed, THEN the next stage uses it and `usage_ledger.model` reflects the change.
-- **AC6** WHEN `cli.py rotate-key` runs with a new key, THEN all secrets are re-encrypted and remain readable.
+- **AC6** WHEN `cli.py rotate-key` runs with a new key, THEN all secrets are re-encrypted and remain readable. WHEN `macy encrypt-credentials` runs, THEN each credential found in `settings` moves to `secrets`, one transaction per row. The command prints field names only. A row that it cannot change is reported and the exit code is 1. `--check` changes nothing.
 - **AC7** WHEN a URL setting points to a private or metadata IP, THEN saving or testing is refused (`safe_http`). An AI app address with `@` in its path or query is refused too, because the text before it can be a password.
 - **AC8** WHEN a workspace inherits a port from a parent, THEN runs and Test connection use the parent's app at read time. The workspace's own key wins. Secrets are never copied, and spend stays with the child (`ADR-046`).
 - **AC9** WHEN a user is not `owner`/`admin` of both workspaces, THEN the link is refused. A stored link stops working when its creator loses that role in the parent. `publisher` and `analytics_source` are never inherited.

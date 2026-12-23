@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 import yaml
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from engine import budget, capabilities, config, db, events, passwords, safe_http, sitemap, webhooks
 from engine.audit import audit_url as _run_url_audit_core
@@ -62,6 +62,7 @@ from engine.integrations.config import (
     mask_secrets,
     plugin_config,
 )
+from engine.integrations.credentials import secret_fields, split_credentials, split_row
 from engine.integrations.ports import (
     ExtractorPort,
     FeedSourcePort,
@@ -3464,6 +3465,8 @@ def _format_integration_row(
     masked: dict[str, str],
 ) -> dict[str, Any]:
     """Format a workspace_integrations row with masked secrets and no raw bytea."""
+    row, credentials = split_row(row)
+    masked = {**mask_secrets(credentials), **masked}
     return {
         "workspace_id": row["workspace_id"],
         "port": str(row["port"]),
@@ -3579,8 +3582,15 @@ def _merge_and_split_integration_inputs(
     allow_local: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate combined plugin settings and split into non-secret settings and raw secrets."""
-    merged_secrets = _merge_secret_inputs(raw_secrets, existing_secrets)
-    validated = plugin_cls.Settings.model_validate({**raw_settings, **merged_secrets})
+    raw_settings, credentials = split_credentials(raw_settings, secret_fields(plugin_cls.Settings))
+    merged_secrets = _merge_secret_inputs(
+        raw_secrets, _merge_secret_inputs(credentials, existing_secrets)
+    )
+    try:
+        validated = plugin_cls.Settings.model_validate({**raw_settings, **merged_secrets})
+    except ValidationError as exc:  # its text repeats the input, which can be a credential
+        problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+        raise ValueError(f"Invalid settings: {'; '.join(problems)}") from None
     json_safe_settings = validated.model_dump(mode="json")
     specs = {f["name"]: f for f in extract_settings_field_specs(plugin_cls.Settings)}
 
@@ -3646,13 +3656,13 @@ def _upsert_integration_inside_tx(
 
     existing = db.get_workspace_integration(conn, workspace_id=workspace_id, port=port)
     existing_secrets: dict[str, Any] = {}
-    if (
-        existing is not None
-        and existing.get("plugin") == plugin
-        and existing.get("secrets") is not None
-    ):
-        keys = _resolve_keys(encryption_key)
-        existing_secrets = decrypt_secrets(existing["secrets"], keys)
+    if existing is not None:
+        existing, credentials = split_row(existing)
+        if existing.get("plugin") == plugin:
+            existing_secrets = credentials
+            if existing.get("secrets") is not None:
+                keys = _resolve_keys(encryption_key)
+                existing_secrets |= decrypt_secrets(existing["secrets"], keys)
 
     clean_settings, clean_secrets = _merge_and_split_integration_inputs(
         plugin_cls,
