@@ -90,6 +90,7 @@ def _scrub_value(value: Any) -> Any:
                 else ("[REDACTED]" if _is_sensitive_key(str(k)) else _scrub_value(v))
             )
             for k, v in value.items()
+            if k != "vars"  # stack-frame locals are never reported
         }
     if isinstance(value, list):
         return [_scrub_value(item) for item in value]

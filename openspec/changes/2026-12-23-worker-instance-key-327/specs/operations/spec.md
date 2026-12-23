@@ -20,3 +20,12 @@ In Pocket mode, a worker process SHALL load the stored instance key before its l
 - **THEN** the worker starts and writes no file
 - **Slice:** S1
 - **Tests:** `tests/test_pocket_bootstrap.py::test_worker_entry_uses_an_env_key_without_a_file`
+
+### Requirement: Error reports include no local variables
+Error reports to Sentry SHALL NOT include the local variables of stack frames (`F20`).
+
+#### Scenario: Sentry starts
+- **WHEN** Macy initializes Sentry
+- **THEN** local variables are off
+- **Slice:** S2
+- **Tests:** `tests/test_observability.py::test_init_sentry_sends_no_local_variables`

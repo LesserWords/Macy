@@ -12,8 +12,10 @@ In the Team stack, the instance key is in the data volume. Only the API app load
 
 - The worker process loads the stored instance key before its loop starts.
 - The worker process never creates a key. A missing key stops it with a message that names the file.
+- Error reports no longer include local variables (hardening).
+- The `mcp` service is not covered (`#341`).
 
 ## Capabilities
 
 ### Modified Capabilities
-- `operations`: the worker process reads the instance key.
+- `operations`: the worker process reads the instance key. Error reports include no local variables.
