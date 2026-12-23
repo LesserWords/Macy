@@ -1518,3 +1518,61 @@ def test_j_studio_workspace_tabs(studio: tuple[str, dict[str, Any]]) -> None:
         browser.close()
 
     assert found == []
+
+
+def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> None:
+    """#289, #290: a panel that did not load shows an alert, and Try again keeps focus."""
+    base, users = studio
+    brand, apps, campaign = (
+        re.compile(rf"/api/v1/{name}(\?|$)") for name in ("brand", "integrations", "campaign")
+    )
+
+    def unavailable(route: Any) -> None:
+        if route.request.method != "GET":
+            route.continue_()
+            return
+        route.fulfill(status=503, content_type="application/json", body='{"code":"UNAVAILABLE"}')
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        # Reduced motion so axe never scans a view mid-transition.
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["fresh"])
+        for pattern in (brand, apps, campaign):
+            page.route(pattern, unavailable)
+        language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        alerts = page.get_by_role("alert")
+
+        page.goto(f"{base}/configuracoes/marca")
+        language.select_option("en-US")
+        expect(alerts.filter(has_text="The brand voice of ")).to_be_visible()
+        expect(alerts.filter(has_text="did not load")).to_have_count(1)
+        expect(page.get_by_role("button", name="Save brand")).to_have_count(0)
+        found = _serious_axe_violations(page, "Brand panel that did not load")
+
+        retry = page.get_by_role("button", name="Try again")
+        retry.focus()
+        with page.expect_response(brand):
+            page.keyboard.press("Enter")
+        expect(retry).not_to_have_attribute("aria-disabled", "true")
+        expect(retry).to_be_focused()
+
+        page.unroute(brand, unavailable)
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("button", name="Save brand")).to_be_visible()
+        expect(page.get_by_role("heading", name="Brand Voice", level=3)).to_be_focused()
+
+        page.get_by_role("button", name=re.compile("^Connected Apps")).click()
+        expect(alerts.filter(has_text="The connected apps of ")).to_be_visible()
+        expect(page.get_by_role("button", name="Apply preset")).to_have_count(0)
+
+        page.get_by_role("button", name=re.compile("^Campaign")).click()
+        expect(alerts.filter(has_text="The campaign of ")).to_be_visible()
+        language.select_option("pt-BR")
+        expect(alerts.filter(has_text="A campanha de ")).to_be_visible()
+
+        page.unroute(apps, unavailable)
+        page.unroute(campaign, unavailable)
+        browser.close()
+
+    assert found == []
