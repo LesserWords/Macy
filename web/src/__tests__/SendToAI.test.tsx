@@ -465,6 +465,7 @@ describe("Send to AI, broken pasted answer (#310)", () => {
     ["a bare JSON string", '"just a string"'],
     ["prose followed by an object without body_md", 'Here it is:\n{"title":"x","content":"y"}'],
     ["prose followed by a fenced JSON block", 'Here it is:\n```json\n{"title":"x"}\n```'],
+    ["prose followed by a pretty-printed object", 'Here it is:\n{\n  "title": "x"\n}'],
   ])("shows an error and no changes for %s", (_name, value) => {
     const { dialog } = renderDialog();
     paste(dialog, value);
@@ -494,6 +495,7 @@ describe("Send to AI, broken pasted answer (#310)", () => {
 
   it.each([
     ["plain Markdown", "# Guide\n\nOnly line."],
+    ["Markdown with an object inside a code fence", '# Guide\n\n```\n{"a": 1}\n```'],
     ["Markdown that starts with a link", "[the report](https://example.test/r) says more.\n\nSecond line."],
     ["valid JSON", JSON.stringify({ ...DRAFT, body_md: "# Guide\n\nNew line.\n\nKept line." })],
   ])("still previews %s", (_name, value) => {

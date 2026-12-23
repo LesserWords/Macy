@@ -1677,8 +1677,8 @@ def _check_broken_paste(page: Page) -> None:
 
 def _check_bar_clears_header(page: Page) -> None:
     """The sticky decision bar stays below the page header while the draft scrolls (#312)."""
-    for width in (375, 1280):
-        page.set_viewport_size({"width": width, "height": 400})
+    for width, height in ((375, 667), (768, 600), (1280, 400)):
+        page.set_viewport_size({"width": width, "height": height})
         page.goto(page.url)
         expect(page.get_by_role("button", name="Approve", exact=True)).to_be_visible()
         page.evaluate("window.scrollTo(0, 600)")
@@ -1688,7 +1688,8 @@ def _check_bar_clears_header(page: Page) -> None:
               const bar = document.querySelector('.sticky:not(header)').getBoundingClientRect();
               const side = document.querySelector('aside');
               const clear = !side || side.getBoundingClientRect().left >= bar.right;
-              return window.scrollY > 0 && bar.top >= header.bottom && clear;
+              const whole = bar.bottom <= window.innerHeight;
+              return window.scrollY > 0 && bar.top >= header.bottom && whole && clear;
             }"""
         )
 

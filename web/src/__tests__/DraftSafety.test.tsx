@@ -28,6 +28,8 @@ const state = {
   holds: [] as Array<{ method: string; includes: string; promise: Promise<void> }>,
   calls: [] as string[],
   studioTitles: {} as Record<string, string>,
+  /** Requests of this method answer 503. */
+  fail: "",
 };
 
 /** Hold every matching request until the returned function is called. */
@@ -73,6 +75,7 @@ function stub() {
       state.calls.push(`${method} ${path}`);
       const held = state.holds.find((h) => h.method === method && path.includes(h.includes));
       if (held) await held.promise;
+      if (method === state.fail) return json({ code: "UNAVAILABLE" }, 503);
       if (path.startsWith("/api/v1/auth/me")) return json({ user: { user_id: "u-1", email: "a@example.test" }, workspaces: WORKSPACES });
       if (path.startsWith("/api/v1/home")) {
         const id = new URL(path, "http://local").searchParams.get("workspace_id");
@@ -120,10 +123,14 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
 /** Release a held request, wait for the request that follows it, then for its answer to render. */
 async function releaseAndSettle(release: () => void) {
-  const sent = state.calls.length;
+  let sent = state.calls.length;
   release();
   await waitFor(() => expect(state.calls.length).toBeGreaterThan(sent));
-  await act(flush);
+  // The follow-up is a chain of requests: wait until no new one starts.
+  while (sent !== state.calls.length) {
+    sent = state.calls.length;
+    await act(flush);
+  }
 }
 
 async function start() {
@@ -168,6 +175,7 @@ beforeEach(async () => {
   state.holds = [];
   state.calls = [];
   state.studioTitles = {};
+  state.fail = "";
 });
 
 afterEach(() => {
@@ -819,5 +827,72 @@ describe("Editing and focus", () => {
   it("publishes the header height for the sticky bar", async () => {
     await openStudio("pass");
     expect(document.documentElement.style.getPropertyValue("--header-h")).toMatch(/px$/);
+  });
+});
+
+describe("Leaving cancels an open that has not answered", () => {
+  const openSlowly = async () => {
+    state.drafts = [listItem("d-1", TITLE, "draft")];
+    state.studio = studioData("draft");
+    await openDrafts();
+    const release = hold("GET", "/api/v1/drafts/d-1");
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
+    await act(flush);
+    return release;
+  };
+  const expectNoStudio = () => expect(screen.queryByRole("heading", { level: 1, name: TITLE })).toBeNull();
+
+  it("stays on the tab the person went to", async () => {
+    const release = await openSlowly();
+    fireEvent.click(mainNav().getByRole("button", { name: "Settings" }));
+    await act(flush);
+
+    await releaseAndSettle(release);
+    expect(mainNav().getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current");
+    expectNoStudio();
+  });
+
+  it("stays on the workspace and tab after a switch away and back", async () => {
+    const release = await openSlowly();
+    fireEvent.click(workspaceNav().getByRole("button", { name: /Beta/ }));
+    await act(flush);
+    fireEvent.click(workspaceNav().getByRole("button", { name: /Acme/ }));
+    await act(flush);
+
+    await releaseAndSettle(release);
+    expect(mainNav().getByRole("button", { name: "Home" })).toHaveAttribute("aria-current");
+    expectNoStudio();
+  });
+
+  it("stays on the page the browser Back button showed", async () => {
+    const release = await openSlowly();
+    window.history.pushState(null, "", "/");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await act(flush);
+
+    await releaseAndSettle(release);
+    expect(mainNav().getByRole("button", { name: "Home" })).toHaveAttribute("aria-current");
+    expectNoStudio();
+  });
+});
+
+describe("A failed save does not leave focus waiting", () => {
+  it("does not move focus when the same draft opens again", async () => {
+    await openStudio("draft");
+    fireEvent.click(button("Edit text"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+    state.fail = "PATCH";
+    fireEvent.click(button("Save changes"));
+    await waitFor(() => expect(state.calls.some((c) => c.startsWith("PATCH"))).toBe(true));
+    await waitFor(() => expect(screen.queryByText(WORKING)).toBeNull());
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(button("Back to drafts"));
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
+    await screen.findByRole("heading", { level: 1, name: TITLE });
+    await act(flush);
+    expect(document.activeElement).not.toBe(button("Edit text"));
   });
 });
