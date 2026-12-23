@@ -15,6 +15,7 @@ from engine.contracts import (
     IMAGE_SLOT_ID_RE,
     MARKED_IMAGE_PURPOSES,
     NOT_FETCHED,
+    UNCHECKED_SOURCES_CRITERION,
     BrandProfile,
     CampaignConfig,
     ContentDraft,
@@ -333,18 +334,24 @@ def check_sources_checked_by_macy(
     """Warn about each cited source that Macy did not fetch and did not date (#296)."""
     cited = _collect_cited_docs(draft, _index_evidence_documents(evidence_documents) or {})
     names = [
-        str(doc.get("url") or doc.get("canonical_url") or doc_id)
+        f"{doc.get('url') or doc.get('canonical_url') or doc_id} ({_given_date(doc)})"
         for doc_id, doc in cited
         if doc.get("fetch_status") == NOT_FETCHED
     ]
     return DeterministicCheckResult(
-        check="sources_checked_by_macy",
+        check=UNCHECKED_SOURCES_CRITERION,
         passed=not names,
         severity="minor",
         responsible_module="research",
         detail="; ".join(f"source not checked by Macy: {name}" for name in names)
         or "Macy fetched every cited source.",
     )
+
+
+def _given_date(doc: dict[str, Any]) -> str:
+    """The date the caller gave, which no check reads."""
+    published = _coerce_utc_datetime(doc.get("published_at"))
+    return f"given date {published.date().isoformat()}" if published else "no date"
 
 
 def _extract_first_h1(body_md: str) -> str:

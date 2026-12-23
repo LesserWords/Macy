@@ -161,7 +161,10 @@ def _handle_dedupe_documents(args: argparse.Namespace) -> int:
     ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
     report = services.merge_duplicate_documents(workspace_id=ws_id, apply=args.apply)
     for item in report["merged"]:
-        print(f"Merge: workspace {item['workspace_id']}, {item['removed']} into {item['kept']}")
+        print(
+            f"Merge: workspace {item['workspace_id']}, {item['address']}: {item['removed']} "
+            f"({item['removed_status']}) into {item['kept']} ({item['kept_status']})"
+        )
     for item in report["readdressed"]:
         print(f"New address: workspace {item['workspace_id']}, document {item['document_id']}")
     for item in report["skipped"]:

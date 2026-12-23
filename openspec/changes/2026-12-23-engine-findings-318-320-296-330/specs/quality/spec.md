@@ -15,4 +15,4 @@ An ingested document SHALL be stored as not fetched, with no invented date. Gate
 - **WHEN** a draft cites an ingested document
 - **THEN** the report passes with a warning that names it
 - **Slice:** S3
-- **Tests:** `tests/test_ingest_status.py::test_gate2_warns_and_passes`
+- **Tests:** `tests/test_ingest_status.py::test_gate2_warns_and_passes`, `tests/test_ingest_status.py::test_gate2_warning_does_not_change_the_verdict`

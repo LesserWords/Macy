@@ -237,6 +237,8 @@ class BrandProfile(BaseModel):
 NOT_FETCHED = "not_fetched"
 # The statuses whose stored text a brief or a draft may cite.
 CITABLE_FETCH_STATUSES = ("ok", NOT_FETCHED)
+# The Gate 2 warning about such a source. It never changes a verdict or a route.
+UNCHECKED_SOURCES_CRITERION = "sources_checked_by_macy"
 
 
 class ResearchRecord(BaseModel):

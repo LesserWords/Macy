@@ -2509,7 +2509,7 @@ def list_document_addresses(
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, canonical_url FROM documents
+            SELECT id, canonical_url, fetch_status FROM documents
             WHERE workspace_id = %(workspace_id)s
             ORDER BY fetched_at, id
             FOR UPDATE

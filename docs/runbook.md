@@ -445,7 +445,7 @@ An older ingest could store a page under a non-canonical address, so the page go
 5. Apply the list: `dc run --rm --no-deps studio macy dedupe-documents --apply`.
 6. Start the worker: `dc start worker`.
 
-`Skipped` means that one run holds an idea for each copy. Both documents stay.
+`Skipped` names its reason: one run holds an idea for each copy, or only the removed copy has text to cite. Both documents stay.
 
 ### Separate manual backup of `APP_ENCRYPTION_KEY`
 

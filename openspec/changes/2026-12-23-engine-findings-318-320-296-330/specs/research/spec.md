@@ -15,4 +15,4 @@
 - **WHEN** both copies have an idea in one run
 - **THEN** both documents stay and the result names the skip
 - **Slice:** S5
-- **Tests:** `tests/test_issue_330.py::test_merge_two_copies_of_one_run`
+- **Tests:** `tests/test_issue_330.py::test_merge_two_copies_of_one_run`, `tests/test_issue_330.py::test_merge_keeps_the_only_usable_copy`
