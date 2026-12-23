@@ -434,6 +434,19 @@ dc_prod exec -T studio macy crontab
   dc exec backup sh /usr/local/bin/backup.sh --once
   ```
 
+### One-time clean-up of duplicate documents
+
+An older ingest could store a page under a non-canonical address, so the page got a second document. `macy dedupe-documents` moves the research records and citations to one document and removes the others. It works in one transaction for each workspace.
+
+1. Trigger a backup: `dc exec backup sh /usr/local/bin/backup.sh --once`.
+2. Run the dry run: `dc run --rm --no-deps studio macy dedupe-documents`.
+3. Read the list. A dry run changes nothing.
+4. Stop the worker: `dc stop worker`.
+5. Apply the list: `dc run --rm --no-deps studio macy dedupe-documents --apply`.
+6. Start the worker: `dc start worker`.
+
+`Skipped` means that one run holds an idea for each copy. Both documents stay.
+
 ### Separate manual backup of `APP_ENCRYPTION_KEY`
 
 - Database dumps store Fernet ciphertext in `workspace_integrations.secrets` and `webhook_subscriptions.secret`.

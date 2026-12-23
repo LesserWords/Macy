@@ -199,7 +199,7 @@ CREATE TABLE documents (                                -- one fetched web page 
   lang           text,                                  -- detected (lingua), BCP-47 primary tag
   published_at   timestamptz,
   date_status    text NOT NULL CHECK (date_status IN ('verified','inferred','unverified')),
-  fetch_status   text NOT NULL CHECK (fetch_status IN ('ok','http_error','blocked','extraction_failed','paywalled')),
+  fetch_status   text NOT NULL CHECK (fetch_status IN ('ok','http_error','blocked','extraction_failed','paywalled','not_fetched')),
   http_status    smallint,
   extracted_text text,                                  -- purgeable (retention, §5)
   text_purged_at timestamptz,

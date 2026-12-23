@@ -15,8 +15,9 @@ import frontmatter
 import psycopg
 from pydantic import ValidationError
 
-from engine import db, events, llm
+from engine import config, db, events, llm
 from engine.contracts import (
+    CITABLE_FETCH_STATUSES,
     IMAGE_MARKER_RE,
     BrandProfile,
     ContentDraft,
@@ -171,14 +172,7 @@ def _apply_image_switch(
 
 def load_stored_format_pack(format_slug: str | None) -> dict[str, Any]:
     """Load the format of a stored brief; a refusal names how to make a new brief."""
-    try:
-        return _load_format_pack(format_slug or "blog")
-    except ValueError as exc:
-        msg = (
-            f"{exc}. Make a new brief with a known format: "
-            "`macy brief --force --format-slug <slug>` or MCP `force_regenerate`."
-        )
-        raise ValueError(msg) from exc
+    return config.require_stored_format_pack(format_slug).model_dump(mode="json")
 
 
 def _previous_image_slots(latest_draft: dict[str, Any] | None) -> list[ImageSlot]:
@@ -379,7 +373,10 @@ def _resolve_brief_evidence_docs(
     docs: list[dict[str, Any]] = []
     for doc_uuid in candidate_ids:
         doc_row = db.get_document(conn, workspace_id=ws_id, document_id=doc_uuid)
-        if doc_row is not None and str(doc_row.get("fetch_status") or "ok").strip().lower() == "ok":
+        if (
+            doc_row is not None
+            and str(doc_row.get("fetch_status") or "ok") in CITABLE_FETCH_STATUSES
+        ):
             docs.append(_format_doc_row_for_writer(doc_row))
     return docs
 

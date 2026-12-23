@@ -289,7 +289,8 @@ Macy supports **Agent-Driven Mode** (an external AI agent conducts search/writin
    - Read `entry_warnings`. Each item has the position of the entry in your call (`index`, from 0) and a `reason`:
      - `same_address`: an earlier entry has the same address, so the text of this entry was not stored.
      - `record_kept`: the run already has a record for the address, so the text of this entry was not stored.
-     - `not_scorable`: scoring leaves this record out, because the stored document was not fetched, its date is not verified, or the record failed.
+     - `not_scorable`: scoring leaves this record out, because Macy could not fetch the stored document, its date is not verified, or the record failed.
+     - A new ingested document has `fetch_status = not_fetched` and `date_status = unverified`. A missing date stays empty. A draft that cites it gets a warning at Gate 2.
    - An entry without a warning can still give no idea: scoring also skips a story that matches a rejected idea or a published article, and stops at the theme limit of the campaign.
    - Pass the returned `run_id` to `macy_score_topics` and `macy_list_topics_awaiting_approval`. Without it:
      - `macy_score_topics` uses a queued or running run, or else the newest run of any kind. If that run is failed or blocked, it refuses: re-run that run. Scoring a failed or blocked run by `run_id` completes it, and it cannot be re-run afterwards.

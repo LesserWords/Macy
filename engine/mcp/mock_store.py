@@ -13,6 +13,7 @@ from typing import Any, Literal
 from engine import budget, capabilities, safe_http
 from engine.audit import audit_url as _run_url_audit_core
 from engine.contracts import (
+    NOT_FETCHED,
     BrandProfile,
     ContentDraft,
     CrawlConfig,
@@ -708,9 +709,9 @@ class MockStore:
                     "canonical_url": raw_url or f"https://external.macy.local/doc/{doc_id}",
                     "title": str(doc_spec.get("title") or "External Research Document"),
                     "source": str(doc_spec.get("source_name") or "external"),
-                    "published_at": str(doc_spec.get("published_at") or datetime.now(UTC)),
-                    "date_status": "verified",
-                    "fetch_status": "ok",
+                    "published_at": doc_spec.get("published_at"),
+                    "date_status": "unverified",
+                    "fetch_status": NOT_FETCHED,
                     "extracted_passage": str(doc_spec.get("summary") or ""),
                     "summary": str(doc_spec.get("summary") or ""),
                     "facts": list(doc_spec.get("facts") or []),
@@ -760,7 +761,14 @@ class MockStore:
         docs = self._documents_by_run.get(target_run_id, [])
         if docs:
             scores, base_total = _mock_rubric_scores()
+            listed = {
+                o.get("record_id")
+                for o in self._opportunities.values()
+                if o["run_id"] == target_run_id
+            }
             for idx, doc in enumerate(docs, start=1):
+                if doc["record_id"] in listed:
+                    continue
                 opp_id = uuid.uuid4()
                 self._opportunities[opp_id] = {
                     "id": opp_id,
@@ -774,6 +782,7 @@ class MockStore:
                     "confidence": "high",
                     "total": round(base_total - (idx - 1), 2),
                     "scores": scores,
+                    "record_id": doc["record_id"],
                     "original_url": doc["canonical_url"],
                     "published_at": doc["published_at"],
                     "date_status": doc["date_status"],

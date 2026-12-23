@@ -542,7 +542,7 @@ def _load_draft_evidence_docs(
 
 
 def _require_brief_format(brief_payload: Mapping[str, Any] | None) -> None:
-    config.require_format_pack((brief_payload or {}).get("format") or "blog")
+    config.require_stored_format_pack((brief_payload or {}).get("format"))
 
 
 def _revision_for_routing(det_report: checks.DeterministicReport, revision: int) -> int:

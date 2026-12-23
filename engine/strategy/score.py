@@ -212,11 +212,13 @@ def _fetch_verified_records_for_scoring(
             WHERE rr.workspace_id = %(workspace_id)s
               AND rr.run_id = %(run_id)s
               AND rr.status NOT IN ('duplicate', 'failed')
-              AND d.fetch_status = 'ok'
               AND (
-                  rr.status = 'verified'
-                  OR d.date_status = 'verified'
-                  OR COALESCE(rr.payload->>'verification_status', '') = 'verified'
+                  d.fetch_status = 'not_fetched'
+                  OR (d.fetch_status = 'ok' AND (
+                      rr.status = 'verified'
+                      OR d.date_status = 'verified'
+                      OR COALESCE(rr.payload->>'verification_status', '') = 'verified'
+                  ))
               )
             ORDER BY rr.created_at ASC
             """,

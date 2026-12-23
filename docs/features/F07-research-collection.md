@@ -21,6 +21,7 @@ As an owner, I want every weekly run to gather recent, dated articles from my tr
 - **AC2** WHEN a page is fetched, THEN it is stored once per canonical URL in `documents`, with `fetch_status`, `content_hash` and the detected `lang`.
 - **AC3** WHEN no publication date can be extracted, THEN `date_status` is `unverified` and the record's confidence is capped at "medium".
 - **AC4** WHEN extraction fails or the page is paywalled, THEN `fetch_status` says so and the run continues.
+- Note: an ingested or imported source has `fetch_status = not_fetched` and keeps a missing date empty (#296).
 - **AC5** WHEN the LLM extraction step runs, THEN a valid `ResearchRecord` payload is stored with `schema_version`.
 - **AC6** WHEN robots.txt disallows a URL, THEN it is not fetched.
 - **AC7** WHEN the trials run, THEN their results are recorded against the keep criteria:

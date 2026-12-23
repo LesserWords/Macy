@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from engine import budget, config, db, events, llm, research, seo
 from engine.contracts import (
+    CITABLE_FETCH_STATUSES,
     BrandProfile,
     EditorialBrief,
     KeywordData,
@@ -740,7 +741,7 @@ def _gather_evidence_documents(  # noqa: PLR0913
     )
     formatted = [_format_evidence_doc(d) for d in docs]
     primary_id = str(opp_ctx["primary_document_id"])
-    primary_fetch_ok = str(opp_ctx.get("document_fetch_status") or "ok").strip().lower() == "ok"
+    primary_fetch_ok = str(opp_ctx.get("document_fetch_status") or "ok") in CITABLE_FETCH_STATUSES
     if primary_fetch_ok and all(item["id"] != primary_id for item in formatted):
         formatted.append(_build_primary_fallback_doc(opp_ctx))
     return _truncate_evidence_for_prompt(formatted, primary_id=primary_id)
@@ -961,7 +962,7 @@ def build_brief_action_prompt(
         msg = "The idea or the brand profile of this brief is missing"
         raise ValueError(msg)
     payload = brief_row["payload"]
-    format_pack = _load_format_pack(str(payload.get("format") or "blog"))
+    format_pack = config.require_stored_format_pack(payload.get("format")).model_dump(mode="json")
     base_prompt, prompt_ver = get_brief_prompt_and_version()
     system_prompt = build_brief_system_prompt(
         base_prompt=base_prompt,

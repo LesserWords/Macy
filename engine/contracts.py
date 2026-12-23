@@ -233,6 +233,12 @@ class BrandProfile(BaseModel):
         return cleaned_items
 
 
+# documents.fetch_status of a text that a caller supplied: Macy did not fetch it (#296).
+NOT_FETCHED = "not_fetched"
+# The statuses whose stored text a brief or a draft may cite.
+CITABLE_FETCH_STATUSES = ("ok", NOT_FETCHED)
+
+
 class ResearchRecord(BaseModel):
     """Document observation from collection stage."""
 

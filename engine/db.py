@@ -2497,6 +2497,130 @@ def upsert_pack_source(  # noqa: PLR0913
         return row
 
 
+def list_workspace_ids(conn: psycopg.Connection[Any]) -> list[uuid.UUID]:
+    """Every workspace, for a maintenance command."""
+    return [row[0] for row in conn.execute("SELECT id FROM workspaces ORDER BY id").fetchall()]
+
+
+def list_document_addresses(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    """Id and address of each document of a workspace, oldest first, locked."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, canonical_url FROM documents
+            WHERE workspace_id = %(workspace_id)s
+            ORDER BY fetched_at, id
+            FOR UPDATE
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return cur.fetchall()
+
+
+def list_records_of_document(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, document_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    """Research records of a document; `has_idea` when an idea came from the record."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT rr.id, rr.run_id, EXISTS (
+                SELECT 1 FROM opportunities o
+                WHERE o.workspace_id = rr.workspace_id AND o.record_id = rr.id
+            ) AS has_idea
+            FROM research_records rr
+            WHERE rr.workspace_id = %(workspace_id)s AND rr.document_id = %(document_id)s
+            """,
+            {"workspace_id": workspace_id, "document_id": document_id},
+        )
+        return cur.fetchall()
+
+
+def move_research_record(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    record_id: uuid.UUID,
+    document_id: uuid.UUID,
+) -> None:
+    """Point a research record at another document of the workspace."""
+    conn.execute(
+        "UPDATE research_records SET document_id = %(document_id)s "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(record_id)s",
+        {"workspace_id": workspace_id, "record_id": record_id, "document_id": document_id},
+    )
+
+
+def merge_research_record(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    record_id: uuid.UUID,
+    into_id: uuid.UUID,
+) -> None:
+    """Move the ideas and duplicates of a record to another one of its run, then delete it."""
+    params = {"workspace_id": workspace_id, "record_id": record_id, "into_id": into_id}
+    for statement in (
+        "UPDATE opportunities SET record_id = %(into_id)s "
+        "WHERE workspace_id = %(workspace_id)s AND record_id = %(record_id)s",
+        # The record that stays cannot be a duplicate of the one that goes.
+        "UPDATE research_records SET duplicate_of = NULL, status = 'extracted' "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(into_id)s "
+        "AND duplicate_of = %(record_id)s",
+        "UPDATE research_records SET duplicate_of = %(into_id)s "
+        "WHERE workspace_id = %(workspace_id)s AND duplicate_of = %(record_id)s",
+        "DELETE FROM research_records WHERE workspace_id = %(workspace_id)s AND id = %(record_id)s",
+    ):
+        conn.execute(statement, params)
+
+
+def replace_document(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    into_id: uuid.UUID,
+) -> None:
+    """Move the citations of a document to another one, then delete it.
+
+    Move its research records first. Briefs and drafts hold document ids inside their payload.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "document_id": document_id,
+        "into_id": into_id,
+        "old": str(document_id),
+        "new": str(into_id),
+    }
+    for statement in (
+        "UPDATE draft_claims SET document_id = %(into_id)s "
+        "WHERE workspace_id = %(workspace_id)s AND document_id = %(document_id)s",
+        "UPDATE briefs SET payload = replace(payload::text, %(old)s, %(new)s)::jsonb "
+        "WHERE workspace_id = %(workspace_id)s AND strpos(payload::text, %(old)s) > 0",
+        "UPDATE drafts SET payload = replace(payload::text, %(old)s, %(new)s)::jsonb "
+        "WHERE workspace_id = %(workspace_id)s AND strpos(payload::text, %(old)s) > 0",
+        "DELETE FROM documents WHERE workspace_id = %(workspace_id)s AND id = %(document_id)s",
+    ):
+        conn.execute(statement, params)
+
+
+def set_document_address(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    canonical_url: str,
+) -> None:
+    """Change the canonical address of a document."""
+    conn.execute(
+        "UPDATE documents SET canonical_url = %(canonical_url)s "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(document_id)s",
+        {"workspace_id": workspace_id, "document_id": document_id, "canonical_url": canonical_url},
+    )
+
+
 def upsert_document(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
@@ -3191,6 +3315,21 @@ def expire_previous_opportunities(
         return int(cur.rowcount)
 
 
+def _lock_webhook_subscriptions(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, *, shared: bool
+) -> None:
+    """Transaction lock on the webhook subscriptions of a workspace (#318).
+
+    Events share it. A change or a delete holds it alone, so no event schedules a delivery
+    for a subscription that is being deleted, and two changes cannot deadlock.
+    """
+    function = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
+    conn.execute(
+        f"SELECT {function}(hashtextextended(%(key)s, 0))",  # noqa: S608
+        {"key": f"macy.webhooks:{workspace_id}"},
+    )
+
+
 def insert_webhook_deliveries_for_event(
     conn: psycopg.Connection[Any],
     *,
@@ -3199,7 +3338,8 @@ def insert_webhook_deliveries_for_event(
     event_type: str,
 ) -> int:
     """Schedule pending webhook delivery records for matching enabled subscriptions (F06 AC1)."""
-    with conn.cursor() as cur:
+    with conn.transaction(), conn.cursor() as cur:
+        _lock_webhook_subscriptions(conn, workspace_id, shared=True)
         cur.execute(
             """
             INSERT INTO webhook_deliveries (
@@ -3270,6 +3410,8 @@ def get_webhook_subscription(
 ) -> dict[str, Any] | None:
     """Retrieve a single webhook subscription by workspace and id; `for_update` locks it."""
     lock = "FOR NO KEY UPDATE" if for_update else ""
+    if for_update:
+        _lock_webhook_subscriptions(conn, workspace_id, shared=False)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""

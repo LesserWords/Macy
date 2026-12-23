@@ -157,6 +157,23 @@ def _handle_integrations_preset_apply(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_dedupe_documents(args: argparse.Namespace) -> int:
+    ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
+    report = services.merge_duplicate_documents(workspace_id=ws_id, apply=args.apply)
+    for item in report["merged"]:
+        print(f"Merge: workspace {item['workspace_id']}, {item['removed']} into {item['kept']}")
+    for item in report["readdressed"]:
+        print(f"New address: workspace {item['workspace_id']}, document {item['document_id']}")
+    for item in report["skipped"]:
+        print(
+            f"Skipped: workspace {item['workspace_id']}, document {item['document_id']}: "
+            f"{item['reason']}"
+        )
+    totals = ", ".join(f"{len(report[k])} {k}" for k in ("merged", "readdressed", "skipped"))
+    print(f"Done: {totals}." if args.apply else f"Dry run, nothing changed: {totals}.")
+    return 0
+
+
 def _handle_rotate_key(args: argparse.Namespace) -> int:
     current_keys = [k.strip() for k in args.current_keys.split(",") if k.strip()]
     ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
@@ -924,7 +941,8 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
 
     dedupe_parser = subparsers.add_parser("dedupe-documents")
     dedupe_parser.add_argument("--workspace-id", default=None)
-    dedupe_parser.set_defaults(func=lambda _args: 0)
+    dedupe_parser.add_argument("--apply", action="store_true", help="Change the database")
+    dedupe_parser.set_defaults(func=_handle_dedupe_documents)
 
     # create-workspace
     create_ws_parser = subparsers.add_parser("create-workspace")

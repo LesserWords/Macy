@@ -14,6 +14,7 @@ from engine.contracts import (
     IMAGE_MARKER_RE,
     IMAGE_SLOT_ID_RE,
     MARKED_IMAGE_PURPOSES,
+    NOT_FETCHED,
     BrandProfile,
     CampaignConfig,
     ContentDraft,
@@ -156,6 +157,15 @@ def _collect_cited_docs(
     return list(cited.items())
 
 
+def _collect_fetched_docs(
+    draft: ContentDraft,
+    docs_by_id: dict[str, dict[str, Any]],
+) -> list[tuple[str, dict[str, Any]]]:
+    """Cited documents that Macy says it fetched; the others get a warning only (#296)."""
+    cited = _collect_cited_docs(draft, docs_by_id)
+    return [(i, d) for i, d in cited if d.get("fetch_status") != NOT_FETCHED]
+
+
 def _coerce_utc_datetime(raw: Any) -> datetime | None:
     if raw is None:
         return None
@@ -252,7 +262,7 @@ def check_sources_fresh(
     max_allowed = ref_now + timedelta(hours=24)
 
     failures: list[str] = []
-    cited_docs = _collect_cited_docs(draft, docs_by_id)
+    cited_docs = _collect_fetched_docs(draft, docs_by_id)
     for doc_id, doc in cited_docs:
         failure = _evaluate_doc_freshness(
             doc_id,
@@ -295,7 +305,7 @@ def check_cited_urls_fetched_ok(
         )
 
     failures: list[str] = []
-    cited_docs = _collect_cited_docs(draft, docs_by_id)
+    cited_docs = _collect_fetched_docs(draft, docs_by_id)
     for doc_id, doc in cited_docs:
         status = str(doc.get("fetch_status") or "").strip().lower()
         if status != "ok":
@@ -313,6 +323,27 @@ def check_cited_urls_fetched_ok(
             else "; ".join(failures)
         ),
         metadata={"checked_count": len(cited_docs), "failures": failures},
+    )
+
+
+def check_sources_checked_by_macy(
+    draft: ContentDraft,
+    evidence_documents: Sequence[dict[str, Any]] | Mapping[str, dict[str, Any]] | None = None,
+) -> DeterministicCheckResult:
+    """Warn about each cited source that Macy did not fetch and did not date (#296)."""
+    cited = _collect_cited_docs(draft, _index_evidence_documents(evidence_documents) or {})
+    names = [
+        str(doc.get("url") or doc.get("canonical_url") or doc_id)
+        for doc_id, doc in cited
+        if doc.get("fetch_status") == NOT_FETCHED
+    ]
+    return DeterministicCheckResult(
+        check="sources_checked_by_macy",
+        passed=not names,
+        severity="minor",
+        responsible_module="research",
+        detail="; ".join(f"source not checked by Macy: {name}" for name in names)
+        or "Macy fetched every cited source.",
     )
 
 
@@ -1234,6 +1265,9 @@ def run(  # noqa: PLR0913
     if opts.check_extended_seo:
         ordered_results.extend(_run_extended_seo_checks(draft_model, resolved_kw, locale=locale))
     ordered_results.extend(_run_image_checks(draft_model, brief, opts.image_slots, campaign_config))
+    unchecked = check_sources_checked_by_macy(draft_model, evidence_documents)
+    if not unchecked.passed:
+        ordered_results.append(unchecked)
 
     findings: list[Finding] = []
     for res in ordered_results:

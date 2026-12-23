@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from engine import db, events, llm
 from engine.config import load_prompt
 from engine.contracts import (
+    CITABLE_FETCH_STATUSES,
     CampaignConfig,
     ResearchDepthProfile,
     ResearchRecord,
@@ -1245,7 +1246,7 @@ def re_run_failed_record(  # noqa: PLR0913
     if not doc_row:
         return None
 
-    if doc_row.get("fetch_status") != "ok" and extractor_adapter is not None:
+    if doc_row.get("fetch_status") not in CITABLE_FETCH_STATUSES and extractor_adapter is not None:
         extracted = extractor_adapter.extract(doc_row["canonical_url"])
         item_stub = ResearchRecord(
             url=doc_row["url"],
@@ -1265,7 +1266,7 @@ def re_run_failed_record(  # noqa: PLR0913
             extracted=extracted,
         )
 
-    if doc_row.get("fetch_status") != "ok":
+    if doc_row.get("fetch_status") not in CITABLE_FETCH_STATUSES:
         return db.upsert_research_record(
             conn,
             workspace_id=workspace_id,
