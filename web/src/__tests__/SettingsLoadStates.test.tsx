@@ -245,6 +245,26 @@ describe("A panel never shows a form for a value it could not confirm", () => {
     expect(screen.queryByRole("button", { name: "Save brand" })).toBeNull();
   });
 
+  it.each([
+    ["the home request", "/api/v1/home", CAPS],
+    ["the capabilities request, with editorial off", "/api/v1/capabilities", []],
+  ])("shows the brand alert when a saved write is followed by %s failing before the brand is read", async (_name, prefix, caps) => {
+    stub([], SAVED, caps);
+    ctl.on = (path, init) => {
+      if (path.startsWith("/api/v1/admin/brand") && init?.method === "PUT") {
+        ctl.failing = [prefix];
+        return json({});
+      }
+      return undefined;
+    };
+    await openPanel(BRAND.tile);
+    fireEvent.click(await screen.findByRole("button", { name: "Save brand" }));
+    await flush();
+
+    expect(alertTexts().some((text) => text.includes(BRAND_FAILED))).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save brand" })).toBeNull();
+  });
+
   it("keeps the loaded brand form when a later reload fails without a write", async () => {
     stub([], SAVED);
     await openPanel(BRAND.tile);
