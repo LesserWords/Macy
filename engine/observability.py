@@ -51,6 +51,11 @@ NON_SENSITIVE_EXCLUSIONS = frozenset(
 
 SENSITIVE_PATTERNS = frozenset(
     {
+        "service_account",
+        "token",
+        "dsn",
+        "bearer",
+        "jwt",
         "api_key",
         "apikey",
         "secret",
@@ -69,9 +74,7 @@ def _is_sensitive_key(key: str) -> bool:
     clean = key.lower().replace("-", "_")
     if clean in NON_SENSITIVE_EXCLUSIONS:
         return False
-    if any(pat in clean for pat in SENSITIVE_PATTERNS):
-        return True
-    return "token" in clean
+    return any(pat in clean for pat in SENSITIVE_PATTERNS)
 
 
 def _scrub_string(value: str) -> str:

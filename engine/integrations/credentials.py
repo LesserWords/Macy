@@ -35,12 +35,21 @@ def secret_fields(settings_cls: type[BaseModel]) -> set[str]:
     return {n for n, f in settings_cls.model_fields.items() if SecretStr in _types(f.annotation)}
 
 
-def untyped_credentials(plugin_cls: type[Any]) -> set[str]:
-    """Settings with a credential-like name that are not `SecretStr`.
-
-    A plugin lists the ones that hold no credential in `plain_settings`.
-    """
+def _password_fields(settings_cls: type[BaseModel]) -> set[str]:
+    """Names of the settings that the schema marks with `format: password`."""
     return {
+        name
+        for name, spec in settings_cls.model_json_schema().get("properties", {}).items()
+        if any(part.get("format") == "password" for part in (spec, *spec.get("anyOf", ())))
+    }
+
+
+def untyped_credentials(plugin_cls: type[Any]) -> set[str]:
+    """Settings with a credential-like name or a password format that are not `SecretStr`.
+
+    A plugin lists the names that hold no credential in `plain_settings`.
+    """
+    named = {
         name
         for name, field in plugin_cls.Settings.model_fields.items()
         if _CREDENTIAL_NAME.search(name.lower())
@@ -49,6 +58,7 @@ def untyped_credentials(plugin_cls: type[Any]) -> set[str]:
             for t in _types(field.annotation)
         )
     } - set(getattr(plugin_cls, "plain_settings", ()))
+    return named | (_password_fields(plugin_cls.Settings) - secret_fields(plugin_cls.Settings))
 
 
 def _reason(error: Any) -> str:
