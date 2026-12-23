@@ -129,3 +129,81 @@ def test_ensure_migrations_table_creates_when_missing() -> None:
     fake_cur.fetchone.return_value = (None,)
     _ensure_migrations_table(fake_conn)
     assert fake_cur.execute.call_count == 2
+
+
+def _team_worker_env(monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> None:
+    """The Team worker env: Pocket mode, data volume, no key set."""
+    monkeypatch.setenv("POCKET_MODE", "true")
+    monkeypatch.setenv("MACY_DATA_DIR", str(data_dir))
+    # Set, not deleted: monkeypatch then removes what the entry writes. Empty counts as unset.
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", "")
+
+
+def test_worker_entry_decrypts_with_stored_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#327: the worker entry loads the stored instance key before its loop."""
+    from engine import __main__ as entry
+    from engine.bootstrap import SECRETS_FILENAME
+    from engine.integrations.config import decrypt_secrets, encrypt_secrets
+
+    key = Fernet.generate_key().decode("ascii")
+    (tmp_path / SECRETS_FILENAME).write_text(
+        json.dumps({"APP_ENCRYPTION_KEY": key}), encoding="utf-8"
+    )
+    stored_value = encrypt_secrets({"token": "stored-value"}, key)
+    _team_worker_env(monkeypatch, tmp_path)
+    seen: list[dict[str, str]] = []
+
+    def loop_reads_a_secret() -> None:
+        seen.append(decrypt_secrets(stored_value, os.environ["APP_ENCRYPTION_KEY"]))
+
+    monkeypatch.setattr(entry, "run_worker_loop", loop_reads_a_secret)
+    try:
+        entry.main(["--worker"])
+    except Exception as exc:  # noqa: BLE001
+        pytest.fail(f"worker loop could not decrypt: {type(exc).__name__}")
+
+    assert seen == [{"token": "stored-value"}]
+
+
+def test_worker_entry_missing_key_file_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#327: only the API app creates the key; the worker stops and says what to do."""
+    from engine import __main__ as entry
+    from engine.bootstrap import SECRETS_FILENAME
+
+    _team_worker_env(monkeypatch, tmp_path)
+    loops: list[bool] = []
+    monkeypatch.setattr(entry, "run_worker_loop", lambda: loops.append(True))
+
+    message = ""
+    try:
+        entry.main(["--worker"])
+    except RuntimeError as exc:
+        message = str(exc)
+
+    assert str(tmp_path / SECRETS_FILENAME) in message
+    assert "Start Studio first" in message
+    assert loops == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_worker_entry_uses_an_env_key_without_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#327: a key set by the operator needs no key file, and the worker writes none."""
+    from engine import __main__ as entry
+
+    _team_worker_env(monkeypatch, tmp_path)
+    key = Fernet.generate_key().decode("ascii")
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", key)
+    loops: list[bool] = []
+    monkeypatch.setattr(entry, "run_worker_loop", lambda: loops.append(True))
+
+    assert entry.main(["--worker"]) == 0
+
+    assert loops == [True]
+    assert os.environ["APP_ENCRYPTION_KEY"] == key
+    assert list(tmp_path.iterdir()) == []
