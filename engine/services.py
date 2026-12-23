@@ -31,12 +31,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import psycopg
 import yaml
 from cryptography.fernet import InvalidToken
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from engine import budget, capabilities, config, db, events, passwords, safe_http, sitemap, webhooks
 from engine.audit import audit_url as _run_url_audit_core
 from engine.config import UnknownBriefFormatError as UnknownBriefFormatError
 from engine.contracts import (
+    MAX_DRAFT_CHARS,
     NOT_FETCHED,
     BrandProfile,
     CampaignConfig,
@@ -90,6 +91,7 @@ from engine.integrations.registry import (
     get_plugin,
 )
 from engine.observability import _is_sensitive_key
+from engine.plain_yaml import load_plain_yaml
 
 
 def _execute_require_member(
@@ -2465,30 +2467,20 @@ def _execute_save_brand(
     return saved
 
 
-def _yaml_error_place(exc: Exception) -> str:
-    """Say where YAML is wrong; an open quote or bracket is found later than it starts."""
-    end, start = getattr(exc, "problem_mark", None), getattr(exc, "context_mark", None)
-    if end is None:
-        return ": a date, a number or a character in it is not valid"
-    place = f" at line {end.line + 1}, column {end.column + 1}"
-    if start is None:
-        return place
-    return f"{place}, in the part that starts at line {start.line + 1}, column {start.column + 1}"
-
-
 def _parse_brand_fixture_yaml(yaml_text: str) -> BrandProfile:
-    try:
-        raw_data = yaml.safe_load(yaml_text)
-    except (yaml.YAMLError, ValueError) as exc:  # PyYAML: ValueError on a wrong `!!int`
-        # The text of `exc` can quote the YAML.
-        msg = f"Invalid brand fixture YAML{_yaml_error_place(exc)}"
-        raise ValueError(msg) from exc
+    raw_data = load_plain_yaml(yaml_text, name="Brand YAML")
     if not isinstance(raw_data, dict):
         msg = "Brand fixture must be a YAML mapping"
         raise ValueError(msg)
-    return BrandProfile.model_validate(raw_data)
+    try:
+        return BrandProfile.model_validate(raw_data)
+    except ValidationError as exc:
+        field = exc.errors()[0]["loc"][0]
+        msg = f"Brand field '{field}' is missing or not valid."
+        raise ValueError(msg) from None
 
 
+@_authorized
 def import_brand_fixture_yaml(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -6299,7 +6291,12 @@ def run_ai_action(  # noqa: PLR0913
 
 
 # Same caps as the REST edit and Send to AI routes (routes_editorial.py), now also on MCP.
-PROPOSAL_FIELD_LIMITS = {"body_md": 200_000, "title": 300, "meta_description": 500, "note": 2_000}
+PROPOSAL_FIELD_LIMITS = {
+    "body_md": MAX_DRAFT_CHARS,
+    "title": 300,
+    "meta_description": 500,
+    "note": 2_000,
+}
 MAX_PENDING_PROPOSALS = 20
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
@@ -11106,18 +11103,13 @@ def _extract_source_url_map(
     file_path: Path | str | None,
     markdown_text: str | None,
 ) -> dict[str, str]:
-    import frontmatter
-
     from engine.production import writer
 
     raw_md = writer.extract_file_to_markdown(file_path) if file_path is not None else markdown_text
     if not raw_md:
         return {}
-    meta = dict(frontmatter.loads(raw_md).metadata or {})
-    raw_map = meta.get("source_urls")
-    if not isinstance(raw_map, Mapping):
-        return {}
-    return {str(k): str(v).strip() for k, v in raw_map.items() if str(v).strip()}
+    meta, _ = writer.split_front_matter(raw_md)
+    return writer.front_matter_source_urls(meta)
 
 
 def _resolve_stateless_llm_adapter(*, offline: bool) -> LLMPort:

@@ -238,7 +238,7 @@ class BrandProfile(BaseModel):
             if info.field_name == "prohibited_phrases":
                 try:
                     re.compile(stripped)
-                except re.error as e:
+                except (re.error, OverflowError, RecursionError) as e:
                     # The text of `e` can quote the phrase.
                     msg = f"Entry {position} of prohibited_phrases is not a valid regex"
                     raise ValueError(msg) from e
@@ -521,6 +521,9 @@ class DraftCTA(_DictAccessModel):
                 "action": "button_text",
             },
         )
+
+
+MAX_DRAFT_CHARS = 200_000  # the Markdown text of a draft, with its front matter
 
 
 class ContentDraft(BaseModel):

@@ -10,12 +10,13 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from engine import services
 from engine.api.deps import PUBLICATION_FIELDS, get_current_user, require_csrf
 from engine.api.errors import PlainAPIError
 from engine.contracts import normalize_workspace_role
+from engine.plain_yaml import MAX_YAML_CHARS
 
 router = APIRouter(prefix="/api/v1", tags=["admin"])
 _CSRF = [Depends(require_csrf)]
@@ -160,7 +161,7 @@ class BrandYamlRequest(BaseModel):
     """Brand profile as `.yaml` text."""
 
     workspace_id: uuid.UUID
-    yaml_text: str
+    yaml_text: str = Field(max_length=MAX_YAML_CHARS)
 
 
 class WorkspaceColorRequest(BaseModel):

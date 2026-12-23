@@ -18,6 +18,7 @@ As an owner, I maintain my brand's voice, capabilities, positioning, prohibited 
 - **AC2** WHEN a brief is created, THEN it records the exact `brand_profile_id` it used.
 - **AC3** WHEN the brand profile fails `BrandProfile` validation (e.g. an invalid regex in prohibited phrases), THEN saving fails and names the field.
 - **AC4** WHEN the seed command runs for a new workspace, THEN version 1 is created from the fixture.
+- **AC5** WHEN an admin imports the brand as YAML text, THEN the role check runs first and the text has at most 100,000 characters and 10 levels and no YAML anchors, aliases, tags or numbers of 1,000 or more characters. Otherwise nothing is saved, and the error names the rule or the field and not the value.
 
 ## Data
 `brand_profiles` (version, `is_current`, payload, `schema_version`)
