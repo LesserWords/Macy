@@ -26,6 +26,12 @@ def workspace_pack_version(conn: psycopg.Connection[Any], *, workspace_id: uuid.
     snapshot = stored.get("industry_pack_snapshot")
     if not (isinstance(snapshot, dict) and snapshot.get("slug") == industry):
         snapshot = None
+    else:
+        try:
+            config.load_industry_pack(industry)
+            snapshot = None  # the folder loads, so the run reads it and not the snapshot
+        except config.PackValidationError:
+            pass
     return config.compute_pack_version(industry, None, industry_snapshot=snapshot)
 
 

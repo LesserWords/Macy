@@ -22,7 +22,7 @@ Each new run SHALL store a hash of the workspace's industry pack, the format pac
 - **Tests:** `tests/test_review_pack_version_and_format.py::test_the_pack_version_does_not_depend_on_the_install_path`
 
 #### Scenario: Industry pack from the stored snapshot
-- **WHEN** the industry pack has no directory and the workspace holds a snapshot of it
+- **WHEN** the industry pack does not load from a directory and the workspace holds a snapshot of it
 - **THEN** the pack version includes the snapshot
 - **Slice:** S3
-- **Tests:** `tests/test_review_pack_version_and_format.py::test_snapshot_only_packs_give_different_versions`
+- **Tests:** `tests/test_review_pack_version_and_format.py::test_snapshot_only_packs_give_different_versions`, `tests/test_review_pack_version_and_format.py::test_a_broken_pack_folder_leaves_the_snapshot_in_the_version`

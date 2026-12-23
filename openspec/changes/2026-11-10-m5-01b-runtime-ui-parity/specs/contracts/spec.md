@@ -24,4 +24,4 @@ The system SHALL dynamically resolve `code_version` (from `APP_TAG` or package m
 
 #### Scenario: Triggered run records dynamic code_version and computed pack_version
 - **WHEN** `scheduler.trigger_campaign_run` inserts a run row without explicit version overrides
-- **THEN** `runs.code_version` reflects the active runtime release/version metadata and `runs.pack_version` equals `compute_pack_version(workspace.industry_pack, None)` rather than static `"1.0.0"`
+- **THEN** `runs.code_version` reflects the active runtime release/version metadata and `runs.pack_version` equals `scheduler.workspace_pack_version` rather than static `"1.0.0"`

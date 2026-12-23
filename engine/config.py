@@ -451,7 +451,7 @@ def compute_pack_version(
     """Compute a deterministic SHA-256 hash across resolved pack and prompt files.
 
     A `format_slug` of None hashes every format pack found in the search dirs.
-    `industry_snapshot` stands in for an industry pack that has no directory.
+    `industry_snapshot` is for an industry pack that does not load from its directory.
     Only names relative to each pack are hashed, so an install path changes nothing.
     """
     hasher = hashlib.sha256()
@@ -482,7 +482,7 @@ def compute_pack_version(
     for name, file_path in sorted(all_files):
         hasher.update(name.encode("utf-8"))
         hasher.update(file_path.read_bytes())
-    if industry_path is None and industry_snapshot is not None:
+    if industry_snapshot is not None:
         hasher.update(json.dumps(dict(industry_snapshot), sort_keys=True, default=str).encode())
 
     return hasher.hexdigest()
