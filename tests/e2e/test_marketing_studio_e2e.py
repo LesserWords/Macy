@@ -10,7 +10,7 @@ import socket
 import subprocess
 import sys
 import uuid
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -18,7 +18,16 @@ from typing import Any
 
 import psycopg
 import pytest
-from playwright.sync_api import Browser, Dialog, Locator, Page, Playwright, expect, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    Dialog,
+    Locator,
+    Page,
+    Playwright,
+    Route,
+    expect,
+    sync_playwright,
+)
 from psycopg.types.json import Jsonb
 
 from engine import db, passwords, services
@@ -1520,6 +1529,36 @@ def test_j_studio_workspace_tabs(studio: tuple[str, dict[str, Any]]) -> None:
     assert found == []
 
 
+def _check_kept_brand_and_banner(
+    page: Page, base: str, campaign: re.Pattern[str], unavailable: Callable[[Route], None]
+) -> None:
+    """A saved brand stays when the campaign fails, and the panel and banner alerts differ."""
+    ideas = re.compile(r"/api/v1/ideas(\?|$)")
+    language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+    alerts = page.get_by_role("alert")
+
+    # A saved brand must stay on screen when a later request fails.
+    page.goto(f"{base}/configuracoes/marca")
+    language.select_option("en-US")
+    voice = page.get_by_role("textbox", name="Voice", exact=True)
+    voice.fill("Plain and warm")
+    page.get_by_label("Positioning").fill("Help small shops sell online")
+    with page.expect_response(re.compile("/api/v1/admin/brand$")) as saved:
+        page.get_by_role("button", name="Save brand").click()
+    assert saved.value.ok
+
+    page.route(campaign, unavailable)
+    page.goto(f"{base}/configuracoes/marca")
+    expect(voice).to_have_value("Plain and warm")
+
+    # The panel alert and the top banner are two alerts with different text.
+    page.route(ideas, unavailable)
+    page.goto(f"{base}/configuracoes/campanha")
+    expect(alerts.filter(has_text="The campaign of ")).to_have_count(1)
+    expect(alerts.filter(has_text="Some of ")).to_have_count(1)
+    page.unroute(ideas, unavailable)
+
+
 def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> None:
     """#289, #290: a panel that did not load shows an alert, and Try again keeps focus."""
     base, users = studio
@@ -1527,7 +1566,7 @@ def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> No
         re.compile(rf"/api/v1/{name}(\?|$)") for name in ("brand", "integrations", "campaign")
     )
 
-    def unavailable(route: Any) -> None:
+    def unavailable(route: Route) -> None:
         if route.request.method != "GET":
             route.continue_()
             return
@@ -1538,11 +1577,13 @@ def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> No
         # Reduced motion so axe never scans a view mid-transition.
         page = browser.new_page(locale="en-US", reduced_motion="reduce")
         _sign_in(page, base, users["fresh"])
-        for pattern in (brand, apps, campaign):
-            page.route(pattern, unavailable)
         language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
         alerts = page.get_by_role("alert")
 
+        _check_kept_brand_and_banner(page, base, campaign, unavailable)
+
+        for pattern in (brand, apps):
+            page.route(pattern, unavailable)
         page.goto(f"{base}/configuracoes/marca")
         language.select_option("en-US")
         expect(alerts.filter(has_text="The brand voice of ")).to_be_visible()
