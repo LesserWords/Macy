@@ -511,7 +511,7 @@ Ids are fixed names. They do not follow the order, because two findings came fro
 | SEO: page check and site check | Page check reviewed with a simulated answer. Site check not reviewed. |
 | Join while signed in as another person | Reviewed: the page asks for the invited person's password. It does not say that another account is signed in. |
 
-**Not reached:** the re-verify cost prompt, the sitemap import, and the Brand YAML import and export. The one-time invite link, and the one-time webhook secret, because Macy refused the test address. Also sign-in with Google (not configured), a live AI run, and a real SEO check of a public site. No first run with real sources was completed.
+**Not reached:** the re-verify cost prompt, the sitemap import, and the Brand YAML import and export. The one-time invite link and the one-time webhook secret were not seen; Macy refused the test address for the webhook. Sign-in with Google (not configured), a live AI run and a real SEO check of a public site were not possible. No first run with real sources was completed.
 
 ## Consistency with the design system
 
