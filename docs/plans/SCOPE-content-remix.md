@@ -70,7 +70,7 @@ The LinkedIn pack therefore ships with a character limit and no hashtag limit. F
 | How are they organised? | Buffer groups 358 templates by intent and filters them by channel [15]. Taplio sells a feed of popular posts and prompts for opening lines [16]. Both are vendors. |
 | Who curates them? | The vendor. The pages read do not explain how an entry is chosen or retired. |
 | How is "works" measured? | Mostly it is not shown. Buffer's template page gives no results per template. OpusClip shows a prediction [4]. |
-| Do hooks matter? | For headlines, yes; for social hooks, no direct evidence was found. A study of thousands of headline tests on one news site found that advice "does not always provide useful guidance as to the direction of the effects" [17]. |
+| Do hooks matter? | For headlines, yes; for social hooks, no direct evidence was found. A study tested thousands of headlines on one news site. It found that advice "does not always provide useful guidance as to the direction of the effects" [17]. |
 | What is the risk of formulas? | Output that sounds the same [7]. Macy already looks for this between articles (`engine/quality/sameness.py:85`). |
 
 **What this means for Macy.** Keep the first library small. Call an entry "a pattern to try", not "a pattern that works", until the workspace has its own results. Do not import popular posts from other people: that needs scraping, and it copies their text.
@@ -103,7 +103,7 @@ Line numbers refer to `5546184`. From here to the end, a line number without a f
 
 | Rule today | Where | Effect on a sibling piece |
 |---|---|---|
-| When Macy writes, an idea has at most three draft revisions, counted over all its briefs | `engine/production/writer.py:386`–`399`; `drafts_revision_check` (`:220`) | A LinkedIn post uses up the article's revisions. |
+| When Macy writes, an idea has at most three draft revisions, counted over all its briefs | `engine/production/writer.py:386`–`399`; `db/schema.sql:220` | A LinkedIn post uses up the article's revisions. |
 | Studio's brief actions and write preview accept only the latest brief of an idea | `_latest_approved_brief` (`:6432`) | After a LinkedIn brief, Studio refuses the article's brief. |
 | Through MCP, a different format makes a new brief version | `_brief_needs_regeneration` (`:9225`) | Each switch of format becomes the latest brief, and costs money again. |
 | Approval publishes when a publisher is connected | `_execute_decide_draft` (`:7311`–`7322`) | An approved LinkedIn post goes to the blog. |
@@ -123,18 +123,18 @@ Line numbers refer to `5546184`. From here to the end, a line number without a f
 
 | Column | Purpose |
 |---|---|
-| `workspace_id`, `id`, `source_draft_id` | Tenant key, as `ADR-010` requires, and a composite foreign key to `drafts` |
+| `workspace_id`, `id`, `source_draft_id` | Tenant key with `UNIQUE (workspace_id, id)`, as `ADR-010` requires, and a composite foreign key to `drafts` |
 | `format_slug`, `hook_slug`, `version` | What it is, which pattern it used, and which try. Unique per workspace, source draft, format, and version. |
 | `status`, `payload` | `draft`, `ready`, `approved`, or `declined`; the text, and the claims it uses by their index in the source draft |
-| `checks`, `findings` | The latest check report. `quality_reports` (`:385`) is keyed to `draft_id`, so it cannot hold this one. |
+| `checks`, `findings` | The latest check report, with verdict, score, evaluator model, and evaluator prompt version. `quality_reports` (`:385`) is keyed to `draft_id`, so it cannot hold this one. |
 | `brand_profile_id` | Composite foreign key to the brand version that the piece was checked against. It shows which banned phrases applied. |
-| `run_id`, `prompt_version`, `pack_version` | The run that carries its cost ([section 7](#7-gates-safety-and-spend)), and what produced it |
+| `run_id`, `prompt_version`, `pack_version` | Composite foreign key to the run that carries its cost ([section 7](#7-gates-safety-and-spend)), and what produced the text |
 | `created_by`, `created_at`, `decided_by`, `decided_at`, `decision_note` | Who started it, and the human decision |
 | `posted_url`, `posted_at` | Filled by the member after they post |
 
-**Status rule.** `ready` means that all checks passed. An edit returns the piece to `draft`, and the checks run again. A new brand version does the same. A decision changes only a `ready` row, as Gate 2 does with `pass`. An approved piece is locked. A change to it is a new version.
+**Status rule.** `ready` means that all checks passed. An edit or a new brand version returns the piece to `draft`. The free checks then run at once. The piece stays `draft` until the member confirms the evaluator's cost and the evaluator passes it. A decision changes only a `ready` row with the current brand version, in one guarded update. An approved piece is locked. A change to it is a new version.
 
-**When the article changes.** An approved article cannot be edited (`engine/db.py:4797`). A change is a newer draft of the same idea, so Macy can find it from `source_draft_id` and needs no hash.
+**When the article changes.** An approved article cannot be edited (`engine/db.py:4797`). A change is a newer draft of the same idea, so Macy can find it from `source_draft_id` and needs no hash. An article that is imported again becomes a new idea, so Macy does not link the two.
 
 The channel comes from the format pack, so the table does not repeat it. The graph has one level: a piece never comes from another piece.
 
@@ -184,12 +184,14 @@ A fixed check cannot see a lost condition, such as "in one trial" or "up to". Th
 2. Count both paid calls: writing the piece, and the AI evaluator (`engine/quality/evaluate.py:419`). Show one total for all chosen formats, and the budget left this month (`_monthly_budget_view`, `:5825`).
 3. Before each paid call, check both caps with the existing safety factor of 1.5 (`:5892`): `check_monthly_budget` (`engine/budget.py:53`) and `check_run_budget` (`engine/budget.py:74`).
 4. Ask for a clear confirmation when the cost is unknown.
-5. Run the free checks again after an edit. Show a new estimate before the AI evaluator runs again.
+5. After an edit or a new brand version, make no paid call until the member confirms a new estimate.
 6. Write each call to `usage_ledger` with the piece as `entity_type` and `entity_id` (`:562`).
 
-**Which run pays.** Each piece gets its own ad hoc run, with the campaign's current run cap. `adapt_draft_for_workspace` already works this way (`:9565`, `:10801`). The other choice is the article's run, which is how an idea's brief and draft are counted (`_check_idea_run_cap`, `:5914`). That run may have no cap left months later, so an old article could never get a piece. The cost of this choice is more rows in the run list.
+**Which run pays.** Each piece gets one ad hoc run of its own, for both writing and evaluation. `adapt_draft_for_workspace` (`:10801`) also uses ad hoc runs. The other choice is the article's run, which is how an idea's brief and draft are counted (`_check_idea_run_cap`, `:5914`). That run may have no cap left months later, so an old article could never get a piece.
 
-**First estimates.** An estimate uses paid calls of the same `stage` from the last 90 days (`engine/db.py:825`). A new stage has none, so its first estimate is `unknown` or `not_tracked`. Give pieces their own stages, and borrow the `write` and `evaluate` rates until they have rows. Do not reuse the `write` stage itself. The article preview takes its expected length from recent `write` rows (`engine/db.py:855`), so short posts would make articles look too cheap.
+**Which campaign applies.** The source article's campaign gives the run cap and the approver. The monthly cap is read as it is for articles today. Views and defaults that pick the latest run must skip the runs of pieces.
+
+**First estimates.** An estimate uses paid calls of the same `stage` from the last 90 days (`engine/db.py:825`). A new stage has none, so its first estimate is `unknown`. A plugin that reports no real cost always gives `not_tracked`. Give pieces their own stages, and borrow the `write` and `evaluate` rates until they have rows. Do not reuse the `write` stage itself. The article preview takes its expected length from recent `write` rows (`engine/db.py:855`), so short posts would make articles look too cheap.
 
 ## 8. Publishing and the Library
 
@@ -252,11 +254,11 @@ Start with three to five hooks inside the format pack. Each entry has a slug, a 
 
 | PR | Files | Rough size, without tests |
 |---|---|---|
-| 1. Pack kind and refusals | `engine/config.py`, `engine/services.py`, `engine/mcp/tools_editorial.py`, `engine/cli.py` | 100 lines |
-| 2. Decision and table | New ADR, an OpenSpec change, `db/migrations/`, `db/schema.sql`, `engine/contracts.py`, `engine/db.py` | 300 lines |
+| 1. Decision, pack kind, and refusals | New ADR, an OpenSpec change, `engine/config.py`, `engine/services.py`, `engine/mcp/tools_editorial.py`, `engine/cli.py` | 100 lines, plus the ADR |
+| 2. Table | `db/migrations/`, `db/schema.sql`, `engine/contracts.py`, `engine/db.py` | 250 lines |
 | 3. Write a piece | `packs/formats/linkedin-post/` (limit, hooks, rubric), `prompts/`, a new module in `engine/production/` | 300 lines |
 | 4. Check a piece | Short-text checks, sameness window, and evaluator step in `engine/quality/` | 300 lines |
-| 5. Services and routes | `engine/services.py` (estimate, create, check, edit, decide, list), `ACTION_ROLES` (`:134`), `engine/capabilities/builtins.py`, `engine/api/` | 400 lines |
+| 5. Services and routes | `engine/services.py` (estimate, create, check, edit, decide, list; latest-run defaults), `ACTION_ROLES` (`:134`), `engine/capabilities/builtins.py`, `engine/api/` | 400 lines |
 | 6. Studio | A panel on the article screen, strings in `pt-BR` and `en-US`, the offline journey test | 350 lines |
 
 These sizes are estimates, not measurements. PRs 3 and 4 can merge into one if they stay small. The repo limit is about 400 lines per PR. The feature is its own capability, off by default (`ADR-042`).
@@ -269,10 +271,12 @@ These sizes are estimates, not measurements. PRs 3 and 4 can merge into one if t
 - [ ] No model call happens before the member confirms an estimate that covers writing and evaluation. A reached monthly cap or run cap stops the call.
 - [ ] Each paid call has its own ledger row.
 - [ ] A number that is not in the article, a banned phrase in any field, or text over 3,000 characters blocks approval. Macy never cuts text silently.
-- [ ] An edited piece cannot be approved until its checks pass again.
+- [ ] An edited piece, or a piece checked against an old brand version, cannot be approved until its checks pass again.
 - [ ] An approved piece shows the brand version and the check report that it was approved with.
 - [ ] Approval sends nothing to the connected publisher and adds no row to `publications`.
-- [ ] A member of another workspace, or a `viewer`, cannot create or decide a piece.
+- [ ] A member of another workspace, or a `viewer`, cannot create or decide a piece. With team collaboration off, only the admin who created the campaign can decide.
+- [ ] Each decision writes an event that names the person.
+- [ ] With the capability off, every surface refuses. The latest run of a workspace is never the run of a piece.
 - [ ] The article services, MCP, and CLI refuse a derived format, from the first PR on. A derived piece stops on an unknown pack.
 
 ## 11. Risks
