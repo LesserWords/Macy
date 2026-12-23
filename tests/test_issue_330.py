@@ -263,3 +263,52 @@ def test_merge_keeps_the_record_of_the_idea(db_conn: psycopg.Connection[Any]) ->
 def test_merge_refuses_an_unknown_workspace(db_conn: psycopg.Connection[Any]) -> None:
     with pytest.raises(ValueError, match="not found"):
         services.merge_duplicate_documents(db_conn, workspace_id=uuid.uuid4())
+
+
+def test_merge_drops_a_record_without_an_idea(db_conn: psycopg.Connection[Any]) -> None:
+    ws, old, new, _ = _old_and_new_document(db_conn)
+    record = db_conn.execute(
+        "SELECT run_id FROM research_records WHERE workspace_id = %s AND document_id = %s",
+        (ws, new),
+    ).fetchone()
+    assert record is not None
+    db.upsert_research_record(
+        db_conn,
+        workspace_id=ws,
+        run_id=record[0],
+        document_id=old,
+        status="extracted",
+        schema_version=1,
+        payload={},
+    )
+    db_conn.commit()
+
+    services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    assert _ids(db_conn, "documents", ws) == {new}
+
+
+def test_cli_dedupe_documents_names_each_change(
+    db_conn: psycopg.Connection[Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws, old, new, _ = _old_and_new_document(db_conn)
+    db_conn.execute("UPDATE documents SET fetch_status = 'paywalled' WHERE id = %s", (new,))
+    for address in ("https://EXAMPLE.org/lone", "no address"):
+        db.upsert_document(
+            db_conn,
+            workspace_id=ws,
+            url=address,
+            canonical_url=address,
+            title="Lone",
+            date_status="unverified",
+            fetch_status="ok",
+        )
+    db_conn.commit()
+
+    code = cli.main(["dedupe-documents", "--workspace-id", str(ws), "--apply"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert f"document {old}: only this copy has text" in out
+    assert "New address:" in out
+    assert "Done: 0 merged, 1 readdressed, 1 skipped." in out
