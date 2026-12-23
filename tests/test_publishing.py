@@ -489,6 +489,51 @@ def test_staging_forces_mode_draft_ac3(
     assert "draft: true" in exported.read_text(encoding="utf-8")
 
 
+def test_stored_scheduled_default_mode_publishes_as_draft_331(
+    db_conn: psycopg.Connection[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#331: a `scheduled` default saved before its removal publishes as draft, never live."""
+    monkeypatch.delenv("APP_ENV", raising=False)
+    bed = _seed_pass_draft_bed(db_conn, "stored-scheduled")
+    services.save_integration(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        user_id=bed["creator_id"],
+        port="publisher",
+        plugin="markdown_export",
+        settings={"export_dir": str(tmp_path)},
+    )
+    db_conn.execute(
+        "UPDATE workspace_integrations SET settings = settings || %s "
+        "WHERE workspace_id = %s AND plugin = 'markdown_export'",
+        (Jsonb({"default_mode": "scheduled"}), bed["workspace_id"]),
+    )
+    services.decide_draft(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        draft_id=bed["draft"]["id"],
+        decision="approved",
+        user_id=bed["creator_id"],
+    )
+    res = services.publish_draft(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        draft_id=bed["draft"]["id"],
+        user_id=bed["creator_id"],
+    )
+    assert res["mode"] == "draft"
+    assert "draft: true" in Path(res["response"]["path"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("plugin", [HttpWebhookPublisher, MarkdownExportPublisher])
+def test_publisher_settings_map_scheduled_to_draft_331(
+    plugin: type[HttpWebhookPublisher] | type[MarkdownExportPublisher],
+) -> None:
+    assert plugin.Settings.model_validate({"default_mode": "scheduled"}).default_mode == "draft"
+
+
 def test_failed_http_webhook_stores_error_and_allows_retry_ac4(
     db_conn: psycopg.Connection[Any],
     monkeypatch: pytest.MonkeyPatch,
