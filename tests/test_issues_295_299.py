@@ -18,7 +18,13 @@ from engine import cli, db, safe_http, services
 from engine.contracts import BrandProfile
 from engine.integrations.config import plugin_config, set_workspace_integration
 from engine.mcp.auth import IngestResearchRequest
-from engine.mcp.mock_store import DEMO_OWNER_ID, DEMO_WS_ID, MockStore
+from engine.mcp.mock_store import (
+    DEMO_OWNER_ID,
+    DEMO_WS_ID,
+    LUMINA_OWNER_ID,
+    LUMINA_WS_ID,
+    MockStore,
+)
 from engine.mcp.server import create_mcp_server
 from tests import test_m16_01_admin_api as admin_api
 from tests.test_m18_06_import import PLAIN_MD, _count
@@ -594,6 +600,11 @@ def test_mock_store_scores_an_ingest() -> None:
     store._runs[res["run_id"]]["status"] = "failed"
     with pytest.raises(ValueError, match=r"re-run.*run_id"):
         store.score_topics(**who)
+
+
+def test_mock_store_without_a_run_asks_for_research() -> None:
+    with pytest.raises(ValueError, match="run research first"):
+        MockStore().score_topics(workspace_id=LUMINA_WS_ID, user_id=LUMINA_OWNER_ID)
 
 
 @pytest.mark.parametrize("action", ["import", "ingest"])
