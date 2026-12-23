@@ -75,7 +75,7 @@
     "rejectRest": "Skip the rest ({{count}})",
     "rejectRestConfirm": "Skip the {{count}} ideas of this run that still wait for a decision? You cannot undo this.",
     "rejectRestConfirm_one": "Skip {{count}} idea of this run that still waits for a decision? You cannot undo this.",
-    "readOnly": "Only the campaign owner decides ideas. With Team collaboration on, admins and editors decide too."
+    "readOnly": "Only the person who created the campaign decides ideas. With Team collaboration on, admins and editors decide too."
   },
   "auth": {
     "signInTitle": "Sign in to Macy Studio",

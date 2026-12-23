@@ -27,7 +27,7 @@ As an owner, every draft is checked by code and by an independent evaluator befo
 ## Acceptance criteria
 - **AC1** WHEN a draft is evaluated, THEN the deterministic checks run first. Any critical failure gives REVISION without an LLM call.
 - **AC2** WHEN the deterministic checks pass, THEN the LLM evaluator returns a `QualityReport` with per-criterion findings, each naming a `responsible_module`.
-- **AC3** WHEN the verdict is REVISION and findings name `brief`, THEN a new brief version is created. If they name `write`, a new draft revision is created. If they name `research`, the topic goes back to the pool (REJECT).
+- **AC3** WHEN the verdict is REVISION and findings name `brief`, THEN a new brief version is created. If they name `write`, a new draft revision is created. If they name `research`, the topic goes back to the pool (REJECT); an idea that a draft import created stays decided (#297).
 - **AC4** WHEN a draft at revision 2 still fails, THEN it is surfaced to the owner as-is, with its findings.
 - **AC5** WHEN the draft language detected by lingua-py ≠ the campaign language, THEN the check fails.
 - **AC6** WHEN the evaluator runs, THEN it never receives the writer's prompt or reasoning.

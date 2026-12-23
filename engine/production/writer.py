@@ -462,25 +462,47 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
         revision=next_revision,
     )
 
-    events.emit(
+    emit_draft_created(
         conn,
         workspace_id=spec.workspace_id,
+        draft_row=draft_row,
+        brief_ctx=brief_ctx,
+        draft=draft_model,
+        claims_count=len(claim_rows),
+        actor_user_id=spec.actor_user_id,
+    )
+    return draft_row
+
+
+def emit_draft_created(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_row: dict[str, Any],
+    brief_ctx: dict[str, Any],
+    draft: ContentDraft,
+    claims_count: int,
+    actor_user_id: uuid.UUID | None,
+) -> None:
+    """Emit draft.created for a stored draft revision, written or imported (#298)."""
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
         event_type="draft.created",
         entity_type="draft",
         entity_id=uuid.UUID(str(draft_row["id"])),
         payload={
             "draft_id": str(draft_row["id"]),
-            "brief_id": str(spec.brief_id),
+            "brief_id": str(brief_ctx["id"]),
             "opportunity_id": str(brief_ctx["opportunity_id"]),
             "run_id": str(brief_ctx["run_id"]),
             "revision": int(draft_row["revision"]),
-            "claims_count": len(claim_rows),
-            "title": draft_model.title,
-            "slug": draft_model.slug,
+            "claims_count": claims_count,
+            "title": draft.title,
+            "slug": draft.slug,
         },
-        actor_user_id=spec.actor_user_id,
+        actor_user_id=actor_user_id,
     )
-    return draft_row
 
 
 def write(  # noqa: PLR0913

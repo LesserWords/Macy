@@ -311,7 +311,7 @@ def test_import_sitemap_permissions_and_validation(monkeypatch: pytest.MonkeyPat
 
     # 2. Non-owner role raises PermissionError
     monkeypatch.setattr(services, "require_member", lambda *_, **__: "viewer")
-    with pytest.raises(PermissionError, match="must have owner role to import sitemaps"):
+    with pytest.raises(PermissionError, match="must have the admin role to import sitemaps"):
         services.import_sitemap(
             workspace_id=ws_id,
             sitemap_url=SAMPLE_SITEMAP,

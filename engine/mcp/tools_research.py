@@ -66,7 +66,14 @@ def _register_ingest_tool(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Ingest external agent-gathered research documents and facts into workspace."""
+        """Ingest external agent-gathered research documents and facts into workspace.
+
+        A document already stored is kept and listed in reused_document_ids; reused_documents
+        gives its fetch_status and date_status. Read entry_warnings: same_address and
+        record_kept mean the text of that entry was not stored, not_scorable means that
+        `macy_score_topics` leaves it out. Scoring can also skip a story that matches a rejected
+        idea or a published article.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -136,7 +143,13 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Score verified research records using weighted rubric sub-scores and totals."""
+        """Score verified research records using weighted rubric sub-scores and totals.
+
+        Without `run_id`, it scores a queued or running run, or else the newest run of any
+        kind; it refuses a failed or blocked run: re-run that run. Scoring a failed or blocked
+        run by `run_id` completes it, and it cannot be re-run afterwards. To score an ingest,
+        pass the `run_id` that `macy_ingest_research_documents` returned.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -171,7 +184,11 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """List scored Gate 1 topics awaiting creator approval for a workspace."""
+        """List scored Gate 1 topics awaiting a decision for a workspace.
+
+        The campaign creator decides, or any admin or editor when `team-collab` is on.
+        Without `run_id`, weekly topics come first; pass the `run_id` of an ingest to list its own.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -200,7 +217,10 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Approve or reject a scored topic at Gate 1 (campaign creator owner only)."""
+        """Approve or reject a scored topic at Gate 1.
+
+        The campaign creator decides, or any admin or editor when `team-collab` is on.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(

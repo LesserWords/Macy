@@ -237,7 +237,10 @@ def _register_gate2_and_publish_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """List Gate 2 evaluated drafts awaiting campaign creator decision."""
+        """List Gate 2 evaluated drafts awaiting a decision.
+
+        The campaign creator decides, or any admin or editor when `team-collab` is on.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -263,7 +266,10 @@ def _register_gate2_and_publish_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Record Gate 2 decision ('approved' or 'declined') by campaign creator owner."""
+        """Record Gate 2 decision ('approved' or 'declined').
+
+        The campaign creator decides, or any admin or editor when `team-collab` is on.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -292,7 +298,10 @@ def _register_gate2_and_publish_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Publish an approved draft via PublisherPort (creator only; staging forces draft)."""
+        """Publish an approved draft via PublisherPort (staging forces draft).
+
+        The campaign creator publishes, or any admin or editor when `team-collab` is on.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -434,6 +443,8 @@ def _register_adapt_draft_tool(bundle: MCPBundleProtocol) -> None:
         """Adapt an exported Markdown draft into another brand/persona by value (ADR-034).
 
         In stateless mode set `offline: true`: a priced LLM needs a workspace (ADR-016).
+        reused_documents names each address in the `source_urls` front matter that was already
+        stored and kept, with its statuses.
         """
 
         def _exec() -> dict[str, Any]:

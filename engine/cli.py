@@ -160,14 +160,23 @@ def _handle_integrations_preset_apply(args: argparse.Namespace) -> int:
 def _handle_rotate_key(args: argparse.Namespace) -> int:
     current_keys = [k.strip() for k in args.current_keys.split(",") if k.strip()]
     ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
-    count = rotate_workspace_integration_keys(
+    result = rotate_workspace_integration_keys(
         conn=None,
         current_keys=current_keys,
         new_key=args.new_key,
         workspace_id=ws_id,
     )
-    print(f"Rotated {count} integration secret(s)")
-    return 0
+    print(f"Rotated {result.rotated} integration secret(s)")
+    if not result.skipped:
+        return 0
+    for skipped_ws, skipped_port in result.skipped:
+        print(f"Skipped: workspace {skipped_ws}, port {skipped_port}", file=sys.stderr)
+    print(
+        f"Skipped {len(result.skipped)} integration secret(s): "
+        "no current key decrypts them. Keep the old key.",
+        file=sys.stderr,
+    )
+    return 1
 
 
 def _handle_create_workspace(args: argparse.Namespace) -> int:
@@ -869,7 +878,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         sub = cap_sub.add_parser(action_name)
         sub.add_argument("slug", help="Capability plugin slug")
         sub.add_argument("--workspace", required=True, help="Workspace slug or UUID")
-        sub.add_argument("--user-id", default=None, help="Owner user UUID")
+        sub.add_argument("--user-id", default=None, help="Acting admin user UUID")
         sub.set_defaults(func=lambda a, en=flag: _handle_capabilities_toggle(a, enable=en))
 
     # integrations set

@@ -175,7 +175,7 @@ CREATE TABLE runs (
   window_end    timestamptz NOT NULL CHECK (window_end > window_start),
   run_cap_usd   numeric(10,2) NOT NULL,                -- snapshot of campaign cap at start
   cost_usd      numeric(12,6) NOT NULL DEFAULT 0,      -- maintained from usage_ledger
-  code_version  text NOT NULL,                         -- git sha of image
+  code_version  text NOT NULL,                         -- git sha of image; 'm5-07' marks an ad-hoc run
   pack_version  text NOT NULL,                         -- git sha / hash of packs + prompts
   blocked_reason text,                                 -- e.g. 'integration_missing:keyword_provider', 'cap_reached'
   error         jsonb,
@@ -500,7 +500,7 @@ CREATE INDEX keyword_rankings_ws_kw_idx ON keyword_rankings (workspace_id, domai
 |---|---|---|
 | `runs` | queued→running; running→blocked\|completed\|failed\|cancelled; blocked→running\|cancelled | `runs_one_active` index; the budget guard moves the run to `blocked` with `cap_reached` |
 | `research_records` | new→extracted→verified; new\|extracted→failed; extracted→stale\|duplicate | Freshness window per format |
-| `opportunities` | scored→approved\|rejected (gate 1); scored→expired (next run) | Approver = `campaigns.created_by` and must be an owner; at most `articles_per_week` approved per run (checked in the same transaction) |
+| `opportunities` | scored→approved\|rejected (gate 1); scored→expired (next run) | Approver = `campaigns.created_by`, or any admin or editor when `team-collab` is on; at most `articles_per_week` approved per run (checked in the same transaction) |
 | `drafts` | draft→evaluating→pass\|revision\|reject; pass→approved\|declined (gate 2); approved→published | Revision creates a new row (`revision+1`); a row at revision 2 can't move to `revision` |
 | `publications` | pending→published\|failed; failed→pending (retry) | Unique (draft, destination) |
 | `webhook_deliveries` | pending→delivered\|retrying; retrying→delivered\|retrying\|dead | Backoff 1 min → 24 h; `dead` after 24 h |

@@ -20,6 +20,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -480,6 +481,29 @@ def get_workspace_owner_identity(
         return _execute_get_workspace_owner_identity(managed_conn, workspace_id=workspace_id)
 
 
+# runs.code_version marks ad-hoc runs (import, ingest), stored ones too: do not change it.
+_ADHOC_RUN_VERSION = "m5-07"
+
+
+def _newest_run(runs: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """First run that is not ad hoc, else the first; `runs` is newest first (#297)."""
+    regular = (r for r in runs if r["code_version"] != _ADHOC_RUN_VERSION)
+    return next(regular, runs[0] if runs else None)
+
+
+def run_to_score(runs: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """Run that scoring without a run ID uses; `runs` is newest first.
+
+    Scoring is a paid action, so it never restarts a stopped run that nobody named (#297).
+    """
+    active = (r for r in runs if r["status"] in ("queued", "running"))
+    run = next(active, runs[0] if runs else None)
+    if run is not None and run["status"] in ("failed", "blocked"):
+        msg = f"Run {run['id']} is {run['status']}: re-run it before you score"
+        raise ValueError(msg)
+    return run
+
+
 def _summarize_latest_run(run_row: dict[str, Any] | None) -> dict[str, Any] | None:
     if run_row is None:
         return None
@@ -546,7 +570,7 @@ def _execute_get_workspace_status(
         "configured_ports": configured_ports,
         "gate1_awaiting_count": len(awaiting_topics),
         "gate2_awaiting_count": len(awaiting_drafts),
-        "latest_run": _summarize_latest_run(runs[0] if runs else None),
+        "latest_run": _summarize_latest_run(_newest_run(runs)),
     }
 
 
@@ -4409,7 +4433,7 @@ def _refuse_unsafe_rerun(
         c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
     )
     # A newer queued or running run is left to the claim, which answers 409.
-    latest = next((r for r in runs if r["status"] not in ("queued", "running")), None)
+    latest = _newest_run([r for r in runs if r["status"] not in ("queued", "running")])
     if latest is not None and str(latest["id"]) != str(run_id):
         msg = "Only the campaign's latest run can be re-run; start a new run instead"
         raise ValueError(msg)
@@ -6958,9 +6982,7 @@ def _execute_evaluate_and_route(
         history.append(outcome)
         route = outcome["route"]
         if route in {"pass", "research"} or outcome["surfaced_to_owner"]:
-            final_verdict = (
-                "REJECT" if outcome["topic_returned_to_pool"] else outcome["report"].verdict
-            )
+            final_verdict = "REJECT" if route == "research" else outcome["report"].verdict
             return {
                 "verdict": final_verdict,
                 "status": outcome["draft"]["status"],
@@ -7848,7 +7870,7 @@ def _execute_save_subscription(
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to manage webhooks"
+        msg = f"User {user_id} must have the admin role to manage webhooks"
         raise PermissionError(msg)
 
     if not url:
@@ -7927,13 +7949,13 @@ def delete_subscription(
     if conn is not None:
         role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
         if normalize_workspace_role(role) != "admin":
-            msg = f"User {user_id} must have owner role to delete webhooks"
+            msg = f"User {user_id} must have the admin role to delete webhooks"
             raise PermissionError(msg)
         return _delete_subscription_audited(conn, workspace_id, subscription_id, user_id)
     with db.get_connection() as managed_conn:
         role = require_member(managed_conn, workspace_id=workspace_id, user_id=user_id)
         if normalize_workspace_role(role) != "admin":
-            msg = f"User {user_id} must have owner role to delete webhooks"
+            msg = f"User {user_id} must have the admin role to delete webhooks"
             raise PermissionError(msg)
         return _delete_subscription_audited(managed_conn, workspace_id, subscription_id, user_id)
 
@@ -8003,7 +8025,7 @@ def _execute_resend(
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to re-send webhooks"
+        msg = f"User {user_id} must have the admin role to re-send webhooks"
         raise PermissionError(msg)
 
     reset_row = db.reset_webhook_delivery_for_resend(
@@ -8121,7 +8143,7 @@ def _execute_import_sitemap(
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to import sitemaps"
+        msg = f"User {user_id} must have the admin role to import sitemaps"
         raise PermissionError(msg)
 
     articles = params["articles"] if "articles" in params else _fetch_sitemap(params)
@@ -8496,10 +8518,8 @@ def _resolve_approval_run(
         return None
     scored_run_ids = {uuid.UUID(str(opp["run_id"])) for opp in scored}
     runs = db.list_runs(conn, workspace_id=workspace_id)
-    return next(
-        (r for r in runs if uuid.UUID(str(r["id"])) in scored_run_ids),
-        None,
-    )
+    with_ideas = [r for r in runs if uuid.UUID(str(r["id"])) in scored_run_ids]
+    return _newest_run(with_ideas)
 
 
 def _resolve_approval_limit(
@@ -8836,11 +8856,10 @@ def _execute_score_mcp_topics(  # noqa: PLR0913
             msg = f"Run {run_id} not found"
             raise ValueError(msg)
     else:
-        runs = db.list_runs(conn, workspace_id=workspace_id)
-        if not runs:
+        run_row = run_to_score(db.list_runs(conn, workspace_id=workspace_id))
+        if run_row is None:
             msg = f"No runs found for workspace {workspace_id}; run research first"
             raise ValueError(msg)
-        run_row = next((r for r in runs if r.get("status") in ("running", "queued")), runs[0])
 
     target_run_id = uuid.UUID(str(run_row["id"]))
     _execute_preflight_mcp_spend(
@@ -9591,10 +9610,10 @@ def get_weekly_report_resource(
 
     def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
         require_member(c, workspace_id=workspace_id, user_id=user_id)
-        runs = db.list_runs(c, workspace_id=workspace_id)
+        run = _newest_run(db.list_runs(c, workspace_id=workspace_id))
         report_data = (
-            _execute_report(c, workspace_id=workspace_id, run_id=uuid.UUID(str(runs[0]["id"])))
-            if runs
+            _execute_report(c, workspace_id=workspace_id, run_id=uuid.UUID(str(run["id"])))
+            if run
             else {"workspace_id": workspace_id, "run_id": None, "total_count": 0, "items": []}
         )
         awaiting_topics = _execute_list_topics_for_approval(
@@ -9622,11 +9641,10 @@ def _create_completed_adhoc_run(
     user_id: uuid.UUID,
 ) -> uuid.UUID:
     """Create a completed ad-hoc run without colliding with runs_one_active."""
-    campaigns = db.list_campaigns(conn, workspace_id=workspace_id)
-    if not campaigns:
+    camp = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
+    if camp is None:
         msg = f"Workspace {workspace_id} has no campaign configured."
         raise ValueError(msg)
-    camp = campaigns[0]
     now = datetime.now(UTC)
     return db.create_run(
         conn,
@@ -9636,11 +9654,45 @@ def _create_completed_adhoc_run(
         window_start=now - timedelta(days=7),
         window_end=now,
         run_cap_usd=Decimal(str(camp.get("run_cap_usd") or "10.00")),
-        code_version="m5-07",
+        code_version=_ADHOC_RUN_VERSION,
         pack_version="v1",
         created_by=user_id,
         status="completed",
     )
+
+
+@dataclass(frozen=True)
+class _StoredExternalDoc:
+    """One external document of a call, as the workspace stores it now."""
+
+    document: dict[str, Any]
+    record_id: uuid.UUID
+    reused: bool  # stored before this call and kept unchanged (#295)
+    warnings: tuple[str, ...]  # why the title, text or facts of this entry were not stored
+
+    @property
+    def document_id(self) -> uuid.UUID:
+        return uuid.UUID(str(self.document["id"]))
+
+
+def _prepare_external_documents(
+    documents: Sequence[dict[str, Any]],
+) -> list[tuple[str, dict[str, Any]]]:
+    """Check each address and pair it with its canonical form.
+
+    Call it before the documents are written: the address check can wait on DNS.
+    """
+    from engine.research import canonicalize_url
+
+    prepared: list[tuple[str, dict[str, Any]]] = []
+    for spec in documents:
+        url = str(spec.get("url") or "").strip()
+        if url:
+            safe_http.validate_safe_url(url)
+        else:
+            url = f"https://external.macy.local/doc/{uuid.uuid4()}"
+        prepared.append((canonicalize_url(url), {**spec, "url": url}))
+    return prepared
 
 
 def _persist_external_doc_and_record(
@@ -9648,47 +9700,112 @@ def _persist_external_doc_and_record(
     *,
     workspace_id: uuid.UUID,
     run_id: uuid.UUID,
+    canonical_url: str,
     doc_spec: dict[str, Any],
-) -> tuple[uuid.UUID, uuid.UUID]:
-    """Persist an external document and its research_record row."""
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Persist an external document and its research_record row; stored rows are kept (#295)."""
     title = str(doc_spec.get("title") or "External Research Document").strip()
-    raw_url = str(doc_spec.get("url") or "").strip()
-    if raw_url:
-        safe_http.validate_safe_url(raw_url)
-        url = raw_url
-    else:
-        url = f"https://external.macy.local/doc/{uuid.uuid4()}"
     published_at = doc_spec.get("published_at") or datetime.now(UTC)
     summary = str(doc_spec.get("summary") or title)
     doc_row = db.upsert_document(
         conn,
         workspace_id=workspace_id,
-        url=url,
-        canonical_url=url,
+        url=doc_spec["url"],
+        canonical_url=canonical_url,
         title=title,
         published_at=published_at,
         date_status="verified",
         fetch_status="ok",
         extracted_text=summary,
+        keep_existing=True,
     )
-    doc_id = uuid.UUID(str(doc_row["id"]))
     rec_row = db.upsert_research_record(
         conn,
         workspace_id=workspace_id,
         run_id=run_id,
-        document_id=doc_id,
+        document_id=uuid.UUID(str(doc_row["id"])),
         status="extracted",
         schema_version=1,
         payload={
             "headline": title,
-            "url": url,
+            "url": doc_spec["url"],
             "source": str(doc_spec.get("source_name") or "external"),
             "summary": summary,
             "facts": list(doc_spec.get("facts") or []),
             "published_at": str(published_at),
         },
+        keep_existing=True,
     )
-    return doc_id, uuid.UUID(str(rec_row["id"]))
+    return doc_row, rec_row
+
+
+def _store_external_documents(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    prepared: Sequence[tuple[str, dict[str, Any]]],
+) -> list[_StoredExternalDoc]:
+    """Store prepared documents and return them in the order of the call.
+
+    Writes go in address order, so two calls with the same addresses cannot deadlock.
+    """
+    stored: dict[int, _StoredExternalDoc] = {}
+    seen: set[str] = set()
+    for index in sorted(range(len(prepared)), key=lambda i: prepared[i][0]):
+        canonical_url, spec = prepared[index]
+        document, record = _persist_external_doc_and_record(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            canonical_url=canonical_url,
+            doc_spec=spec,
+        )
+        repeated = canonical_url in seen
+        seen.add(canonical_url)
+        kept_record = "same_address" if repeated else "record_kept"
+        stored[index] = _StoredExternalDoc(
+            document=document,
+            record_id=uuid.UUID(str(record["id"])),
+            reused=bool(document.get("kept_existing")) and not repeated,
+            warnings=(kept_record,) if record.get("kept_existing") else (),
+        )
+    return [stored[i] for i in range(len(prepared))]
+
+
+def _reused_documents(stored: Sequence[_StoredExternalDoc]) -> dict[str, Any]:
+    """Result fields that name each older stored document a call used (#295)."""
+    reused = [s for s in stored if s.reused]
+    return {
+        "reused_document_ids": [s.document_id for s in reused],
+        "reused_documents": [
+            {
+                "document_id": s.document_id,
+                "fetch_status": s.document["fetch_status"],
+                "date_status": s.document["date_status"],
+            }
+            for s in reused
+        ],
+    }
+
+
+def _ingest_entry_warnings(
+    stored: Sequence[_StoredExternalDoc], scorable_record_ids: set[uuid.UUID]
+) -> list[dict[str, Any]]:
+    """Entries whose text was not stored, or whose record scoring leaves out."""
+    return [
+        {
+            "index": index,
+            "document_id": item.document_id,
+            "record_id": item.record_id,
+            "reason": reason,
+        }
+        for index, item in enumerate(stored)
+        for reason in (
+            *item.warnings,
+            *(() if item.record_id in scorable_record_ids else ("not_scorable",)),
+        )
+    ]
 
 
 @_authorized
@@ -9702,25 +9819,42 @@ def ingest_external_research(  # noqa: PLR0913
     run_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Persist external research documents and records into a workspace (M5-07)."""
+    from engine.strategy import score
 
     def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
         require_member(c, workspace_id=workspace_id, user_id=user_id)
-        resolved_run_id = run_id or _create_completed_adhoc_run(
-            c, workspace_id=workspace_id, user_id=user_id
-        )
-        doc_ids: list[uuid.UUID] = []
-        rec_ids: list[uuid.UUID] = []
-        for doc_spec in documents:
-            doc_id, rec_id = _persist_external_doc_and_record(
-                c, workspace_id=workspace_id, run_id=resolved_run_id, doc_spec=doc_spec
+        prepared = _prepare_external_documents(documents)
+        with c.transaction():
+            resolved_run_id = run_id or _create_completed_adhoc_run(
+                c, workspace_id=workspace_id, user_id=user_id
             )
-            doc_ids.append(doc_id)
-            rec_ids.append(rec_id)
+            stored = _store_external_documents(
+                c, workspace_id=workspace_id, run_id=resolved_run_id, prepared=prepared
+            )
+            reused = _reused_documents(stored)
+            scorable = score._fetch_verified_records_for_scoring(c, workspace_id, resolved_run_id)
+            events.emit(
+                c,
+                workspace_id=workspace_id,
+                event_type="research.ingested",
+                entity_type="run",
+                entity_id=resolved_run_id,
+                payload={
+                    "run_id": str(resolved_run_id),
+                    "document_count": len({s.document_id for s in stored}),
+                    "reused_document_count": len(reused["reused_document_ids"]),
+                },
+                actor_user_id=user_id,
+            )
         return {
             "run_id": resolved_run_id,
             "topic": topic,
-            "document_ids": doc_ids,
-            "record_ids": rec_ids,
+            "document_ids": [s.document_id for s in stored],
+            "record_ids": [s.record_id for s in stored],
+            **reused,
+            "entry_warnings": _ingest_entry_warnings(
+                stored, {uuid.UUID(str(rec["id"])) for rec in scorable}
+            ),
         }
 
     if conn is not None:
@@ -9739,34 +9873,26 @@ def _ensure_external_brief(  # noqa: PLR0913
     topic: str | None,
     primary_keyword: str | None,
     sources: Sequence[dict[str, Any]] | None,
-) -> tuple[uuid.UUID, uuid.UUID]:
+) -> tuple[uuid.UUID, uuid.UUID, list[_StoredExternalDoc]]:
     """Create ad-hoc run, anchor record, opportunity, and brief for external draft import."""
     from engine.contracts import EditorialBrief
 
-    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
-    seed_docs = (
+    prepared = _prepare_external_documents(
         list(sources)
         if sources
         else [
             {"title": f"External Draft Anchor: {draft_model.title}", "summary": draft_model.title}
         ]
     )
-    anchor_rec_id: uuid.UUID | None = None
-    for doc_spec in seed_docs:
-        _doc_id, rec_id = _persist_external_doc_and_record(
-            conn, workspace_id=workspace_id, run_id=run_id, doc_spec=doc_spec
-        )
-        if anchor_rec_id is None:
-            anchor_rec_id = rec_id
-
-    if anchor_rec_id is None:
-        msg = "Anchor record was not persisted."
-        raise RuntimeError(msg)
+    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
+    stored = _store_external_documents(
+        conn, workspace_id=workspace_id, run_id=run_id, prepared=prepared
+    )
     opp = db.upsert_opportunity(
         conn,
         workspace_id=workspace_id,
         run_id=run_id,
-        record_id=anchor_rec_id,
+        record_id=stored[0].record_id,
         scores={"external": 1},
         total=Decimal("80.00"),
         angle=topic or draft_model.title,
@@ -9820,7 +9946,47 @@ def _ensure_external_brief(  # noqa: PLR0913
         schema_version=brief_model.schema_version,
         payload=brief_model.model_dump(mode="json"),
     )
-    return uuid.UUID(str(brief_row["id"])), run_id
+    return uuid.UUID(str(brief_row["id"])), run_id, stored
+
+
+def _store_imported_draft(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    draft_model: ContentDraft,
+    revision: int,
+) -> dict[str, Any]:
+    """Store an imported draft revision and its draft.created event in one transaction (#298)."""
+    from engine.production import writer
+
+    claim_rows = writer.validate_draft_claim_provenance(
+        draft_model, conn=conn, workspace_id=workspace_id
+    )
+    brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
+    assert brief_ctx is not None  # noqa: S101 - the caller found or created the brief
+    with conn.transaction():
+        draft_row = db.create_next_draft_revision(
+            conn,
+            workspace_id=workspace_id,
+            brief_id=brief_id,
+            prompt_version="external-import:v1",
+            schema_version=draft_model.schema_version,
+            payload=draft_model.model_dump(mode="json"),
+            claims=claim_rows,
+            revision=revision,
+        )
+        writer.emit_draft_created(
+            conn,
+            workspace_id=workspace_id,
+            draft_row=draft_row,
+            brief_ctx=brief_ctx,
+            draft=draft_model,
+            claims_count=len(claim_rows),
+            actor_user_id=user_id,
+        )
+    return draft_row
 
 
 def _execute_import_external_draft(
@@ -9836,6 +10002,7 @@ def _execute_import_external_draft(
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
     resolved_brief_id: uuid.UUID | None = None
     resolved_run_id: uuid.UUID | None = None
+    stored: list[_StoredExternalDoc] = []
     if brief_id is not None:
         brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
         if brief_ctx is None:
@@ -9849,7 +10016,7 @@ def _execute_import_external_draft(
         )
 
     if resolved_brief_id is None:
-        resolved_brief_id, resolved_run_id = _ensure_external_brief(
+        resolved_brief_id, resolved_run_id, stored = _ensure_external_brief(
             conn,
             workspace_id=workspace_id,
             user_id=user_id,
@@ -9868,17 +10035,12 @@ def _execute_import_external_draft(
         msg = f"Brief {resolved_brief_id} already reached max revision {writer.MAX_DRAFT_REVISION}."
         raise writer.DraftRevisionLimitReachedError(msg)
 
-    claim_rows = writer.validate_draft_claim_provenance(
-        draft_model, conn=conn, workspace_id=workspace_id
-    )
-    draft_row = db.create_next_draft_revision(
+    draft_row = _store_imported_draft(
         conn,
         workspace_id=workspace_id,
+        user_id=user_id,
         brief_id=resolved_brief_id,
-        prompt_version="external-import:v1",
-        schema_version=draft_model.schema_version,
-        payload=draft_model.model_dump(mode="json"),
-        claims=claim_rows,
+        draft_model=draft_model,
         revision=next_revision,
     )
     draft_id = uuid.UUID(str(draft_row["id"]))
@@ -9903,6 +10065,7 @@ def _execute_import_external_draft(
         "verdict": report_obj.verdict,
         "score": report_obj.score,
         "findings": [f.model_dump(mode="json") for f in report_obj.findings],
+        **_reused_documents(stored),
     }
 
 
@@ -10730,26 +10893,29 @@ def _reingest_adaptation_sources(
     run_id: uuid.UUID,
     source_urls: Mapping[str, str],
     sources: Sequence[dict[str, Any]] | None,
-) -> tuple[list[dict[str, Any]], dict[str, str]]:
+) -> tuple[list[dict[str, Any]], dict[str, str], list[_StoredExternalDoc]]:
     doc_specs = list(sources or [])
     for idx, (_doc_id, url) in enumerate(source_urls.items(), start=1):
         if not any(str(d.get("url") or "").rstrip("/") == url.rstrip("/") for d in doc_specs):
             doc_specs.append({"title": f"Adapted Source {idx}", "url": url, "summary": url})
     url_to_target_id: dict[str, str] = {}
-    for spec in doc_specs:
-        new_doc_id, _rec_id = _persist_external_doc_and_record(
-            conn, workspace_id=workspace_id, run_id=run_id, doc_spec=spec
-        )
+    stored = _store_external_documents(
+        conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        prepared=_prepare_external_documents(doc_specs),
+    )
+    for spec, item in zip(doc_specs, stored, strict=True):
         spec_url = str(spec.get("url") or "").rstrip("/")
         if spec_url:
-            url_to_target_id[spec_url] = str(new_doc_id)
+            url_to_target_id[spec_url] = str(item.document_id)
 
     rebind_map: dict[str, str] = {}
     for old_id, raw_url in source_urls.items():
         mapped = url_to_target_id.get(raw_url.rstrip("/"))
         if mapped:
             rebind_map[old_id] = mapped
-    return doc_specs, rebind_map
+    return doc_specs, rebind_map, stored
 
 
 def _execute_adapt_draft_for_workspace(
@@ -10810,7 +10976,7 @@ def _execute_adapt_draft_for_workspace(
         run_id=run_id,
         conn=conn,
     )
-    doc_specs, rebind_map = _reingest_adaptation_sources(
+    doc_specs, rebind_map, stored = _reingest_adaptation_sources(
         conn,
         workspace_id=workspace_id,
         run_id=run_id,
@@ -10845,6 +11011,8 @@ def _execute_adapt_draft_for_workspace(
     )
     return {
         **import_res,
+        # The import step sees every source as stored, because this call stored them first.
+        **_reused_documents(stored),
         "title": rebound_draft.title,
         "slug": rebound_draft.slug,
         "uniqueness": uniqueness_meta,

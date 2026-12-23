@@ -388,7 +388,9 @@ The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-ht
      ```sh
      dc run --rm --no-deps studio macy rotate-key --current-keys "<old>,<new>" --new-key "<new>"
      ```
-  2. Drop `<old>` from `.env` and redeploy.
+  2. Read the result. The command names each integration secret that it skipped (workspace and port) and then exits with an error.
+  3. For each skipped secret, add its old key to `--current-keys` and run the command again. If that key is lost, save the secret again in Studio.
+  4. Keep `<old>` in `.env`, after `<new>`. This command covers integration secrets only; other encrypted values can still need `<old>`.
 - The GHCR pull token in CI is the workflow's short-lived `GITHUB_TOKEN` piped over SSH stdin; no long-lived registry credentials are stored on the host.
 - Staging and production never receive `MACY_TEST_USER_EMAIL`; users sign in to Studio with a password or Google.
 
