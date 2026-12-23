@@ -115,6 +115,7 @@ export function App() {
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [ideasError, setIdeasError] = useState<string | null>(null);
   const [apps, setApps] = useState<SetupApps | undefined>(undefined);
+  const forget = { campaign: () => setCampaign(undefined), brand: () => setBrand(undefined), apps: () => setApps(undefined) };
   const [appResults, setAppResults] = useState<ConnectedAppsProps["results"]>({});
   const [hooks, setHooks] = useState<Pick<WebhooksProps, "subscriptions" | "deliveries">>({
     subscriptions: [],
@@ -151,7 +152,6 @@ export function App() {
     const q = `workspace_id=${workspaceId}`;
     const get = <T,>(path: string) => fetchFor<T>(workspaceId, `${path}?${q}`);
     const track = async <T,>(key: FailKey | null, load: () => Promise<T>, set: (value: T) => void) => {
-      const forget = { campaign: () => setCampaign(undefined), brand: () => setBrand(undefined), apps: () => setApps(undefined) };
       try {
         set(await load());
         if (key) {
@@ -603,7 +603,14 @@ export function App() {
         await loadSettings(workspaceId);
         return res;
       } catch (err) {
-        if (!stale(workspaceId)) setSettingsError(err instanceof Error ? err.message : String(err));
+        if (!stale(workspaceId)) {
+          setSettingsError(err instanceof Error ? err.message : String(err));
+          // A written value that could not be read again must not stay on screen.
+          for (const key of outdated.current) {
+            forget[key]();
+            setFailed((prev) => ({ ...prev, [key]: true }));
+          }
+        }
         return null;
       }
     };
