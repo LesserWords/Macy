@@ -20,3 +20,7 @@
   - **Verify:** `npm --prefix web test`.
 - [x] **S5. Journey and evidence**
   - **Green:** one step with axe in `tests/e2e/test_marketing_studio_e2e.py`; screenshots at 375 and 1280 px.
+- [x] **S6. Review findings (#305, #306, #308, #310, #312)**
+  - **Red:** the two test files above and `tests/test_studio_draft_list_api.py`.
+  - **Green:** `web/src/App.tsx`, `web/src/pages/DraftStudio.tsx`, `web/src/components/`, `engine/db.py`, `engine/services.py` (publication record), `engine/api/routes_editorial.py`.
+  - **Verify:** `scripts/check.sh`.

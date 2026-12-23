@@ -1673,6 +1673,22 @@ def _check_broken_paste(page: Page) -> None:
     expect(page.get_by_role("button", name="Accept changes")).to_have_count(0)
 
 
+def _check_bar_clears_header(page: Page) -> None:
+    """The sticky decision bar stays below the page header while the draft scrolls (#312)."""
+    for width in (375, 1280):
+        page.set_viewport_size({"width": width, "height": 400})
+        page.goto(page.url)
+        expect(page.get_by_role("button", name="Approve", exact=True)).to_be_visible()
+        page.evaluate("window.scrollTo(0, 600)")
+        page.wait_for_function(
+            """() => {
+              const header = document.querySelector('header').getBoundingClientRect();
+              const bar = document.querySelector('.sticky:not(header)').getBoundingClientRect();
+              return window.scrollY > 0 && bar.top >= header.bottom;
+            }"""
+        )
+
+
 def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
     """Unsaved text blocks Approve, survives a refused page change, and Discard frees Approve."""
     base, users = studio
@@ -1694,6 +1710,7 @@ def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
         page.get_by_role("button", name="Discard changes").click()
         expect(approve).to_be_enabled()
         _check_broken_paste(page)
+        _check_bar_clears_header(page)
         browser.close()
 
     assert axe == []

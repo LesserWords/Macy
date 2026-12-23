@@ -48,3 +48,10 @@ An answer is broken when it starts with `{` or a JSON code fence, or names `"bod
 |-----|-------|-------|
 | `ai.pasteBroken` | This answer is not valid JSON with body_md. Paste the whole answer again, or only the Markdown text. | Esta resposta não é um JSON válido com body_md. Cole a resposta inteira novamente ou apenas o texto em Markdown. |
 | `ai.pasteBrokenSlot` | This answer is not valid JSON with prompt. Paste it again, or only the new prompt. | Esta resposta não é um JSON válido com prompt. Cole novamente ou apenas o novo prompt. |
+
+## Review findings
+- Only the newest open applies; no open replaces unsaved text.
+- While a request runs, the same actions wait as with unsaved text; the reason is the working line.
+- A failed publish after a successful one stores only its error.
+- Approved, published and declined drafts cannot be edited.
+- `AppShell` publishes the header height (`--header-h`); the sticky bar sits below it (#312).
