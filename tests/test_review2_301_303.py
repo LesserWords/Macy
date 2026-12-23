@@ -270,3 +270,40 @@ def test_a_version_that_cannot_be_computed_is_marked_unavailable(
     monkeypatch.setattr(config, "compute_pack_version", _fail)
 
     assert scheduler.workspace_pack_version(db_conn, workspace_id=ws) == "unavailable"
+
+
+def test_an_import_into_a_brief_with_an_unknown_format_stores_nothing(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ctx = _seed_draft_bundle(db_conn)
+    ws, brief_id = ctx["workspace_id"], ctx["brief_row"]["id"]
+    db_conn.execute(
+        "UPDATE briefs SET payload = jsonb_set(payload, '{format}', '\"nope\"') WHERE id = %s",
+        (brief_id,),
+    )
+
+    def _rows() -> tuple[Any, ...]:
+        return tuple(
+            db_conn.execute(query, (ws,)).fetchone()
+            for query in (
+                "SELECT count(*) FROM drafts WHERE workspace_id = %s",
+                "SELECT count(*) FROM draft_claims WHERE workspace_id = %s",
+                "SELECT count(*) FROM events WHERE workspace_id = %s",
+            )
+        )
+
+    before = _rows()
+    err = _raised(
+        lambda: services.import_external_draft(
+            db_conn,
+            workspace_id=ws,
+            user_id=ctx["user_id"],
+            brief_id=brief_id,
+            markdown_text=MD,
+            offline=True,
+        )
+    )
+
+    assert isinstance(err, ValueError), err
+    assert "force" in str(err)
+    assert _rows() == before
