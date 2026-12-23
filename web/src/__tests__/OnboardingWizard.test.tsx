@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import "../i18n";
+import i18n from "../i18n";
 import { OnboardingWizard } from "../pages/OnboardingWizard";
 
 const capabilities = [
@@ -15,6 +15,31 @@ const presets = [
 ];
 
 describe("Onboarding Wizard", () => {
+  it.each([
+    ["en-US", "Password", /Use 12 to 256 characters/, /It must have 12 to 256 characters/],
+    ["pt-BR", "Senha", /Use de 12 a 256 caracteres/, /Ela deve ter de 12 a 256 caracteres/],
+  ])("keeps step 1 open and explains a short password in %s", async (locale, field, rule, refusal) => {
+    await i18n.changeLanguage(locale);
+    try {
+      render(<OnboardingWizard capabilities={capabilities} presets={presets} busy={false} error={null} onFinish={vi.fn()} />);
+      const password = screen.getByLabelText(field);
+      expect(password).toHaveAccessibleDescription(rule);
+      for (const refused of ["elevenchars", " ".repeat(12), "a".repeat(257)]) {
+        fireEvent.change(password, { target: { value: refused } });
+        fireEvent.submit(password.closest("form")!);
+        expect(screen.getByRole("alert")).toHaveTextContent(refusal);
+        expect(password).toHaveFocus();
+        expect(password).toHaveAccessibleDescription(refusal);
+      }
+      fireEvent.change(password, { target: { value: "twelve-chars" } });
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.submit(password.closest("form")!);
+      expect(screen.queryByLabelText(field)).toBeNull();
+    } finally {
+      await i18n.changeLanguage("en-US");
+    }
+  });
+
   it("walks Account, Features and apps, and Website in three steps", () => {
     const onFinish = vi.fn();
     render(<OnboardingWizard capabilities={capabilities} presets={presets} busy={false} error={null} onFinish={onFinish} />);

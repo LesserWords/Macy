@@ -150,8 +150,13 @@ def _invite_join_and_approve(
     editor = browser.new_context(locale="pt-BR").new_page()
     editor.goto(invite_url)
     expect(editor.get_by_role("heading", name=re.compile("Team Marketing E2E"))).to_be_visible()
-    editor.get_by_label(re.compile("^(Password|Senha)$")).fill(editor_pw)
-    editor.get_by_role("button", name=re.compile("Join workspace|Entrar no espaço")).click()
+    password = editor.get_by_label(re.compile("^(Password|Senha)$"))
+    join = editor.get_by_role("button", name=re.compile("Join workspace|Entrar no espaço"))
+    password.fill("elevenchars")
+    join.click()
+    expect(editor.get_by_role("alert")).to_contain_text("Ela deve ter de 12 a 256 caracteres")
+    password.fill(editor_pw)
+    join.click()
 
     # 3. Editor approves the waiting idea in Content Ideas.
     nav = editor.get_by_role("navigation")

@@ -13,6 +13,13 @@ const base: JoinProps = {
 };
 
 describe("Join page", () => {
+  it("tells a new person how long the password is", () => {
+    const { rerender } = render(<Join {...base} />);
+    expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(/Choose a password with 12 to 256 characters/);
+    rerender(<Join {...base} error="Not accepted" />);
+    expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(/^Not accepted New to Macy/);
+  });
+
   it("asks a signed-out invitee for a password and offers Google", () => {
     const onAccept = vi.fn();
     render(<Join {...base} onAccept={onAccept} />);
