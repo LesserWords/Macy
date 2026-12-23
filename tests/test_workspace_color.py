@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 from typing import Any
 
@@ -10,6 +12,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import db, passwords, services
+from tests.conftest import TEST_DATABASE_URL
 
 PASSWORD = "ColourPass!2026"  # noqa: S105
 TEAM_CAPS = ["core-compliance", "editorial-pipeline", "team-collab"]
@@ -169,3 +172,47 @@ def test_workspace_color_change_is_audited_with_before_and_after(
     assert len(payloads) == 2
     assert {"before": {"color": None}, "after": {"color": "#0f766e"}} in payloads
     assert {"before": {"color": "#0f766e"}, "after": {"color": None}} in payloads
+
+
+def _audit_workspace(db_conn: psycopg.Connection[Any]) -> tuple[uuid.UUID, uuid.UUID]:
+    slug = f"ws-colour-tx-{uuid.uuid4().hex[:8]}"
+    ws = services.create_workspace(db_conn, slug=slug, name="Colour tx")["workspace_id"]
+    owner = services.add_workspace_owner(db_conn, workspace_slug=slug, email=f"{slug}@example.com")
+    return ws, owner["user"]["user_id"]
+
+
+def test_two_saves_at_once_record_the_colour_each_one_replaced(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    ws, admin = _audit_workspace(db_conn)
+    with db.get_connection(TEST_DATABASE_URL) as other:
+        second = threading.Thread(
+            target=services.set_workspace_color,
+            args=(other,),
+            kwargs={"workspace_id": ws, "user_id": admin, "color": "#a8204a"},
+        )
+        with db_conn.transaction():
+            services.set_workspace_color(db_conn, workspace_id=ws, user_id=admin, color="#0f766e")
+            second.start()
+            _wait_for_lock(other.info.backend_pid)
+        second.join(timeout=10)
+    assert not second.is_alive()
+
+    payloads = [
+        row["payload"]
+        for row in db.list_events(db_conn, workspace_id=ws, event_type="settings.changed")
+        if row["entity_type"] == "workspace"
+    ]
+    assert {"before": {"color": "#0f766e"}, "after": {"color": "#a8204a"}} in payloads
+
+
+def _wait_for_lock(pid: int) -> None:
+    with db.get_connection(TEST_DATABASE_URL) as watcher:
+        for _ in range(500):
+            row = watcher.execute(
+                "SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s", (pid,)
+            ).fetchone()
+            if row is not None and row[0] == "Lock":
+                return
+            time.sleep(0.01)
+    pytest.fail("the second save never waited for the first one")

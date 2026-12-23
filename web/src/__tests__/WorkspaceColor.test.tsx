@@ -92,11 +92,15 @@ describe("WorkspaceColor settings panel", () => {
 });
 
 describe("WorkspaceColor while saving", () => {
-  it("does not let the choice change mid-request", () => {
+  it("ignores another choice mid-request without taking focus off the radio", () => {
     render(<WorkspaceColor color={null} fallback="#3b4cb8" onSave={vi.fn(() => new Promise<boolean>(() => {}))} />);
-    fireEvent.click(screen.getByRole("radio", { name: "Teal" }));
+    const teal = screen.getByRole("radio", { name: "Teal" }) as HTMLInputElement;
+    fireEvent.click(teal);
     fireEvent.click(screen.getByRole("button", { name: "Save colour" }));
-    expect(screen.getByRole("radio", { name: "Rust" }).matches(":disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Rust" }));
+    expect(teal.checked).toBe(true);
+    // A disabled radio drops keyboard focus to the page body.
+    expect(teal.matches(":disabled")).toBe(false);
     expect((screen.getByRole("textbox", { name: "Custom colour (#rrggbb)" }) as HTMLInputElement).readOnly).toBe(true);
   });
 });

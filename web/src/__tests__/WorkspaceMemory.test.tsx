@@ -544,7 +544,7 @@ describe("One-time values and the workspace that made them", () => {
     await openHooks();
     expect(screen.queryByText(secret)).toBeTruthy();
 
-    // Leaving Settings clears it, as before.
+    // Leaving Settings with its panel open clears it.
     fireEvent.click(within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("button", { name: "Home" }));
     await openHooks();
     expect(screen.queryByText(secret)).toBeNull();
@@ -586,5 +586,109 @@ describe("One-time values and the workspace that made them", () => {
     await switchTo("Acme");
     await openTeam();
     expect(screen.queryByText(/invite=invite-once/)).toBeNull();
+  });
+
+  it("keeps a secret whose panel was not open when the admin leaves Settings", async () => {
+    stubSettings(() => json({ secret }));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await openHooks();
+    await addHook();
+    expect(await screen.findByText(secret)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Features and team/ }));
+    await flush();
+    const main = screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(main).getByRole("button", { name: "Home" }));
+    await openHooks();
+
+    expect(screen.queryByText(secret)).toBeTruthy();
+  });
+
+  it("forgets a secret on screen when the browser goes back", async () => {
+    stubSettings(() => json({ secret }));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await openHooks();
+    await addHook();
+    expect(await screen.findByText(secret)).toBeTruthy();
+    window.history.replaceState(null, "", "/");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await flush();
+    await openHooks();
+
+    expect(screen.queryByText(secret)).toBeNull();
+  });
+});
+
+describe("An unsaved campaign form stays with its workspace", () => {
+  const caps = ["editorial-pipeline"];
+
+  function stubCampaign(campaign: (path: string) => Promise<Response> | Response) {
+    stubApi((path) => {
+      if (path.startsWith("/api/v1/home")) {
+        const id = new URL(path, "http://local").searchParams.get("workspace_id");
+        return json({ workspace: WORKSPACES.find((w) => w.workspace_id === id), status: {}, enabled_capabilities: caps });
+      }
+      if (path.startsWith("/api/v1/capabilities")) return json({ available_capabilities: [], enabled_capabilities: caps });
+      if (path.startsWith("/api/v1/campaign?")) return campaign(path);
+      return undefined;
+    });
+  }
+
+  async function openCampaign() {
+    const main = screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(main).getByRole("button", { name: "Settings" }));
+    await flush();
+    if (!screen.queryByRole("button", { name: "Save campaign" }))
+      fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
+    await flush();
+  }
+
+  async function switchTo(name: string) {
+    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    fireEvent.click(within(nav).getByRole("button", { name }));
+    await flush();
+  }
+
+  const monday = () => screen.getByRole("checkbox", { name: "Monday" }) as HTMLInputElement;
+
+  beforeEach(() => sessionStorage.clear());
+
+  it("shows the next workspace its own defaults and keeps the draft for the first", async () => {
+    stubCampaign(() => json({ campaign: null }));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await openCampaign();
+    fireEvent.click(monday());
+
+    await switchTo("Beta Shop");
+    await openCampaign();
+    expect(monday().checked).toBe(false);
+
+    await switchTo("Acme");
+    await openCampaign();
+    expect(monday().checked).toBe(true);
+  });
+
+  it("does not show the form before the workspace campaign has loaded", async () => {
+    const pending = deferred();
+    stubCampaign((path) => (path.endsWith("ws-2") ? pending.promise : json({ campaign: null })));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await openCampaign();
+    await switchTo("Beta Shop");
+    await openCampaign();
+
+    expect(screen.queryByRole("button", { name: "Save campaign" })).toBeNull();
   });
 });
