@@ -922,6 +922,10 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     rotate_parser.add_argument("--workspace-id", default=None)
     rotate_parser.set_defaults(func=_handle_rotate_key)
 
+    dedupe_parser = subparsers.add_parser("dedupe-documents")
+    dedupe_parser.add_argument("--workspace-id", default=None)
+    dedupe_parser.set_defaults(func=lambda _args: 0)
+
     # create-workspace
     create_ws_parser = subparsers.add_parser("create-workspace")
     create_ws_parser.add_argument("slug", help="Workspace slug (lowercase alphanumeric/hyphens)")

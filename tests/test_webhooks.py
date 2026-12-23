@@ -6,9 +6,12 @@ import base64
 import json
 import secrets
 import threading
+import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -908,3 +911,97 @@ def test_services_with_explicit_conn_and_updates(monkeypatch: pytest.MonkeyPatch
             user_id=owner_id,
         )
         assert deleted is True
+
+
+# ---------------------------------------------------------------------------
+# Section 9: A delete that overlaps an event or another delete (#318)
+# ---------------------------------------------------------------------------
+
+
+def _subscribe_to_settings(ws_id: uuid.UUID, user_id: uuid.UUID) -> uuid.UUID:
+    sub = services.save_subscription(
+        workspace_id=ws_id,
+        user_id=user_id,
+        url="https://example.com/settings",
+        event_types=["settings.changed"],
+        encryption_key=TEST_ENCRYPTION_KEY,
+        is_production=False,
+    )
+    return uuid.UUID(str(sub["id"]))
+
+
+def _in_thread(errors: list[BaseException], action: Callable[[], None]) -> threading.Thread:
+    def _run() -> None:
+        try:
+            action()
+        except BaseException as exc:  # reported by the test
+            errors.append(exc)
+
+    thread = threading.Thread(target=_run)
+    thread.start()
+    return thread
+
+
+def _wait_for_blocked(count: int) -> None:
+    """Return when `count` sessions of this database wait for a lock."""
+    deadline = time.monotonic() + 10
+    with db.get_connection() as conn:
+        conn.autocommit = True
+        while time.monotonic() < deadline:
+            row = conn.execute(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            ).fetchone()
+            if row is not None and row[0] >= count:
+                return
+            time.sleep(0.02)
+    pytest.fail(f"{count} sessions did not block")
+
+
+def test_delete_survives_concurrent_event() -> None:
+    ws_id, user_id = _seed_workspace_and_owner()
+    sub_id = _subscribe_to_settings(ws_id, user_id)
+    errors: list[BaseException] = []
+
+    def _emit() -> None:
+        with db.get_connection() as conn, conn.transaction():
+            events.emit(
+                conn,
+                workspace_id=ws_id,
+                event_type="settings.changed",
+                entity_type="workspace",
+                entity_id=ws_id,
+                payload={},
+                actor_user_id=user_id,
+            )
+
+    with db.get_connection() as deleter, deleter.transaction():
+        assert services.delete_subscription(
+            deleter, workspace_id=ws_id, subscription_id=sub_id, user_id=user_id
+        )
+        emitter = _in_thread(errors, _emit)
+        _wait_for_blocked(1)
+    emitter.join(timeout=10)
+
+    assert errors == []
+    assert services.list_deliveries(workspace_id=ws_id, user_id=user_id) == []
+
+
+def test_two_concurrent_deletes_succeed() -> None:
+    ws_id, user_id = _seed_workspace_and_owner()
+    subs = [_subscribe_to_settings(ws_id, user_id) for _ in range(2)]
+    errors: list[BaseException] = []
+
+    def _delete(sub_id: uuid.UUID) -> None:
+        services.delete_subscription(workspace_id=ws_id, subscription_id=sub_id, user_id=user_id)
+
+    with db.get_connection() as gate, gate.transaction():
+        # Holds both deletes after they locked their row and before they write.
+        gate.execute("LOCK TABLE webhook_deliveries IN SHARE MODE")
+        threads = [_in_thread(errors, partial(_delete, sub_id)) for sub_id in subs]
+        _wait_for_blocked(2)
+    for thread in threads:
+        thread.join(timeout=20)
+
+    assert errors == []
+    assert services.list_subscriptions(workspace_id=ws_id, user_id=user_id) == []

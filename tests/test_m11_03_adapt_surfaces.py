@@ -10,6 +10,7 @@ from typing import Any
 import psycopg
 import pytest
 import yaml
+from psycopg import sql
 
 from engine import capabilities, cli, config, db, services
 from engine.contracts import BrandProfile, ContentDraft, DraftClaim
@@ -279,8 +280,16 @@ def test_mcp_adapt_draft_across_stateless_mock_and_service_stores(
     assert called["workspace_id"] == req.workspace_id
 
 
-def test_m11_03_cross_workspace_adaptation_e2e_db(db_conn: psycopg.Connection[Any]) -> None:
-    """E2E DB flow: draft adapted by value into sibling WS and approved at Gate 2."""
+_FISCAL_SOURCE: dict[str, Any] = {
+    "title": "Fiscal Benchmark",
+    "url": "https://example.org/fiscal-guide",
+    "summary": "Integrar caixa e fiscal reduz redigitação operacional.",
+    "facts": ["Integrar caixa e fiscal reduz redigitação operacional."],
+}
+
+
+def _seed_vertical(db_conn: psycopg.Connection[Any]) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    """Return (sibling workspace, vertical workspace, vertical owner)."""
     core_slug = f"core-{uuid.uuid4().hex[:6]}"
     vert_slug = f"vert-{uuid.uuid4().hex[:6]}"
     ws_core = db.create_workspace(
@@ -321,22 +330,27 @@ def test_m11_03_cross_workspace_adaptation_e2e_db(db_conn: psycopg.Connection[An
         monthly_cap_usd="50.00",
         run_cap_usd="10.00",
     )
-    adapted = services.adapt_draft_for_workspace(
+    return ws_core, ws_vert, owner_id
+
+
+def _adapt(
+    db_conn: psycopg.Connection[Any], ws: uuid.UUID, user: uuid.UUID, sources: list[dict[str, Any]]
+) -> dict[str, Any]:
+    return services.adapt_draft_for_workspace(
         db_conn,
-        workspace_id=ws_vert,
-        user_id=owner_id,
+        workspace_id=ws,
+        user_id=user,
         markdown_text=_sample_markdown_with_source(),
-        sources=[
-            {
-                "title": "Fiscal Benchmark",
-                "url": "https://example.org/fiscal-guide",
-                "summary": "Integrar caixa e fiscal reduz redigitação operacional.",
-                "facts": ["Integrar caixa e fiscal reduz redigitação operacional."],
-            }
-        ],
+        sources=sources,
         offline=True,
         deterministic_only=True,
     )
+
+
+def test_m11_03_cross_workspace_adaptation_e2e_db(db_conn: psycopg.Connection[Any]) -> None:
+    """E2E DB flow: draft adapted by value into sibling WS and approved at Gate 2."""
+    ws_core, ws_vert, owner_id = _seed_vertical(db_conn)
+    adapted = _adapt(db_conn, ws_vert, owner_id, [_FISCAL_SOURCE])
     assert adapted["verdict"] == "PASS"
     assert adapted["uniqueness"]["passed"] is True
     target_draft_id = uuid.UUID(str(adapted["draft_id"]))
@@ -352,3 +366,39 @@ def test_m11_03_cross_workspace_adaptation_e2e_db(db_conn: psycopg.Connection[An
         user_id=owner_id,
     )
     assert decided["status"] == "approved"
+
+
+def _ids(db_conn: psycopg.Connection[Any], table: str, ws: uuid.UUID) -> set[uuid.UUID]:
+    query = sql.SQL("SELECT id FROM {} WHERE workspace_id = %s").format(sql.Identifier(table))
+    return {row[0] for row in db_conn.execute(query, (ws,)).fetchall()}
+
+
+def test_one_adaptation_one_run(db_conn: psycopg.Connection[Any]) -> None:
+    """#320: the rewrite cost, the brief, the idea and the draft sit on one run."""
+    _, ws, owner = _seed_vertical(db_conn)
+    before = _ids(db_conn, "runs", ws)
+
+    out = _adapt(db_conn, ws, owner, [_FISCAL_SOURCE])
+
+    assert _ids(db_conn, "runs", ws) - before == {out["run_id"]}
+    ledger = db_conn.execute(
+        "SELECT DISTINCT run_id FROM usage_ledger WHERE workspace_id = %s", (ws,)
+    ).fetchall()
+    assert ledger == [(out["run_id"],)]
+    idea_run = db_conn.execute(
+        "SELECT o.run_id FROM drafts d "
+        "JOIN briefs b ON b.id = d.brief_id JOIN opportunities o ON o.id = b.opportunity_id "
+        "WHERE d.workspace_id = %s AND d.id = %s",
+        (ws, out["draft_id"]),
+    ).fetchone()
+    assert idea_run == (out["run_id"],)
+
+
+def test_urlless_source_stored_once(db_conn: psycopg.Connection[Any]) -> None:
+    """#320: a source without an address becomes one document."""
+    _, ws, owner = _seed_vertical(db_conn)
+    before = _ids(db_conn, "documents", ws)
+
+    _adapt(db_conn, ws, owner, [_FISCAL_SOURCE, {"title": "Note", "summary": "Field note."}])
+
+    assert len(_ids(db_conn, "documents", ws) - before) == 2

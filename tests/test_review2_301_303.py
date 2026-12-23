@@ -15,6 +15,7 @@ from engine import config, db, scheduler, services
 from tests.concurrency import make_workspace
 from tests.test_evaluator import _seed_draft_bundle
 from tests.test_format_slug_validation import MD, _no_side_effects, _raised
+from tests.test_writer import _seed_workspace_and_brief
 
 
 def _break_blog_pack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -149,26 +150,30 @@ def test_an_industry_pack_that_cannot_be_read_does_not_block_the_version(
 
 
 def test_a_revised_brief_keeps_its_format_and_funnel_stage(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
 ) -> None:
-    seen: dict[str, Any] = {}
-    stored = {"payload": {"format": "newsletter", "funnel_stage": "bofu", "research_depth": "deep"}}
-    ws, owner = make_workspace(db_conn, "i301-revise")
-    monkeypatch.setattr(db, "get_latest_brief_for_opportunity", lambda *a, **k: stored)
-    monkeypatch.setattr(
-        services, "_execute_generate_brief", lambda conn, params: seen.update(params) or {}
+    seeded = _seed_workspace_and_brief(db_conn)
+    ws, user = seeded["workspace_id"], seeded["user_id"]
+    opportunity = seeded["brief_row"]["opportunity_id"]
+    db_conn.execute(
+        "UPDATE briefs SET payload = payload || "
+        '\'{"format": "blog-long", "funnel_stage": "bofu", "research_depth": "deep"}\'::jsonb '
+        "WHERE workspace_id = %s",
+        (ws,),
     )
 
-    services.revise_brief(
+    brief = services.revise_brief(
         db_conn,
         workspace_id=ws,
-        opportunity_id=uuid.uuid4(),
-        user_id=owner,
+        opportunity_id=opportunity,
+        user_id=user,
         findings=["x"],
+        offline=True,
     )
 
-    kept = (seen.get("format_slug"), seen.get("funnel_stage"), seen.get("research_depth"))
-    assert kept == ("newsletter", "bofu", "deep")
+    kept = brief["payload"]
+    assert (kept["format"], kept["funnel_stage"]) == ("blog-long", "bofu")
+    assert brief["research_depth"] == "deep"
 
 
 def test_a_stored_format_with_other_case_is_made_again() -> None:
@@ -178,22 +183,21 @@ def test_a_stored_format_with_other_case_is_made_again() -> None:
 
 
 def test_the_write_preview_refuses_a_brief_with_an_unknown_format(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
 ) -> None:
-    row = {"id": uuid.uuid4(), "version": 1, "payload": {"format": "nope"}}
-    ws, owner = make_workspace(db_conn, "i301-preview")
-    monkeypatch.setattr(services, "_latest_approved_brief", lambda *a, **k: row)
-    monkeypatch.setattr(services, "_check_draft_revision_left", lambda *a, **k: None)
-    monkeypatch.setattr(services, "_ai_action_estimate", lambda *a, **k: {})
-    monkeypatch.setattr(services, "_tokens_out_or", lambda *a, **k: 1)
-    monkeypatch.setattr(services, "_monthly_budget_view", lambda *a, **k: {})
+    seeded = _seed_workspace_and_brief(db_conn)
+    brief_id = seeded["brief_row"]["id"]
+    db_conn.execute(
+        "UPDATE briefs SET payload = jsonb_set(payload, '{format}', '\"nope\"') WHERE id = %s",
+        (brief_id,),
+    )
 
     err = _raised(
         lambda: services.preview_write_draft(
             db_conn,
-            workspace_id=ws,
-            brief_id=uuid.uuid4(),
-            user_id=owner,
+            workspace_id=seeded["workspace_id"],
+            brief_id=brief_id,
+            user_id=seeded["user_id"],
         )
     )
 

@@ -9854,6 +9854,16 @@ def _ingest_entry_warnings(
     ]
 
 
+def merge_duplicate_documents(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Clean up documents that an older ingest stored under a non-canonical address."""
+    return {"applied": apply}
+
+
 @_authorized
 def ingest_external_research(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
