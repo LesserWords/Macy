@@ -27,17 +27,17 @@ def workspace_pack_version(conn: psycopg.Connection[Any], *, workspace_id: uuid.
     """
     workspace = db.get_workspace(conn, workspace_id=workspace_id) or {}
     industry = str(workspace.get("industry_pack") or config.get_default_industry_pack())
-    stored = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
-    snapshot = stored.get("industry_pack_snapshot")
-    if not (isinstance(snapshot, dict) and snapshot.get("slug") == industry):
-        snapshot = None
-    else:
-        try:
-            config.load_industry_pack(industry)
-            snapshot = None  # the folder loads, so the run reads it and not the snapshot
-        except config.PackValidationError:
-            pass
     try:
+        stored = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
+        snapshot = stored.get("industry_pack_snapshot")
+        if not (isinstance(snapshot, dict) and snapshot.get("slug") == industry):
+            snapshot = None
+        else:
+            try:
+                config.load_industry_pack(industry)
+                snapshot = None  # the folder loads, so the run reads it and not the snapshot
+            except config.PackValidationError:
+                pass
         return config.compute_pack_version(industry, None, industry_snapshot=snapshot)
     except Exception:  # noqa: BLE001 - an ingest creates its run in its own transaction
         logger.warning("Pack version of workspace %s is unavailable", workspace_id, exc_info=True)

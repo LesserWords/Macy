@@ -5202,6 +5202,7 @@ def _execute_revise_brief(
         "revision_findings": findings,
         "format_slug": params.get("format_slug") or stored.get("format"),
         "funnel_stage": params.get("funnel_stage") or stored.get("funnel_stage"),
+        "research_depth": params.get("research_depth") or stored.get("research_depth"),
     }
     return _execute_generate_brief(conn, params_with_findings)
 
@@ -9354,8 +9355,9 @@ def _execute_get_or_create_mcp_brief(
         conn, workspace_id=workspace_id, opportunity_id=opportunity_id
     )
     created = False
+    # Also for a reused brief: a stored format that no pack has could not be written.
+    config.require_format_pack(str(params.get("format_slug") or "blog"))
     if existing is None or _brief_needs_regeneration(existing, opp_ctx, params):
-        config.require_format_pack(str(params.get("format_slug") or "blog"))
         _execute_preflight_mcp_spend(
             conn, workspace_id=workspace_id, run_id=run_id, estimated_cost=Decimal("0.000000")
         )

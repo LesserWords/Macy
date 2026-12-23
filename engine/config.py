@@ -334,7 +334,7 @@ def _safe_load_yaml(file_path: Path, filename_for_error: str) -> dict[str, Any]:
         if not isinstance(data, dict):
             raise PackValidationError(filename_for_error, "root", "Expected YAML mapping")
         return data
-    except yaml.YAMLError as e:
+    except (yaml.YAMLError, ValueError) as e:  # PyYAML: ValueError on an impossible date
         raise PackValidationError(filename_for_error, "syntax", str(e)) from e
 
 

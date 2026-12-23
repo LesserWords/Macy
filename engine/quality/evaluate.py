@@ -607,7 +607,9 @@ def _emit_draft_awaiting_approval_if_needed(
             "revision": int(ctx["revision"]),
             "verdict": report.verdict,
             "score": report.score,
-            "surfaced_after_max_revisions": surfaced_after_max,
+            # An alt-text-only failure is surfaced earlier, with no rewrite (#302).
+            "surfaced_after_max_revisions": surfaced_after_max
+            and int(ctx["revision"]) >= MAX_EVAL_REVISION,
         },
         actor_user_id=actor_user_id,
     )

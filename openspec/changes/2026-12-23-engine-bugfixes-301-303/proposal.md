@@ -12,6 +12,9 @@ An unknown or broken format pack silently becomes a blog pack. The banned-phrase
 
 - A brief with an unknown or invalid format pack is refused with the known formats or the validation problem. There is no built-in fallback.
 - The banned-phrase check reads each image slot's `alt_text`. It does not read the image `prompt`, which is not published.
+- Draft import, adaptation, the stateless check and evaluation refuse an invalid format pack before any model call or status change. The write preview does the same.
+- A brief revision keeps the format, funnel stage and research depth.
+- A banned phrase in alt text alone sends the draft to the person, with no rewrite.
 - Each new run stores a hash of the workspace's industry pack, the format packs and the prompts.
 - A source switch reads the row with a lock in the write transaction.
 
