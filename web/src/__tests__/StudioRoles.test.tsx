@@ -78,10 +78,11 @@ describe("Home disables the idea decisions a viewer may not take (#309)", () => 
     );
     render(<App />);
     const card = within(await screen.findByRole("article", { name: "Shade trees" }));
+    const note = await screen.findByText(reason);
     for (const name of [approve, skip]) {
       const button = card.getByRole("button", { name }) as HTMLButtonElement;
       await waitFor(() => expect(button.disabled).toBe(true));
-      expect(button.title).toBe(reason);
+      expect(button.getAttribute("aria-describedby")).toBe(note.id);
     }
   });
 });

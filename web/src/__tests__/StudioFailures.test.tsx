@@ -272,6 +272,8 @@ describe("Settings stays truthful around writes and reloads", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Use Desk News" }));
 
     await waitFor(() => expect(edit().disabled).toBe(true));
+    const note = screen.getByText("Reloading the sources…");
+    expect(edit().getAttribute("aria-describedby")).toBe(note.id);
     reload.release(json({ items: [{ ...SOURCE, enabled: false }] }));
     await waitFor(() => expect(edit().disabled).toBe(false));
   });
@@ -502,5 +504,90 @@ describe("Review findings: failures name the right thing", () => {
     await settle();
 
     expect(hasAlert("Your change was saved, but Acme did not reload.")).toBe(true);
+  });
+});
+
+describe("Delta review: an action keeps its own result, retries keep focus", () => {
+  const draft = (id: string, status: string, title: string) =>
+    json({
+      draft: { id, revision: 1, status, slug: id, title, meta_description: "", body_md: "Text." },
+      claims: [],
+      checklist: { verdict: "pass", score: 90, checks: {}, findings: [] },
+      publication: null,
+      has_publisher: true,
+    });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("keeps the publish reason when the list reload after it fails", async () => {
+    stub();
+    ctl.on = (path) => {
+      if (path === "/api/v1/drafts/d-1/publish") {
+        ctl.failing = ["/api/v1/home"];
+        return json({ status: "failed", error: "Connection refused" });
+      }
+      return path.startsWith("/api/v1/drafts/d-1?") ? draft("d-1", "approved", "Shade trees") : undefined;
+    };
+    open("/rascunhos/d-1");
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    const dialog = screen.getByRole("dialog", { hidden: true, name: /Publish/ });
+    fireEvent.click(within(dialog).getByRole("button", { hidden: true, name: "Yes, publish" }));
+    await waitFor(() => expect(ctl.failing.length).toBe(1));
+    await settle();
+
+    expect(alertTexts().join(" | ")).toContain("Publishing failed: Connection refused");
+  });
+
+  it("moves to the next draft after an approve whose list reload fails", async () => {
+    stub();
+    ctl.on = (path) => {
+      if (path === "/api/v1/drafts/d-1/decide") {
+        ctl.failing = ["/api/v1/home"];
+        return json({});
+      }
+      if (path.startsWith("/api/v1/drafts?"))
+        return json({ items: ["d-1", "d-2"].map((id) => ({ id, status: "pass", payload: { title: `Draft ${id}` } })) });
+      if (path.startsWith("/api/v1/drafts/d-1?")) return draft("d-1", "pass", "Draft d-1");
+      if (path.startsWith("/api/v1/drafts/d-2?")) return draft("d-2", "pass", "Draft d-2");
+      return undefined;
+    };
+    open("/rascunhos/d-1");
+    fireEvent.click(await screen.findByRole("button", { name: "Approve & next (1)" }));
+
+    expect(await screen.findByRole("heading", { name: "Draft d-2" })).toBeTruthy();
+    expect(hasAlert("UNAVAILABLE")).toBe(false);
+    expect(hasAlert("Request failed")).toBe(false);
+  });
+
+  it("moves focus to the list heading after Try again works", async () => {
+    stub(["/api/v1/runs"]);
+    open("/execucoes");
+    await findAlert("The runs of Acme did not load.");
+    const retry = within(alertOf("The runs of Acme")).getByRole("button", { name: "Try again" });
+    retry.focus();
+
+    ctl.failing = [];
+    fireEvent.click(retry);
+
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H2"));
+  });
+
+  it("shows the checklist retry as busy and moves focus to it when it works", async () => {
+    stub(["/api/v1/sources"]);
+    open("/");
+    await findAlert("The trusted sources of Acme did not load.");
+    const list = () => within(screen.getByRole("list", { name: "Before your first run" }));
+    const retry = list().getByRole("button", { name: "Try again" });
+    let release!: (res: Response) => void;
+    const held = new Promise<Response>((resolve) => (release = resolve));
+    ctl.failing = [];
+    ctl.on = (path) => (path.startsWith("/api/v1/sources") ? held : undefined);
+    retry.focus();
+    fireEvent.click(retry);
+
+    await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
+    expect(list().getByRole("status").textContent).toContain("Acme");
+    release(json({ items: [] }));
+
+    await waitFor(() => expect(document.activeElement?.id).toBe("first-run"));
   });
 });
