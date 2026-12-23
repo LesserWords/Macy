@@ -118,6 +118,14 @@ const mainNav = () => within(screen.getByRole("navigation", { name: "Main naviga
 const workspaceNav = () => within(screen.getByRole("navigation", { name: "Workspace" }));
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
+/** Release a held request, wait for the request that follows it, then for its answer to render. */
+async function releaseAndSettle(release: () => void) {
+  const sent = state.calls.length;
+  release();
+  await waitFor(() => expect(state.calls.length).toBeGreaterThan(sent));
+  await act(flush);
+}
+
 async function start() {
   stub();
   render(<App />);
@@ -324,7 +332,7 @@ describe("A post sent in draft mode is not called published", () => {
     await openDrafts();
     await act(() => i18n.changeLanguage(locale));
 
-    expect(screen.getByText(chip)).toBeInTheDocument();
+    expect(await screen.findByText(chip)).toBeInTheDocument();
     expect(screen.queryByText("Published")).toBeNull();
     expect(screen.queryByText("Publicado")).toBeNull();
   });
@@ -333,7 +341,7 @@ describe("A post sent in draft mode is not called published", () => {
     state.drafts = [listItem("d-9", SENT, "published", { publication_mode: "draft", publication_destination: "markdown_export" })];
     await start();
 
-    expect(lane(/^Ready/).getByText(SENT)).toBeInTheDocument();
+    await waitFor(() => expect(lane(/^Ready/).getByText(SENT)).toBeInTheDocument());
     expect(lane(/^Ready/).getByText("Sent as draft")).toBeInTheDocument();
     expect(lane(/^Ready/).queryByText("Published")).toBeNull();
     expect(lane(/^Published/).queryByText(SENT)).toBeNull();
@@ -345,12 +353,12 @@ describe("A post sent in draft mode is not called published", () => {
   it.each([["live"], [null]])("keeps Published for publication mode %s", async (mode) => {
     state.drafts = [listItem("d-9", SENT, "published", { publication_mode: mode, publication_destination: "markdown_export" })];
     await openDrafts();
-    expect(screen.getByText("Published")).toBeInTheDocument();
+    expect(await screen.findByText("Published")).toBeInTheDocument();
     expect(screen.queryByText("Sent as draft")).toBeNull();
 
     fireEvent.click(mainNav().getByRole("button", { name: "Home" }));
     await flush();
-    expect(lane(/^Published/).getByText(SENT)).toBeInTheDocument();
+    await waitFor(() => expect(lane(/^Published/).getByText(SENT)).toBeInTheDocument());
     expect(screen.queryByText("Sent as draft")).toBeNull();
   });
 
@@ -397,6 +405,7 @@ describe("A post sent in draft mode is not called published", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Published posts/ }));
     await flush();
 
+    await screen.findByText("Draft mode post");
     const row = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
     expect(row("Draft mode post").getByText("Sent as draft")).toBeInTheDocument();
     expect(row("Live post").queryByText("Sent as draft")).toBeNull();
@@ -462,9 +471,7 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     await flush();
     fireEvent.click(mainNav().getByRole("button", { name: "Settings" }));
     await flush();
-    release();
-    await flush();
-    await flush();
+    await releaseAndSettle(release);
     expect(mainNav().getByRole("button", { name: "Settings" }).getAttribute("aria-current")).toBeTruthy();
   });
 
@@ -482,9 +489,7 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     fireEvent.click(button("Edit text"));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
 
-    release();
-    await flush();
-    await flush();
+    await releaseAndSettle(release);
     expect(screen.queryByLabelText("Title")).toHaveValue(TYPED);
   });
 
@@ -499,9 +504,7 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     ensureEditing();
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
 
-    release();
-    await flush();
-    await flush();
+    await releaseAndSettle(release);
     expect(screen.queryByLabelText("Title")).toHaveValue(TYPED);
     expect(screen.queryByText("For the other draft")).toBeNull();
   });
@@ -545,8 +548,7 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     fireEvent.click(await screen.findByRole("button", { name: /Other draft/ }));
     await screen.findByRole("heading", { level: 1, name: "Other draft" });
 
-    release();
-    await flush();
+    await releaseAndSettle(release);
     expect(screen.getByRole("heading", { level: 1, name: "Other draft" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1, name: TITLE })).toBeNull();
   });
@@ -615,6 +617,8 @@ describe("Discarding a proposal", () => {
     fireEvent.click(scope.getByRole("button", { name: /^Discard/ }));
     await flush();
 
+    await waitFor(() => expect(state.calls.some((c) => c.startsWith("GET /api/v1/drafts/d-1/ai-proposals"))).toBe(true));
+    await act(flush);
     expect(state.calls.some((c) => c.startsWith("POST /api/v1/drafts/d-1/ai-proposals/p-1/discard"))).toBe(true);
     expect(state.calls.filter((c) => c.startsWith("GET /api/v1/drafts/d-1?"))).toEqual([]);
     expect(state.calls.some((c) => c.startsWith("GET /api/v1/drafts/d-1/ai-proposals"))).toBe(true);
@@ -653,13 +657,13 @@ describe("The Drafts tab shows a page of cards, drafts needing action first", ()
     state.drafts = [...others, ...needing];
     await openDrafts();
 
-    expect(cards()).toHaveLength(50);
+    await waitFor(() => expect(cards()).toHaveLength(50));
     const first = cards().slice(0, 5).map((c) => c.textContent ?? "");
     for (const status of ACTION) expect(first.some((text) => text.includes(`Act ${status}`))).toBe(true);
 
     fireEvent.click(button("Show more"));
     await flush();
-    expect(cards()).toHaveLength(60);
+    await waitFor(() => expect(cards()).toHaveLength(60));
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 });
@@ -669,14 +673,14 @@ describe("The sent as draft chip looks the same on cards and in Published posts"
     state.drafts = [listItem("d-9", "Sent post", "published", { publication_mode: "draft", publication_destination: "markdown_export" })];
     state.publications = [{ id: "p-1", draft_id: null, destination: "markdown_export", status: "published", url: "https://example.test/p-1", title: "Draft mode post", published_at: PUBLISHED_AT, mode: "draft" }];
     await openDrafts();
-    const cardMark = markOf(screen.getByText("Sent as draft"));
+    const cardMark = markOf(await screen.findByText("Sent as draft"));
     expect(cardMark).toBe("mark-sourced");
 
     fireEvent.click(mainNav().getByRole("button", { name: "Settings" }));
     await flush();
     fireEvent.click(screen.getByRole("button", { name: /^Published posts/ }));
     await flush();
-    const row = within(screen.getByText("Draft mode post").closest("li") as HTMLElement);
+    const row = within((await screen.findByText("Draft mode post")).closest("li") as HTMLElement);
     expect(markOf(row.getByText("Sent as draft"))).toBe(cardMark);
   });
 });
@@ -690,7 +694,7 @@ describe("A live publication with a non-web address", () => {
       [listItem("d-1", TITLE, "published", { publication_mode: "live", publication_destination: "markdown_export" })],
     );
 
-    const text = screen.getByText(`Published (live) on ${date}`);
+    const text = await screen.findByText(`Published (live) on ${date}`);
     expect(text.closest("a")).toBeNull();
   });
 });
@@ -700,7 +704,7 @@ describe("A draft that did not pass is still on the board", () => {
     state.drafts = [listItem("d-7", "Rejected post", "reject")];
     await start();
 
-    expect(lane(/^Writing/).getByText("Rejected post")).toBeInTheDocument();
+    await waitFor(() => expect(lane(/^Writing/).getByText("Rejected post")).toBeInTheDocument());
     expect(lane(/^Writing/).getByText("Did not pass")).toBeInTheDocument();
   });
 });
@@ -724,9 +728,7 @@ describe("Only the newest open reaches the screen", () => {
     await screen.findByRole("heading", { level: 1, name: "Other draft" });
     makeUnsaved();
 
-    release();
-    await flush();
-    await flush();
+    await releaseAndSettle(release);
     expectTypedOnOther();
   });
 
@@ -744,9 +746,7 @@ describe("Only the newest open reaches the screen", () => {
     await screen.findByRole("heading", { level: 1, name: "Other draft" });
     makeUnsaved();
 
-    release();
-    await flush();
-    await flush();
+    await releaseAndSettle(release);
     expectTypedOnOther();
   });
 });
