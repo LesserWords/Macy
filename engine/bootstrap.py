@@ -51,8 +51,9 @@ def ensure_pocket_secrets(
     *,
     data_dir: Path | str | None = None,
     env: MutableMapping[str, str] | None = None,
+    create: bool = True,
 ) -> dict[str, str]:
-    """Load or generate the persistent APP_ENCRYPTION_KEY in Pocket mode."""
+    """Load the persistent APP_ENCRYPTION_KEY in Pocket mode; only `create` may generate it."""
     target_env: MutableMapping[str, str] = os.environ if env is None else env
     if not is_pocket_mode(target_env):
         return {}
@@ -68,10 +69,13 @@ def ensure_pocket_secrets(
             "APP_ENCRYPTION_KEY",
             target_env,
             stored,
-            Fernet.generate_key().decode("ascii"),
+            Fernet.generate_key().decode("ascii") if create else "",
         ),
     }
-    if stored != resolved:
+    if not resolved["APP_ENCRYPTION_KEY"]:
+        msg = f"No instance key in {secrets_file}. Start Studio first: it creates the key."
+        raise RuntimeError(msg)
+    if create and stored != resolved:
         _atomic_write_secrets(secrets_file, resolved)
 
     target_env.update(resolved)
