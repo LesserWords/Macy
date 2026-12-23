@@ -180,7 +180,7 @@ def test_compute_pack_version_ignores_format_slug_outside_packs_dir(tmp_path: Pa
     (packs / "industries").mkdir()
     (packs / "outside").mkdir()
     (packs / "outside" / "secret.txt").write_text("not a pack file", encoding="utf-8")
-    kwargs = {"packs_dir": packs, "prompts_dir": tmp_path / "none"}
+    kwargs: dict[str, Any] = {"packs_dir": packs, "prompts_dir": tmp_path / "none"}
     assert config.compute_pack_version("x", "../outside", **kwargs) == config.compute_pack_version(
         "x", "missing", **kwargs
     )

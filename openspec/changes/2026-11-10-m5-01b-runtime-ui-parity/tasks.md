@@ -14,7 +14,7 @@
 ## 3. Recursive `prompts/` Hashing and Dynamic Run Version Stamping (Delivery KR: D3)
 
 - [ ] 3.1 Write failing tests in `tests/test_config.py` and `tests/test_scheduler.py` verifying that modifying a nested `prompts/nested/test.md` changes `compute_pack_version()`, and `scheduler.trigger_campaign_run()` dynamically stamps runtime `code_version` and computed `pack_version` (replacing hardcoded `"0.1.0"` / `"1.0.0"`) — verify: `uv run pytest tests/test_config.py tests/test_scheduler.py` fails before implementation
-- [ ] 3.2 Update `compute_pack_version` in `engine/config.py` to use `prompts_path.rglob("*.md")`, and update `engine/scheduler.py:trigger_campaign_run` to resolve `code_version` from `APP_TAG`/package version metadata and `pack_version` from `compute_pack_version(workspace.industry_pack, campaign_format)` — verify D3: `uv run pytest tests/test_config.py tests/test_scheduler.py --no-cov` and `uv run lint-imports` exit 0
+- [ ] 3.2 Update `compute_pack_version` in `engine/config.py` to use `prompts_path.rglob("*.md")`, and update `engine/scheduler.py:trigger_campaign_run` to resolve `code_version` from `APP_TAG`/package version metadata and `pack_version` from `compute_pack_version(workspace.industry_pack, None)` — verify D3: `uv run pytest tests/test_config.py tests/test_scheduler.py --no-cov` and `uv run lint-imports` exit 0
 
 ## 4. `run-stage` Validation and Worker-Race-Free `run-now --offline` (Delivery KR: D4)
 

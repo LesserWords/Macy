@@ -22,7 +22,11 @@ def workspace_pack_version(conn: psycopg.Connection[Any], *, workspace_id: uuid.
     """Hash the workspace industry pack, every format pack and the prompts (issue #303)."""
     workspace = db.get_workspace(conn, workspace_id=workspace_id) or {}
     industry = str(workspace.get("industry_pack") or config.get_default_industry_pack())
-    return config.compute_pack_version(industry, None)
+    stored = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
+    snapshot = stored.get("industry_pack_snapshot")
+    if not (isinstance(snapshot, dict) and snapshot.get("slug") == industry):
+        snapshot = None
+    return config.compute_pack_version(industry, None, industry_snapshot=snapshot)
 
 
 def trigger_campaign_run(  # noqa: PLR0913

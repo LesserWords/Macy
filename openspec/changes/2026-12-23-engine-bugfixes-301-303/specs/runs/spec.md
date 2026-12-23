@@ -14,3 +14,15 @@ Each new run SHALL store a hash of the workspace's industry pack, the format pac
 - **THEN** it stores the same kind of pack version as a scheduled run
 - **Slice:** S3
 - **Tests:** `tests/test_issue_303_pack_version.py::test_an_ad_hoc_run_records_the_pack_version`
+
+#### Scenario: Same content at another path
+- **WHEN** the same packs and prompts are installed at another path
+- **THEN** the pack version is the same
+- **Slice:** S3
+- **Tests:** `tests/test_review_pack_version_and_format.py::test_the_pack_version_does_not_depend_on_the_install_path`
+
+#### Scenario: Industry pack from the stored snapshot
+- **WHEN** the industry pack has no directory and the workspace holds a snapshot of it
+- **THEN** the pack version includes the snapshot
+- **Slice:** S3
+- **Tests:** `tests/test_review_pack_version_and_format.py::test_snapshot_only_packs_give_different_versions`

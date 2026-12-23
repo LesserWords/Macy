@@ -14,3 +14,9 @@ A brief or draft SHALL NOT use a built-in format when the named format pack is u
 - **THEN** the request is refused with the validation problem, and no brief is stored
 - **Slice:** S1
 - **Tests:** `tests/test_issue_301_format_slug.py::test_an_invalid_format_pack_stops_the_brief`
+
+#### Scenario: Wrong value or slug in a format pack
+- **WHEN** a format pack has a wrong value, a wrong rubric item, or a slug that differs from its directory
+- **THEN** the pack is invalid and the error names the problem
+- **Slice:** S1
+- **Tests:** `tests/test_review_pack_version_and_format.py::test_an_invalid_format_pack_is_a_pack_error`
