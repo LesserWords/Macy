@@ -158,19 +158,33 @@ describe("A failed action says so where the person clicked (#307)", () => {
     await findAlert("The draft did not open: That draft is gone");
   });
 
+  const approved = (publication: object | null) => (path: string) =>
+    path.startsWith("/api/v1/drafts/d-1?")
+      ? json({
+          draft: { id: "d-1", revision: 1, status: "approved", slug: "s", title: "Shade trees", meta_description: "", body_md: "Text." },
+          claims: [],
+          checklist: { verdict: "pass", score: 90, checks: {}, findings: [] },
+          // The read route sends no publisher error (#322): only the publish answer has it.
+          publication,
+          has_publisher: true,
+        })
+      : undefined;
+
+  it("says that the last publish failed when the draft opens", async () => {
+    stub();
+    ctl.on = approved({ status: "failed" });
+    open("/rascunhos/d-1");
+    await findAlert("Publishing failed.");
+  });
+
   it("shows why a publish failed", async () => {
     stub();
     ctl.on = (path) =>
-      path.startsWith("/api/v1/drafts/d-1?")
-        ? json({
-            draft: { id: "d-1", revision: 1, status: "approved", slug: "s", title: "Shade trees", meta_description: "", body_md: "Text." },
-            claims: [],
-            checklist: { verdict: "pass", score: 90, checks: {}, findings: [] },
-            publication: { status: "failed", error: "Connection refused" },
-            has_publisher: true,
-          })
-        : undefined;
+      path === "/api/v1/drafts/d-1/publish" ? json({ status: "failed", error: "Connection refused" }) : approved(null)(path);
     open("/rascunhos/d-1");
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    const dialog = screen.getByRole("dialog", { hidden: true, name: /Publish/ });
+    fireEvent.click(within(dialog).getByRole("button", { hidden: true, name: "Yes, publish" }));
     await findAlert("Publishing failed: Connection refused");
   });
 
