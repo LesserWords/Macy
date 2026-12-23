@@ -2417,7 +2417,7 @@ def lock_source(
         SELECT 1 FROM sources
         WHERE id = %(source_id)s
           AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
-        FOR UPDATE
+        FOR NO KEY UPDATE
         """,
         {"workspace_id": workspace_id, "source_id": source_id},
     )
@@ -3264,7 +3264,7 @@ def get_webhook_subscription(
     for_update: bool = False,
 ) -> dict[str, Any] | None:
     """Retrieve a single webhook subscription by workspace and id; `for_update` locks it."""
-    lock = "FOR UPDATE" if for_update else ""
+    lock = "FOR NO KEY UPDATE" if for_update else ""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""

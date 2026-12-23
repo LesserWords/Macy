@@ -7,7 +7,7 @@ A run SHALL collect from the workspace's own enabled sources and the enabled sha
 - **WHEN** a run starts for a workspace of pack A on an instance that also holds sources of pack B
 - **THEN** the run fetches no source of pack B
 - **Slice:** S1
-- **Tests:** `tests/test_issue_291_run_sources.py::test_run_fetches_no_source_of_another_pack`, `tests/test_issue_291_run_sources.py::test_one_mode_collection_skips_other_packs`
+- **Tests:** `tests/test_issue_291_run_sources.py::test_run_fetches_no_source_of_another_pack`, `tests/test_issue_291_run_sources.py::test_one_mode_collection_skips_other_packs`, `tests/test_issue_291_run_sources.py::test_collection_for_an_unknown_workspace_is_refused`
 
 #### Scenario: The run set equals the Settings set
 - **WHEN** a run collects
@@ -22,4 +22,4 @@ A source edit that omits `enabled` or `topics` SHALL take them, and the audit `b
 - **WHEN** an admin switches a source off while another edit of it fetches the feed
 - **THEN** the source stays off and the edit event's `before` shows it off
 - **Slice:** S3
-- **Tests:** `tests/test_issue_287_locked_before.py::test_source_switched_off_during_an_edit_stays_off`
+- **Tests:** `tests/test_issue_287_locked_before.py::test_source_switched_off_during_an_edit_stays_off`, `tests/test_issue_287_locked_before.py::test_source_deleted_during_an_edit_is_refused`, `tests/test_issue_287_locked_before.py::test_a_document_is_stored_while_a_source_edit_holds_its_row`

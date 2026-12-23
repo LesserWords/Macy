@@ -1,7 +1,7 @@
 # Proposal
 
 **Plan Item:** none — bug fixes #283, #287, #288, #291, #292
-**Features:** `F01`, `F04`, `F05`, `F06`, `F07`, `F10`
+**Features:** `F01`, `F04`, `F05`, `F06`, `F07`, `F09`
 **ADRs:** `ADR-029`, `ADR-043`, `ADR-046`
 
 ## Why
@@ -20,6 +20,7 @@ A run reads the shared sources of every industry pack. A capability save can und
 
 - A setting that opts a workspace in to another pack's sources.
 - Studio changes.
+- Shared sources with one domain in two packs. A domain holds one shared row, and the last seeded pack owns it, so the other pack's runs no longer read it.
 
 ## Capabilities
 

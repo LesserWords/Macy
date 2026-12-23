@@ -152,6 +152,7 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
      --name "Acme Demo" --pack general --timezone America/Sao_Paulo
    dc run --rm --no-deps studio macy add-owner acme-demo <owner-google-email>
    dc run --rm --no-deps studio macy seed-brand acme-demo
+   # Use the workspace's pack: a run reads only the shared sources of that pack.
    dc run --rm --no-deps studio macy seed-sources --pack general
    ```
 

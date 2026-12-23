@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Scoring keeps the name of a shared source
-Scoring SHALL name the source of a research record whether the source is the workspace's own or a shared pack source (`F10`).
+Scoring SHALL name the source of a research record whether the source is the workspace's own or a shared pack source (`F09`).
 
 #### Scenario: The document came from a shared source
 - **WHEN** scoring reads a record whose document came from a shared source
