@@ -1576,7 +1576,7 @@ def list_workspace_invites(
     *,
     workspace_id: uuid.UUID,
 ) -> list[dict[str, Any]]:
-    """List invitations for a workspace without exposing token_hash."""
+    """List the open invitations of a workspace without exposing token_hash (#311)."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -1584,6 +1584,7 @@ def list_workspace_invites(
                    expires_at, accepted_at, revoked_at, created_at
             FROM workspace_invites
             WHERE workspace_id = %(workspace_id)s
+              AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
             ORDER BY created_at DESC
             """,
             {"workspace_id": workspace_id},
