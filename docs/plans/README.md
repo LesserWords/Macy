@@ -26,7 +26,7 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | M17 Post-Rollout: Reading-First UX & Optional Railway Check *(In progress — `M17-01` and `M17-02` done; `M17-03` drills recorded, hallway test pending)* | Post-M16 | 3 | [M17.md](M17.md) | 5 screen-by-screen UX passes from the open `web/DESIGN.md` system (`A1`–`A5`, zero serious `axe-core` violations, `ADR-044`), optional `railway.toml` PaaS check (`0` Pocket/`[core]` bloat), and 5-minute non-tech handoff sign-off (`ADR-036`, `ADR-038`, `ADR-039`) |
 | BM Claim-judge benchmark | Unscheduled | 6 | [BM.md](BM.md) | Delivered key results D1–D7 met and outcome computed from W1–W9 |
 
-**Scoping documents** (proposals, not scheduled): [SCOPE-shared-settings.md](SCOPE-shared-settings.md) — shared settings across workspaces in Studio; waits for the owner's answers. [SCOPE-content-remix.md](SCOPE-content-remix.md) — one approved article into other content types; waits for the owner's answers.
+**Scoping documents** (proposals, not scheduled): [SCOPE-shared-settings.md](SCOPE-shared-settings.md) — shared settings across workspaces in Studio; waits for the owner's answers. [SCOPE-content-remix.md](SCOPE-content-remix.md) — one approved article into other content types; waits for the owner's answers. [SCOPE-manual-entry-import.md](SCOPE-manual-entry-import.md) — manual entry and bulk import at any pipeline stage; waits for the owner's answers.
 
 ## Workflow for every PR
 
