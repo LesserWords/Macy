@@ -58,6 +58,21 @@ export function AppShell({
   const { t, i18n } = useTranslation();
   const caps = new Set(enabledCapabilities);
   const activeWsRef = useRef<HTMLButtonElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  // Sticky bars below the header need its height, which changes with the workspace strip (#312).
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const root = document.documentElement.style;
+    const publish = () => root.setProperty("--header-h", `${header.offsetHeight}px`);
+    publish();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(publish);
+    observer?.observe(header);
+    return () => {
+      observer?.disconnect();
+      root.removeProperty("--header-h");
+    };
+  }, []);
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
   const multi = workspaces.length > 1 && Boolean(onSwitchWorkspace);
   const activeWs = workspaces.find((w) => w.workspace_id === activeWorkspaceId) ?? workspaces[0];
@@ -83,7 +98,7 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-neutral text-on-surface">
-      <header className="sticky top-0 z-20 border-b border-rule bg-neutral/90 backdrop-blur">
+      <header ref={headerRef} className="sticky top-0 z-20 border-b border-rule bg-neutral/90 backdrop-blur">
         {multi && barColor && (
           <>
             <div

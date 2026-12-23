@@ -3656,14 +3656,20 @@ def upsert_draft_publication(  # noqa: PLR0913
                 %(external_id)s, %(url)s, %(title)s, %(published_at)s, %(error)s, %(response)s
             )
             ON CONFLICT (workspace_id, draft_id, destination) DO UPDATE
-            SET mode = EXCLUDED.mode,
-                status = EXCLUDED.status,
+            -- A failed retry keeps what already succeeded and records only its error.
+            SET (mode, status, title, response) = (
+                  SELECT CASE WHEN keep THEN publications.mode ELSE EXCLUDED.mode END,
+                         CASE WHEN keep THEN publications.status ELSE EXCLUDED.status END,
+                         CASE WHEN keep THEN publications.title ELSE EXCLUDED.title END,
+                         CASE WHEN keep THEN publications.response
+                              ELSE COALESCE(EXCLUDED.response, publications.response) END
+                  FROM (SELECT publications.status = 'published'
+                               AND EXCLUDED.status = 'failed' AS keep) k
+                ),
                 external_id = COALESCE(EXCLUDED.external_id, publications.external_id),
                 url = COALESCE(EXCLUDED.url, publications.url),
-                title = EXCLUDED.title,
                 published_at = COALESCE(EXCLUDED.published_at, publications.published_at),
-                error = EXCLUDED.error,
-                response = COALESCE(EXCLUDED.response, publications.response)
+                error = EXCLUDED.error
             WHERE publications.workspace_id = %(workspace_id)s
             RETURNING id, workspace_id, draft_id, destination, mode, status,
                       external_id, url, title, published_at, error, response, created_at,

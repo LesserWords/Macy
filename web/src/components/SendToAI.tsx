@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { blockedKey } from "../lib/status";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../lib/api";
 import { locateAnchor } from "../lib/anchors";
@@ -94,7 +95,8 @@ function parsePrompt(text: string, slot: SlotRef): Changes | null {
   try {
     const json: unknown = JSON.parse(raw);
     const prompt = json && typeof json === "object" ? (json as Record<string, unknown>).prompt : undefined;
-    if (typeof prompt === "string") return promptChange(prompt, slot);
+    // JSON of another shape is not a prompt.
+    return typeof prompt === "string" ? promptChange(prompt, slot) : null;
   } catch {
     // not JSON: the whole answer is the prompt
   }
@@ -104,18 +106,17 @@ function parsePrompt(text: string, slot: SlotRef): Changes | null {
 /** The answer is a `ContentDraft` as JSON (optionally fenced) or plain Markdown for the body; `null` when broken. */
 function parseAnswer(text: string, draft: Record<AiField, string>): Changes | null {
   const raw = unfence(text);
-  let next: Partial<Record<AiField, string>> = { body_md: raw };
-  let parsed = false;
+  let json: unknown;
   try {
-    const json: unknown = JSON.parse(raw);
-    if (json && typeof json === "object" && typeof (json as Record<string, unknown>).body_md === "string") {
-      next = Object.fromEntries(FIELDS.map((f) => [f, (json as Record<string, unknown>)[f]]).filter(([, v]) => typeof v === "string"));
-      parsed = true;
-    }
+    json = JSON.parse(raw);
   } catch {
-    // not JSON: the whole answer is the body
+    // Not JSON: Markdown for the body, unless it holds JSON that did not parse (a fence or an object).
+    const broken = looksJson(text, "body_md") || /^\s*\{"/m.test(text) || (/```json/i.test(text) && !draft.body_md.includes("```json"));
+    return broken ? null : changedFields({ body_md: raw }, draft);
   }
-  return !parsed && looksJson(text, "body_md") ? null : changedFields(next, draft);
+  const answer = json && typeof json === "object" ? (json as Record<string, unknown>) : {};
+  if (typeof answer.body_md !== "string") return null;
+  return changedFields(Object.fromEntries(FIELDS.map((f) => [f, answer[f]]).filter(([, v]) => typeof v === "string")), draft);
 }
 
 async function sha256(text: string): Promise<string | null> {
@@ -506,7 +507,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                     type="button"
                     className="btn btn-primary"
                     disabled={readOnlyReason !== undefined || saving || blockedBy !== undefined}
-                    title={blockedBy ? t("studio.unsaved") : undefined}
+                    title={blockedBy ? t(blockedKey(blockedBy)) : undefined}
                     aria-describedby={blockedBy}
                     onClick={() => void accept(changes)}
                   >

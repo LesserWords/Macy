@@ -7,7 +7,7 @@ import type { ApiError } from "../lib/api";
 import { parseDocument } from "../lib/mdparse";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
-import { draftMark, scoreMark } from "../lib/status";
+import { draftMark, scoreMark, blockedKey } from "../lib/status";
 import { ImageSlotCard, type ImageSlot, type SlotChanges } from "../components/ImageSlots";
 import { ProposalsInbox, type AiProposal } from "../components/ProposalsInbox";
 import {
@@ -106,6 +106,11 @@ interface DraftStudioProps {
 }
 
 const UNSAVED_ID = "studio-unsaved";
+const WORKING_ID = "studio-working";
+/** The statuses the server lets a person edit (`EDITABLE_DRAFT_STATUSES`). */
+const EDITABLE = ["draft", "pass", "revision", "reject"];
+// Save remounts the studio when the status changes: the new one takes the focus back.
+let refocusDraft: string | null = null;
 type InspectorTab = "findings" | "facts" | "quality" | "images" | "brief";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
 const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND", "DRAFT_CHANGED"];
@@ -279,9 +284,15 @@ export function DraftStudio({
   const opener = useRef<HTMLElement | null>(null);
   const changes = Object.fromEntries(FIELDS.filter((f) => fields[f] !== d[f]).map((f) => [f, fields[f]]));
   const unsaved = Object.keys(changes).length > 0;
-  const blockedBy = unsaved ? UNSAVED_ID : undefined;
-  const stop = unsaved ? { disabled: true, title: t("studio.unsaved"), "aria-describedby": UNSAVED_ID } : {};
+  const blockedBy = unsaved ? UNSAVED_ID : busy ? WORKING_ID : undefined;
+  const blockedText = t(blockedKey(blockedBy));
+  const stop = blockedBy ? { disabled: true, title: blockedText, "aria-describedby": blockedBy } : {};
   const editToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (refocusDraft !== d.id) return;
+    refocusDraft = null;
+    editToggle.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     onUnsavedChange?.(unsaved);
   }, [unsaved]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -626,7 +637,7 @@ export function DraftStudio({
     <div className="space-y-4">
       {error && <ErrorBanner error={error} />}
 
-      <div className="sticky top-2 z-10 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-rule bg-surface/95 px-4 py-3 backdrop-blur">
+      <div className="sticky top-[calc(var(--header-h,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-rule bg-surface/95 px-4 py-3 backdrop-blur">
         <span className={`chip mark-${mark}`}>{t(`studio.status.${shownStatus}`, { defaultValue: shownStatus })}</span>
         <Stat label={t("studio.quality")}>
           <span className={`count text-headline ${score === null ? "text-on-surface-muted" : SCORE_TEXT[scoreMark(score)]}`}>
@@ -671,7 +682,7 @@ export function DraftStudio({
         <p id={UNSAVED_ID} role="status" className="text-meta text-query">
           {unsaved ? t("studio.unsaved") : ""}
         </p>
-        <p role="status" className="text-meta text-query">
+        <p id={WORKING_ID} role="status" className="text-meta text-query">
           {busy ? t("studio.working") : ""}
         </p>
         {(editing || unsaved) && (
@@ -680,6 +691,8 @@ export function DraftStudio({
               type="button"
               disabled={!unsaved || busy}
               onClick={() => {
+                refocusDraft = d.id;
+                editToggle.current?.focus();
                 onSave(changes);
                 setSaved(true);
               }}
@@ -747,8 +760,8 @@ export function DraftStudio({
           )}
           <button
             type="button"
-            disabled={!canPublish || unsaved}
-            title={unsaved ? t("studio.unsaved") : canPublish ? t("studio.publishReady") : t("studio.publishNotReady")}
+            disabled={!canPublish || blockedBy !== undefined}
+            title={blockedBy ? blockedText : canPublish ? t("studio.publishReady") : t("studio.publishNotReady")}
             aria-describedby={blockedBy}
             onClick={() => setConfirming(true)}
             className={`btn ${d.status === "pass" ? "" : "btn-primary"}`}
@@ -778,7 +791,14 @@ export function DraftStudio({
               blockedBy={blockedBy}
             />
           )}
-          <button ref={editToggle} type="button" onClick={() => withTransition(() => setEditing(!editing))} className="btn">
+          <button
+            ref={editToggle}
+            type="button"
+            disabled={!editing && !EDITABLE.includes(d.status)}
+            title={EDITABLE.includes(d.status) ? undefined : t("studio.notEditable")}
+            onClick={() => void withTransition(() => setEditing(!editing))}
+            className="btn"
+          >
             {editing ? <BookOpen size={14} /> : <Pencil size={14} />}
             {editing ? t("studio.doneEditing") : t("studio.edit")}
           </button>
@@ -843,7 +863,7 @@ export function DraftStudio({
         {wide && (
           <aside
             aria-label={t("studio.notes")}
-            className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"
+            className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-[calc(var(--header-h,4.5rem)+0.5rem)] lg:max-h-[calc(100dvh-var(--header-h,4.5rem)-1.5rem)] lg:overflow-y-auto"
           >
             {notes}
           </aside>

@@ -25,3 +25,6 @@ export const draftMark = (status: string): Mark =>
   status === "reject" || status === "declined" ? "strike" : LANE_MARK[DRAFT_LANE[status] ?? "writing"];
 
 export const scoreMark = (score: number): Mark => (score >= 80 ? "sourced" : score >= 55 ? "query" : "strike");
+
+/** Why an action waits, from the id of the Draft Studio line that says it. */
+export const blockedKey = (id?: string) => (id === "studio-working" ? "studio.working" : "studio.unsaved");

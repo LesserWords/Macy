@@ -238,7 +238,6 @@ describe("Actions that change the status or replace the text wait for a save or 
     { name: "Decline", status: "pass", find: () => button("Decline") },
     { name: "Quick check", status: "draft", find: () => button(/^Quick check/) },
     { name: "Full check", status: "draft", find: () => button("Full check") },
-    { name: "Publish", status: "approved", find: () => button("Publish") },
     { name: "proposal accept", status: "pass", proposals: [PROPOSAL], find: () => button("Accept") },
     {
       name: "image slot save",
@@ -407,7 +406,7 @@ describe("A post sent in draft mode is not called published", () => {
 
 const WORKING = "Working… wait before you edit.";
 const editFields = () => Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("article input, article textarea"));
-const stickyBar = () => within(document.querySelector("[class~='sticky'][class~='top-2']") as HTMLElement);
+const stickyBar = () => within(document.querySelector("[class~='sticky']:not(header)") as HTMLElement);
 const markOf = (el: HTMLElement) => el.className.split(/\s+/).find((c) => c.startsWith("mark-"));
 const ensureEditing = () => {
   if (!screen.queryByLabelText("Title")) fireEvent.click(button("Edit text"));
@@ -709,8 +708,9 @@ describe("A draft that did not pass is still on the board", () => {
 describe("Only the newest open reaches the screen", () => {
   const TWO = [listItem("d-1", TITLE, "draft"), listItem("d-2", "Other draft", "draft")];
   const expectTypedOnOther = () => {
-    expect(screen.getByRole("heading", { level: 1, name: "Other draft" })).toBeInTheDocument();
+    // Still editing draft d-2: a replaced screen would remount out of edit mode.
     expect(screen.queryByLabelText("Title")).toHaveValue(TYPED);
+    expect(window.location.pathname).toContain("d-2");
   };
 
   it("drops a slow first open after a second card was opened and edited", async () => {

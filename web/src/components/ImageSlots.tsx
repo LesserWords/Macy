@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { blockedKey } from "../lib/status";
 import { useTranslation } from "react-i18next";
 
 export type ImagePurpose = "hero" | "inline" | "diagram" | "social";
@@ -115,7 +116,7 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
               type="button"
               className="btn btn-primary"
               disabled={Object.keys(textChanges).length === 0 || !prompt.trim() || blockedBy !== undefined}
-              title={blockedBy ? t("studio.unsaved") : undefined}
+              title={blockedBy ? t(blockedKey(blockedBy)) : undefined}
               aria-describedby={blockedBy}
               onClick={() => void saveText()}
             >
@@ -192,7 +193,7 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, b
           type="button"
           className="btn mt-2"
           disabled={assetWhy !== undefined || !asset.trim() || asset.trim() === (slot.asset_url ?? "") || blockedBy !== undefined}
-          title={blockedBy ? t("studio.unsaved") : undefined}
+          title={blockedBy ? t(blockedKey(blockedBy)) : undefined}
           aria-describedby={[assetWhy && assetId, blockedBy].filter(Boolean).join(" ") || undefined}
           onClick={() => void saveAsset()}
         >

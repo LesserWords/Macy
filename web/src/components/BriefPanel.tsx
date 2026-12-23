@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { blockedKey } from "../lib/status";
 import { useTranslation } from "react-i18next";
 
 export type BriefKind = "regenerate_brief" | "revise_brief";
@@ -111,7 +112,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
       : t(`brief.estimate.${p.estimate.status}`);
   const blocked = (own?: string) => ({
     disabled: busy || readOnlyReason !== undefined || own !== undefined || blockedBy !== undefined,
-    title: blockedBy ? t("studio.unsaved") : undefined,
+    title: blockedBy ? t(blockedKey(blockedBy)) : undefined,
     "aria-describedby": [readOnlyReason && reasonId, own && notesReasonId, blockedBy].filter(Boolean).join(" ") || undefined,
   });
   const unconfirmed = pending !== null && pending.preview.estimate.status !== "estimated" && !confirmed;
@@ -256,7 +257,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
             </label>
           )}
           <span className="flex gap-2">
-            <button type="button" className="btn btn-primary" disabled={busy || unconfirmed || blockedBy !== undefined} title={blockedBy ? t("studio.unsaved") : undefined} aria-describedby={blockedBy} onClick={() => void run()}>
+            <button type="button" className="btn btn-primary" disabled={busy || unconfirmed || blockedBy !== undefined} title={blockedBy ? t(blockedKey(blockedBy)) : undefined} aria-describedby={blockedBy} onClick={() => void run()}>
               {writing ? t("brief.writeNow") : t("brief.createVersion")}
             </button>
             <button type="button" className="btn" disabled={busy} onClick={() => setPending(null)}>

@@ -371,6 +371,12 @@ def _bundle(workspace_id: uuid.UUID, draft_id: uuid.UUID, user: dict[str, Any]) 
     )
 
 
+def _publication_view(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The publication fields Studio reads; the publisher's raw response and error stay out."""
+    keys = ("id", "destination", "mode", "status", "url", "title", "published_at")
+    return None if row is None else {k: row[k] for k in keys}
+
+
 @router.get("/drafts/{draft_id}")
 def get_draft_studio(
     draft_id: uuid.UUID,
@@ -391,12 +397,9 @@ def get_draft_studio(
             "findings": report.get("findings") or [],
         },
         "review": review and {k: review[k] for k in ("verdict", "human_input_notes", "findings")},
-        "publication": bundle["publication"],
-        # Draft mode and live can both exist, one per destination (#308). No raw publisher text.
-        "publications": [
-            {k: row[k] for k in ("mode", "status", "destination", "published_at", "url")}
-            for row in bundle["publications"]
-        ],
+        "publication": _publication_view(bundle["publication"]),
+        # Draft mode and live can both exist, one per destination (#308).
+        "publications": [_publication_view(row) for row in bundle["publications"]],
         "has_publisher": bundle["has_publisher"],
         "brief": services.get_draft_brief_ref(
             workspace_id=workspace_id, draft_id=draft_id, user_id=user["user_id"]

@@ -151,6 +151,7 @@ export function App() {
   const unsaved = useRef(false);
   // The draft on screen: a reload that ends after the person left it must not replace the screen.
   const openId = useRef<string | null>(null);
+  const opens = useRef(0);
   openId.current = studio?.draft.id ?? null;
   const confirmLeave = useRef<() => boolean>(() => true);
   confirmLeave.current = () => !unsaved.current || window.confirm(t("studio.leaveUnsaved"));
@@ -482,7 +483,9 @@ export function App() {
    * never does after a workspace switch, which would leave the draft locked.
    */
   async function openDraft(workspaceId: string, draftId: string, from?: string) {
-    const gone = () => from !== undefined && (openId.current !== from || stale(workspaceId));
+    // An open the person asked for applies only while it is the newest one (a slow first answer loses).
+    const seq = from === undefined ? ++opens.current : 0;
+    const gone = () => (from === undefined ? seq !== opens.current : openId.current !== from || stale(workspaceId));
     const get = <T,>(path: string) => (from === undefined ? fetchFor<T>(workspaceId, path) : apiFetch<T>(path));
     if (!gone()) setStudioError(null);
     try {
@@ -492,12 +495,13 @@ export function App() {
         `/api/v1/drafts/${draftId}/ai-proposals?workspace_id=${workspaceId}`,
       ).catch(() => null);
       if (gone()) return;
-      // The draft card morphs into the studio title (shared view-transition name).
-      withTransition(() => {
+      // The draft card morphs into the studio title (shared view-transition name). Awaited, so the
+      // fields stay read-only until the new draft is on screen.
+      await withTransition(() => {
         // The transition runs later: the workspace may have changed by then.
         if (stale(workspaceId) || gone()) return;
-        // The draft after this one (Approve & next) must not replace text typed meanwhile.
-        if (from !== undefined && from !== draftId && unsaved.current) return;
+        // Another draft never replaces text typed meanwhile.
+        if (unsaved.current && draftId !== openId.current) return;
         setProposals(inbox?.proposals ?? []);
         setStudio(data);
         if (from === undefined) setTab("drafts");
@@ -509,7 +513,7 @@ export function App() {
 
   async function importDraft(workspaceId: string, draft: DraftImport) {
     setImportError(null);
-    const from = { draft: openId.current, path: window.location.pathname };
+    const from = { draft: openId.current, path: window.location.pathname, opens: opens.current };
     try {
       const res = await apiFetch<{ draft_id: string }>("/api/v1/drafts/import", {
         method: "POST",
@@ -517,7 +521,7 @@ export function App() {
       });
       await loadWorkspace(workspaceId);
       // An import takes a while: the person may be on another draft or tab by now.
-      if (openId.current !== from.draft || window.location.pathname !== from.path) return;
+      if (openId.current !== from.draft || window.location.pathname !== from.path || opens.current !== from.opens) return;
       await openDraft(workspaceId, res.draft_id);
     } catch (err) {
       if (!stale(workspaceId)) setImportError(err instanceof Error ? err.message : String(err));

@@ -236,6 +236,7 @@
     },
     "save": "Save changes",
     "working": "Working… wait before you edit.",
+    "notEditable": "This draft can no longer be edited.",
     "showMore": "Show more",
     "quickCheck": "Quick check (free)",
     "quickCheckOnly": "Quick check only — no AI review",

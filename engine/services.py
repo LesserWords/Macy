@@ -7579,7 +7579,7 @@ def _record_failed_publication(
 ) -> dict[str, Any]:
     trimmed_error = error_msg.strip()[:1000] or "Publish failed"
     with conn.transaction():
-        return db.upsert_draft_publication(
+        row = db.upsert_draft_publication(
             conn,
             workspace_id=meta["workspace_id"],
             draft_id=meta["draft_id"],
@@ -7590,6 +7590,8 @@ def _record_failed_publication(
             error=trimmed_error,
             response={"mode": meta["mode"], "error": trimmed_error},
         )
+    # The stored row may still say published: this call failed.
+    return {**row, "status": "failed", "mode": meta["mode"]}
 
 
 def _record_successful_publication(

@@ -236,6 +236,7 @@
     },
     "save": "Salvar alterações",
     "working": "Trabalhando… aguarde para editar.",
+    "notEditable": "Este rascunho não pode mais ser editado.",
     "showMore": "Mostrar mais",
     "quickCheck": "Verificação rápida (grátis)",
     "quickCheckOnly": "Só verificação rápida — sem revisão por IA",

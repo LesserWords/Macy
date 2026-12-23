@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { blockedKey } from "../lib/status";
 import { LineDiff } from "./LineDiff";
 
 export interface AiProposal {
@@ -35,7 +36,7 @@ export function ProposalsInbox({ draft, proposals, slots = [], readOnlyReason, o
   const { t } = useTranslation();
   if (proposals.length === 0) return null;
   const blocked = { disabled: readOnlyReason !== undefined, title: readOnlyReason };
-  const stop = blockedBy ? { disabled: true, title: t("studio.unsaved"), "aria-describedby": blockedBy } : {};
+  const stop = blockedBy ? { disabled: true, title: t(blockedKey(blockedBy)), "aria-describedby": blockedBy } : {};
   return (
     <section aria-labelledby="proposals-title" className="mb-5 space-y-4 rounded-lg border border-rule bg-surface p-4">
       <h2 id="proposals-title" className="text-label font-semibold">
