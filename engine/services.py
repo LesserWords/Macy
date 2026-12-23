@@ -4393,6 +4393,10 @@ def run_stage(
         return _exec(managed_conn)
 
 
+# runs.code_version marks ad-hoc runs (import, ingest), stored ones too: do not change it.
+_ADHOC_RUN_VERSION = "m5-07"
+
+
 def _refuse_unsafe_rerun(
     c: psycopg.Connection[Any],
     *,
@@ -4409,7 +4413,16 @@ def _refuse_unsafe_rerun(
         c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
     )
     # A newer queued or running run is left to the claim, which answers 409.
-    latest = next((r for r in runs if r["status"] not in ("queued", "running")), None)
+    # #297: an ad-hoc run (import, ingest) is not the campaign's latest run.
+    latest = next(
+        (
+            r
+            for r in runs
+            if r["status"] not in ("queued", "running")
+            and r.get("code_version") != _ADHOC_RUN_VERSION
+        ),
+        None,
+    )
     if latest is not None and str(latest["id"]) != str(run_id):
         msg = "Only the campaign's latest run can be re-run; start a new run instead"
         raise ValueError(msg)
@@ -6958,9 +6971,7 @@ def _execute_evaluate_and_route(
         history.append(outcome)
         route = outcome["route"]
         if route in {"pass", "research"} or outcome["surfaced_to_owner"]:
-            final_verdict = (
-                "REJECT" if outcome["topic_returned_to_pool"] else outcome["report"].verdict
-            )
+            final_verdict = "REJECT" if route == "research" else outcome["report"].verdict
             return {
                 "verdict": final_verdict,
                 "status": outcome["draft"]["status"],
@@ -8121,7 +8132,7 @@ def _execute_import_sitemap(
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to import sitemaps"
+        msg = f"User {user_id} must have the admin role to import sitemaps"
         raise PermissionError(msg)
 
     articles = params["articles"] if "articles" in params else _fetch_sitemap(params)
@@ -8496,10 +8507,10 @@ def _resolve_approval_run(
         return None
     scored_run_ids = {uuid.UUID(str(opp["run_id"])) for opp in scored}
     runs = db.list_runs(conn, workspace_id=workspace_id)
-    return next(
-        (r for r in runs if uuid.UUID(str(r["id"])) in scored_run_ids),
-        None,
-    )
+    with_ideas = [r for r in runs if uuid.UUID(str(r["id"])) in scored_run_ids]
+    # #297: an ad-hoc run (import, ingest) must not hide the weekly ideas.
+    weekly = (r for r in with_ideas if r.get("code_version") != _ADHOC_RUN_VERSION)
+    return next(weekly, with_ideas[0] if with_ideas else None)
 
 
 def _resolve_approval_limit(
@@ -9636,7 +9647,7 @@ def _create_completed_adhoc_run(
         window_start=now - timedelta(days=7),
         window_end=now,
         run_cap_usd=Decimal(str(camp.get("run_cap_usd") or "10.00")),
-        code_version="m5-07",
+        code_version=_ADHOC_RUN_VERSION,
         pack_version="v1",
         created_by=user_id,
         status="completed",
@@ -9649,8 +9660,13 @@ def _persist_external_doc_and_record(
     workspace_id: uuid.UUID,
     run_id: uuid.UUID,
     doc_spec: dict[str, Any],
-) -> tuple[uuid.UUID, uuid.UUID]:
-    """Persist an external document and its research_record row."""
+) -> tuple[uuid.UUID, uuid.UUID, bool]:
+    """Persist an external document and its research_record row.
+
+    The third value tells whether the document was already stored and was kept (#295).
+    """
+    from engine.research import canonicalize_url
+
     title = str(doc_spec.get("title") or "External Research Document").strip()
     raw_url = str(doc_spec.get("url") or "").strip()
     if raw_url:
@@ -9664,12 +9680,13 @@ def _persist_external_doc_and_record(
         conn,
         workspace_id=workspace_id,
         url=url,
-        canonical_url=url,
+        canonical_url=canonicalize_url(url),
         title=title,
         published_at=published_at,
         date_status="verified",
         fetch_status="ok",
         extracted_text=summary,
+        keep_existing=True,
     )
     doc_id = uuid.UUID(str(doc_row["id"]))
     rec_row = db.upsert_research_record(
@@ -9688,7 +9705,7 @@ def _persist_external_doc_and_record(
             "published_at": str(published_at),
         },
     )
-    return doc_id, uuid.UUID(str(rec_row["id"]))
+    return doc_id, uuid.UUID(str(rec_row["id"])), bool(doc_row.get("kept_existing"))
 
 
 @_authorized
@@ -9705,22 +9722,40 @@ def ingest_external_research(  # noqa: PLR0913
 
     def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
         require_member(c, workspace_id=workspace_id, user_id=user_id)
-        resolved_run_id = run_id or _create_completed_adhoc_run(
-            c, workspace_id=workspace_id, user_id=user_id
-        )
         doc_ids: list[uuid.UUID] = []
         rec_ids: list[uuid.UUID] = []
-        for doc_spec in documents:
-            doc_id, rec_id = _persist_external_doc_and_record(
-                c, workspace_id=workspace_id, run_id=resolved_run_id, doc_spec=doc_spec
+        reused_ids: list[uuid.UUID] = []
+        with c.transaction():
+            resolved_run_id = run_id or _create_completed_adhoc_run(
+                c, workspace_id=workspace_id, user_id=user_id
             )
-            doc_ids.append(doc_id)
-            rec_ids.append(rec_id)
+            for doc_spec in documents:
+                doc_id, rec_id, reused = _persist_external_doc_and_record(
+                    c, workspace_id=workspace_id, run_id=resolved_run_id, doc_spec=doc_spec
+                )
+                if reused and doc_id not in (*doc_ids, *reused_ids):
+                    reused_ids.append(doc_id)
+                doc_ids.append(doc_id)
+                rec_ids.append(rec_id)
+            events.emit(
+                c,
+                workspace_id=workspace_id,
+                event_type="research.ingested",
+                entity_type="run",
+                entity_id=resolved_run_id,
+                payload={
+                    "run_id": str(resolved_run_id),
+                    "document_count": len(set(doc_ids)),
+                    "reused_document_count": len(reused_ids),
+                },
+                actor_user_id=user_id,
+            )
         return {
             "run_id": resolved_run_id,
             "topic": topic,
             "document_ids": doc_ids,
             "record_ids": rec_ids,
+            "reused_document_ids": reused_ids,
         }
 
     if conn is not None:
@@ -9753,7 +9788,7 @@ def _ensure_external_brief(  # noqa: PLR0913
     )
     anchor_rec_id: uuid.UUID | None = None
     for doc_spec in seed_docs:
-        _doc_id, rec_id = _persist_external_doc_and_record(
+        _doc_id, rec_id, _reused = _persist_external_doc_and_record(
             conn, workspace_id=workspace_id, run_id=run_id, doc_spec=doc_spec
         )
         if anchor_rec_id is None:
@@ -9823,6 +9858,46 @@ def _ensure_external_brief(  # noqa: PLR0913
     return uuid.UUID(str(brief_row["id"])), run_id
 
 
+def _store_imported_draft(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    draft_model: ContentDraft,
+    revision: int,
+) -> dict[str, Any]:
+    """Store an imported draft revision and its draft.created event in one transaction (#298)."""
+    from engine.production import writer
+
+    claim_rows = writer.validate_draft_claim_provenance(
+        draft_model, conn=conn, workspace_id=workspace_id
+    )
+    brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
+    assert brief_ctx is not None  # noqa: S101 - the caller found or created the brief
+    with conn.transaction():
+        draft_row = db.create_next_draft_revision(
+            conn,
+            workspace_id=workspace_id,
+            brief_id=brief_id,
+            prompt_version="external-import:v1",
+            schema_version=draft_model.schema_version,
+            payload=draft_model.model_dump(mode="json"),
+            claims=claim_rows,
+            revision=revision,
+        )
+        writer.emit_draft_created(
+            conn,
+            workspace_id=workspace_id,
+            draft_row=draft_row,
+            brief_ctx=brief_ctx,
+            draft=draft_model,
+            claims_count=len(claim_rows),
+            actor_user_id=user_id,
+        )
+    return draft_row
+
+
 def _execute_import_external_draft(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -9868,17 +9943,12 @@ def _execute_import_external_draft(
         msg = f"Brief {resolved_brief_id} already reached max revision {writer.MAX_DRAFT_REVISION}."
         raise writer.DraftRevisionLimitReachedError(msg)
 
-    claim_rows = writer.validate_draft_claim_provenance(
-        draft_model, conn=conn, workspace_id=workspace_id
-    )
-    draft_row = db.create_next_draft_revision(
+    draft_row = _store_imported_draft(
         conn,
         workspace_id=workspace_id,
+        user_id=user_id,
         brief_id=resolved_brief_id,
-        prompt_version="external-import:v1",
-        schema_version=draft_model.schema_version,
-        payload=draft_model.model_dump(mode="json"),
-        claims=claim_rows,
+        draft_model=draft_model,
         revision=next_revision,
     )
     draft_id = uuid.UUID(str(draft_row["id"]))
@@ -10737,7 +10807,7 @@ def _reingest_adaptation_sources(
             doc_specs.append({"title": f"Adapted Source {idx}", "url": url, "summary": url})
     url_to_target_id: dict[str, str] = {}
     for spec in doc_specs:
-        new_doc_id, _rec_id = _persist_external_doc_and_record(
+        new_doc_id, _rec_id, _reused = _persist_external_doc_and_record(
             conn, workspace_id=workspace_id, run_id=run_id, doc_spec=spec
         )
         spec_url = str(spec.get("url") or "").rstrip("/")

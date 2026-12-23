@@ -274,7 +274,7 @@ def test_adapt_draft_for_workspace_unit_rebinds_claims_and_isolates_tenant(
     monkeypatch.setattr(
         services,
         "_persist_external_doc_and_record",
-        lambda conn, workspace_id, run_id, doc_spec: (target_doc_id, uuid.uuid4()),
+        lambda conn, workspace_id, run_id, doc_spec: (target_doc_id, uuid.uuid4(), False),
     )
     monkeypatch.setattr(
         services,

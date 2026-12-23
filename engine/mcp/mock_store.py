@@ -714,6 +714,7 @@ class MockStore:
             "topic": request.topic,
             "document_ids": doc_ids,
             "record_ids": rec_ids,
+            "reused_document_ids": [],
         }
 
     def _require_run(self, *, workspace_id: uuid.UUID, run_id: uuid.UUID) -> None:

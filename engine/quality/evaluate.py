@@ -547,11 +547,14 @@ def _load_draft_evidence_docs(
 def _resolve_persistence_outcome(
     route: RouteTarget,
     revision: int,
+    *,
+    idea_from_import: bool = False,
 ) -> tuple[str, str, bool, bool]:
     if route == "pass":
         return "pass", "pass", False, False
     if route == "research":
-        return "reject", "reject", False, True
+        # #297: a draft import made its own idea; a rejection must not reopen it at Gate 1.
+        return "reject", "reject", False, not idea_from_import
     if revision >= MAX_EVAL_REVISION:
         return "revision", "pass", True, False
     return "revision", "revision", False, False
@@ -716,7 +719,7 @@ def evaluate_persisted_draft(
 
     route = determine_revision_route(report)
     qr_verdict, new_status, surfaced, returned = _resolve_persistence_outcome(
-        route, int(ctx["revision"])
+        route, int(ctx["revision"]), idea_from_import=bool(ctx.get("idea_from_import"))
     )
     qr_row = db.upsert_quality_report(
         conn,

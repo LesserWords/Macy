@@ -208,8 +208,8 @@ def test_rotate_workspace_integration_keys(db_conn: psycopg.Connection[Any]) -> 
     )
 
     # Rotate keys in DB
-    rotated_count = rotate_workspace_integration_keys(db_conn, current_keys=[key1], new_key=key2)
-    assert rotated_count >= 1
+    rotation = rotate_workspace_integration_keys(db_conn, current_keys=[key1], new_key=key2)
+    assert rotation.rotated >= 1
 
     # Now decryption with key2 works
     cls, settings = plugin_config(
@@ -264,6 +264,7 @@ def test_cli_integrations_set_and_rotate_key(
             "rotate-key",
             f"--current-keys={key1}",
             f"--new-key={key2}",
+            f"--workspace-id={ws_id}",
         ]
     )
     assert code_rot == 0
@@ -346,13 +347,14 @@ def test_rotate_workspace_integration_keys_handles_invalid_token(
     )
 
     # Rotating with key_target will catch InvalidToken and skip the row
-    rotated_count = rotate_workspace_integration_keys(
+    rotation = rotate_workspace_integration_keys(
         db_conn,
         current_keys=[key_target],
         new_key=new_key,
         workspace_id=ws_id,
     )
-    assert rotated_count == 0
+    assert rotation.rotated == 0
+    assert rotation.skipped == [(ws_id, "llm")]
 
 
 def test_cli_branches() -> None:

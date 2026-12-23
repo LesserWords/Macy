@@ -66,7 +66,10 @@ def _register_ingest_tool(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Ingest external agent-gathered research documents and facts into workspace."""
+        """Ingest external agent-gathered research documents and facts into workspace.
+
+        A document already stored is kept and listed in reused_document_ids.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -200,7 +203,10 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Approve or reject a scored topic at Gate 1 (campaign creator owner only)."""
+        """Approve or reject a scored topic at Gate 1.
+
+        The campaign creator decides, or any admin or editor when `team-collab` is on.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(

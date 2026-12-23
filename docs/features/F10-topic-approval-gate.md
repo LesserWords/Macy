@@ -25,6 +25,7 @@ As the campaign creator, I approve or reject recommended topics, so only topics 
 - **AC6** WHEN the next run starts, THEN still-`scored` opportunities from the previous run become `expired`.
 - **AC7 (`M13-01`, `ADR-037`)** WHEN a workspace enables `team-collab`, THEN any workspace `admin` or `editor` can approve or reject Gate 1 topics (stamping `decided_by`), while `viewer` callers and disabled-`team-collab` non-creator callers remain refused.
 - **AC8 (`M18-06` S10, `ADR-035`, #139)** WHEN an approver approves an idea in Content Ideas with **Brief options and note**, THEN the decision stores the note and the brief uses the chosen `research_depth`, `format_slug` and `funnel_stage`. WHEN the approver clicks **Skip the rest** and confirms the count, THEN `bulk_reject_topics(run_id=…)` rejects the listed ideas of that run that are still `scored`, with one `topic.decided` event per idea that names the actor; ideas of other runs do not change. The AC2 and AC7 approver rules apply to both.
+- **AC9 (#297)** WHEN Gate 1 opens without a run ID, THEN it lists the open ideas of the newest run that is not ad hoc (draft import or research ingest). It lists the ideas of an ad-hoc run only when no other run has open ideas. WHEN the quality check rejects a draft that was imported without a brief, THEN the idea of that import does not return to Gate 1.
 
 ## Data
 `opportunities.status`, `decided_by`, `decided_at`, `decision_note`

@@ -175,7 +175,7 @@ CREATE TABLE runs (
   window_end    timestamptz NOT NULL CHECK (window_end > window_start),
   run_cap_usd   numeric(10,2) NOT NULL,                -- snapshot of campaign cap at start
   cost_usd      numeric(12,6) NOT NULL DEFAULT 0,      -- maintained from usage_ledger
-  code_version  text NOT NULL,                         -- git sha of image
+  code_version  text NOT NULL,                         -- git sha of image; 'm5-07' marks an ad-hoc run
   pack_version  text NOT NULL,                         -- git sha / hash of packs + prompts
   blocked_reason text,                                 -- e.g. 'integration_missing:keyword_provider', 'cap_reached'
   error         jsonb,

@@ -2513,8 +2513,12 @@ def upsert_document(  # noqa: PLR0913
     http_status: int | None = None,
     extracted_text: str | None = None,
     meta: dict[str, Any] | None = None,
+    keep_existing: bool = False,
 ) -> dict[str, Any]:
-    """Upsert a document once per (workspace_id, canonical_url)."""
+    """Upsert a document once per (workspace_id, canonical_url).
+
+    With keep_existing, a stored document is returned unchanged with kept_existing=True (#295).
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -2542,6 +2546,7 @@ def upsert_document(  # noqa: PLR0913
                 extracted_text = COALESCE(EXCLUDED.extracted_text, documents.extracted_text),
                 meta = EXCLUDED.meta,
                 fetched_at = now()
+            WHERE NOT %(keep_existing)s
             RETURNING workspace_id, id, source_id, url, canonical_url, content_hash,
                       title, lang, published_at, date_status, fetch_status,
                       http_status, extracted_text, text_purged_at, meta, fetched_at
@@ -2560,9 +2565,16 @@ def upsert_document(  # noqa: PLR0913
                 "http_status": http_status,
                 "extracted_text": extracted_text,
                 "meta": Jsonb(meta or {}),
+                "keep_existing": keep_existing,
             },
         )
         row = cur.fetchone()
+        if row is None and keep_existing:
+            kept = get_document_by_canonical_url(
+                conn, workspace_id=workspace_id, canonical_url=canonical_url
+            )
+            if kept is not None:
+                return {**kept, "kept_existing": True}
         if row is None:
             msg = f"Failed to upsert document {canonical_url}"
             raise RuntimeError(msg)
@@ -4448,6 +4460,7 @@ def get_draft_evaluation_context(
                    b.brand_profile_id, b.payload AS brief_payload,
                    bp.version AS brand_version, bp.payload AS brand_payload,
                    o.run_id, o.funnel_stage, o.status AS opportunity_status,
+                   (o.scores ? 'external') AS idea_from_import,
                    r.document_id AS primary_document_id,
                    run.campaign_id,
                    c.locale AS campaign_locale, c.market AS campaign_market,

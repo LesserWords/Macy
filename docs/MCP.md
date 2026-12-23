@@ -285,7 +285,7 @@ sequenceDiagram
 Macy supports **Agent-Driven Mode** (an external AI agent conducts search/writing and uses Macy as the Editorial Compliance & Gate 2 Pipeline):
 
 1. **Interactive Clients (Antigravity, Claude Code, Cursor):**
-   - Call `macy_ingest_research_documents(workspace_id, topic, documents)` to register SSRF-validated external sources (`documents` + `research_records`).
+   - Call `macy_ingest_research_documents(workspace_id, topic, documents)` to register SSRF-validated external sources (`documents` + `research_records`). A document that the workspace already stores does not change; `reused_document_ids` lists it.
    - Call `macy_import_draft(workspace_id, body_md=..., format_slug="blog-short"|"blog"|"blog-long", deterministic_only=True)` (or `file_path` on `stdio` transport; `streamable-http` requires `body_md`).
    - If `verdict == "REVISION"`, inspect `findings` (e.g. `word_count`, `prohibited_phrases`, `primary_keyword_placement`; an LLM finding may carry `quote`, the exact passage it is about, `ADR-048`), revise the Markdown, and call `macy_import_draft` with the returned `brief_id` (`revision 1..2`).
    - Call `macy_evaluate_draft(workspace_id, draft_id, deterministic_only=...)` and halt at Gate 2 (`macy_decide_draft`) for owner approval.

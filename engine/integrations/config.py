@@ -4,6 +4,7 @@ import json
 import os
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import psycopg
@@ -274,13 +275,21 @@ def set_workspace_integration(  # noqa: PLR0913
         )
 
 
+@dataclass(frozen=True)
+class KeyRotation:
+    """Result of a key rotation: rows re-encrypted and rows no current key decrypts (#299)."""
+
+    rotated: int
+    skipped: list[tuple[uuid.UUID, str]]  # (workspace, port) only, never a secret
+
+
 def _execute_rotate_keys(
     conn: psycopg.Connection[Any],
     *,
     current_keys: list[str],
     new_key: str,
     workspace_id: uuid.UUID | None = None,
-) -> int:
+) -> KeyRotation:
     with conn.cursor() as cur:
         query = (
             "SELECT workspace_id, port, secrets, key_version "
@@ -290,15 +299,18 @@ def _execute_rotate_keys(
         if workspace_id is not None:
             query += " AND workspace_id = %s"
             params.append(workspace_id)
+        query += " ORDER BY workspace_id, port"
 
         cur.execute(query, tuple(params))
         rows = cur.fetchall()
 
         count = 0
+        skipped: list[tuple[uuid.UUID, str]] = []
         for ws_id, port, old_secrets, key_version in rows:
             try:
                 new_secrets = rotate_secrets(old_secrets, current_keys, new_key)
             except InvalidToken:
+                skipped.append((ws_id, port))
                 continue
             cur.execute(
                 """
@@ -311,7 +323,7 @@ def _execute_rotate_keys(
             count += 1
 
     conn.commit()
-    return count
+    return KeyRotation(rotated=count, skipped=skipped)
 
 
 def rotate_workspace_integration_keys(
@@ -320,7 +332,7 @@ def rotate_workspace_integration_keys(
     current_keys: list[str],
     new_key: str,
     workspace_id: uuid.UUID | None = None,
-) -> int:
+) -> KeyRotation:
     """Re-encrypt all secrets in workspace_integrations under new_key."""
     if conn is not None:
         return _execute_rotate_keys(
