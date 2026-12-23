@@ -136,7 +136,12 @@ def test_merge_duplicate_documents(db_conn: psycopg.Connection[Any]) -> None:
 
     dry = services.merge_duplicate_documents(db_conn, workspace_id=ws)
 
-    assert dry.get("merged") == [{"workspace_id": ws, "removed": old, "kept": new}]
+    (entry,) = dry.get("merged", [])
+    assert (entry["workspace_id"], entry["removed"], entry["kept"]) == (ws, old, new)
+    assert (entry.get("removed_status"), entry.get("kept_status")) == (
+        "not_fetched",
+        "not_fetched",
+    )
     assert dry.get("applied") is False
     assert _ids(db_conn, "documents", ws) == {old, new}
     assert _references(db_conn, ws, old) == cited
@@ -215,3 +220,46 @@ def test_cli_dedupe_documents_is_a_dry_run(
     assert code == 0
     assert "Dry run" in capsys.readouterr().out
     assert _ids(db_conn, "documents", ws) == {old, new}
+
+
+def test_merge_keeps_the_only_usable_copy(db_conn: psycopg.Connection[Any]) -> None:
+    ws, old, new, _ = _old_and_new_document(db_conn)
+    db_conn.execute("UPDATE documents SET fetch_status = 'paywalled' WHERE id = %s", (new,))
+    db_conn.commit()
+
+    out = services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    assert _ids(db_conn, "documents", ws) == {old, new}
+    assert [s["document_id"] for s in out["skipped"]] == [old]
+
+
+def test_merge_keeps_the_record_of_the_idea(db_conn: psycopg.Connection[Any]) -> None:
+    ws, old, new, _ = _old_and_new_document(db_conn)
+    record = db_conn.execute(
+        "SELECT id, run_id, payload FROM research_records WHERE workspace_id = %s "
+        "AND document_id = %s AND id IN (SELECT record_id FROM opportunities)",
+        (ws, old),
+    ).fetchone()
+    assert record is not None
+    db.upsert_research_record(
+        db_conn,
+        workspace_id=ws,
+        run_id=record[1],
+        document_id=new,
+        status="failed",
+        schema_version=1,
+        payload={"error": "no text"},
+    )
+    db_conn.commit()
+
+    services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    kept = db_conn.execute(
+        "SELECT document_id, payload FROM research_records WHERE id = %s", (record[0],)
+    ).fetchone()
+    assert kept == (new, record[2])
+
+
+def test_merge_refuses_an_unknown_workspace(db_conn: psycopg.Connection[Any]) -> None:
+    with pytest.raises(ValueError, match="not found"):
+        services.merge_duplicate_documents(db_conn, workspace_id=uuid.uuid4())
