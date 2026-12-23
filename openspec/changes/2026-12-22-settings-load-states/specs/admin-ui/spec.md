@@ -44,3 +44,21 @@ Studio SHALL show the Campaign, Sources, Brand and Connected Apps forms of a wor
 - **THEN** the panel message names what did not load and differs from the banner message
 - **Slice:** S1
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_settings_load_states`, `web/src/__tests__/SettingsLoadStates.test.tsx`
+
+#### Scenario: Trusted sources did not load
+- **WHEN** the sources request fails
+- **THEN** the Sources panel shows an alert with a retry, no form and no count of sources
+- **Slice:** S1
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_settings_load_states`, `web/src/__tests__/SettingsLoadStates.test.tsx`
+
+#### Scenario: A save that is refused, or overtaken
+- **WHEN** a save is refused, or a read sent before a newer save returns after it
+- **THEN** a refused save changes no panel, and the older read changes no value
+- **Slice:** S1
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_settings_load_states`, `web/src/__tests__/SettingsLoadStates.test.tsx`
+
+#### Scenario: Saved but not reloaded
+- **WHEN** a save works and its reload fails
+- **THEN** the page says the change was saved but did not reload, in `en-US` and `pt-BR`
+- **Slice:** S1
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_settings_load_states`, `web/src/__tests__/SettingsLoadStates.test.tsx`

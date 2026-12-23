@@ -1559,6 +1559,39 @@ def _check_kept_brand_and_banner(
     page.unroute(ideas, unavailable)
 
 
+def _check_sources_and_refused_save(
+    page: Page, base: str, brand: re.Pattern[str], unavailable: Callable[[Route], None]
+) -> None:
+    """Sources that did not load show no form, and a refused save keeps the typed text."""
+    sources = re.compile(r"/api/v1/sources(\?|$)")
+    language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+    alerts = page.get_by_role("alert")
+
+    page.route(sources, unavailable)
+    page.goto(f"{base}/configuracoes/fontes")
+    language.select_option("en-US")
+    expect(alerts.filter(has_text="The trusted sources of ")).to_be_visible()
+    expect(page.get_by_role("button", name="Save source")).to_have_count(0)
+    page.unroute(sources, unavailable)
+
+    page.unroute(brand)
+    page.route(
+        re.compile(r"/api/v1/admin/brand$"),
+        lambda route: route.fulfill(
+            status=400, content_type="application/json", body='{"code":"VALIDATION_ERROR"}'
+        ),
+    )
+    page.goto(f"{base}/configuracoes/marca")
+    language.select_option("en-US")
+    voice = page.get_by_role("textbox", name="Voice", exact=True)
+    voice.fill("Typed but refused")
+    page.get_by_role("button", name="Save brand").click()
+    expect(alerts).to_have_count(1)
+    expect(voice).to_have_value("Typed but refused")
+    page.unroute(re.compile(r"/api/v1/admin/brand$"))
+    page.route(brand, unavailable)
+
+
 def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> None:
     """#289, #290: a panel that did not load shows an alert, and Try again keeps focus."""
     base, users = studio
@@ -1608,7 +1641,12 @@ def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> No
         page.get_by_role("button", name="Save brand").click()
         expect(alerts.filter(has_text="The brand voice of ")).to_be_visible()
         expect(page.get_by_role("button", name="Save brand")).to_have_count(0)
+        expect(alerts.filter(has_text="Your change was saved, but ")).to_be_visible()
 
+        _check_sources_and_refused_save(page, base, brand, unavailable)
+
+        page.goto(f"{base}/configuracoes/marca")
+        language.select_option("en-US")
         page.get_by_role("button", name=re.compile("^Connected Apps")).click()
         expect(alerts.filter(has_text="The connected apps of ")).to_be_visible()
         expect(page.get_by_role("button", name="Apply preset")).to_have_count(0)
