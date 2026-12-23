@@ -142,6 +142,7 @@ Database migrations create the schema and roles without seeding tenant rows. To 
    ```sh
    docker compose exec studio macy init --email editor@example.com --password '<secret>'      --slug acme-demo --name "Acme Demo" --preset pocket_free --non-interactive
    docker compose exec studio macy seed-brand acme-demo
+   # Use the workspace's pack: a run reads only the shared sources of that pack.
    docker compose exec studio macy seed-sources --pack general
    ```
 

@@ -17,7 +17,7 @@ As an owner, I want every weekly run to gather recent, dated articles from my tr
 - Out: PDF extraction (Docling trial in M3), JS-rendered sites.
 
 ## Acceptance criteria
-- **AC1** WHEN a run's research stage executes, THEN each enabled `feed` source is polled, and each `site_search` source is queried through `NewsSearch` scoped to its domain, for the run window.
+- **AC1** WHEN a run's research stage executes, THEN each enabled `feed` source is polled, and each `site_search` source is queried through `NewsSearch` scoped to its domain, for the run window. Shared sources come only from the workspace's industry pack (#291).
 - **AC2** WHEN a page is fetched, THEN it is stored once per canonical URL in `documents`, with `fetch_status`, `content_hash` and the detected `lang`.
 - **AC3** WHEN no publication date can be extracted, THEN `date_status` is `unverified` and the record's confidence is capped at "medium".
 - **AC4** WHEN extraction fails or the page is paywalled, THEN `fetch_status` says so and the run continues.

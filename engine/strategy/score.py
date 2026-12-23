@@ -208,7 +208,7 @@ def _fetch_verified_records_for_scoring(
             JOIN documents d
               ON d.workspace_id = rr.workspace_id AND d.id = rr.document_id
             LEFT JOIN sources s
-              ON s.workspace_id = d.workspace_id AND s.id = d.source_id
+              ON s.id = d.source_id AND (s.workspace_id = d.workspace_id OR s.workspace_id IS NULL)
             WHERE rr.workspace_id = %(workspace_id)s
               AND rr.run_id = %(run_id)s
               AND rr.status NOT IN ('duplicate', 'failed')

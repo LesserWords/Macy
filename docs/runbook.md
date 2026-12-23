@@ -152,6 +152,7 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
      --name "Acme Demo" --pack general --timezone America/Sao_Paulo
    dc run --rm --no-deps studio macy add-owner acme-demo <owner-google-email>
    dc run --rm --no-deps studio macy seed-brand acme-demo
+   # Use the workspace's pack: a run reads only the shared sources of that pack.
    dc run --rm --no-deps studio macy seed-sources --pack general
    ```
 
@@ -582,6 +583,17 @@ macy mcp --transport stdio --stateless --check
 1. Regenerate host crontabs via `macy crontab --workspace <slug>` so scheduled commands invoke `macy run-week` and `macy purge`.
 2. Update local/remote AI client MCP configs (Antigravity, Claude Desktop, Claude Code, Cursor) to invoke `macy mcp`.
 3. Pin `APP_IMAGE` explicitly in existing VPS `.env` files if pulling a historical pre-M9 container image tag.
+
+### Upgrading: runs read only the workspace's pack (#291)
+
+A run now reads the workspace's own sources and the shared sources of its industry pack. Before, it read the shared sources of every pack.
+
+1. In each workspace, open **Settings → Trusted Sources** and check that at least one shared source of its pack is on.
+2. Only if a pack has no shared source yet, run `macy seed-sources --pack <pack>`.
+
+Seeding a pack again resets its shared sources to the pack file.
+
+A run with no source writes a warning in the `worker` log (Pocket: `macy`). Two packs that list the same domain share one shared source, and the last seeded pack owns it (#316).
 
 ## Troubleshooting
 

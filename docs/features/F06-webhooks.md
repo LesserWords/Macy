@@ -24,7 +24,7 @@ As an owner, I subscribe a URL (e.g. an n8n Webhook node) to engine events, so m
 - **AC5** WHEN a subscription URL is not HTTPS (in prod) or resolves to a private address, THEN saving is refused.
 - **AC6** WHEN delivery fails, THEN the pipeline continues unaffected.
 - **AC7** WHEN a subscription is created, THEN its secret is shown exactly once and stored encrypted.
-- **AC8 (#278)** WHEN an admin saves or deletes a webhook, THEN a `settings.changed` event holds the values before and after. It never holds the secret or the URL path.
+- **AC8 (#278)** WHEN an admin saves or deletes a webhook, THEN a `settings.changed` event holds the values before and after. It never holds the secret or the URL path. The value before is the row that the write replaced (#287).
 
 ## Data
 `webhook_subscriptions`, `events`, `webhook_deliveries`

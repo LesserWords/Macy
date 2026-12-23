@@ -94,43 +94,45 @@ def get_workspace_config(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
+    for_update: bool = False,
 ) -> dict[str, Any] | None:
-    """Retrieve JSON config dictionary for a workspace."""
+    """Retrieve JSON config dictionary for a workspace; `for_update` locks the row."""
+    lock = "FOR NO KEY UPDATE" if for_update else ""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """
-            SELECT COALESCE(config, '{}'::jsonb) AS config
+            f"""
+            SELECT COALESCE(config, '{{}}'::jsonb) AS config
             FROM workspaces
             WHERE id = %(workspace_id)s
-            """,
+            {lock}
+            """,  # noqa: S608
             {"workspace_id": workspace_id},
         )
         row = cur.fetchone()
         return dict(row["config"]) if row is not None else None
 
 
-def update_workspace_config(
+def set_workspace_config_key(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
-    config: dict[str, Any],
-) -> dict[str, Any]:
-    """Persist JSON config dictionary for a workspace."""
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            """
-            UPDATE workspaces
-            SET config = %(config)s
-            WHERE id = %(workspace_id)s
-            RETURNING COALESCE(config, '{}'::jsonb) AS config
-            """,
-            {"workspace_id": workspace_id, "config": Jsonb(config)},
-        )
-        row = cur.fetchone()
-        if row is None:
-            msg = f"Workspace {workspace_id} not found"
-            raise ValueError(msg)
-        return dict(row["config"])
+    key: str,
+    value: Any,
+) -> None:
+    """Write one top-level config key and leave the others as they are."""
+    row = conn.execute(
+        """
+        UPDATE workspaces
+        SET config = COALESCE(config, '{}'::jsonb)
+            || jsonb_build_object(%(key)s::text, %(value)s::jsonb)
+        WHERE id = %(workspace_id)s
+        RETURNING id
+        """,
+        {"workspace_id": workspace_id, "key": key, "value": Jsonb(value)},
+    ).fetchone()
+    if row is None:
+        msg = f"Workspace {workspace_id} not found"
+        raise ValueError(msg)
 
 
 def set_workspace_color(
@@ -2379,6 +2381,24 @@ def get_source(
         return cur.fetchone()
 
 
+def lock_source(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID | None,
+    source_id: uuid.UUID,
+) -> None:
+    """Lock a source row until the caller's transaction ends."""
+    conn.execute(
+        """
+        SELECT 1 FROM sources
+        WHERE id = %(source_id)s
+          AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+        FOR NO KEY UPDATE
+        """,
+        {"workspace_id": workspace_id, "source_id": source_id},
+    )
+
+
 def list_sources(
     conn: psycopg.Connection[Any],
     *,
@@ -3217,15 +3237,18 @@ def get_webhook_subscription(
     *,
     workspace_id: uuid.UUID,
     subscription_id: uuid.UUID,
+    for_update: bool = False,
 ) -> dict[str, Any] | None:
-    """Retrieve a single webhook subscription by workspace and id."""
+    """Retrieve a single webhook subscription by workspace and id; `for_update` locks it."""
+    lock = "FOR NO KEY UPDATE" if for_update else ""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """
+            f"""
             SELECT id, workspace_id, url, event_types, secret, enabled, created_by, created_at
             FROM webhook_subscriptions
             WHERE workspace_id = %(workspace_id)s AND id = %(subscription_id)s
-            """,
+            {lock}
+            """,  # noqa: S608
             {"workspace_id": workspace_id, "subscription_id": subscription_id},
         )
         row = cur.fetchone()
