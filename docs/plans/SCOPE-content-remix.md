@@ -87,7 +87,7 @@ The LinkedIn pack therefore ships with a character limit and no hashtag limit. F
 **Two limits matter most:**
 
 1. **LinkedIn results need a business process.** The Community Management API gives results and page posting. It is open only to registered legal organisations, for commercial use, after a review [24]. Posting for one person does not need it ([section 8](#8-publishing-and-the-library)).
-2. **LinkedIn limits storage [25].** Reporting data of an organisation's page, without data on single members, may be kept for one year. Members' social activity may be kept for 48 hours. Totals for a person's own posts are not named, so ask LinkedIn before Macy stores them. Numbers that a client gives directly, not through the API, are outside these rules.
+2. **LinkedIn limits storage [25].** Reporting data of an organisation's page, without data on single members, may be kept for one year. Members' social activity may be kept for 48 hours, and member data may not be exported from the app [31]. Totals for a person's own posts are not named, so ask LinkedIn before Macy stores them. Numbers that a client gives directly, not through the API, are outside these rules.
 
 **Evidence against a text post.** Both vendor studies put documents above text posts for engagement; the size differs. Buffer reports 585% more for documents [26]. AuthoredUp reports 1.30 times the profile's median for documents, against 0.78 times for text [27]. In the second study, text posts still reach slightly more people than the median (1.07 times). Neither study shows a cause.
 
@@ -187,9 +187,13 @@ A fixed check cannot see a lost condition, such as "in one trial" or "up to". Th
 5. After an edit or a new brand version, make no paid call until the member confirms a new estimate.
 6. Write each call to `usage_ledger` with the piece as `entity_type` and `entity_id` (`:562`).
 
-**Which run pays.** Each piece gets one ad hoc run of its own, for both writing and evaluation. `adapt_draft_for_workspace` (`:10801`) also uses ad hoc runs. The other choice is the article's run, which is how an idea's brief and draft are counted (`_check_idea_run_cap`, `:5914`). That run may have no cap left months later, so an old article could never get a piece.
+**Which run pays.** Each piece version (one table row) gets its own ad hoc run, for writing, evaluation, and any re-check. A new version gets a new run and a fresh run cap. The other choice is the article's run, which is how an idea's brief and draft are counted (`_check_idea_run_cap`, `:5914`). That run may have no cap left months later, so an old article could never get a piece.
 
-**Which campaign applies.** The source article's campaign gives the run cap and the approver. The ADR must also name the campaign that gives the monthly cap. Views and defaults that pick the latest run must skip the runs of pieces.
+**How the run is made.** Create it as `completed`, as `_create_completed_adhoc_run` does (`:9565`). A `running` run would take the campaign's single active slot (`runs_one_active`, `db/schema.sql:1201`). The helper uses the workspace's first campaign (`:9576`), so it needs a campaign parameter.
+
+**Which campaign applies.** The source article's campaign gives the run cap and the approver. For the monthly cap, keep the rule in `primary_campaign`: the first active campaign, else the first (`engine/budget.py:46`).
+
+**What must skip these runs.** Views, defaults, and the re-run guard (`:4355`–`4362`) that pick the latest run, of a workspace or of a campaign, must skip the runs of pieces. [#297](https://github.com/LesserWords/Macy/issues/297) tracks the same rule for other ad hoc runs. The average cost per run (`:8295`) must skip them too. Their spend still counts in the monthly total.
 
 **First estimates.** An estimate uses paid calls of the same `stage` from the last 90 days (`engine/db.py:825`). A new stage has none, so its first estimate is `unknown`. A plugin that reports no real cost always gives `not_tracked`. Give pieces their own stages, and borrow the `write` and `evaluate` rates until they have rows. Do not reuse the `write` stage itself. The article preview takes its expected length from recent `write` rows (`engine/db.py:855`), so short posts would make articles look too cheap.
 
@@ -237,13 +241,13 @@ Start with three to five hooks inside the format pack. Each entry has a slug, a 
 | The two belong together | They share the source link, the gate, and the estimate. They share no output contract and no checks. | Does not hold for slice 1 |
 | Two formats prove the model better than one | True, but a second text format proves it at lower cost. | Holds later |
 
-**Why not a LinkedIn document first?** The evidence favours it [26], [27]. But a document needs a designed file, and Macy has no layout step. That is the only reason to start with text. If someone can lay out a document by hand, its words can come first instead.
+**Why not a LinkedIn document first?** The evidence favours it [26], [27]. But a document needs a designed file, and Macy has no layout step. That is the only reason to start with text. If someone can lay out a document by hand, its words come first instead ([question 3](#12-open-questions-for-the-owner)).
 
 ### Recommendation
 
 1. **Before any code:** Take three approved articles. Write one LinkedIn post from each by hand or with any AI tool. Post them, and note the time, the edits, and the views and reactions after one week. If someone can lay one out, post one as a document too. If nobody posts them, stop here.
-2. **Slice 1:** Option A.
-3. **Slice 2:** The reel script or the document text. Choose from what the first posts show, and from whether someone will film.
+2. **Slice 1:** Option A. If the answer to question 3 is yes, build the same slice for document text.
+3. **Slice 2:** The reel script or the other LinkedIn format. Choose from what the first posts show, and from whether someone will film.
 4. **Later, each with its own decision:** Results by API, publishing by API, and a hook table.
 
 ## 10. Smallest First Slice
@@ -258,7 +262,7 @@ Start with three to five hooks inside the format pack. Each entry has a slug, a 
 | 2. Table | `db/migrations/`, `db/schema.sql`, `engine/contracts.py`, `engine/db.py` | 250 lines |
 | 3. Write a piece | `packs/formats/linkedin-post/` (limit, hooks, rubric), `prompts/`, a new module in `engine/production/` | 300 lines |
 | 4. Check a piece | Short-text checks, sameness window, and evaluator step in `engine/quality/` | 300 lines |
-| 5. Services and routes | `engine/services.py` (estimate, create, check, edit, decide, list; latest-run defaults), `ACTION_ROLES` (`:134`), `engine/capabilities/builtins.py`, `engine/api/` | 400 lines |
+| 5. Services and routes | `engine/services.py` (estimate, create, check, edit, decide, list; latest-run defaults and re-run guard), `ACTION_ROLES` (`:134`), `engine/capabilities/builtins.py`, `engine/api/` | 400 lines |
 | 6. Studio | A panel on the article screen, strings in `pt-BR` and `en-US`, the offline journey test | 350 lines |
 
 These sizes are estimates, not measurements. PRs 3 and 4 can merge into one if they stay small. The repo limit is about 400 lines per PR. The feature is its own capability, off by default (`ADR-042`).
@@ -276,7 +280,8 @@ These sizes are estimates, not measurements. PRs 3 and 4 can merge into one if t
 - [ ] Approval sends nothing to the connected publisher and adds no row to `publications`.
 - [ ] A member of another workspace, or a `viewer`, cannot create or decide a piece. With team collaboration off, only the admin who created the campaign can decide.
 - [ ] Each decision writes an event that names the person.
-- [ ] With the capability off, every surface refuses. The latest run of a workspace is never the run of a piece.
+- [ ] With the capability off, every surface refuses. The latest run, of a workspace or of a campaign, is never the run of a piece.
+- [ ] A failed research run can still be re-run after a piece is made.
 - [ ] The article services, MCP, and CLI refuse a derived format, from the first PR on. A derived piece stops on an unknown pack.
 
 ## 11. Risks
@@ -295,14 +300,15 @@ These sizes are estimates, not measurements. PRs 3 and 4 can merge into one if t
 |---|---|---|
 | 1 | Which channel matters first for your brands? | LinkedIn. If it is Instagram, start with a feed caption, and plan who makes the image. |
 | 2 | Will you run the hand trial with three articles before any code? | Yes. |
-| 3 | Will someone film the reels in the next three months? | Decide this before slice 2. If no, choose the document text. |
-| 4 | Does a piece from an approved article need a new Gate 1 decision? | No. The idea is already approved. |
-| 5 | May one click approve several pieces? | No. One decision per piece. |
-| 6 | Who may approve a piece? | The same people who approve drafts today. With team collaboration off, that is only the admin who created the campaign. With it on, any admin or editor (`engine/services.py:4798`–`4814`). |
-| 7 | Do posts go out from a person's profile or a company page? If a page, is there a registered organisation that can apply for LinkedIn's API later? | A person's profile first. Slice 1 needs no API for either. A page has clearer storage rules and needs the review, so check the organisation before anyone plans results by API. |
-| 8 | May we store social posts separately from articles? | Yes. Articles, their counts, and their publishing then stay as they are. |
-| 9 | Must pieces have their own spend cap? | No new cap. The monthly cap and the campaign's run cap both apply to each piece. Show the cost beside the article. |
-| 10 | Who maintains the hook patterns? | A maintainer, by PR. |
+| 3 | Can someone lay out a document (PDF) by hand for each article? | If yes, start with the document text. If no, start with the text post. |
+| 4 | Will someone film the reels in the next three months? | Decide this before slice 2. If no, choose the other LinkedIn format. |
+| 5 | Does a piece from an approved article need a new Gate 1 decision? | No. The idea is already approved. |
+| 6 | May one click approve several pieces? | No. One decision per piece. |
+| 7 | Who may approve a piece? | The same people who approve drafts today. With team collaboration off, that is only the admin who created the campaign. With it on, any admin or editor (`engine/services.py:4798`–`4814`). |
+| 8 | Do posts go out from a person's profile or a company page? If a page, is there a registered organisation that can apply for LinkedIn's API later? | A person's profile first. Slice 1 needs no API for either. A page has clearer storage rules and needs the review, so check the organisation before anyone plans results by API. |
+| 9 | May we store social posts separately from articles? | Yes. Articles, their counts, and their publishing then stay as they are. |
+| 10 | Must pieces have their own spend cap? | No new cap. The monthly cap and the campaign's run cap both apply to each piece. Show the cost beside the article. |
+| 11 | Who maintains the hook patterns? | A maintainer, by PR. |
 
 ## What Could Not Be Confirmed
 
@@ -312,7 +318,7 @@ These sizes are estimates, not measurements. PRs 3 and 4 can merge into one if t
 
 ## Sources
 
-Read on 2026-12-22, except 23, 25, and 27, read on 2026-12-23. Instagram Help pages were read in their Portuguese version.
+Read on 2026-12-22, except 23, 25, and 27, which were read on 2026-12-23. Instagram Help pages were read in their Portuguese version.
 
 1. HubSpot, [Repurpose content with content remix](https://knowledge.hubspot.com/blog/repurpose-content-using-ai-with-content-remix) (updated 2026-12-08)
 2. Buffer, [AI Assistant](https://buffer.com/ai-assistant)
@@ -344,3 +350,4 @@ Read on 2026-12-22, except 23, 25, and 27, read on 2026-12-23. Instagram Help pa
 28. LinkedIn, [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin)
 29. LinkedIn, [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api)
 30. Meta, [Instagram content publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing.md)
+31. LinkedIn, [Restricted uses of Marketing APIs and data](https://learn.microsoft.com/en-us/linkedin/marketing/restricted-use-cases) (updated 2025-08-29)
