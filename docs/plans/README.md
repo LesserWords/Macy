@@ -28,6 +28,8 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 
 **Scoping documents** (proposals, not scheduled): [SCOPE-shared-settings.md](SCOPE-shared-settings.md) — shared settings across workspaces in Studio; waits for the owner's answers. [SCOPE-content-remix.md](SCOPE-content-remix.md) — one approved article into other content types; waits for the owner's answers. [SCOPE-manual-entry-import.md](SCOPE-manual-entry-import.md) — manual entry and bulk import at any pipeline stage; waits for the owner's answers.
 
+**UX review (2026-12, #279):** [JOURNEYS.md](ux-review-2026-12/JOURNEYS.md) — critical journeys; [REPORT.md](ux-review-2026-12/REPORT.md) — ranked Studio findings with evidence; waits for the owner's ranking.
+
 ## Workflow for every PR
 
 1. **Pick** the next PR whose dependencies are merged.
