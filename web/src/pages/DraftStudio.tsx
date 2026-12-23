@@ -662,6 +662,21 @@ export function DraftStudio({
     </>
   );
 
+  const discard = (
+    <button
+      type="button"
+      disabled={!unsaved || busy}
+      className="btn"
+      onClick={() => {
+        setSlotEdits({});
+        setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
+        editToggle.current?.focus();
+      }}
+    >
+      {t("studio.discard")}
+    </button>
+  );
+
   return (
     <div className="space-y-4">
       {pub?.status === "failed" && error?.code !== "PUBLISH_FAILED" && (
@@ -729,11 +744,13 @@ export function DraftStudio({
           <p id={UNSAVED_ID} role="status" className="rounded-sm not-empty:bg-query-soft not-empty:px-2">
             {unsaved ? t("studio.unsaved") : ""}
           </p>
+          {/* Image slot text alone: a button in the bar would grow it on the first change. */}
+          {!editing && !textUnsaved && unsaved && <div className="pointer-events-auto">{discard}</div>}
           <p id={WORKING_ID} role="status" className="rounded-sm not-empty:bg-query-soft not-empty:px-2">
             {busy ? t("studio.working") : ""}
           </p>
         </div>
-        {(editing || unsaved) && (
+        {(editing || textUnsaved) && (
           <>
             <button
               type="button"
@@ -749,18 +766,7 @@ export function DraftStudio({
             >
               {t("studio.save")}
             </button>
-            <button
-              type="button"
-              disabled={!unsaved || busy}
-              className="btn"
-              onClick={() => {
-                setSlotEdits({});
-                setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
-                editToggle.current?.focus();
-              }}
-            >
-              {t("studio.discard")}
-            </button>
+            {discard}
           </>
         )}
         <div className="ml-auto flex flex-wrap gap-2">

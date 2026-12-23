@@ -1440,6 +1440,7 @@ def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None
         after = bar.bounding_box()
         assert before is not None and after is not None
         assert (after["width"], after["height"]) == (before["width"], before["height"])
+        page.set_viewport_size({"width": 1280, "height": 720})
         page.once("dialog", lambda dialog: dialog.dismiss())
         _nav(page, "^Home$")
         expect(hero.get_by_label("Asset delivered (https address)")).to_have_value(url)
