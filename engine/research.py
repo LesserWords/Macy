@@ -605,6 +605,25 @@ def _process_collected_items(  # noqa: PLR0913
     return collected
 
 
+def _list_pack_sources(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    include_shared: bool = True,
+) -> list[dict[str, Any]]:
+    """List the workspace's own sources and the shared sources of its industry pack only."""
+    workspace = db.get_workspace(conn, workspace_id=workspace_id)
+    if workspace is None:
+        msg = f"Workspace {workspace_id} not found"
+        raise ValueError(msg)
+    return db.list_sources(
+        conn,
+        workspace_id=workspace_id,
+        industry_pack=str(workspace["industry_pack"]),
+        include_shared=include_shared,
+    )
+
+
 def _resolve_sources_by_mode(
     conn: psycopg.Connection[Any],
     *,
@@ -617,7 +636,7 @@ def _resolve_sources_by_mode(
         return sources
     return [
         s
-        for s in db.list_sources(conn, workspace_id=workspace_id)
+        for s in _list_pack_sources(conn, workspace_id=workspace_id)
         if s.get("enabled") and s.get("fetch_mode") == fetch_mode and s.get(required_field)
     ]
 
@@ -1092,7 +1111,7 @@ def collect(  # noqa: PLR0913
 
     enabled_sources = [
         s
-        for s in db.list_sources(conn, workspace_id=workspace_id, include_shared=include_shared)
+        for s in _list_pack_sources(conn, workspace_id=workspace_id, include_shared=include_shared)
         if s.get("enabled")
     ]
     feed_sources = [s for s in enabled_sources if s.get("fetch_mode") == "feed"]
