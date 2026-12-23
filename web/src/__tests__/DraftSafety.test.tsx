@@ -89,6 +89,12 @@ function stub() {
         return json({ ...state.studio, draft: { ...(state.studio.draft as Json), id, title } });
       }
       if (path.startsWith("/api/v1/drafts")) return json({ items: state.drafts });
+      if (path.endsWith("/write")) {
+        if (String(init?.body).includes("preview")) {
+          return json({ estimate: { status: "estimated", cost_usd: "0.01", calls: 1 }, budget: { monthly_remaining_usd: "9" } });
+        }
+        return json({ draft: { id: "d-1" } });
+      }
       if (path.startsWith("/api/v1/ideas/")) {
         return json({
           brief: { id: "b-1", version: 1, payload: { topic: "Retail" }, keywords: [] },
@@ -398,7 +404,7 @@ describe("A post sent in draft mode is not called published", () => {
 
 const WORKING = "Working… wait before you edit.";
 const editFields = () => Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("article input, article textarea"));
-const stickyBar = () => within(document.querySelector("[class~='sticky']") as HTMLElement);
+const stickyBar = () => within(document.querySelector("[class~='sticky'][class~='top-2']") as HTMLElement);
 const markOf = (el: HTMLElement) => el.className.split(/\s+/).find((c) => c.startsWith("mark-"));
 const ensureEditing = () => {
   if (!screen.queryByLabelText("Title")) fireEvent.click(button("Edit text"));
@@ -435,7 +441,7 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     await openStudio("draft");
     fireEvent.click(button("Edit text"));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
-    fireEvent.click(button("Save"));
+    fireEvent.click(button("Save changes"));
     await flush();
     expectLocked();
     release();
@@ -444,11 +450,13 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
   });
 
   it("locks the fields while the Brief tab Write request is pending", async () => {
-    const release = hold("POST", "/write");
     await openStudio("pass");
     fireEvent.click(button("Edit text"));
     fireEvent.click(screen.getByRole("tab", { name: "Brief" }));
+    // Write draft only previews the cost; Write now sends the request that opens a new draft.
     fireEvent.click(await screen.findByRole("button", { name: "Write draft" }));
+    const release = hold("POST", "/write");
+    fireEvent.click(await screen.findByRole("button", { name: "Write now" }));
     await flush();
     expectLocked();
     release();
@@ -479,14 +487,14 @@ describe("The sticky bar holds Save and Discard changes", () => {
     await openStudio("pass");
     fireEvent.click(button("Edit text"));
 
-    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
-    expect(stickyBar().getAllByRole("button", { name: "Save" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Save changes" })).toHaveLength(1);
+    expect(stickyBar().getAllByRole("button", { name: "Save changes" })).toHaveLength(1);
     expect(stickyBar().getAllByRole("button", { name: "Discard changes" })).toHaveLength(1);
-    expect(stickyBar().getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(stickyBar().getByRole("button", { name: "Save changes" })).toBeDisabled();
     expect(stickyBar().getByRole("button", { name: "Discard changes" })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
-    expect(stickyBar().getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(stickyBar().getByRole("button", { name: "Save changes" })).toBeEnabled();
     expect(stickyBar().getByRole("button", { name: "Discard changes" })).toBeEnabled();
   });
 
@@ -496,7 +504,7 @@ describe("The sticky bar holds Save and Discard changes", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
     fireEvent.click(button("Back to reading"));
 
-    const save = stickyBar().getByRole("button", { name: "Save" });
+    const save = stickyBar().getByRole("button", { name: "Save changes" });
     expect(save).toBeEnabled();
     fireEvent.click(save);
     await flush();

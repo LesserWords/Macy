@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { StudioTab } from "../components/AppShell";
 import { DraftCard } from "../components/Cards";
@@ -8,6 +9,9 @@ export interface DraftQueueItem {
   title: string;
   status: string;
 }
+
+const NEEDS_ACTION = ["draft", "evaluating", "revision", "reject", "pass"];
+const PAGE = 50;
 
 export function DraftQueue({
   items,
@@ -21,6 +25,11 @@ export function DraftQueue({
   importer?: ImportDraftProps;
 }) {
   const { t } = useTranslation();
+  const [limit, setLimit] = useState(PAGE);
+  const ordered = [
+    ...items.filter((i) => NEEDS_ACTION.includes(i.status)),
+    ...items.filter((i) => !NEEDS_ACTION.includes(i.status)),
+  ];
   return (
     <div className="space-y-5">
       <h2 className="text-display text-on-surface">{t("studio.queueTitle")}</h2>
@@ -35,11 +44,18 @@ export function DraftQueue({
           )}
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {items.map((item) => (
-            <DraftCard key={item.id} item={item} onOpen={onOpen} />
-          ))}
-        </div>
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {ordered.slice(0, limit).map((item) => (
+              <DraftCard key={item.id} item={item} onOpen={onOpen} />
+            ))}
+          </div>
+          {ordered.length > limit && (
+            <button type="button" className="btn" onClick={() => setLimit(limit + PAGE)}>
+              {t("studio.showMore")}
+            </button>
+          )}
+        </>
       )}
     </div>
   );

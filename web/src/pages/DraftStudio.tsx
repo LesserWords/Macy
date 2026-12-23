@@ -101,6 +101,8 @@ interface DraftStudioProps {
   readOnlyReason?: string;
   /** Reports whether the text has unsaved changes, so App can ask before the person leaves. */
   onUnsavedChange?: (unsaved: boolean) => void;
+  /** A request that reloads this draft is pending: the text fields stay read-only. */
+  busy?: boolean;
 }
 
 const UNSAVED_ID = "studio-unsaved";
@@ -207,6 +209,7 @@ export function DraftStudio({
   onSlotSave,
   readOnlyReason,
   onUnsavedChange,
+  busy = false,
 }: DraftStudioProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
@@ -400,6 +403,8 @@ export function DraftStudio({
   const dateOf = (value: string | null | undefined) => (value ? new Date(value).toLocaleDateString(i18n.language) : "");
   const liveUrl = live ? live.url : pubUrl;
   const liveDate = dateOf(live ? live.published_at : typeof pub?.published_at === "string" ? pub.published_at : null);
+  const liveText = liveDate ? t("studio.publishedOn", { date: liveDate }) : t("studio.status.published");
+  const liveLink = liveUrl && /^https?:\/\//.test(liveUrl) ? liveUrl : undefined;
   const verifyPrompt = (p: VerifyPreview) =>
     !p.cost_tracked
       ? t("studio.reverifyAskUntracked", { count: p.claims_count })
@@ -643,16 +648,14 @@ export function DraftStudio({
             </span>
           </Stat>
         )}
-        {(live || (pubUrl && !sent)) && (
-          <a
-            href={liveUrl && /^https?:\/\//.test(liveUrl) ? liveUrl : undefined}
-            target="_blank"
-            rel="noreferrer"
-            className="text-meta text-primary underline"
-          >
-            {liveDate ? t("studio.publishedOn", { date: liveDate }) : t("studio.status.published")}
-          </a>
-        )}
+        {(live || (pubUrl && !sent)) &&
+          (liveLink ? (
+            <a href={liveLink} target="_blank" rel="noreferrer" className="text-meta text-primary underline">
+              {liveText}
+            </a>
+          ) : (
+            <span className="text-meta text-on-surface-muted">{liveText}</span>
+          ))}
         {sent && (
           <p className="text-meta text-on-surface-muted">
             {t("studio.sentAsDraftOn", { destination: sent.destination, date: dateOf(sent.published_at) })}
@@ -668,17 +671,34 @@ export function DraftStudio({
         <p id={UNSAVED_ID} role="status" className="text-meta text-query">
           {unsaved ? t("studio.unsaved") : ""}
         </p>
-        {unsaved && (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
-              editToggle.current?.focus();
-            }}
-          >
-            {t("studio.discard")}
-          </button>
+        <p role="status" className="text-meta text-query">
+          {busy ? t("studio.working") : ""}
+        </p>
+        {(editing || unsaved) && (
+          <>
+            <button
+              type="button"
+              disabled={!unsaved || busy}
+              onClick={() => {
+                onSave(changes);
+                setSaved(true);
+              }}
+              className="btn btn-primary"
+            >
+              {t("studio.save")}
+            </button>
+            <button
+              type="button"
+              disabled={!unsaved}
+              className="btn"
+              onClick={() => {
+                setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
+                editToggle.current?.focus();
+              }}
+            >
+              {t("studio.discard")}
+            </button>
+          </>
         )}
         <div className="ml-auto flex flex-wrap gap-2">
           {!wide && (
@@ -787,26 +807,16 @@ export function DraftStudio({
                   {f === "body_md" ? (
                     <textarea
                       rows={20}
+                      readOnly={busy}
                       value={fields[f]}
                       onChange={(e) => setFields({ ...fields, [f]: e.target.value })}
                       className={`${field} font-mono text-sm`}
                     />
                   ) : (
-                    <input value={fields[f]} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className={field} />
+                    <input readOnly={busy} value={fields[f]} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className={field} />
                   )}
                 </label>
               ))}
-              <button
-                type="button"
-                disabled={Object.keys(changes).length === 0}
-                onClick={() => {
-                  onSave(changes);
-                  setSaved(true);
-                }}
-                className="btn btn-primary"
-              >
-                {t("studio.save")}
-              </button>
             </div>
           ) : (
             <>
@@ -861,6 +871,7 @@ export function DraftStudio({
                 {t("studio.closeNotes")}
               </button>
             </div>
+            {unsaved && <p className="mb-3 text-meta text-query">{t("studio.unsaved")}</p>}
             {notes}
           </section>
         </dialog>

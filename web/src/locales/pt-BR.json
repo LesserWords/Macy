@@ -235,6 +235,8 @@
       "body_md": "Texto do artigo"
     },
     "save": "Salvar alterações",
+    "working": "Trabalhando… aguarde para editar.",
+    "showMore": "Mostrar mais",
     "quickCheck": "Verificação rápida (grátis)",
     "quickCheckOnly": "Só verificação rápida — sem revisão por IA",
     "fullCheck": "Verificação completa",

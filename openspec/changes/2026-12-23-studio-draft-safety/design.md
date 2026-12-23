@@ -20,9 +20,13 @@ One rule for all actions: while text is unsaved, an action that changes the stat
 
 Focus order: the reason and **Discard changes** come before the decision buttons. A disabled button is not in the tab order. Screen reader: the reason is a `status` region, so it is read when the first change is made. Each disabled button points to it with `aria-describedby`. After **Discard changes**, focus moves to **Edit text**.
 
+While such a request runs, the three text fields are read-only and a `status` line says **Working… wait before you edit.** **Save changes** and **Discard changes** sit in the sticky bar while the person edits or has unsaved text, so the bar keeps its height. A discarded proposal reloads only the proposals.
+
 ## Draft list (#306)
 
 `GET /api/v1/drafts` returns one row for each idea: the highest brief version, then the highest revision. All statuses are included. The default has no limit. `reject` shows in the **Writing** lane; only `declined` leaves the board. MCP and the weekly report keep their query.
+
+The Drafts list puts drafts that need action first and shows 50, then **Show more**. The review count on Home counts only the latest draft of each idea.
 
 ## Sent as draft (#308)
 
@@ -34,7 +38,7 @@ The list and the detail give the publication mode and destination. A published d
 | `studio.sentAsDraftOn` | Sent as draft to {{destination}} on {{date}} | Enviado como rascunho para {{destination}} em {{date}} |
 | `studio.publishedOn` | Published (live) on {{date}} | Publicado (no ar) em {{date}} |
 
-The **Published posts** list shows the same chip on a row sent in draft mode. This needs `mode` in the items of `GET /api/v1/publications`; `null` reads as live, because an imported post is already on the site. The rows returned do not change (F08 AC3). The Home step "published posts" keeps its count of all rows: a count of live posts needs a new aggregate and is not part of this change.
+The **Published posts** list shows the same chip on a row sent in draft mode. This needs `mode` in the items of `GET /api/v1/publications`; `null` reads as live, because an imported post is already on the site. The rows returned do not change (F08 AC3). The Home step "published posts" keeps its count of all rows: a count of live posts needs a new aggregate and is not part of this change. The summary on the Settings card "published posts" is the same count and stays too.
 
 ## Pasted answer (#310)
 

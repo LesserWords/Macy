@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { draftMark } from "../../lib/status";
 
 export interface Publication {
   id: string;
@@ -86,7 +87,7 @@ export function PublishedPosts({ items, lastImport, onImport }: PublishedPostsPr
                   {new Date(p.published_at).toLocaleDateString(i18n.language)}
                 </span>
               )}
-              {p.mode === "draft" && <span className="chip mark-query">{t("studio.status.sent_draft")}</span>}
+              {p.mode === "draft" && <span className={`chip mark-${draftMark("sent_draft")}`}>{t("studio.status.sent_draft")}</span>}
             </li>
           ))}
         </ul>

@@ -235,6 +235,8 @@
       "body_md": "Article body"
     },
     "save": "Save changes",
+    "working": "Working… wait before you edit.",
+    "showMore": "Show more",
     "quickCheck": "Quick check (free)",
     "quickCheckOnly": "Quick check only — no AI review",
     "fullCheck": "Full check",

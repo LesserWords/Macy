@@ -546,7 +546,21 @@ def _execute_get_workspace_status(
     )
     configured_ports = db.list_effective_integration_ports(conn, workspace_id=workspace_id)
     awaiting_topics = db.list_opportunities(conn, workspace_id=workspace_id, status="scored")
-    awaiting_drafts = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=("pass",))
+    awaiting_drafts = db.list_drafts_for_review(
+        conn,
+        workspace_id=workspace_id,
+        statuses=(
+            "draft",
+            "evaluating",
+            "revision",
+            "reject",
+            "pass",
+            "approved",
+            "declined",
+            "published",
+        ),
+        latest_per_idea=True,
+    )
     runs = db.list_runs(conn, workspace_id=workspace_id)
     return {
         "workspace_id": uuid.UUID(str(ws["workspace_id"])),
@@ -569,7 +583,7 @@ def _execute_get_workspace_status(
         "configured_integrations_count": len(configured_ports),
         "configured_ports": configured_ports,
         "gate1_awaiting_count": len(awaiting_topics),
-        "gate2_awaiting_count": len(awaiting_drafts),
+        "gate2_awaiting_count": sum(1 for d in awaiting_drafts if d["status"] == "pass"),
         "latest_run": _summarize_latest_run(_newest_run(runs)),
     }
 

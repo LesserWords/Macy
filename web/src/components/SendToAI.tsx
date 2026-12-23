@@ -85,7 +85,8 @@ function promptChange(prompt: string | undefined, slot: SlotRef): Changes {
 const unfence = (text: string) => text.trim().replace(/^```(?:json)?\s*\n/i, "").replace(/\n```$/, "");
 
 /** An answer that starts as JSON (or names the key) but did not parse into the shape: broken, not Markdown. */
-const looksJson = (text: string, key: string) => /^(\{|```json)/i.test(text.trim()) || text.includes(`"${key}"`);
+const looksJson = (text: string, key: string) =>
+  /^(\{|```json)/i.test(text.trim()) || unfence(text).startsWith("{") || new RegExp(`["“”]${key}["“”]`).test(text);
 
 /** The answer is `{"prompt": …}` as JSON (optionally fenced) or the plain prompt; `null` when broken. */
 function parsePrompt(text: string, slot: SlotRef): Changes | null {
@@ -444,6 +445,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                     setBroken(false);
                   }}
                   aria-describedby={broken ? "ai-paste-broken" : undefined}
+                  aria-invalid={broken || undefined}
                   className={`${field} font-mono text-sm`}
                 />
               </label>
