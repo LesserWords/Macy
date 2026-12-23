@@ -349,3 +349,158 @@ describe("Settings stays truthful around writes and reloads", () => {
     expect(hasAlert("That address is refused")).toBe(true);
   });
 });
+
+describe("Review findings: failures name the right thing", () => {
+  const card = (id: string, title: string) => ({ id, status: "draft", payload: { title } });
+  const studio = (id: string, title: string) =>
+    json({
+      draft: { id, revision: 1, status: "draft", slug: id, title, meta_description: "", body_md: "Text." },
+      claims: [],
+      checklist: { verdict: "pass", score: 90, checks: {}, findings: [] },
+      publication: null,
+      has_publisher: false,
+    });
+  const deferred = () => {
+    let release!: (res: Response) => void;
+    return { promise: new Promise<Response>((resolve) => (release = resolve)), release: (res: Response) => release(res) };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("does not say a queued run did not start when only the list read fails", async () => {
+    stub();
+    ctl.on = (path, init) => {
+      if (path === "/api/v1/runs" && init?.method === "POST") {
+        ctl.failing = ["/api/v1/runs"];
+        return json({});
+      }
+      return undefined;
+    };
+    open("/");
+    fireEvent.click(await screen.findByRole("button", { name: "Run now" }));
+    await waitFor(() => expect(ctl.failing.length).toBe(1));
+    await settle();
+
+    expect(hasAlert("The run did not start")).toBe(false);
+    fireEvent.click(mainNav().getByRole("button", { name: "Runs" }));
+    await findAlert("The runs of Acme did not load.");
+  });
+
+  it("does not report a late action failure as a draft that did not open", async () => {
+    stub();
+    const check = deferred();
+    ctl.on = (path) => {
+      if (path === "/api/v1/drafts/d-1/check") return check.promise;
+      if (path.startsWith("/api/v1/drafts?")) return json({ items: [card("d-1", "Shade trees")] });
+      if (path.startsWith("/api/v1/drafts/d-1?")) return studio("d-1", "Shade trees");
+      return undefined;
+    };
+    open("/rascunhos/d-1");
+    fireEvent.click(await screen.findByRole("button", { name: "Full check" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to drafts" }));
+    await screen.findByRole("button", { name: /Shade trees/ });
+
+    check.release(json({ code: "CAP", user_message: "Budget cap reached" }, 400));
+    await settle();
+
+    expect(hasAlert("did not open")).toBe(false);
+  });
+
+  it("says that another draft did not open while one is already open", async () => {
+    stub();
+    ctl.on = (path) => {
+      if (path.startsWith("/api/v1/drafts?")) return json({ items: [card("d-1", "Shade trees"), card("d-2", "Rain barrels")] });
+      if (path.startsWith("/api/v1/drafts/d-1?")) return studio("d-1", "Shade trees");
+      if (path.startsWith("/api/v1/drafts/d-2")) return json({ code: "NOT_FOUND", user_message: "That draft is gone" }, 404);
+      return undefined;
+    };
+    open("/rascunhos/d-1");
+    await screen.findByRole("button", { name: "Full check" });
+    fireEvent.click(mainNav().getByRole("button", { name: "Home" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Rain barrels/ }));
+
+    await findAlert("The draft did not open: That draft is gone");
+  });
+
+  it("says that a draft did not open when the network is down", async () => {
+    stub();
+    ctl.on = (path) => {
+      if (path.startsWith("/api/v1/drafts?")) return json({ items: [card("d-1", "Shade trees")] });
+      if (path.startsWith("/api/v1/drafts/d-1")) return Promise.reject(new TypeError("Failed to fetch"));
+      return undefined;
+    };
+    open("/");
+    fireEvent.click(await screen.findByRole("button", { name: /Shade trees/ }));
+
+    await findAlert("The draft did not open: Failed to fetch");
+  });
+
+  it("ignores an overtaken capabilities answer whole, panels included", async () => {
+    stub();
+    ctl.caps = ["team-collab"];
+    let held: ReturnType<typeof deferred> | null = null;
+    const caps = (enabled: string[]) =>
+      json({ available_capabilities: [{ slug: "editorial-pipeline", always_enabled: false }], enabled_capabilities: enabled });
+    ctl.on = (path, init) => {
+      if (path.startsWith("/api/v1/admin/capabilities") && init?.method !== "GET") {
+        ctl.caps = CAPS;
+        return json({});
+      }
+      if (path.startsWith("/api/v1/campaign")) return json({ campaign: null });
+      if (!path.startsWith("/api/v1/capabilities")) return undefined;
+      if (held) {
+        const parked = held;
+        held = null;
+        return parked.promise;
+      }
+      return caps(ctl.caps);
+    };
+    open("/configuracoes/recursos");
+    await screen.findByRole("switch", { name: /editorial|content pipeline/i });
+    fireEvent.click(mainNav().getByRole("button", { name: "Home" }));
+    const old = deferred();
+    held = old;
+    fireEvent.click(mainNav().getByRole("button", { name: "Settings" }));
+    const features = await screen.findByRole("button", { name: /^Features and team/ });
+    if (features.getAttribute("aria-expanded") !== "true") fireEvent.click(features);
+    fireEvent.click(await screen.findByRole("switch", { name: /editorial|content pipeline/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Campaign/ }));
+    await screen.findByRole("button", { name: "Save campaign" });
+
+    old.release(caps(["team-collab"]));
+    await settle();
+
+    expect(screen.queryByRole("button", { name: "Save campaign" })).toBeTruthy();
+  });
+
+  it("keeps 'saved but not reloaded' when an older reload works afterwards", async () => {
+    stub();
+    const older = deferred();
+    let writes = 0;
+    let parked = false;
+    let reads = 0;
+    const brand = { brand: { payload: { voice: "Warm and plain", positioning: "For small shops" } } };
+    ctl.on = (path, init) => {
+      if (init?.method !== undefined && init.method !== "GET") {
+        writes += 1;
+        return json({});
+      }
+      if (!path.startsWith("/api/v1/brand")) return undefined;
+      // The first write reads brand twice: with the workspace, then with Settings. Park the second.
+      if (writes === 1 && ++reads === 2) {
+        parked = true;
+        return older.promise;
+      }
+      return writes >= 2 ? json({ code: "UNAVAILABLE" }, 503) : json(brand);
+    };
+    open("/configuracoes/marca");
+    fireEvent.click(await screen.findByRole("button", { name: "Save brand" }));
+    await waitFor(() => expect(parked).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Save brand" }));
+    await findAlert("Your change was saved, but Acme did not reload.");
+
+    older.release(json(brand));
+    await settle();
+
+    expect(hasAlert("Your change was saved, but Acme did not reload.")).toBe(true);
+  });
+});
