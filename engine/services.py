@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 import yaml
-from pydantic import BaseModel, SecretStr, ValidationError
+from pydantic import BaseModel, SecretStr
 
 from engine import budget, capabilities, config, db, events, passwords, safe_http, sitemap, webhooks
 from engine.audit import audit_url as _run_url_audit_core
@@ -62,7 +62,13 @@ from engine.integrations.config import (
     mask_secrets,
     plugin_config,
 )
-from engine.integrations.credentials import secret_fields, split_credentials, split_row
+from engine.integrations.credentials import (
+    secret_fields,
+    split_credentials,
+    split_row,
+    untyped_credentials,
+    validate_settings,
+)
 from engine.integrations.ports import (
     ExtractorPort,
     FeedSourcePort,
@@ -3339,13 +3345,13 @@ def _unwrap_schema_prop(prop: dict[str, Any]) -> dict[str, Any]:
 def _classify_field_widget(
     field_name: str,
     unwrapped: dict[str, Any],
+    secrets: set[str],
 ) -> tuple[str, str, bool, list[Any] | None]:
     """Classify JSON schema property into (widget, field_type, is_secret, options)."""
-    fmt = str(unwrapped.get("format") or "")
     prop_type = str(unwrapped.get("type") or "string")
     enum_vals = unwrapped.get("enum")
 
-    if fmt == "password":
+    if field_name in secrets:
         return "password", "string", True, None
     if field_name == "models_by_stage":
         return "stage_models", "object", False, None
@@ -3368,11 +3374,14 @@ def extract_settings_field_specs(settings_cls: type[BaseModel]) -> list[dict[str
     properties: dict[str, Any] = schema.get("properties", {})
     required_set = set(schema.get("required", []))
     default_instance = settings_cls()
+    secrets = secret_fields(settings_cls)
 
     specs: list[dict[str, Any]] = []
     for field_name, raw_prop in properties.items():
         unwrapped = _unwrap_schema_prop(raw_prop)
-        widget, field_type, is_secret, options = _classify_field_widget(field_name, unwrapped)
+        widget, field_type, is_secret, options = _classify_field_widget(
+            field_name, unwrapped, secrets
+        )
         default_val = None if is_secret else getattr(default_instance, field_name, None)
         specs.append(
             {
@@ -3565,10 +3574,12 @@ def _merge_secret_inputs(
     raw_secrets: dict[str, Any],
     existing_secrets: dict[str, Any],
 ) -> dict[str, Any]:
-    """Merge non-empty secret inputs over existing secrets."""
+    """Merge secret inputs over existing secrets: an empty text keeps a value, null clears it."""
     merged = dict(existing_secrets)
     for k, v in raw_secrets.items():
-        if v is not None and str(v).strip() != "":
+        if v is None:
+            merged.pop(k, None)
+        elif str(v).strip() != "":
             merged[k] = v
     return merged
 
@@ -3586,11 +3597,11 @@ def _merge_and_split_integration_inputs(
     merged_secrets = _merge_secret_inputs(
         raw_secrets, _merge_secret_inputs(credentials, existing_secrets)
     )
-    try:
-        validated = plugin_cls.Settings.model_validate({**raw_settings, **merged_secrets})
-    except ValidationError as exc:  # its text repeats the input, which can be a credential
-        problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
-        raise ValueError(f"Invalid settings: {'; '.join(problems)}") from None
+    untyped = untyped_credentials(plugin_cls)
+    if untyped:
+        msg = f"This plugin must type its credentials as SecretStr: {', '.join(sorted(untyped))}"
+        raise ValueError(msg)
+    validated = validate_settings(plugin_cls.Settings, {**raw_settings, **merged_secrets})
     json_safe_settings = validated.model_dump(mode="json")
     specs = {f["name"]: f for f in extract_settings_field_specs(plugin_cls.Settings)}
 

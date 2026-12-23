@@ -9,7 +9,7 @@ import urllib.parse
 import uuid
 from collections.abc import Sequence
 from datetime import date
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import psycopg
 from cryptography.hazmat.primitives import hashes, serialization
@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 
 from engine import db, events, safe_http
 from engine.integrations.config import _resolve_keys, decrypt_secrets
+from engine.integrations.credentials import validate_settings
 from engine.integrations.registry import IntegrationMissing
 
 TOKEN_URI = "https://oauth2.googleapis.com/token"  # noqa: S105
@@ -101,7 +102,7 @@ class GSCAnalyticsSource:
         raw_secrets = row.get("secrets")
         if raw_secrets is not None:
             merged.update(decrypt_secrets(raw_secrets, _resolve_keys(encryption_key)))
-        return cls(cls.Settings.model_validate(merged))
+        return cls(cast("GSCAnalyticsSource.Settings", validate_settings(cls.Settings, merged)))
 
     def is_configured(self) -> bool:
         if self.settings.auth_mode == "service_account":

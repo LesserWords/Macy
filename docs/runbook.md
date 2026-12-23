@@ -396,7 +396,9 @@ The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-ht
 
 ## Encrypt plugin credentials
 
-Macy stores plugin credentials in the encrypted `secrets` column. Do this procedure one time after you deploy the version that has the `encrypt-credentials` command. Do it again after you restore an older backup, or after a rollback to an older version.
+Macy stores plugin credentials in the encrypted `secrets` column. Do this procedure one time after you deploy the version that has the `encrypt-credentials` command. Do it again after you restore an older backup, or after a rollback to an older version. Apps continue to work before you run the command.
+
+Coolify and Dokploy set their own Compose project name: add `-p <project>` to the `docker compose` command.
 
 The commands are for staging. For production, use `dc_prod` and `-d macy_prod`. For Pocket, set these names first, then use the commands with `macy` in place of `studio` and `worker`. Studio is not available until step 8:
 
@@ -432,9 +434,13 @@ For a managed database, run the SQL as the table owner in the database console, 
    |---|---|
    | `InvalidToken` | Add the earlier key of this row to `APP_ENCRYPTION_KEY`. Run the command again. |
    | `ValueError` | Set a correct `APP_ENCRYPTION_KEY`. Run the command again. |
-   | `IntegrationMissing` | Install the plugin again, or select another plugin for this port in **Connected Apps**. In Pocket, do this after step 8, then do the procedure again. |
+   | `Unknown settings: <names>` | The plugin does not declare these settings. Save the app again in **Connected Apps**. Then rotate a credential that was in one of them. |
+   | `Invalid settings: <field>: <reason>` | Correct the field in **Connected Apps** and save the app. |
+   | `IntegrationMissing` | Install the plugin again, or select another plugin for this port in **Connected Apps**. |
 
-4. Do step 2 again. The list must be empty, or have only `IntegrationMissing` rows in Pocket. `--check` does not test the key.
+   In Pocket, **Connected Apps** is not available before step 8. Do its actions after step 8, then do the procedure again.
+
+4. Do step 2 again. The list must be empty, or, in Pocket, have only rows that you must correct in **Connected Apps**. `--check` does not test the key.
 5. Count the audit events to clean. Keep the list of workspaces:
 
    ```sh
@@ -459,6 +465,8 @@ For a managed database, run the SQL as the table owner in the database console, 
    2. Save it in **Connected Apps**.
    3. Choose **Test**.
    4. Revoke the earlier credential.
+
+   To remove a stored credential and not replace it, send `null`: `macy integrations set` with the app's current `--settings` and `--secrets '{"<field>": null}'`. If the workspace inherits this port, the app can then use the parent's key: remove the link to stop that. At the default address of an app, the key in the operator's environment can apply.
 10. If a workspace in the list of step 5 has a `settings.changed` webhook, ask its receiver to delete these fields from stored copies.
 
 Backups keep earlier data until they expire. Audit events older than 24 months are not in the list of step 5. Thus, also rotate a Search Console credential that was in use before this version and is not in these lists.

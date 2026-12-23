@@ -15,7 +15,7 @@ from typing import Any
 from engine import bootstrap, capabilities, config, observability, services
 from engine.contracts import CrawlConfig
 from engine.integrations.config import rotate_workspace_integration_keys
-from engine.integrations.credentials import encrypt_credentials
+from engine.integrations.credential_move import encrypt_credentials
 from engine.integrations.registry import list_plugins
 from engine.mcp import server as mcp_server
 

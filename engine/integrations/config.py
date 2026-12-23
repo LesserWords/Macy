@@ -11,6 +11,7 @@ import psycopg
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from pydantic import BaseModel
 
+from engine.integrations.credentials import secret_fields, split_credentials, validate_settings
 from engine.integrations.registry import IntegrationMisconfigured, IntegrationMissing, get_plugin
 
 
@@ -184,7 +185,7 @@ def plugin_config(
 
     combined = {**row["settings"], **decrypted_secrets}
     _refuse_env_key_on_custom_endpoint(plugin_cls, combined)
-    settings_instance = plugin_cls.Settings.model_validate(combined)
+    settings_instance = validate_settings(plugin_cls.Settings, combined)
     return plugin_cls, settings_instance
 
 
@@ -199,8 +200,9 @@ def _execute_set_workspace_integration(  # noqa: PLR0913
     updated_by: uuid.UUID,
     encryption_key: str | None,
 ) -> None:
-    get_plugin(port, plugin)
-    non_secret_settings = settings or {}
+    names = secret_fields(get_plugin(port, plugin).Settings)
+    non_secret_settings, credentials = split_credentials(settings or {}, names)
+    secrets = {**credentials, **(secrets or {})}
     encrypted_secrets: bytes | None = None
 
     if secrets:
