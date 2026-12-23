@@ -121,7 +121,7 @@ Draft Studio SHALL treat text typed in an image slot and not saved as unsaved wo
 - **Tests:** `web/src/__tests__/ImageSlots.test.tsx`
 
 ### Requirement: A list reload does not undo an action
-Studio SHALL keep the result of a run, publish, approve, decline, import, new token or feature switch when the following list reload fails or answers with older data.
+Studio SHALL keep the result of a run, publish, draft approval or decline, import, new token or feature switch when the following list reload fails or answers with older data.
 
 #### Scenario: The reload fails after an action
 - **WHEN** an action works and the reload does not
