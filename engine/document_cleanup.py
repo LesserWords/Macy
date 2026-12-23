@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 
 from engine import db
-from engine.contracts import CITABLE_FETCH_STATUSES
+from engine.contracts import NOT_FETCHED
 from engine.research import canonicalize_url
 
 
@@ -22,6 +23,36 @@ def _canonical(address: str) -> str:
         return canonicalize_url(address)
     except ValueError:
         return address
+
+
+# A higher number is worth more. A record or a document never gives way to a lower one.
+_FETCH_RANK = {"ok": 2, NOT_FETCHED: 1}
+_DATE_RANK = {"verified": 2, "inferred": 1}
+_UNUSABLE_RECORDS = ("failed", "duplicate")
+
+
+def _usable(record: dict[str, Any]) -> bool:
+    return record["status"] not in _UNUSABLE_RECORDS
+
+
+def _record_stays(record: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Of two records of one run: the one with the idea, else the usable one."""
+    if record["has_idea"] or other["has_idea"]:
+        return bool(record["has_idea"])
+    return _usable(record) and not _usable(other)
+
+
+def _record_conflict(pairs: list[tuple[dict[str, Any], dict[str, Any] | None]]) -> str | None:
+    """Why the two records of one run cannot become one, else None."""
+    for record, target in pairs:
+        if target is None:
+            continue
+        stays, goes = (record, target) if _record_stays(record, target) else (target, record)
+        if goes["has_idea"]:
+            return "one run holds an idea for each copy"
+        if _usable(goes) and not _usable(stays):
+            return "one run has its idea on the record that cannot be read"
+    return None
 
 
 def _move(
@@ -33,12 +64,11 @@ def _move(
         r["run_id"]: r
         for r in db.list_records_of_document(conn, workspace_id=workspace_id, document_id=kept)
     }
-    if any(r["has_idea"] and targets.get(r["run_id"], {}).get("has_idea") for r in records):
-        return "one run holds an idea for each copy"
-    for record in records:
-        target = targets.get(record["run_id"])
-        # Of two records of one run, the one with the idea stays, with its text and status.
-        if target is not None and not record["has_idea"]:
+    pairs = [(r, targets.get(r["run_id"])) for r in records]
+    if conflict := _record_conflict(pairs):
+        return conflict
+    for record, target in pairs:
+        if target is not None and not _record_stays(record, target):
             db.merge_research_record(
                 conn, workspace_id=workspace_id, record_id=record["id"], into_id=target["id"]
             )
@@ -54,8 +84,41 @@ def _move(
     return None
 
 
-def _citable(doc: dict[str, Any]) -> bool:
-    return doc["fetch_status"] in CITABLE_FETCH_STATUSES
+def _text(doc: dict[str, Any]) -> str:
+    return str(doc["extracted_text"] or "").strip()
+
+
+def _worth(doc: dict[str, Any]) -> tuple[int, int, int]:
+    return (
+        _FETCH_RANK.get(doc["fetch_status"], 0),
+        _DATE_RANK.get(doc["date_status"], 0),
+        len(_text(doc)),
+    )
+
+
+def _loss(removed: dict[str, Any], kept: dict[str, Any]) -> str | None:
+    """What the workspace would lose with `removed`, else None. A doubt is a loss."""
+    if _FETCH_RANK.get(removed["fetch_status"], 0) > _FETCH_RANK.get(kept["fetch_status"], 0):
+        return "the removed copy has a better fetch status"
+    if _DATE_RANK.get(removed["date_status"], 0) > _DATE_RANK.get(kept["date_status"], 0) or (
+        removed["published_at"] not in (None, kept["published_at"])
+    ):
+        return "the removed copy has a better or another date"
+    kept_meta = kept["meta"] or {}
+    if _text(removed) not in _text(kept) or any(
+        value and kept_meta.get(key) != value for key, value in (removed["meta"] or {}).items()
+    ):
+        return "the removed copy has text or details that the kept copy does not"
+    return None
+
+
+def _fragment(doc: dict[str, Any]) -> str:
+    return str(urlsplit(doc["url"]).fragment or urlsplit(doc["canonical_url"]).fragment)
+
+
+def _describe(doc: dict[str, Any]) -> dict[str, Any]:
+    keys = ("id", "title", "fetch_status", "date_status")
+    return {**{k: doc[k] for k in keys}, "characters": len(_text(doc))}
 
 
 def _merge_page(
@@ -65,33 +128,28 @@ def _merge_page(
     docs: list[dict[str, Any]],
     report: dict[str, Any],
 ) -> None:
-    # The copy a lookup finds today survives; without one, the oldest copy with usable text.
-    kept = next((d for d in docs if d["canonical_url"] == address), None) or next(
-        (d for d in docs if _citable(d)), docs[0]
-    )
+    # The copy a lookup finds today survives; without one, the copy that is worth most.
+    kept = next((d for d in docs if d["canonical_url"] == address), None) or max(docs, key=_worth)
+    # The canonical form drops what follows '#', which some sites use to name a page.
+    hashed = len({_fragment(d) for d in docs}) > 1
     for doc in docs:
-        if doc is kept:
+        if doc is kept and not hashed:
             continue
-        if _citable(doc) and not _citable(kept):
-            reason: str | None = "only this copy has text that a draft can cite"
+        entry = {
+            "workspace_id": workspace_id,
+            "address": address,
+            "removed": _describe(doc),
+            "kept": _describe(kept),
+        }
+        if hashed:
+            reason: str | None = "the addresses differ after '#', so they can be different pages"
         else:
-            reason = _move(conn, workspace_id, doc["id"], kept["id"])
+            reason = _loss(doc, kept) or _move(conn, workspace_id, doc["id"], kept["id"])
         if reason is None:
-            report["merged"].append(
-                {
-                    "workspace_id": workspace_id,
-                    "removed": doc["id"],
-                    "kept": kept["id"],
-                    "address": address,
-                    "removed_status": doc["fetch_status"],
-                    "kept_status": kept["fetch_status"],
-                }
-            )
+            report["merged"].append(entry)
         else:
-            report["skipped"].append(
-                {"workspace_id": workspace_id, "document_id": doc["id"], "reason": reason}
-            )
-    if kept["canonical_url"] != address:
+            report["skipped"].append({**entry, "document_id": doc["id"], "reason": reason})
+    if not hashed and kept["canonical_url"] != address:
         db.set_document_address(
             conn, workspace_id=workspace_id, document_id=kept["id"], canonical_url=address
         )

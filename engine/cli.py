@@ -157,14 +157,21 @@ def _handle_integrations_preset_apply(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_copies(item: dict[str, Any]) -> None:
+    for role in ("removed", "kept"):
+        copy = item[role]
+        print(
+            f"  {role}: {copy['id']}, {copy['title']!r}, {copy['characters']} characters, "
+            f"{copy['fetch_status']}, date {copy['date_status']}"
+        )
+
+
 def _handle_dedupe_documents(args: argparse.Namespace) -> int:
     ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
     report = services.merge_duplicate_documents(workspace_id=ws_id, apply=args.apply)
     for item in report["merged"]:
-        print(
-            f"Merge: workspace {item['workspace_id']}, {item['address']}: {item['removed']} "
-            f"({item['removed_status']}) into {item['kept']} ({item['kept_status']})"
-        )
+        print(f"Merge: workspace {item['workspace_id']}, {item['address']}")
+        _print_copies(item)
     for item in report["readdressed"]:
         print(f"New address: workspace {item['workspace_id']}, document {item['document_id']}")
     for item in report["skipped"]:
@@ -172,6 +179,7 @@ def _handle_dedupe_documents(args: argparse.Namespace) -> int:
             f"Skipped: workspace {item['workspace_id']}, document {item['document_id']}: "
             f"{item['reason']}"
         )
+        _print_copies(item)
     totals = ", ".join(f"{len(report[k])} {k}" for k in ("merged", "readdressed", "skipped"))
     print(f"Done: {totals}." if args.apply else f"Dry run, nothing changed: {totals}.")
     return 0

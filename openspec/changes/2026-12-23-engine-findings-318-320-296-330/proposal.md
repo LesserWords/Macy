@@ -10,7 +10,7 @@ A webhook delete can collide with an event or a second delete. One adaptation ma
 
 ## What Changes
 
-- A webhook change or delete and an event of the same workspace wait for each other.
+- A webhook delete and an event of the same workspace wait for each other; a webhook save does not.
 - One adaptation is one run. It checks the source addresses before any spend and stores each source once.
 - An ingested document has `fetch_status = not_fetched`, `date_status = unverified` and no invented date. Gate 2 warns about it and no other check fails because of it.
 - A blocked ad-hoc run says why it cannot be re-run. An unknown stored format names the repair.

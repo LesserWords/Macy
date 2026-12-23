@@ -137,11 +137,7 @@ def test_merge_duplicate_documents(db_conn: psycopg.Connection[Any]) -> None:
     dry = services.merge_duplicate_documents(db_conn, workspace_id=ws)
 
     (entry,) = dry.get("merged", [])
-    assert (entry["workspace_id"], entry["removed"], entry["kept"]) == (ws, old, new)
-    assert (entry.get("removed_status"), entry.get("kept_status")) == (
-        "not_fetched",
-        "not_fetched",
-    )
+    assert (entry["workspace_id"], entry["removed"]["id"], entry["kept"]["id"]) == (ws, old, new)
     assert dry.get("applied") is False
     assert _ids(db_conn, "documents", ws) == {old, new}
     assert _references(db_conn, ws, old) == cited
@@ -309,7 +305,7 @@ def test_cli_dedupe_documents_names_each_change(
 
     out = capsys.readouterr().out
     assert code == 0
-    assert f"document {old}: only this copy has text" in out
+    assert f"document {old}: the removed copy has a better fetch status" in out
     assert "New address:" in out
     assert "Done: 0 merged, 1 readdressed, 1 skipped." in out
 
@@ -436,3 +432,30 @@ def test_merge_prefers_the_usable_record(db_conn: psycopg.Connection[Any], unusa
         (ws, run[0]),
     ).fetchall()
     assert kept == [(other, "extracted")]
+
+
+def test_merge_skips_an_idea_on_an_unreadable_record(db_conn: psycopg.Connection[Any]) -> None:
+    ws, old, new, _ = _old_and_new_document(db_conn)
+    record = db_conn.execute(
+        "UPDATE research_records SET status = 'failed' WHERE workspace_id = %s "
+        "AND document_id = %s AND id IN (SELECT record_id FROM opportunities) RETURNING run_id",
+        (ws, old),
+    ).fetchone()
+    assert record is not None
+    db.upsert_research_record(
+        db_conn,
+        workspace_id=ws,
+        run_id=record[0],
+        document_id=new,
+        status="extracted",
+        schema_version=1,
+        payload={},
+    )
+    db_conn.commit()
+
+    out = services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    assert [s["reason"] for s in out["skipped"]] == [
+        "one run has its idea on the record that cannot be read"
+    ]
+    assert _ids(db_conn, "documents", ws) == {old, new}

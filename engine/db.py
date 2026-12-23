@@ -2500,11 +2500,13 @@ def upsert_pack_source(  # noqa: PLR0913
 def list_document_addresses(
     conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID
 ) -> list[dict[str, Any]]:
-    """Id and address of each document of a workspace, oldest first, locked."""
+    """Each document of a workspace with what a clean-up compares, oldest first, locked."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, canonical_url, fetch_status FROM documents
+            SELECT id, url, canonical_url, title, fetch_status, date_status, published_at,
+                   extracted_text, meta
+            FROM documents
             WHERE workspace_id = %(workspace_id)s
             ORDER BY fetched_at, id
             FOR UPDATE
@@ -2521,7 +2523,7 @@ def list_records_of_document(
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT rr.id, rr.run_id, EXISTS (
+            SELECT rr.id, rr.run_id, rr.status, EXISTS (
                 SELECT 1 FROM opportunities o
                 WHERE o.workspace_id = rr.workspace_id AND o.record_id = rr.id
             ) AS has_idea

@@ -280,7 +280,8 @@ def _merge_findings(
     raw_findings: Sequence[Finding],
     det_findings: Sequence[Finding],
 ) -> list[Finding]:
-    merged = [_normalize_finding(f) for f in raw_findings]
+    # Only the deterministic check writes the source warning, so a judge cannot raise it (#296).
+    merged = _verdict_findings([_normalize_finding(f) for f in raw_findings])
     seen_criteria = {f.criterion for f in merged}
     return [
         *merged,

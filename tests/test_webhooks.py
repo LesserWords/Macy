@@ -1005,3 +1005,29 @@ def test_two_concurrent_deletes_succeed() -> None:
 
     assert errors == []
     assert services.list_subscriptions(workspace_id=ws_id, user_id=user_id) == []
+
+
+def test_delete_waits_for_an_uncommitted_event() -> None:
+    ws_id, user_id = _seed_workspace_and_owner()
+    sub_id = _subscribe_to_settings(ws_id, user_id)
+    errors: list[BaseException] = []
+
+    def _delete() -> None:
+        services.delete_subscription(workspace_id=ws_id, subscription_id=sub_id, user_id=user_id)
+
+    with db.get_connection() as emitter, emitter.transaction():
+        events.emit(
+            emitter,
+            workspace_id=ws_id,
+            event_type="settings.changed",
+            entity_type="workspace",
+            entity_id=ws_id,
+            payload={},
+            actor_user_id=user_id,
+        )
+        deleter = _in_thread(errors, _delete)
+        _wait_for_blocked(1)
+    deleter.join(timeout=10)
+
+    assert errors == []
+    assert services.list_deliveries(workspace_id=ws_id, user_id=user_id) == []

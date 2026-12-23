@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import psycopg
@@ -49,6 +50,17 @@ def test_gate2_warns_and_passes(db_conn: psycopg.Connection[Any]) -> None:
     }
 
 
+def _adapted_draft_to_judge(
+    db_conn: psycopg.Connection[Any],
+) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    """Return (workspace, owner, draft that cites an ingested source, not yet evaluated)."""
+    _, ws, owner = _seed_vertical(db_conn)
+    draft_id = _adapt(db_conn, ws, owner, [_FISCAL_SOURCE])["draft_id"]
+    db_conn.execute("UPDATE drafts SET status = 'draft' WHERE id = %s", (draft_id,))
+    db_conn.commit()
+    return ws, owner, draft_id
+
+
 def _judge(**_kwargs: Any) -> QualityReport:
     """A judge that scores low and has one small remark about the text."""
     remark = Finding(criterion="tone", severity="minor", detail="Tone.", responsible_module="write")
@@ -56,10 +68,7 @@ def _judge(**_kwargs: Any) -> QualityReport:
 
 
 def test_gate2_warning_does_not_change_the_verdict(db_conn: psycopg.Connection[Any]) -> None:
-    _, ws, owner = _seed_vertical(db_conn)
-    draft_id = _adapt(db_conn, ws, owner, [_FISCAL_SOURCE])["draft_id"]
-    db_conn.execute("UPDATE drafts SET status = 'draft' WHERE id = %s", (draft_id,))
-    db_conn.commit()
+    ws, owner, draft_id = _adapted_draft_to_judge(db_conn)
 
     out = services.evaluate_draft(
         db_conn, workspace_id=ws, draft_id=draft_id, user_id=owner, llm_evaluator=_judge
@@ -84,10 +93,7 @@ def _echoing_judge(**_kwargs: Any) -> QualityReport:
 
 
 def test_judge_cannot_raise_the_source_warning(db_conn: psycopg.Connection[Any]) -> None:
-    _, ws, owner = _seed_vertical(db_conn)
-    draft_id = _adapt(db_conn, ws, owner, [_FISCAL_SOURCE])["draft_id"]
-    db_conn.execute("UPDATE drafts SET status = 'draft' WHERE id = %s", (draft_id,))
-    db_conn.commit()
+    ws, owner, draft_id = _adapted_draft_to_judge(db_conn)
 
     out = services.evaluate_draft(
         db_conn,
@@ -95,6 +101,7 @@ def test_judge_cannot_raise_the_source_warning(db_conn: psycopg.Connection[Any])
         draft_id=draft_id,
         user_id=owner,
         llm_evaluator=_echoing_judge,
+        offline=True,
     )
 
     assert out["report"].verdict == "PASS"

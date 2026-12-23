@@ -445,7 +445,13 @@ An older ingest could store a page under a non-canonical address, so the page go
 5. Apply the list: `dc run --rm --no-deps studio macy dedupe-documents --apply`.
 6. Start the worker: `dc start worker`.
 
-`Skipped` names its reason: one run holds an idea for each copy, or only the removed copy has text to cite. Both documents stay.
+Each line shows the title, text length, fetch status and date status of both copies.
+
+`Skipped` means that both documents stay, and it names the reason:
+
+- The removed copy has a better fetch status or date, or text or details that the kept copy does not.
+- The addresses differ after `#`, so they can be different pages.
+- One run holds an idea on each copy, or on a record that cannot be read.
 
 ### Separate manual backup of `APP_ENCRYPTION_KEY`
 
