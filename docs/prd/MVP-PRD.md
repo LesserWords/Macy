@@ -122,7 +122,7 @@ cron (weekly) ─► pipeline.py ─► research ─► scoring ─► REPORT �
 | strategy.brief | approved `Opportunity` + `KeywordData` + brand + format | `EditorialBrief` (exact §6 example fields + `required_facts[]` each with `source_id`) |
 | production.write | `EditorialBrief` + evidence + brand + format | `ContentDraft` (title, meta, slug, body_md, faq[], cta, `claims[]` = {text, source_id, kind: fact\|analysis\|recommendation}) |
 | quality.evaluate | `ContentDraft` + brief + evidence + rubric | `QualityReport` (verdict PASS\|REVISION\|REJECT, findings[] = {criterion, severity, detail, responsible_module}) |
-| publish (port) | `PublishRequest` = approved `ContentDraft` + `locale` + `destination` + `mode` (draft\|scheduled\|live) + `scheduled_at?` | `PublishedContent` (destination, external_id, url?, status, published_at?, raw?) |
+| publish (port) | `PublishRequest` = approved `ContentDraft` + `locale` + `destination` + `mode` (draft\|live) + `scheduled_at?` | `PublishedContent` (destination, external_id, url?, status, published_at?, raw?) |
 
 All contracts carry `locale` (BCP-47; MVP supported: `pt-BR`, `en-US`) and `market` (ISO-3166 country) so every module, prompt and plugin is locale-aware.
 

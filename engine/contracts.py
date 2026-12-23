@@ -6,10 +6,22 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
+
+# A `scheduled` default stored before #331 reads as `draft`, never `live`.
+PublishDefaultMode = Annotated[
+    Literal["draft", "live"], BeforeValidator(lambda v: "draft" if v == "scheduled" else v)
+]
 
 
 class ScoringWeights(BaseModel):
