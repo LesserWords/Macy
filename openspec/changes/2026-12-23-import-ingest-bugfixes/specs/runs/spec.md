@@ -23,6 +23,12 @@ Without a run ID, the workspace status and the weekly report SHALL use the newes
 ### Requirement: Scoring without a run ID never restarts a stopped run
 Without a run ID, MCP scoring SHALL use a queued or running run, or else the newest run of any kind. When that run is failed or blocked, scoring SHALL refuse, leave the run unchanged, and name the re-run and the `run_id` argument as the ways to continue.
 
+#### Scenario: Ingest while a weekly run is active
+- **WHEN** a member ingests research while a weekly run is queued or running and then scores without a run ID
+- **THEN** scoring uses the weekly run
+- **Slice:** S5
+- **Tests:** `tests/test_issues_295_299.py::test_scoring_prefers_an_active_run`
+
 #### Scenario: Ingest after a weekly run that ended
 - **WHEN** a member ingests research after a completed or failed weekly run and then scores without a run ID
 - **THEN** scoring uses the run of the ingest, and the weekly run and its ideas do not change

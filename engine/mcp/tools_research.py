@@ -71,7 +71,8 @@ def _register_ingest_tool(bundle: MCPBundleProtocol) -> None:
         A document already stored is kept and listed in reused_document_ids; reused_documents
         gives its fetch_status and date_status. Read entry_warnings: same_address and
         record_kept mean the text of that entry was not stored, not_scorable means that
-        `macy_score_topics` leaves it out.
+        `macy_score_topics` leaves it out. Scoring can also skip a story that matches a rejected
+        idea or a published article.
         """
 
         def _exec() -> dict[str, Any]:

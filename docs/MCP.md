@@ -290,10 +290,11 @@ Macy supports **Agent-Driven Mode** (an external AI agent conducts search/writin
      - `same_address`: an earlier entry has the same address, so the text of this entry was not stored.
      - `record_kept`: the run already has a record for the address, so the text of this entry was not stored.
      - `not_scorable`: scoring leaves this record out, because the stored document was not fetched, its date is not verified, or the record failed.
+   - An entry without a warning can still give no idea: scoring also skips a story that matches a rejected idea or a published article, and stops at the theme limit of the campaign.
    - Pass the returned `run_id` to `macy_score_topics` and `macy_list_topics_awaiting_approval`. Without it:
      - `macy_score_topics` uses a queued or running run, or else the newest run of any kind. If that run is failed or blocked, it refuses: re-run the run, or pass its `run_id`.
      - `macy_list_topics_awaiting_approval` lists the open ideas of the newest weekly run that has any. It lists the ideas of an ingest or import only when no weekly run has open ideas.
-   - Call `macy_import_draft(workspace_id, body_md=..., format_slug="blog-short"|"blog"|"blog-long", deterministic_only=True)` (or `file_path` on `stdio` transport; `streamable-http` requires `body_md`). If you pass `sources`, the result of `macy_import_draft` or `macy_adapt_draft` names each source that was already stored in `reused_document_ids` and `reused_documents`. Its older statuses count in the `cited_urls_fetched` and `source_freshness` checks.
+   - Call `macy_import_draft(workspace_id, body_md=..., format_slug="blog-short"|"blog"|"blog-long", deterministic_only=True)` (or `file_path` on `stdio` transport; `streamable-http` requires `body_md`). `macy_adapt_draft` stores the addresses in the `source_urls` front matter of the draft; its result names each one that was already stored in `reused_document_ids` and `reused_documents`. The stored statuses count in the `cited_urls_fetched` and `source_freshness` checks.
    - If `verdict == "REVISION"`, inspect `findings` (e.g. `word_count`, `prohibited_phrases`, `primary_keyword_placement`; an LLM finding may carry `quote`, the exact passage it is about, `ADR-048`), revise the Markdown, and call `macy_import_draft` with the returned `brief_id` (`revision 1..2`).
    - Call `macy_evaluate_draft(workspace_id, draft_id, deterministic_only=...)` and halt at Gate 2 (`macy_decide_draft`) for owner approval.
 

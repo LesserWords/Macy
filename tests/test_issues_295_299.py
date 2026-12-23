@@ -341,6 +341,24 @@ def _weekly_status(conn: psycopg.Connection[Any], env: dict[str, Any]) -> str:
     return str(row["status"])
 
 
+@pytest.mark.parametrize("weekly", ["queued", "running"])
+def test_scoring_prefers_an_active_run(db_conn: psycopg.Connection[Any], weekly: str) -> None:
+    env = _seed(db_conn)
+    ws, user = env["workspace_id"], env["creator_id"]
+    if weekly == "running":
+        assert db.update_run_status(
+            db_conn,
+            workspace_id=ws,
+            run_id=env["run_id"],
+            expected_status="queued",
+            new_status="running",
+        )
+        db_conn.commit()
+    _ingest(env, PAGE)
+    scored = services.score_mcp_topics(workspace_id=ws, user_id=user, offline=True)
+    assert str(scored["run_id"]) == str(env["run_id"])
+
+
 @pytest.mark.parametrize("weekly", ["completed", "failed"])
 def test_scoring_after_an_ingest_scores_the_ingest(
     db_conn: psycopg.Connection[Any], weekly: str
@@ -556,6 +574,14 @@ def test_import_and_adapt_name_a_reused_document(
 def test_mock_store_scores_an_ingest() -> None:
     store = MockStore()
     who: dict[str, Any] = {"workspace_id": DEMO_WS_ID, "user_id": DEMO_OWNER_ID}
+    runs = set(store._runs)
+    with pytest.raises(safe_http.UnsafeURLError):
+        store.ingest_research(
+            IngestResearchRequest(
+                **who, topic="Bad", documents=[{"title": "A"}, {"url": "http://127.0.0.1/x"}]
+            )
+        )
+    assert set(store._runs) == runs
     res = store.ingest_research(
         IngestResearchRequest(
             **who, topic="Lens optics", documents=[{"title": "Study", "summary": "Summary."}]

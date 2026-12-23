@@ -9680,7 +9680,7 @@ def _prepare_external_documents(
 ) -> list[tuple[str, dict[str, Any]]]:
     """Check each address and pair it with its canonical form.
 
-    Call it before the first write: the address check can wait on DNS.
+    Call it before the documents are written: the address check can wait on DNS.
     """
     from engine.research import canonicalize_url
 

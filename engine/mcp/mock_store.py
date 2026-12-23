@@ -678,6 +678,9 @@ class MockStore:
         workspace_id = request.workspace_id
         self.require_member(workspace_id=workspace_id, user_id=request.user_id)
         ws = self._workspaces[workspace_id]
+        for doc_spec in request.documents:
+            if raw_url := str(doc_spec.get("url") or "").strip():
+                safe_http.validate_safe_url(raw_url)
         target_run_id = request.run_id or uuid.uuid4()
         if target_run_id not in self._runs:
             self._runs[target_run_id] = {
@@ -694,8 +697,6 @@ class MockStore:
         run_docs = self._documents_by_run.setdefault(target_run_id, [])
         for doc_spec in request.documents:
             raw_url = str(doc_spec.get("url") or "").strip()
-            if raw_url:
-                safe_http.validate_safe_url(raw_url)
             doc_id = uuid.uuid4()
             rec_id = uuid.uuid4()
             doc_ids.append(doc_id)

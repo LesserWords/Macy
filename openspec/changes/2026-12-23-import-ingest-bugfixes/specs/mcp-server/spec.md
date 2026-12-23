@@ -30,7 +30,7 @@ A research ingest SHALL look up each document by its canonical address. When the
 - **Tests:** `tests/test_issues_295_299.py::test_ingest_keeps_the_first_of_two_variants`
 
 ### Requirement: A research ingest reports entries it could not use in full
-The result SHALL give the `fetch_status` and `date_status` of each reused document in `reused_documents`. It SHALL list in `entry_warnings`, by position in the call, each entry whose text was not stored because an earlier entry has the same address (`same_address`) or because the run already has a record (`record_kept`), and each entry whose record scoring leaves out (`not_scorable`).
+The result SHALL give the statuses of each reused document in `reused_documents`. `entry_warnings` SHALL name, by position in the call, each entry whose text was not stored (`same_address`: an earlier entry has the address; `record_kept`: the run has a record for it) and each entry whose status keeps it out of scoring (`not_scorable`). It does not predict the later scoring filters for rejected ideas and published articles.
 
 #### Scenario: The stored document cannot be scored
 - **WHEN** a member ingests an address whose stored document was not fetched
@@ -51,7 +51,7 @@ The result SHALL give the `fetch_status` and `date_status` of each reused docume
 - **Tests:** `tests/test_issues_295_299.py::test_ingest_names_an_entry_with_a_repeated_address`
 
 ### Requirement: Import and adaptation name reused documents
-A draft import and a draft adaptation SHALL return `reused_document_ids` and `reused_documents` for the sources that the workspace already stored before the call.
+A draft import and a draft adaptation SHALL return `reused_document_ids` and `reused_documents` for the sources that the workspace already stored before the call: the `source_urls` of an adapted draft, and the `sources` argument of the services.
 
 #### Scenario: A source is already stored
 - **WHEN** a member imports or adapts a draft with a source that the workspace already stores
