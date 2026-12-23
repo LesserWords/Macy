@@ -425,6 +425,7 @@
     },
     "campaign": {
       "title": "Campaign",
+      "loadFailed": "The campaign of {{name}} did not load.",
       "days": "Publishing days",
       "time": "Time",
       "every": "Every {{days}} at {{time}}",
@@ -461,6 +462,7 @@
     },
     "brand": {
       "title": "Brand Voice",
+      "loadFailed": "The brand voice of {{name}} did not load.",
       "voice": "Voice",
       "positioning": "Positioning",
       "addChip": "Add a banned word",
@@ -599,6 +601,7 @@
       "removeShort": "Remove"
     },
     "title": "Connected Apps",
+    "loadFailed": "The connected apps of {{name}} did not load.",
     "preset": "Quick setup",
     "applyPreset": "Apply preset",
     "list": "Connected apps",

@@ -425,6 +425,7 @@
     },
     "campaign": {
       "title": "Campanha",
+      "loadFailed": "A campanha de {{name}} não carregou.",
       "days": "Dias de publicação",
       "time": "Horário",
       "every": "Toda(s) {{days}} às {{time}}",
@@ -461,6 +462,7 @@
     },
     "brand": {
       "title": "Voz da Marca",
+      "loadFailed": "A voz da marca de {{name}} não carregou.",
       "voice": "Voz",
       "positioning": "Posicionamento",
       "addChip": "Adicionar palavra proibida",
@@ -599,6 +601,7 @@
       "removeShort": "Remover"
     },
     "title": "Apps conectados",
+    "loadFailed": "Os apps conectados de {{name}} não carregaram.",
     "preset": "Configuração rápida",
     "applyPreset": "Aplicar pacote",
     "list": "Apps conectados",
