@@ -497,6 +497,8 @@ export function App() {
       withTransition(() => {
         // The transition runs later: the workspace may have changed by then.
         if (stale(workspaceId) || gone()) return;
+        // The draft after this one (Approve & next) must not replace text typed meanwhile.
+        if (from !== undefined && from !== draftId && unsaved.current) return;
         setStudio(data);
         if (from === undefined) setTab("drafts");
       });
