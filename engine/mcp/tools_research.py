@@ -68,7 +68,10 @@ def _register_ingest_tool(bundle: MCPBundleProtocol) -> None:
     ) -> dict[str, Any]:
         """Ingest external agent-gathered research documents and facts into workspace.
 
-        A document already stored is kept and listed in reused_document_ids.
+        A document already stored is kept and listed in reused_document_ids; reused_documents
+        gives its fetch_status and date_status. Read entry_warnings: same_address and
+        record_kept mean the text of that entry was not stored, not_scorable means that
+        `macy_score_topics` leaves it out.
         """
 
         def _exec() -> dict[str, Any]:
@@ -141,7 +144,8 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
     ) -> dict[str, Any]:
         """Score verified research records using weighted rubric sub-scores and totals.
 
-        Without `run_id`, it scores the active run or else the newest weekly run. To score an
+        Without `run_id`, it scores a queued or running run, or else the newest run of any
+        kind; it refuses a failed or blocked run (re-run it, or pass its `run_id`). To score an
         ingest, pass the `run_id` that `macy_ingest_research_documents` returned.
         """
 

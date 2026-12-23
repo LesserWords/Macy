@@ -159,7 +159,10 @@ def _register_import_draft_tool(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Import an external .md/.pdf or Markdown draft and run editorial compliance."""
+        """Import an external .md/.pdf or Markdown draft and run editorial compliance.
+
+        reused_documents names each source that was already stored and kept, with its statuses.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = _authorize_draft_transfer(
@@ -443,6 +446,7 @@ def _register_adapt_draft_tool(bundle: MCPBundleProtocol) -> None:
         """Adapt an exported Markdown draft into another brand/persona by value (ADR-034).
 
         In stateless mode set `offline: true`: a priced LLM needs a workspace (ADR-016).
+        reused_documents names each source that was already stored and kept, with its statuses.
         """
 
         def _exec() -> dict[str, Any]:

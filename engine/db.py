@@ -2637,7 +2637,7 @@ def upsert_research_record(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Upsert a research_record for (run_id, document_id) within a workspace.
 
-    With keep_existing, a stored record is returned unchanged (#295).
+    With keep_existing, a stored record is returned unchanged with kept_existing=True (#295).
     """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -2651,15 +2651,11 @@ def upsert_research_record(  # noqa: PLR0913
                 %(status)s, %(schema_version)s, %(payload)s
             )
             ON CONFLICT (run_id, document_id) DO UPDATE
-            SET duplicate_of = CASE WHEN %(keep_existing)s
-                    THEN research_records.duplicate_of ELSE EXCLUDED.duplicate_of END,
-                status = CASE WHEN %(keep_existing)s
-                    THEN research_records.status ELSE EXCLUDED.status END,
-                schema_version = CASE WHEN %(keep_existing)s
-                    THEN research_records.schema_version ELSE EXCLUDED.schema_version END,
-                payload = CASE WHEN %(keep_existing)s
-                    THEN research_records.payload ELSE EXCLUDED.payload END
-            WHERE research_records.workspace_id = %(workspace_id)s
+            SET duplicate_of = EXCLUDED.duplicate_of,
+                status = EXCLUDED.status,
+                schema_version = EXCLUDED.schema_version,
+                payload = EXCLUDED.payload
+            WHERE research_records.workspace_id = %(workspace_id)s AND NOT %(keep_existing)s
             RETURNING workspace_id, id, run_id, document_id, duplicate_of,
                       status, schema_version, payload, created_at
             """,
@@ -2675,6 +2671,18 @@ def upsert_research_record(  # noqa: PLR0913
             },
         )
         row = cur.fetchone()
+        if row is None and keep_existing:
+            cur.execute(
+                """
+                SELECT workspace_id, id, run_id, document_id, duplicate_of,
+                       status, schema_version, payload, created_at, TRUE AS kept_existing
+                FROM research_records
+                WHERE workspace_id = %(workspace_id)s AND run_id = %(run_id)s
+                  AND document_id = %(document_id)s
+                """,
+                {"workspace_id": workspace_id, "run_id": run_id, "document_id": document_id},
+            )
+            row = cur.fetchone()
         if row is None:
             msg = f"Failed to upsert research record for document {document_id}"
             raise RuntimeError(msg)

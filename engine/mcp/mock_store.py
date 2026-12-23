@@ -670,7 +670,11 @@ class MockStore:
         }
 
     def ingest_research(self, request: IngestResearchRequest) -> dict[str, Any]:
-        """Persist external agent-gathered documents into the mock workspace store."""
+        """Persist external agent-gathered documents into the mock workspace store.
+
+        Unlike the real store, it does not look up stored addresses: each entry is a new
+        document, so nothing is reused and no entry has a warning.
+        """
         workspace_id = request.workspace_id
         self.require_member(workspace_id=workspace_id, user_id=request.user_id)
         ws = self._workspaces[workspace_id]
@@ -705,7 +709,9 @@ class MockStore:
                     "source": str(doc_spec.get("source_name") or "external"),
                     "published_at": str(doc_spec.get("published_at") or datetime.now(UTC)),
                     "date_status": "verified",
+                    "fetch_status": "ok",
                     "extracted_passage": str(doc_spec.get("summary") or ""),
+                    "summary": str(doc_spec.get("summary") or ""),
                     "facts": list(doc_spec.get("facts") or []),
                 }
             )
@@ -715,6 +721,8 @@ class MockStore:
             "document_ids": doc_ids,
             "record_ids": rec_ids,
             "reused_document_ids": [],
+            "reused_documents": [],
+            "entry_warnings": [],
         }
 
     def _require_run(self, *, workspace_id: uuid.UUID, run_id: uuid.UUID) -> None:
@@ -731,10 +739,21 @@ class MockStore:
         offline: bool | None = None,
     ) -> dict[str, Any]:
         """Score mock research documents with deterministic rubric sub-scores."""
+        from engine import services
+
         del offline
         self.require_member(workspace_id=workspace_id, user_id=user_id)
         ws = self._workspaces[workspace_id]
-        target_run_id = run_id or DEMO_RUN_ID
+        if run_id is None:
+            runs = [r for r in self._runs.values() if r["workspace_id"] == workspace_id]
+            runs.reverse()  # stored oldest first; the sort keeps the later one on a tie
+            runs.sort(key=lambda r: r["created_at"], reverse=True)
+            run = services.run_to_score(runs)
+            if run is None:
+                msg = f"No runs found for workspace {workspace_id}; run research first"
+                raise ValueError(msg)
+            run_id = uuid.UUID(str(run["id"]))
+        target_run_id = run_id
         self._require_run(workspace_id=workspace_id, run_id=target_run_id)
         self.preflight_spend(workspace_id=workspace_id, run_id=target_run_id)
         docs = self._documents_by_run.get(target_run_id, [])
@@ -791,7 +810,10 @@ class MockStore:
         run_id: uuid.UUID | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """List seeded Gate 1 opportunities strictly in status 'scored'."""
+        """List seeded Gate 1 opportunities strictly in status 'scored'.
+
+        Unlike the real store, it lists the ideas of every run when `run_id` is missing.
+        """
         self.require_member(workspace_id=workspace_id, user_id=user_id)
         if run_id is not None:
             self._require_run(workspace_id=workspace_id, run_id=run_id)
@@ -1153,6 +1175,8 @@ class MockStore:
             "verdict": report_obj.verdict,
             "score": report_obj.score,
             "findings": findings,
+            "reused_document_ids": [],
+            "reused_documents": [],
         }
 
     def adapt_draft(self, request: AdaptDraftRequest) -> dict[str, Any]:
@@ -1221,6 +1245,8 @@ class MockStore:
             "verdict": report_obj.verdict,
             "score": report_obj.score,
             "findings": findings,
+            "reused_document_ids": [],
+            "reused_documents": [],
             "uniqueness": {
                 "check": uniq.check,
                 "passed": uniq.passed,
@@ -1365,7 +1391,7 @@ class MockStore:
         user_id: uuid.UUID,
     ) -> dict[str, Any]:
         """Return seeded weekly scored report and Gate 1/2 counts for a workspace."""
-        scored = self.score_topics(workspace_id=workspace_id, user_id=user_id)
+        scored = self.score_topics(workspace_id=workspace_id, user_id=user_id, run_id=DEMO_RUN_ID)
         awaiting_topics = self.list_topics_for_approval(workspace_id=workspace_id, user_id=user_id)
         awaiting_drafts = self.list_drafts_for_review(
             workspace_id=workspace_id, user_id=user_id, include_decided=False

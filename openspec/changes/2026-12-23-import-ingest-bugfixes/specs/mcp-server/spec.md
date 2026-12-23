@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A research ingest keeps stored documents
-A research ingest SHALL look up each document by its canonical address. When the workspace has a document with that address, the ingest SHALL link the research record to it, leave the document unchanged, and name it in `reused_document_ids`. When the run already has a research record for that document, the ingest SHALL keep that record and return its ID.
+A research ingest SHALL look up each document by its canonical address. When the workspace has it, the ingest SHALL link the research record to it, leave it unchanged, and name it in `reused_document_ids`. When the run already has a record for it, the ingest SHALL keep that record and return its ID. Limit: a document that an older ingest stored under a non-canonical address is not found, so the page gets a second document.
 
 #### Scenario: The address is already stored
 - **WHEN** a member ingests an address that a run already stored
@@ -29,8 +29,38 @@ A research ingest SHALL look up each document by its canonical address. When the
 - **Slice:** S1
 - **Tests:** `tests/test_issues_295_299.py::test_ingest_keeps_the_first_of_two_variants`
 
+### Requirement: A research ingest reports entries it could not use in full
+The result SHALL give the `fetch_status` and `date_status` of each reused document in `reused_documents`. It SHALL list in `entry_warnings`, by position in the call, each entry whose text was not stored because an earlier entry has the same address (`same_address`) or because the run already has a record (`record_kept`), and each entry whose record scoring leaves out (`not_scorable`).
+
+#### Scenario: The stored document cannot be scored
+- **WHEN** a member ingests an address whose stored document was not fetched
+- **THEN** the result gives its statuses and a `not_scorable` warning for the entry
+- **Slice:** S6
+- **Tests:** `tests/test_issues_295_299.py::test_ingest_names_a_document_that_cannot_be_scored`
+
+#### Scenario: The run keeps its own failed record
+- **WHEN** a member ingests, into an existing run, an address whose record in that run is failed
+- **THEN** the entry has the warnings `record_kept` and `not_scorable`
+- **Slice:** S6
+- **Tests:** `tests/test_issues_295_299.py::test_ingest_names_a_record_it_kept`
+
+#### Scenario: Two entries with one address
+- **WHEN** two entries of one ingest have the same canonical address
+- **THEN** the second entry has the warning `same_address`
+- **Slice:** S6
+- **Tests:** `tests/test_issues_295_299.py::test_ingest_names_an_entry_with_a_repeated_address`
+
+### Requirement: Import and adaptation name reused documents
+A draft import and a draft adaptation SHALL return `reused_document_ids` and `reused_documents` for the sources that the workspace already stored before the call.
+
+#### Scenario: A source is already stored
+- **WHEN** a member imports or adapts a draft with a source that the workspace already stores
+- **THEN** the result names that document with its statuses, and does not name the new sources
+- **Slice:** S6
+- **Tests:** `tests/test_issues_295_299.py::test_import_and_adapt_name_a_reused_document`
+
 ### Requirement: A research ingest is atomic and audited
-A research ingest SHALL store all its documents or none. It SHALL emit one `research.ingested` event in the same transaction, with the actor, the run and the document count.
+A research ingest SHALL store all its documents or none. It SHALL emit one `research.ingested` event in the same transaction, with the actor, the run and the document count. It SHALL check every address before its first write, and SHALL write documents in the order of their canonical addresses.
 
 #### Scenario: Event
 - **WHEN** a member ingests documents
@@ -43,6 +73,27 @@ A research ingest SHALL store all its documents or none. It SHALL emit one `rese
 - **THEN** no document, run or event is stored
 - **Slice:** S3
 - **Tests:** `tests/test_issues_295_299.py::test_ingest_is_atomic`
+
+#### Scenario: Address checks come first
+- **WHEN** a member ingests documents
+- **THEN** every address is checked before the run or a document is stored
+- **Slice:** S6
+- **Tests:** `tests/test_issues_295_299.py::test_ingest_checks_every_address_before_it_writes`
+
+#### Scenario: One write order
+- **WHEN** a member ingests addresses in any order
+- **THEN** the documents are written in address order and the result keeps the order of the call
+- **Slice:** S6
+- **Tests:** `tests/test_issues_295_299.py::test_ingest_writes_in_address_order`
+
+### Requirement: The mock store supports the ingest flow
+With `--mock`, a client SHALL be able to ingest, score and list the ideas of that ingest. Scoring without a run ID SHALL pick the run by the same rule as the real store.
+
+#### Scenario: Ingest, score and list in the mock store
+- **WHEN** a client ingests a document with `--mock`, scores it and lists the ideas of that run
+- **THEN** the list has the idea of that document
+- **Slice:** S6
+- **Tests:** `tests/test_issues_295_299.py::test_mock_store_scores_an_ingest`
 
 ### Requirement: Decision tool texts match the approver rule
 The texts of the MCP approval, decision and publish tools SHALL say that the campaign creator decides, or any `admin` or `editor` when `team-collab` is on.

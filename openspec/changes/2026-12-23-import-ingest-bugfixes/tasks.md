@@ -18,4 +18,12 @@
   - **Red:** `tests/test_issues_295_299.py -k rotate`.
   - **Green:** `engine/integrations/config.py`; `engine/cli.py`; `docs/runbook.md`.
 
+- [x] **S5. Scoring never picks a stopped run by itself (#297)**
+  - **Red:** `tests/test_issues_295_299.py -k scoring`.
+  - **Green:** `engine/services.py`; `engine/mcp/mock_store.py`; `engine/mcp/tools_research.py`.
+
+- [x] **S6. Results name what a call did not use (#295)**
+  - **Red:** `tests/test_issues_295_299.py -k ingest_names or ingest_checks or ingest_writes or reused_document or mock_store`.
+  - **Green:** `engine/services.py`; `engine/db.py`; `engine/mcp/mock_store.py`; `engine/mcp/tools_*.py`.
+
 - **Verify:** `uv run pytest tests/test_issues_295_299.py`; `sh scripts/check.sh`.
