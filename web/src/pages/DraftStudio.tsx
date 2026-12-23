@@ -863,7 +863,7 @@ export function DraftStudio({
         {wide && (
           <aside
             aria-label={t("studio.notes")}
-            className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-[calc(var(--header-h,4.5rem)+0.5rem)] lg:max-h-[calc(100dvh-var(--header-h,4.5rem)-1.5rem)] lg:overflow-y-auto"
+            className="rounded-lg border border-rule bg-surface p-4 lg:sticky lg:top-[max(5rem,calc(var(--header-h,0px)+0.5rem))] lg:max-h-[calc(100dvh-max(6rem,var(--header-h,0px)+1.5rem))] lg:overflow-y-auto"
           >
             {notes}
           </aside>
