@@ -436,6 +436,36 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     await waitFor(expectOpen);
   });
 
+  it("frees the fields after a workspace switch while a check was running", async () => {
+    const release = hold("POST", "/api/v1/drafts/d-1/check");
+    await openStudio("draft");
+    fireEvent.click(button("Full check"));
+    await flush();
+    fireEvent.click(workspaceNav().getByRole("button", { name: /Beta/ }));
+    await flush();
+    release();
+    await flush();
+    fireEvent.click(workspaceNav().getByRole("button", { name: /Acme/ }));
+    await flush();
+    fireEvent.click(mainNav().getByRole("button", { name: /^Drafts/ }));
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
+    await screen.findByRole("heading", { level: 1, name: TITLE });
+    await waitFor(expectOpen);
+  });
+
+  it("does not pull the person back to Drafts when the request ends", async () => {
+    const release = hold("POST", "/api/v1/drafts/d-1/check");
+    await openStudio("draft");
+    fireEvent.click(button("Full check"));
+    await flush();
+    fireEvent.click(mainNav().getByRole("button", { name: "Settings" }));
+    await flush();
+    release();
+    await flush();
+    await flush();
+    expect(mainNav().getByRole("button", { name: "Settings" }).getAttribute("aria-current")).toBeTruthy();
+  });
+
   it("locks the fields during Save", async () => {
     const release = hold("PATCH", "/api/v1/drafts/d-1");
     await openStudio("draft");
