@@ -17,6 +17,8 @@ from cryptography.fernet import Fernet
 from engine import cli, db, safe_http, services
 from engine.contracts import BrandProfile
 from engine.integrations.config import plugin_config, set_workspace_integration
+from engine.mcp.auth import IngestResearchRequest
+from engine.mcp.mock_store import DEMO_OWNER_ID, DEMO_WS_ID, MockStore
 from engine.mcp.server import create_mcp_server
 from tests import test_m16_01_admin_api as admin_api
 from tests.test_m18_06_import import PLAIN_MD, _count
@@ -309,15 +311,65 @@ def test_import_leaves_draft_created_event(db_conn: psycopg.Connection[Any]) -> 
     assert payload["title"] == out["title"]
 
 
-def test_status_report_and_scoring_use_the_weekly_run(db_conn: psycopg.Connection[Any]) -> None:
+def test_status_and_report_use_the_weekly_run(db_conn: psycopg.Connection[Any]) -> None:
     env = _seed(db_conn)
     ws, user = env["workspace_id"], env["creator_id"]
     _ingest(env, PAGE)
     status = services.get_workspace_status(workspace_id=ws, user_id=user)
     report = services.get_weekly_report_resource(workspace_id=ws, user_id=user)
+    shown = [str(r) for r in (status["latest_run"]["id"], report["run_id"])]
+    assert shown == [str(env["run_id"])] * 2
+
+
+def _end_weekly_run(conn: psycopg.Connection[Any], env: dict[str, Any], status: str) -> None:
+    ws, run_id = env["workspace_id"], env["run_id"]
+    for old, new in (("queued", "running"), ("running", status)):
+        assert db.update_run_status(
+            conn,
+            workspace_id=ws,
+            run_id=run_id,
+            expected_status=old,
+            new_status=new,
+            blocked_reason="integration_missing" if new == "blocked" else None,
+        )
+    conn.commit()
+
+
+def _weekly_status(conn: psycopg.Connection[Any], env: dict[str, Any]) -> str:
+    row = db.get_run(conn, workspace_id=env["workspace_id"], run_id=env["run_id"])
+    assert row is not None
+    return str(row["status"])
+
+
+@pytest.mark.parametrize("weekly", ["completed", "failed"])
+def test_scoring_after_an_ingest_scores_the_ingest(
+    db_conn: psycopg.Connection[Any], weekly: str
+) -> None:
+    env = _seed(db_conn)
+    ws, user = env["workspace_id"], env["creator_id"]
+    _end_weekly_run(db_conn, env, weekly)
+    weekly_ideas = db.list_opportunities(db_conn, workspace_id=ws, run_id=env["run_id"])
+    db_conn.commit()
+    ingested = _ingest(env, PAGE)
     scored = services.score_mcp_topics(workspace_id=ws, user_id=user, offline=True)
-    shown = [str(r) for r in (status["latest_run"]["id"], report["run_id"], scored["run_id"])]
-    assert shown == [str(env["run_id"])] * 3
+    assert str(scored["run_id"]) == str(ingested["run_id"])
+    assert scored["total_count"] == 1
+    assert _weekly_status(db_conn, env) == weekly
+    after = db.list_opportunities(db_conn, workspace_id=ws, run_id=env["run_id"])
+    assert after == weekly_ideas
+
+
+@pytest.mark.parametrize("stopped", ["failed", "blocked"])
+def test_scoring_refuses_a_stopped_run_without_its_id(
+    db_conn: psycopg.Connection[Any], stopped: str
+) -> None:
+    env = _seed(db_conn)
+    _end_weekly_run(db_conn, env, stopped)
+    with pytest.raises(ValueError, match=r"re-run.*run_id"):
+        services.score_mcp_topics(
+            workspace_id=env["workspace_id"], user_id=env["creator_id"], offline=True
+        )
+    assert _weekly_status(db_conn, env) == stopped
 
 
 def test_gate1_lists_an_adhoc_run_by_its_id(db_conn: psycopg.Connection[Any]) -> None:
@@ -356,3 +408,163 @@ def test_ingest_keeps_the_first_of_two_variants(db_conn: psycopg.Connection[Any]
         db_conn, workspace_id=env["workspace_id"], run_id=res["run_id"]
     )
     assert [r["payload"]["headline"] for r in records] == [f"Doc {PAGE}"]
+
+
+def _store_unusable(conn: psycopg.Connection[Any], ws: uuid.UUID, url: str = PAGE) -> uuid.UUID:
+    doc = db.upsert_document(
+        conn,
+        workspace_id=ws,
+        url=url,
+        canonical_url=url,
+        title="Stored title",
+        date_status="unverified",
+        fetch_status="http_error",
+    )
+    conn.commit()
+    return uuid.UUID(str(doc["id"]))
+
+
+def test_ingest_names_a_document_that_cannot_be_scored(db_conn: psycopg.Connection[Any]) -> None:
+    env = _seed(db_conn)
+    stored = _store_unusable(db_conn, env["workspace_id"])
+    res = _ingest(env, "https://example.org/new-study", PAGE)
+    assert res.get("reused_documents") == [
+        {"document_id": stored, "fetch_status": "http_error", "date_status": "unverified"}
+    ]
+    assert res.get("entry_warnings") == [
+        {
+            "index": 1,
+            "document_id": stored,
+            "record_id": res["record_ids"][1],
+            "reason": "not_scorable",
+        }
+    ]
+    scored = services.score_mcp_topics(
+        workspace_id=env["workspace_id"],
+        user_id=env["creator_id"],
+        run_id=res["run_id"],
+        offline=True,
+    )
+    assert scored["total_count"] == 1
+
+
+def test_ingest_names_a_record_it_kept(db_conn: psycopg.Connection[Any]) -> None:
+    env = _seed(db_conn)
+    ws, run_id, doc_id = env["workspace_id"], env["run_id"], env["document_ids"][0]
+    db.upsert_research_record(
+        db_conn,
+        workspace_id=ws,
+        run_id=run_id,
+        document_id=doc_id,
+        status="failed",
+        schema_version=1,
+        payload={},
+    )
+    doc = db.get_document(db_conn, workspace_id=ws, document_id=doc_id)
+    assert doc is not None
+    db_conn.commit()
+    res = services.ingest_external_research(
+        workspace_id=ws,
+        user_id=env["creator_id"],
+        topic="Lens optics",
+        documents=[{"title": "Other", "url": doc["canonical_url"], "summary": "Other."}],
+        run_id=run_id,
+    )
+    warnings = [(w["index"], w["reason"]) for w in res.get("entry_warnings", [])]
+    assert warnings == [(0, "record_kept"), (0, "not_scorable")]
+
+
+def test_ingest_names_an_entry_with_a_repeated_address(db_conn: psycopg.Connection[Any]) -> None:
+    env = _seed(db_conn)
+    res = _ingest(env, PAGE, f"{PAGE}?utm_source=newsletter")
+    warnings = [(w["index"], w["reason"]) for w in res.get("entry_warnings", [])]
+    assert warnings == [(1, "same_address")]
+    assert res["reused_document_ids"] == []
+
+
+def test_ingest_checks_every_address_before_it_writes(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = _seed(db_conn)
+    ws = env["workspace_id"]
+    before = (_count(db_conn, "runs", ws), _count(db_conn, "documents", ws))
+    seen: list[tuple[int, int]] = []
+    monkeypatch.setattr(
+        safe_http,
+        "validate_safe_url",
+        lambda _url: seen.append((_count(db_conn, "runs", ws), _count(db_conn, "documents", ws))),
+    )
+    services.ingest_external_research(
+        db_conn,
+        workspace_id=ws,
+        user_id=env["creator_id"],
+        topic="Lens optics",
+        documents=[{"title": u, "url": u} for u in (PAGE, "https://example.org/second")],
+    )
+    assert seen == [before, before]
+
+
+def test_ingest_writes_in_address_order(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One write order for all ingests, so two of them cannot lock each other out."""
+    env = _seed(db_conn)
+    written: list[str] = []
+    real = db.upsert_document
+
+    def _spy(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        written.append(kwargs["canonical_url"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(db, "upsert_document", _spy)
+    urls = ["https://example.org/c", "https://example.org/a", "https://example.org/b"]
+    res = _ingest(env, *urls)
+    assert written == sorted(urls)
+    stored = [
+        db.get_document(db_conn, workspace_id=env["workspace_id"], document_id=doc_id)
+        for doc_id in res["document_ids"]
+    ]
+    assert [d["url"] for d in stored if d] == urls
+
+
+@pytest.mark.parametrize("action", ["import", "adapt"])
+def test_import_and_adapt_name_a_reused_document(
+    db_conn: psycopg.Connection[Any], action: str
+) -> None:
+    env = _seed(db_conn)
+    ws = env["workspace_id"]
+    stored = _store_unusable(db_conn, ws)
+    call = (
+        services.import_external_draft if action == "import" else services.adapt_draft_for_workspace
+    )
+    out = call(
+        workspace_id=ws,
+        user_id=env["creator_id"],
+        markdown_text=PLAIN_MD,
+        sources=[
+            {"title": "New", "url": "https://example.org/new-study", "summary": "New."},
+            {"title": "Stored", "url": PAGE, "summary": "Stored."},
+        ],
+        offline=True,
+    )
+    assert out.get("reused_document_ids") == [stored]
+    assert out.get("reused_documents") == [
+        {"document_id": stored, "fetch_status": "http_error", "date_status": "unverified"}
+    ]
+
+
+def test_mock_store_scores_an_ingest() -> None:
+    store = MockStore()
+    who: dict[str, Any] = {"workspace_id": DEMO_WS_ID, "user_id": DEMO_OWNER_ID}
+    res = store.ingest_research(
+        IngestResearchRequest(
+            **who, topic="Lens optics", documents=[{"title": "Study", "summary": "Summary."}]
+        )
+    )
+    assert "summary" in store._documents_by_run[res["run_id"]][0]
+    assert store.score_topics(**who)["run_id"] == res["run_id"]
+    listed = store.list_topics_for_approval(**who, run_id=res["run_id"])
+    assert [t["title"] for t in listed] == ["Study"]
+    store._runs[res["run_id"]]["status"] = "failed"
+    with pytest.raises(ValueError, match=r"re-run.*run_id"):
+        store.score_topics(**who)
