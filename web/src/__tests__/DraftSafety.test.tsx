@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { waitFor, act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import i18n from "../i18n";
@@ -432,8 +432,8 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     await flush();
     expectLocked();
     release();
-    await flush();
-    expectOpen();
+    // The answer lands outside act: wait for the render, not for a fixed time.
+    await waitFor(expectOpen);
   });
 
   it("locks the fields during Save", async () => {
@@ -445,8 +445,8 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     await flush();
     expectLocked();
     release();
-    await flush();
-    expectOpen();
+    // The answer lands outside act: wait for the render, not for a fixed time.
+    await waitFor(expectOpen);
   });
 
   it("locks the fields while the Brief tab Write request is pending", async () => {
@@ -460,8 +460,8 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     await flush();
     expectLocked();
     release();
-    await flush();
-    expectOpen();
+    // The answer lands outside act: wait for the render, not for a fixed time.
+    await waitFor(expectOpen);
   });
 
   it("keeps draft B on screen when draft A's requests finish after leaving A", async () => {
