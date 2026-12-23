@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 
 from engine import db, services
 from tests.concurrency import (
+    SecondWriter,
     after_first_read,
     assert_before_chain,
     make_workspace,
@@ -172,21 +173,32 @@ def _original(sub_id: uuid.UUID) -> dict[str, Any]:
     }
 
 
+def _overlapped_webhook(
+    conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    prefix: str,
+) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, SecondWriter]:
+    """A subscription, and a second save that starts after the first write has read it."""
+    _webhook_setup(monkeypatch)
+    ws, admin = make_workspace(conn, prefix)
+    sub_id = _save(conn, ws, admin, ["topic.decided"])["id"]
+    second = after_first_read(
+        monkeypatch,
+        request,
+        "get_webhook_subscription",
+        conn,
+        lambda other: _save(other, ws, admin, ["draft.approved"], subscription_id=sub_id),
+    )
+    return ws, admin, sub_id, second
+
+
 def test_webhook_save_records_the_row_it_replaced(
     db_conn: psycopg.Connection[Any],
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> None:
-    _webhook_setup(monkeypatch)
-    ws, admin = make_workspace(db_conn, "i287-hook-save")
-    sub_id = _save(db_conn, ws, admin, ["topic.decided"])["id"]
-    second = after_first_read(
-        monkeypatch,
-        request,
-        "get_webhook_subscription",
-        db_conn,
-        lambda other: _save(other, ws, admin, ["draft.approved"], subscription_id=sub_id),
-    )
+    ws, admin, sub_id, second = _overlapped_webhook(db_conn, monkeypatch, request, "i287-hook-save")
     _save(db_conn, ws, admin, ["run.completed"], subscription_id=sub_id)
     assert second.finish() is None
     assert_before_chain(_webhook_updates(db_conn, ws), _original(sub_id))
@@ -197,15 +209,8 @@ def test_webhook_delete_records_the_row_it_removed(
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> None:
-    _webhook_setup(monkeypatch)
-    ws, admin = make_workspace(db_conn, "i287-hook-delete")
-    sub_id = _save(db_conn, ws, admin, ["topic.decided"])["id"]
-    second = after_first_read(
-        monkeypatch,
-        request,
-        "get_webhook_subscription",
-        db_conn,
-        lambda other: _save(other, ws, admin, ["draft.approved"], subscription_id=sub_id),
+    ws, admin, sub_id, second = _overlapped_webhook(
+        db_conn, monkeypatch, request, "i287-hook-delete"
     )
     assert services.delete_subscription(
         db_conn, workspace_id=ws, subscription_id=sub_id, user_id=admin
