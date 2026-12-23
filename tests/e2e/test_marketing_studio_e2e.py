@@ -1431,6 +1431,7 @@ def test_j_studio_m18_06_image_slots(studio: tuple[str, dict[str, Any]]) -> None
         expect(page.get_by_role("region", name="Image slot: chart")).to_be_visible()
         publish = page.get_by_role("button", name="Publish", exact=True)
         bar = publish.locator("xpath=ancestor::div[contains(@class,'sticky')][1]")
+        page.set_viewport_size({"width": 375, "height": 800})
         before = bar.bounding_box()
         hero.get_by_label("Asset delivered (https address)").fill(url)
         # #325: unsaved slot text blocks Publish, keeps the bar size and asks before leaving.

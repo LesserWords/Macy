@@ -403,6 +403,14 @@ describe("unsaved slot text during and after a save (#325)", () => {
     expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("offers Discard changes on the line under the bar, so slot text does not grow the bar", () => {
+    renderStudio(draft());
+    fireEvent.change(within(slot("hero")).getByLabelText("Asset delivered (https address)"), { target: { value: "x" } });
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    const line = screen.getByText("Save or discard your changes first.").closest("div") as HTMLElement;
+    expect(within(line).getByRole("button", { name: "Discard changes" })).toBeInTheDocument();
+  });
+
   it("is dropped by Discard changes, also for an address that cannot be saved", () => {
     renderStudio(draft());
     const asset = () => within(slot("hero")).getByLabelText("Asset delivered (https address)");
