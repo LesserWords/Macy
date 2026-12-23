@@ -691,4 +691,62 @@ describe("An unsaved campaign form stays with its workspace", () => {
 
     expect(screen.queryByRole("button", { name: "Save campaign" })).toBeNull();
   });
+
+  it("says the campaign did not load and tries again", async () => {
+    let failing = true;
+    stubCampaign(() => (failing ? json({ code: "UNAVAILABLE" }, 503) : json({ campaign: null })));
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspace" });
+    await flush();
+    await openCampaign();
+    expect(screen.queryByText("Opening Acme…")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeTruthy();
+
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(screen.queryByRole("button", { name: "Save campaign" })).toBeTruthy();
+  });
+});
+
+describe("A one-time value whose panel is not on screen yet", () => {
+  it("stays when Settings is left while the workspace is still opening", async () => {
+    const secret = "whsec_acme_once";
+    const created = deferred();
+    const reopened = deferred();
+    let holdHome = false;
+    const caps = ["editorial-pipeline"];
+    const home = () => json({ workspace: WORKSPACES[0], status: {}, enabled_capabilities: caps });
+    stubApi((path, init) => {
+      if (init?.method === "POST") return created.promise;
+      if (path === "/api/v1/home?workspace_id=ws-1") return holdHome ? reopened.promise : home();
+      if (path.startsWith("/api/v1/capabilities")) return json({ available_capabilities: [], enabled_capabilities: caps });
+      return undefined;
+    });
+    window.history.replaceState(null, "", "/configuracoes/webhooks");
+
+    render(<App />);
+    const field = "Address that receives events";
+    fireEvent.change(await screen.findByLabelText(field), { target: { value: "https://hooks.example.test/a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add webhook" }));
+    const workspaces = () => within(screen.getByRole("navigation", { name: "Workspace" }));
+    const screens = () => within(screen.getByRole("navigation", { name: "Main navigation" }));
+    fireEvent.click(workspaces().getByRole("button", { name: "Beta Shop" }));
+    await flush();
+    created.resolve(json({ secret }));
+    await flush();
+
+    holdHome = true;
+    fireEvent.click(workspaces().getByRole("button", { name: "Acme" }));
+    await flush();
+    fireEvent.click(screens().getByRole("button", { name: "Settings" }));
+    await flush();
+    fireEvent.click(screens().getByRole("button", { name: "Home" }));
+    reopened.resolve(home());
+    await flush();
+    fireEvent.click(screens().getByRole("button", { name: "Settings" }));
+
+    expect(await screen.findByText(secret)).toBeTruthy();
+  });
 });
