@@ -124,6 +124,7 @@ def test_admin_cannot_edit_a_shared_source(
     with _client(monkeypatch) as client:
         resp = client.post(SOURCES, json=body, headers=_login(client, team["admin_email"]))
     assert (resp.status_code, resp.json().get("code")) == (403, "PERMISSION_DENIED")
+    assert "shared" in resp.json()["user_message"]
     assert _row(db_conn, shared["id"]) == before
     assert fetched == []
     assert _source_events(db_conn, team["workspace_id"], shared["id"]) == []
@@ -303,6 +304,7 @@ def test_switch_is_audited_in_the_acting_workspace(
     assert (event["entity_type"], event["actor_user_id"]) == ("source", team["admin"])
     before, after = event["payload"]["before"], event["payload"]["after"]
     assert (before["enabled"], after["enabled"]) == (True, False)
+    assert (before.get("scope"), after.get("scope")) == ("workspace", "workspace")
     assert (before["workspace_id"], after["workspace_id"]) == (None, None)
     assert _source_events(db_conn, other["workspace_id"], shared["id"]) == []
     assert _row(db_conn, shared["id"])["enabled"] is True
@@ -336,6 +338,8 @@ def test_own_source_works_as_before(
 ) -> None:
     own = _seed_test_feed_source(db_conn, workspace_id=team["workspace_id"])
     assert _switch(db_conn, team, own["id"], False)["enabled"] is False
+    [event] = _source_events(db_conn, team["workspace_id"], own["id"])
+    assert "scope" not in event["payload"]["after"]
     assert _row(db_conn, own["id"])["enabled"] is False
     saved = services.save_source(
         db_conn,

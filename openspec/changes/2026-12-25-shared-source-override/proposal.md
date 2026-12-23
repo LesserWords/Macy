@@ -12,6 +12,7 @@ A shared industry-pack source (`workspace_id IS NULL`) is one row that every wor
 
 - A workspace switches a shared source on or off for itself only. The choice is a row in the new table `workspace_source_overrides`.
 - Any other edit of a shared source from a workspace is refused with `403 PERMISSION_DENIED`.
+- The event of a switch of a shared source holds `"scope": "workspace"` in the values before and after.
 - The `UPDATE` in `engine/db.py` matches only rows that the workspace owns.
 - Each list of sources for a workspace applies its override: Settings, Home, run selection, new evidence searches for briefs and **Check all**.
 - Studio shows a shared source without an **Edit** button, with the switch and a short reason.
@@ -19,7 +20,6 @@ A shared industry-pack source (`workspace_id IS NULL`) is one row that every wor
 ## Out of Scope
 
 - Rows written before this change. A shared source that is off for everyone stays off until the owner resets it (`docs/runbook.md`, **Reset shared sources**) or a workspace switches it on for itself.
-- A pack filter in run selection.
 - Documents that a run already collected from a source. They stay available as evidence, as for own sources.
 
 ## Capabilities
