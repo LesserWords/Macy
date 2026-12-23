@@ -8,6 +8,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from engine import services
+from engine.passwords import PasswordLengthError
 from engine.pipeline import ActiveRunExistsError
 
 
@@ -122,6 +123,8 @@ def _bad_request(exc: Exception) -> PlainAPIError:
     code, hint = "INVALID_REQUEST", "Check your input values and try again."
     if isinstance(exc, services.UnknownBriefFormatError):
         code, hint = _brief_repair(exc)
+    elif isinstance(exc, PasswordLengthError):
+        code = "PASSWORD_LENGTH"
     return PlainAPIError(
         status_code=400,
         code=code,

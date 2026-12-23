@@ -26,6 +26,7 @@ Implement **Path A — Zero-Config Containerized Pocket Runtime** (`POCKET_MODE=
 4. **Built-in Local Admin Auth (`AUTH_MODE=local | oidc | auto`):**
    - Add `password_hash TEXT NULL` to `users` via non-blocking migration.
    - When `AUTH_MODE=local` (or `AUTH_MODE=auto` and `GOOGLE_CLIENT_ID` is unset), authenticate users via email + password verified against PBKDF2-HMAC-SHA256 (`hashlib.pbkdf2_hmac`, 600,000 iterations, constant-time `hmac.compare_digest`) with in-memory/DB rate limiting (`5` failed attempts per `15m`).
+   - A new password has 12 to 256 characters. There are no rules about character types. `hash_password` applies the rule to setup, invites and `macy init`; sign-in does not apply it, so a password set before this rule keeps working.
    - When `GOOGLE_CLIENT_ID` is configured (`AUTH_MODE=oidc` or `auto`), use Google OIDC (`st.login("google")`, `ADR-013`).
 
 ## Consequences

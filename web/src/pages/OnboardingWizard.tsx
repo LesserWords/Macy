@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PASSWORD_LENGTH, passwordFits } from "../lib/password";
 
 export interface WizardCapability {
   slug: string;
@@ -57,6 +58,8 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [refused, setRefused] = useState(false);
+  const passwordField = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [caps, setCaps] = useState(() => capabilities.filter((c) => c.default_enabled || c.always_enabled).map((c) => c.slug));
   const [preset, setPreset] = useState(presets[0]?.name ?? "pocket_free");
@@ -71,6 +74,10 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
       className="mx-auto mt-16 max-w-md space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs"
       onSubmit={(e) => {
         e.preventDefault();
+        if (step === 1 && !passwordFits(password)) {
+          setRefused(true);
+          return passwordField.current?.focus();
+        }
         if (step < 3) return setStep(step + 1);
         onFinish({
           email,
@@ -103,13 +110,28 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
           <label className={label}>
             {t("auth.password")}
             <input
+              ref={passwordField}
               type="password"
+              autoComplete="new-password"
               required
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={input}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setRefused(false);
+              }}
+              aria-invalid={refused}
+              aria-describedby={refused ? "wizard-password-refused" : "wizard-password-hint"}
+              className={`${input} aria-invalid:border-rose-600`}
             />
           </label>
+          <p id="wizard-password-hint" className="text-xs text-slate-500">
+            {t("auth.passwordRule", PASSWORD_LENGTH)}
+          </p>
+          {refused && (
+            <p id="wizard-password-refused" role="alert" className="text-sm text-rose-600">
+              {t("auth.passwordRefused", PASSWORD_LENGTH)}
+            </p>
+          )}
           <label className={label}>
             {t("wizard.workspace")}
             <input required value={name} onChange={(e) => setName(e.target.value)} className={input} />

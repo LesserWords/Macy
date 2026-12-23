@@ -573,7 +573,7 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
    ```sh
    docker compose -f infra/compose.pocket.yaml exec macy \
-     macy init --email admin@example.com --password '<secret>' \
+     macy init --email admin@example.com --password '<12 or more characters>' \
      --slug my-ws --name "My Workspace" --preset pocket_free --non-interactive
    ```
 

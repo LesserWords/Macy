@@ -9,6 +9,7 @@ import { SettingsDeck, type SettingsPanel } from "./components/SettingsDeck";
 import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
+import { PASSWORD_LENGTH } from "./lib/password";
 import { pathToRoute, routeToPath } from "./lib/routes";
 import { WORKSPACE_COLORS, rememberWorkspace, rememberedWorkspace, workspaceColor } from "./lib/workspaceColor";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
@@ -502,6 +503,11 @@ export function App() {
         .catch((err: unknown) => setJoinError(err instanceof Error ? err.message : String(err)));
   }, []);
 
+  function accountError(err: unknown) {
+    if (err instanceof ApiError && err.code === "PASSWORD_LENGTH") return t("auth.passwordRefused", PASSWORD_LENGTH);
+    return err instanceof Error ? err.message : String(err);
+  }
+
   if (inviteToken) {
     return (
       <Join
@@ -523,7 +529,7 @@ export function App() {
             setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
             await openWorkspace(res.workspace_id);
           } catch (err) {
-            setJoinError(err instanceof Error ? err.message : String(err));
+            setJoinError(accountError(err));
           }
         }}
       />
@@ -548,7 +554,7 @@ export function App() {
         await loadSettings(res.workspace_id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(accountError(err));
     } finally {
       setSetupBusy(false);
     }

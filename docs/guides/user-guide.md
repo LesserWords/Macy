@@ -88,7 +88,7 @@ flowchart LR
 
 **First start (empty database)**
 1. Studio shows **Set up Macy** instead of sign-in.
-2. Step 1: type your email, a password, and the workspace name. Click **Next**.
+2. Step 1: type your email, a password with 12 to 256 characters, and the workspace name. Click **Next**.
 3. Step 2: tick the features you want, and pick a **Quick setup**. **Content Compliance & JSON-LD** always stays on. Click **Next**.
 4. Step 3: type your website (optional). Click **Finish setup**.
 5. If Macy cannot read your website, setup still finishes. Studio opens **Workspace Settings** so you can fill in your brand.
@@ -96,7 +96,7 @@ flowchart LR
 **Join from an invite link**
 1. Open the link that your admin sent you.
 2. Check the workspace name, your email, and the role.
-3. New account: choose a password. Existing account: type your current password, or sign in first.
+3. New account: choose a password with 12 to 256 characters. Existing account: type your current password, or sign in first.
 4. Click **Join workspace**. Or click **Continue with Google** with the invited Google email.
 
 > The invite never changes the password of an existing account. It never lowers a role that you already hold (`H1-01`).

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PASSWORD_LENGTH } from "../lib/password";
 
 export interface InviteInfo {
   workspace_name: string;
@@ -32,7 +33,7 @@ export function Join({ invite, error, google, token, signedInEmail, onAccept }: 
         </>
       )}
       {error && (
-        <p role="alert" className="text-sm text-rose-600">
+        <p id="join-error" role="alert" className="text-sm text-rose-600">
           {error}
         </p>
       )}
@@ -59,12 +60,15 @@ export function Join({ invite, error, google, token, signedInEmail, onAccept }: 
                 <input
                   type="password"
                   required
+                  aria-describedby={error ? "join-error join-password-hint" : "join-password-hint"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </label>
-              <p className="text-xs text-slate-500">{t("join.passwordHint")}</p>
+              <p id="join-password-hint" className="text-xs text-slate-500">
+                {t("join.passwordHint", PASSWORD_LENGTH)}
+              </p>
             </>
           )}
           <button type="submit" className="btn btn-primary w-full justify-center">

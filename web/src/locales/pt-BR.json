@@ -81,6 +81,8 @@
     "signInTitle": "Entrar no Macy Studio",
     "email": "E-mail",
     "password": "Senha",
+    "passwordRule": "Use de {{min}} a {{max}} caracteres. Algumas palavras juntas funcionam bem.",
+    "passwordRefused": "Esta senha não foi aceita. Ela deve ter de {{min}} a {{max}} caracteres, e não só espaços.",
     "signIn": "Entrar",
     "signOut": "Sair",
     "google": "Continuar com o Google",
@@ -766,7 +768,7 @@
     "title": "Entrar em {{workspace}}",
     "details": "Convite para {{email}} como {{role}}.",
     "accept": "Entrar no espaço de trabalho",
-    "passwordHint": "Novo no Macy? Escolha uma senha. Já tem conta? Digite sua senha."
+    "passwordHint": "Novo no Macy? Escolha uma senha de {{min}} a {{max}} caracteres. Já tem conta? Digite sua senha atual."
   },
   "wizard": {
     "title": "Configurar a Macy",

@@ -337,17 +337,21 @@ def _handle_init(args: argparse.Namespace) -> int:
     slug = args.slug or ("pocket-ws" if args.non_interactive else input("Workspace slug: "))
     name = args.name or ("Pocket Workspace" if args.non_interactive else input("Workspace name: "))
     caps = [c.strip() for c in str(args.capabilities).split(",") if c.strip()]
-    result = services.bootstrap_onboarding(
-        conn=None,
-        email=email,
-        password=args.password,
-        workspace_slug=slug,
-        workspace_name=name,
-        industry_pack=args.pack,
-        timezone=args.timezone,
-        enabled_capabilities=caps,
-        preset_name=args.preset,
-    )
+    try:
+        result = services.bootstrap_onboarding(
+            conn=None,
+            email=email,
+            password=args.password,
+            workspace_slug=slug,
+            workspace_name=name,
+            industry_pack=args.pack,
+            timezone=args.timezone,
+            enabled_capabilities=caps,
+            preset_name=args.preset,
+        )
+    except (ValueError, PermissionError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
     if args.site_url:
         result["autoseed"] = services.autoseed_from_url(
             workspace_id=result["workspace"]["workspace_id"],
