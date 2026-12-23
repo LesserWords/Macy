@@ -1,13 +1,15 @@
 export type Lane = "ideas" | "writing" | "review" | "ready" | "published";
 export type Mark = "sourced" | "query" | "strike" | "work";
 
-/** Draft status → Desk lane. Rejected and declined drafts leave the board. */
+/** Draft status → Desk lane. Only declined drafts leave the board. */
 export const DRAFT_LANE: Record<string, Lane | undefined> = {
   draft: "writing",
   evaluating: "writing",
   revision: "writing",
+  reject: "writing",
   pass: "review",
   approved: "ready",
+  sent_draft: "ready",
   published: "published",
 };
 

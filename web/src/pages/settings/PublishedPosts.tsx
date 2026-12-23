@@ -6,6 +6,8 @@ export interface Publication {
   url: string;
   title: string;
   published_at: string | null;
+  /** `draft` when it was sent in draft mode; null (an imported post) or `live` read as live. */
+  mode?: string | null;
 }
 
 export interface SitemapImport {
@@ -84,6 +86,7 @@ export function PublishedPosts({ items, lastImport, onImport }: PublishedPostsPr
                   {new Date(p.published_at).toLocaleDateString(i18n.language)}
                 </span>
               )}
+              {p.mode === "draft" && <span className="chip mark-query">{t("studio.status.sent_draft")}</span>}
             </li>
           ))}
         </ul>

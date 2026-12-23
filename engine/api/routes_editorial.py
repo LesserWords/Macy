@@ -226,13 +226,14 @@ def rerun_run_stage(
 @router.get("/drafts")
 def list_drafts(
     workspace_id: uuid.UUID = Query(...),  # noqa: B008
-    limit: int = Query(default=30, ge=1, le=50),
+    limit: int | None = Query(default=None, ge=1, le=500),
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
-    """List evaluated drafts awaiting Gate 2 review."""
+    """List the latest draft of each idea in every status; no cut unless ``limit`` is set."""
     items = services.list_draft_reviews(
         workspace_id=workspace_id,
         user_id=user["user_id"],
+        latest_per_idea=True,
     )
     return {"items": items[:limit]}
 

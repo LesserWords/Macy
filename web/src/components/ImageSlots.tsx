@@ -24,6 +24,8 @@ export interface ImageSlotCardProps {
   onSave?: (slotId: string, changes: SlotChanges) => Promise<boolean> | void;
   /** Opens Send to AI on this slot's prompt (#211); unset hides the button. */
   onAskAi?: () => void;
+  /** Id of the element that says why saving is blocked (unsaved text in the Studio). */
+  blockedBy?: string;
 }
 
 // Same rules as the server (ADR-048): text only while editable; an asset also once approved.
@@ -39,7 +41,7 @@ const isHttps = (value: string) => {
   }
 };
 
-export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi }: ImageSlotCardProps) {
+export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi, blockedBy }: ImageSlotCardProps) {
   const { t } = useTranslation();
   const [asset, setAsset] = useState(slot.asset_url ?? "");
   const [assetError, setAssetError] = useState(false);
@@ -112,7 +114,9 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi }:
             <button
               type="button"
               className="btn btn-primary"
-              disabled={Object.keys(textChanges).length === 0 || !prompt.trim()}
+              disabled={Object.keys(textChanges).length === 0 || !prompt.trim() || blockedBy !== undefined}
+              title={blockedBy ? t("studio.unsaved") : undefined}
+              aria-describedby={blockedBy}
               onClick={() => void saveText()}
             >
               {t("images.saveText")}
@@ -187,8 +191,9 @@ export function ImageSlotCard({ slot, status, readOnlyReason, onSave, onAskAi }:
         <button
           type="button"
           className="btn mt-2"
-          disabled={assetWhy !== undefined || !asset.trim() || asset.trim() === (slot.asset_url ?? "")}
-          aria-describedby={assetWhy ? assetId : undefined}
+          disabled={assetWhy !== undefined || !asset.trim() || asset.trim() === (slot.asset_url ?? "") || blockedBy !== undefined}
+          title={blockedBy ? t("studio.unsaved") : undefined}
+          aria-describedby={[assetWhy && assetId, blockedBy].filter(Boolean).join(" ") || undefined}
           onClick={() => void saveAsset()}
         >
           {t("images.assetSave")}

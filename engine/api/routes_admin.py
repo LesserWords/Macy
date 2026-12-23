@@ -565,7 +565,16 @@ class SitemapImportRequest(BaseModel):
 
 
 # The publisher's raw response and error text stay on the server.
-_PUBLICATION_FIELDS = ("id", "draft_id", "destination", "status", "url", "title", "published_at")
+_PUBLICATION_FIELDS = (
+    "id",
+    "draft_id",
+    "destination",
+    "mode",
+    "status",
+    "url",
+    "title",
+    "published_at",
+)
 
 
 @router.get("/publications")

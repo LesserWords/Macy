@@ -26,13 +26,16 @@ interface ProposalsInboxProps {
   readOnlyReason?: string;
   onAccept: (id: string, confirmStale: boolean) => void;
   onDiscard: (id: string) => void;
+  /** Id of the element that says why accepting is blocked (unsaved text in the Studio). */
+  blockedBy?: string;
 }
 
 /** Edits an open chat sent over MCP (M18-06 S15, ADR-047): diff, then accept once or discard. */
-export function ProposalsInbox({ draft, proposals, slots = [], readOnlyReason, onAccept, onDiscard }: ProposalsInboxProps) {
+export function ProposalsInbox({ draft, proposals, slots = [], readOnlyReason, onAccept, onDiscard, blockedBy }: ProposalsInboxProps) {
   const { t } = useTranslation();
   if (proposals.length === 0) return null;
   const blocked = { disabled: readOnlyReason !== undefined, title: readOnlyReason };
+  const stop = blockedBy ? { disabled: true, title: t("studio.unsaved"), "aria-describedby": blockedBy } : {};
   return (
     <section aria-labelledby="proposals-title" className="mb-5 space-y-4 rounded-lg border border-rule bg-surface p-4">
       <h2 id="proposals-title" className="text-label font-semibold">
@@ -58,7 +61,7 @@ export function ProposalsInbox({ draft, proposals, slots = [], readOnlyReason, o
               ))
             )}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn btn-primary" onClick={() => onAccept(p.id, p.stale)} {...blocked}>
+              <button type="button" className="btn btn-primary" onClick={() => onAccept(p.id, p.stale)} {...blocked} {...stop}>
                 {p.stale ? t("proposals.acceptStale") : t("proposals.accept")}
               </button>
               <button type="button" className="btn" onClick={() => onDiscard(p.id)} {...blocked}>

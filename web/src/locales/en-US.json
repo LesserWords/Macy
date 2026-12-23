@@ -221,7 +221,9 @@
     "accept": "Accept changes",
     "discard": "Discard",
     "forSlot": "For image slot: {{id}}",
-    "pasteHintSlot": "Paste the JSON answer or just the new prompt."
+    "pasteHintSlot": "Paste the JSON answer or just the new prompt.",
+    "pasteBroken": "This answer is not valid JSON with body_md. Paste the whole answer again, or only the Markdown text.",
+    "pasteBrokenSlot": "This answer is not valid JSON with prompt. Paste it again, or only the new prompt."
   },
   "studio": {
     "queueTitle": "Drafts to review",
@@ -291,6 +293,7 @@
       "reject": "Did not pass",
       "approved": "Approved",
       "declined": "Declined",
+      "sent_draft": "Sent as draft",
       "published": "Published"
     },
     "edit": "Edit text",
@@ -323,8 +326,12 @@
     "cost": "Cost",
     "costValue": "Run {{run}}, including {{draft}} of re-checks on this draft",
     "costHint": "The run cost covers every article the run wrote. Re-checks of this draft are part of it.",
-    "publishedOn": "Published {{date}}",
-    "readOnly": "Viewers can read drafts but not change them."
+    "publishedOn": "Published (live) on {{date}}",
+    "sentAsDraftOn": "Sent as draft to {{destination}} on {{date}}",
+    "readOnly": "Viewers can read drafts but not change them.",
+    "unsaved": "Save or discard your changes first.",
+    "discard": "Discard changes",
+    "leaveUnsaved": "This draft has unsaved changes. Leave and lose them?"
   },
   "seo": {
     "title": "Site & SEO Health",

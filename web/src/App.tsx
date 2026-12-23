@@ -145,6 +145,11 @@ export function App() {
   const stale = (workspaceId: string) => current.current !== workspaceId;
   // The history listener is set once, so it reaches the latest leaveSettings through this.
   const leaving = useRef<() => void>(() => {});
+  // True while Draft Studio holds unsaved text; leaving the draft then asks first (#305).
+  const unsaved = useRef(false);
+  const confirmLeave = useRef<() => boolean>(() => true);
+  confirmLeave.current = () => !unsaved.current || window.confirm(t("studio.leaveUnsaved"));
+  const lastPath = useRef(window.location.pathname);
   async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
     try {
       const value = await apiFetch<T>(path);
@@ -245,7 +250,7 @@ export function App() {
       draftData.items.map((item) => ({
         id: String(item.id ?? ""),
         title: String((item.payload as { title?: string } | undefined)?.title ?? ""),
-        status: String(item.status ?? ""),
+        status: String(item.status ?? "") === "published" && item.publication_mode === "draft" ? "sent_draft" : String(item.status ?? ""),
       })),
     );
     // ADR-042: the API refuses Gate 1 reads when editorial-pipeline is off.
@@ -314,10 +319,12 @@ export function App() {
     const draftId = tab === "drafts" ? studio?.draft.id : undefined;
     const path = routeToPath({ tab, panel: panel ?? undefined, draftId });
     if (path !== window.location.pathname) window.history.pushState(null, "", path);
+    lastPath.current = path;
   }, [tab, panel, studio, pendingDraft]);
 
   useEffect(() => {
     const onPop = () => {
+      if (!confirmLeave.current()) return window.history.pushState(null, "", lastPath.current);
       const route = pathToRoute(window.location.pathname);
       if (route.tab !== "settings") leaving.current();
       setConnectOpen(route.tab === "connect_ai");
@@ -552,6 +559,9 @@ export function App() {
     const saveFromDialog = (changes: Record<string, string>, meta?: AiAcceptMeta) => run("", "PATCH", { ...changes, ...meta }, true)();
     const waiting = drafts.filter((d) => d.status === "pass" && d.id !== draftId);
     return {
+      onUnsavedChange: (value: boolean) => {
+        unsaved.current = value;
+      },
       readOnlyReason: studioRole(ws?.role) === "viewer" ? t("studio.readOnly") : undefined,
       onDecline: (note: string) => void run("/decide", "POST", { decision: "declined", note })(),
       onPreviewVerify: () => verify<VerifyPreview>(true),
@@ -975,6 +985,7 @@ export function App() {
       workspaces={me.workspaces}
       activeWorkspaceId={ws?.workspace_id}
       onSwitchWorkspace={(id) => {
+        if (!confirmLeave.current()) return;
         leaveSettings();
         setPendingDraft(null);
         setTab("home");
@@ -988,6 +999,8 @@ export function App() {
       counts={{ ideas: home?.status.gate1_awaiting_count ?? 0, drafts: home?.status.gate2_awaiting_count ?? 0 }}
       onSelectTab={(next) => {
         if (next === "connect_ai") return setConnectOpen(true);
+        // The tab already open keeps the draft, so there is nothing to ask about.
+        if (next !== shown && !confirmLeave.current()) return;
         setConnectOpen(false);
         setIdeasError(null);
         withTransition(() => setTab(next));
@@ -1087,7 +1100,7 @@ export function App() {
       ) : shown === "drafts" && ws ? (
         studio ? (
           <div className="space-y-3">
-            <button type="button" onClick={() => withTransition(() => setStudio(null))} className="btn">
+            <button type="button" onClick={() => confirmLeave.current() && withTransition(() => setStudio(null))} className="btn">
               <ArrowLeft aria-hidden size={14} />
               {t("studio.back")}
             </button>

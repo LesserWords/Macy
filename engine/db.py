@@ -4985,8 +4985,14 @@ def list_drafts_for_review(
     *,
     workspace_id: uuid.UUID,
     statuses: tuple[str, ...] = ("pass", "approved", "declined", "published"),
+    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
-    """List reviewable or decided drafts joined with brief, run, campaign, and quality."""
+    """List reviewable or decided drafts joined with brief, run, campaign, and quality.
+
+    With ``latest_per_idea`` each opportunity has one row (highest brief version, then highest
+    revision, then newest), and rows carry ``publication_mode`` and ``publication_destination``
+    of the draft's published publication (a live row wins over a draft-mode row; NULL if none).
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -4999,7 +5005,8 @@ def list_drafts_for_review(
                    c.name AS campaign_name, c.locale AS campaign_locale,
                    qr.verdict AS quality_verdict, qr.score AS quality_score,
                    qr.findings AS quality_findings, qr.checks AS quality_checks,
-                   qr.evaluator_model
+                   qr.evaluator_model,
+                   pp.mode AS publication_mode, pp.destination AS publication_destination
             FROM drafts d
             JOIN briefs b
               ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
@@ -5011,15 +5018,38 @@ def list_drafts_for_review(
               ON c.workspace_id = run.workspace_id AND c.id = run.campaign_id
             LEFT JOIN quality_reports qr
               ON qr.workspace_id = d.workspace_id AND qr.draft_id = d.id
+            LEFT JOIN LATERAL (
+              SELECT p.mode, p.destination
+              FROM publications p
+              WHERE p.workspace_id = d.workspace_id AND p.draft_id = d.id
+                AND p.status = 'published'
+              ORDER BY (p.mode IS DISTINCT FROM 'draft') DESC, p.published_at DESC NULLS LAST
+              LIMIT 1
+            ) pp ON true
             WHERE d.workspace_id = %(workspace_id)s
               AND d.status = ANY(%(statuses)s)
+              AND (NOT %(latest)s OR NOT EXISTS (
+                SELECT 1
+                FROM drafts d2
+                JOIN briefs b2
+                  ON b2.workspace_id = d2.workspace_id AND b2.id = d2.brief_id
+                WHERE d2.workspace_id = d.workspace_id
+                  AND b2.opportunity_id = b.opportunity_id
+                  AND d2.status = ANY(%(statuses)s)
+                  AND (b2.version, d2.revision, d2.created_at)
+                      > (b.version, d.revision, d.created_at)
+              ))
             ORDER BY (d.status = 'pass') DESC,
                      COALESCE(d.decided_at, d.created_at) DESC,
                      d.revision DESC
             """,
-            {"workspace_id": workspace_id, "statuses": list(statuses)},
+            {"workspace_id": workspace_id, "statuses": list(statuses), "latest": latest_per_idea},
         )
-        return [dict(r) for r in cur.fetchall()]
+        rows = [dict(r) for r in cur.fetchall()]
+    if not latest_per_idea:
+        for row in rows:
+            del row["publication_mode"], row["publication_destination"]
+    return rows
 
 
 def list_latest_drafts_for_run(

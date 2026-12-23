@@ -7171,12 +7171,26 @@ def _execute_list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool,
+    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
     statuses: tuple[str, ...] = (
         ("pass", "approved", "declined", "published") if include_decided else ("pass",)
     )
-    rows = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=statuses)
+    if latest_per_idea:
+        statuses = (
+            "draft",
+            "evaluating",
+            "pass",
+            "revision",
+            "reject",
+            "approved",
+            "declined",
+            "published",
+        )
+    rows = db.list_drafts_for_review(
+        conn, workspace_id=workspace_id, statuses=statuses, latest_per_idea=latest_per_idea
+    )
     for row in rows:
         if row["status"] == "pass":
             _ensure_draft_awaiting_approval(
@@ -7207,11 +7221,16 @@ def list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool = True,
+    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     """List drafts in the Gate 2 review queue and recent decisions (F15 AC1)."""
     if conn is not None:
         return _execute_list_draft_reviews(
-            conn, workspace_id=workspace_id, user_id=user_id, include_decided=include_decided
+            conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            include_decided=include_decided,
+            latest_per_idea=latest_per_idea,
         )
     with db.get_connection() as managed_conn:
         return _execute_list_draft_reviews(
@@ -7219,6 +7238,7 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
+            latest_per_idea=latest_per_idea,
         )
 
 

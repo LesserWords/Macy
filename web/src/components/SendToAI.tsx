@@ -64,6 +64,8 @@ export interface SendToAIProps {
   slots?: SlotRef[];
   /** Opens the dialog on Apply findings with these findings (Ask AI to Fix), or on Change request for `passage`, or on the image prompt of slot `slotId`; `seq` reopens it. */
   request?: { findings: FindingRef[]; seq: number; passage?: PassageRef; slotId?: string };
+  /** Id of the element that says why accepting is blocked (unsaved text in the Studio). */
+  blockedBy?: string;
 }
 
 const KINDS: AiKind[] = ["apply_findings", "change_request", "improve", "simplify", "seo_optimize", "adapt_brand"];
@@ -82,8 +84,11 @@ function promptChange(prompt: string | undefined, slot: SlotRef): Changes {
 
 const unfence = (text: string) => text.trim().replace(/^```(?:json)?\s*\n/i, "").replace(/\n```$/, "");
 
-/** The answer is `{"prompt": …}` as JSON (optionally fenced) or the plain prompt. */
-function parsePrompt(text: string, slot: SlotRef): Changes {
+/** An answer that starts as JSON (or names the key) but did not parse into the shape: broken, not Markdown. */
+const looksJson = (text: string, key: string) => /^(\{|```json)/i.test(text.trim()) || text.includes(`"${key}"`);
+
+/** The answer is `{"prompt": …}` as JSON (optionally fenced) or the plain prompt; `null` when broken. */
+function parsePrompt(text: string, slot: SlotRef): Changes | null {
   const raw = unfence(text);
   try {
     const json: unknown = JSON.parse(raw);
@@ -92,22 +97,24 @@ function parsePrompt(text: string, slot: SlotRef): Changes {
   } catch {
     // not JSON: the whole answer is the prompt
   }
-  return promptChange(raw, slot);
+  return looksJson(text, "prompt") ? null : promptChange(raw, slot);
 }
 
-/** The answer is a `ContentDraft` as JSON (optionally fenced) or plain Markdown for the body. */
-function parseAnswer(text: string, draft: Record<AiField, string>): Changes {
+/** The answer is a `ContentDraft` as JSON (optionally fenced) or plain Markdown for the body; `null` when broken. */
+function parseAnswer(text: string, draft: Record<AiField, string>): Changes | null {
   const raw = unfence(text);
   let next: Partial<Record<AiField, string>> = { body_md: raw };
+  let parsed = false;
   try {
     const json: unknown = JSON.parse(raw);
     if (json && typeof json === "object" && typeof (json as Record<string, unknown>).body_md === "string") {
       next = Object.fromEntries(FIELDS.map((f) => [f, (json as Record<string, unknown>)[f]]).filter(([, v]) => typeof v === "string"));
+      parsed = true;
     }
   } catch {
     // not JSON: the whole answer is the body
   }
-  return changedFields(next, draft);
+  return !parsed && looksJson(text, "body_md") ? null : changedFields(next, draft);
 }
 
 async function sha256(text: string): Promise<string | null> {
@@ -119,7 +126,7 @@ async function sha256(text: string): Promise<string | null> {
 const MAX_FINDINGS = 50; // the API accepts at most 50 finding references
 
 /** Send to AI dialog (M18-06 S3b/S4, ADR-047): preview, then copy and paste back or run inside Macy; diff, accept. */
-export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept, onRun, localAvailable, onSlotAccept, slots = [], request }: SendToAIProps) {
+export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPreview, onAccept, onRun, localAvailable, onSlotAccept, slots = [], request, blockedBy }: SendToAIProps) {
   const { t, i18n } = useTranslation();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -132,6 +139,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
   const [answer, setAnswer] = useState("");
   const [changes, setChanges] = useState<Changes | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [broken, setBroken] = useState(false);
   const [saving, setSaving] = useState(false);
   // Hash of the saved body the last preview read; it outlives the preview until the dialog closes.
   const [baseSha, setBaseSha] = useState<string | null>(null);
@@ -175,6 +183,7 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
     setPreview(null);
     setAnswer("");
     setChanges(null);
+    setBroken(false);
     setError(null);
     setCopied(null);
     setBaseSha(null);
@@ -432,17 +441,28 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                   onChange={(e) => {
                     setAnswer(e.target.value);
                     setChanges(null);
+                    setBroken(false);
                   }}
+                  aria-describedby={broken ? "ai-paste-broken" : undefined}
                   className={`${field} font-mono text-sm`}
                 />
               </label>
+              {broken && (
+                <p id="ai-paste-broken" role="alert" className="text-meta text-query">
+                  {t(slot ? "ai.pasteBrokenSlot" : "ai.pasteBroken")}
+                </p>
+              )}
               <p className="text-meta text-on-surface-muted">{t(slot ? "ai.pasteHintSlot" : "ai.pasteHint")}</p>
               <button
                 type="button"
                 className="btn mt-2"
                 disabled={answer.trim() === ""}
-                onClick={() => {
-                  setChanges(slot ? parsePrompt(answer, slot) : parseAnswer(answer, draft));
+                onClick={(e) => {
+                  // Safari does not focus a clicked button; the error is read from here.
+                  e.currentTarget.focus();
+                  const next = slot ? parsePrompt(answer, slot) : parseAnswer(answer, draft);
+                  setBroken(next === null);
+                  setChanges(next);
                   setSource({ kind, target: "chat" });
                 }}
               >
@@ -483,7 +503,9 @@ export function SendToAI({ draft, findings, claims, dirty, readOnlyReason, onPre
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={readOnlyReason !== undefined || saving}
+                    disabled={readOnlyReason !== undefined || saving || blockedBy !== undefined}
+                    title={blockedBy ? t("studio.unsaved") : undefined}
+                    aria-describedby={blockedBy}
                     onClick={() => void accept(changes)}
                   >
                     {t("ai.accept")}
