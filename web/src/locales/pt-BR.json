@@ -407,6 +407,7 @@
     }
   },
   "settings": {
+    "teamLoadFailed": "Os recursos e a equipe de {{name}} não carregaram.",
     "capabilities": "Recursos",
     "capabilitiesHelp": "Ligue ou desligue recursos deste espaço de trabalho. As mudanças valem na hora.",
     "team": "Equipe",
@@ -489,6 +490,7 @@
       "ctaRules": "Regras de chamada para ação (uma por linha)"
     },
     "sources": {
+      "reloading": "Recarregando as fontes…",
       "title": "Fontes Confiáveis",
       "loadFailed": "As fontes confiáveis de {{name}} não carregaram.",
       "help": "Fontes de notícias e de empresas sugerem temas. Fontes de dados e de gestão trazem fatos e números para as pautas.",
@@ -570,6 +572,8 @@
     }
   },
   "runs": {
+    "blocked": {"cap_reached": "O limite de custo da execução foi atingido.", "integration_missing": "Um app necessário para esta execução não está conectado."},
+    "loadFailed": "As execuções de {{name}} não carregaram.",
     "title": "Execuções",
     "runNow": "Executar agora",
     "starting": "Iniciando…",
@@ -697,6 +701,7 @@
     "replaceConfirm": "Apagar as chaves próprias deste workspace para: {{apps}}? Não é possível recuperá-las."
   },
   "posts": {
+    "loadFailed": "Os posts publicados de {{name}} não carregaram.",
     "title": "Posts publicados",
     "help": "A Macy pula ideias sobre posts que você já publicou. Importe o sitemap do seu blog para listá-los.",
     "sitemap": "Endereço do sitemap",
@@ -707,6 +712,7 @@
     "empty": "Nenhum post publicado ainda."
   },
   "hooks": {
+    "loadFailed": "Os webhooks de {{name}} não carregaram.",
     "title": "Webhooks",
     "url": "Endereço que recebe os eventos",
     "add": "Adicionar webhook",
@@ -762,6 +768,12 @@
     "seedFailed": "A configuração terminou, mas a Macy não conseguiu ler o seu site: {{error}}. Preencha a sua marca em Configurações."
   },
   "desk": {
+    "ideasLoadFailed": "As ideias de {{name}} não carregaram.",
+    "draftsLoadFailed": "Os rascunhos de {{name}} não carregaram.",
+    "publishFailed": "A publicação falhou: {{error}}",
+    "publishFailedPlain": "A publicação falhou.",
+    "draftFailed": "O rascunho não abriu: {{error}}",
+    "runFailed": "A execução não começou: {{error}}",
     "summary": "Esperando por você: {{ideas}} ideias e {{drafts}} rascunhos.",
     "more": "Mostrar mais {{count}}",
     "lanes": {
@@ -779,6 +791,7 @@
       "published": "Nada publicado ainda."
     },
     "ready": {
+      "loading": "Carregando…",
       "title": "Antes da primeira execução",
       "sources": "Adicionar fontes confiáveis",
       "sourcesDone": "{{count}} fontes confiáveis",

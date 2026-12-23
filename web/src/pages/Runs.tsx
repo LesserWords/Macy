@@ -8,6 +8,8 @@ export interface RunItem {
   stage: string | null;
   cost_usd: string | number | null;
   created_at: string;
+  blocked_reason?: string | null;
+  error?: { message?: string } | null;
 }
 
 export interface RunOptions {
@@ -131,7 +133,17 @@ export function Runs({ runs, canStart, busy, error, onStart, onRerun, onRefresh 
               <tr key={run.id} className="border-t border-slate-100">
                 <td className="p-2">{new Date(run.created_at).toLocaleString(i18n.language)}</td>
                 <td className="p-2">{t(`runs.triggers.${run.trigger}`, { defaultValue: run.trigger })}</td>
-                <td className="p-2">{t(`runs.status.${run.status}`, { defaultValue: run.status })}</td>
+                <td className="p-2">
+                  {t(`runs.status.${run.status}`, { defaultValue: run.status })}
+                  {RERUNNABLE.has(run.status) && (
+                    <>
+                      {run.blocked_reason && (
+                        <p className="text-meta text-strike">{t(`runs.blocked.${run.blocked_reason}`, { defaultValue: run.blocked_reason })}</p>
+                      )}
+                      {run.error?.message && <p className="text-meta text-strike">{run.error.message}</p>}
+                    </>
+                  )}
+                </td>
                 <td className="p-2">{run.stage ?? ""}</td>
                 <td className="p-2">{money.format(Number(run.cost_usd ?? 0))}</td>
                 {canStart && onRerun && (

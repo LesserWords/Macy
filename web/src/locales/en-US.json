@@ -407,6 +407,7 @@
     }
   },
   "settings": {
+    "teamLoadFailed": "The features and team of {{name}} did not load.",
     "capabilities": "Capabilities",
     "capabilitiesHelp": "Turn features on or off for this workspace. Changes apply at once.",
     "team": "Team",
@@ -489,6 +490,7 @@
       "ctaRules": "Call-to-action rules (one per line)"
     },
     "sources": {
+      "reloading": "Reloading the sources…",
       "title": "Trusted Sources",
       "loadFailed": "The trusted sources of {{name}} did not load.",
       "help": "News and company sources suggest topics. Data and management sources add facts and figures to briefs.",
@@ -570,6 +572,8 @@
     }
   },
   "runs": {
+    "blocked": {"cap_reached": "The cost limit of the run was reached.", "integration_missing": "An app this run needs is not connected."},
+    "loadFailed": "The runs of {{name}} did not load.",
     "title": "Runs",
     "runNow": "Run now",
     "starting": "Starting…",
@@ -697,6 +701,7 @@
     "replaceConfirm": "Delete this workspace's own keys for: {{apps}}? They cannot be recovered."
   },
   "posts": {
+    "loadFailed": "The published posts of {{name}} did not load.",
     "title": "Published posts",
     "help": "Macy skips ideas about posts you already published. Import your blog's sitemap to list them.",
     "sitemap": "Sitemap address",
@@ -707,6 +712,7 @@
     "empty": "No published posts yet."
   },
   "hooks": {
+    "loadFailed": "The webhooks of {{name}} did not load.",
     "title": "Webhooks",
     "url": "Address that receives events",
     "add": "Add webhook",
@@ -762,6 +768,12 @@
     "seedFailed": "Setup is done, but Macy could not read your website: {{error}}. Fill in your brand in Settings."
   },
   "desk": {
+    "ideasLoadFailed": "The ideas of {{name}} did not load.",
+    "draftsLoadFailed": "The drafts of {{name}} did not load.",
+    "publishFailed": "Publishing failed: {{error}}",
+    "publishFailedPlain": "Publishing failed.",
+    "draftFailed": "The draft did not open: {{error}}",
+    "runFailed": "The run did not start: {{error}}",
     "summary": "Waiting for you: {{ideas}} ideas and {{drafts}} drafts.",
     "more": "Show {{count}} more",
     "lanes": {
@@ -779,6 +791,7 @@
       "published": "Nothing out yet."
     },
     "ready": {
+      "loading": "Loading…",
       "title": "Before your first run",
       "sources": "Add trusted sources",
       "sourcesDone": "{{count}} trusted sources",

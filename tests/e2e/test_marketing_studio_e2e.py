@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import re
 import socket
@@ -1565,6 +1566,8 @@ def _check_sources_and_refused_save(
     page: Page, base: str, brand: re.Pattern[str], unavailable: Callable[[Route], None]
 ) -> None:
     """Sources that did not load show no form, and a refused save keeps the typed text."""
+    # The failed reload replaced the form that had focus (#307).
+    expect(page.get_by_role("button", name="Try again")).to_be_focused()
     sources = re.compile(r"/api/v1/sources(\?|$)")
     language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
     alerts = page.get_by_role("alert")
@@ -1592,6 +1595,180 @@ def _check_sources_and_refused_save(
     expect(voice).to_have_value("Typed but refused")
     page.unroute(re.compile(r"/api/v1/admin/brand$"))
     page.route(brand, unavailable)
+
+
+def _down(route: Route) -> None:
+    """Fake a failed read; writes reach the real app."""
+    if route.request.method != "GET":
+        route.continue_()
+        return
+    route.fulfill(status=503, content_type="application/json", body='{"code":"UNAVAILABLE"}')
+
+
+def _reply(body: object, status: int = 200) -> Callable[[Route], None]:
+    return lambda route: route.fulfill(
+        status=status, content_type="application/json", body=json.dumps(body)
+    )
+
+
+def _api(path: str) -> re.Pattern[str]:
+    return re.compile(rf"/api/v1/{path}(\?|$)")
+
+
+def _check_failed_reads(page: Page, base: str) -> None:
+    """Home lanes, the checklist and one settings panel."""
+    alerts = page.get_by_role("alert")
+    # Home lanes and checklist.
+    page.route(_api("drafts"), _down)
+    page.goto(f"{base}/")
+    expect(page.get_by_text(re.compile("^The drafts of .* did not load")).first).to_be_visible()
+    expect(page.get_by_text("Nothing being written.")).to_have_count(0)
+    page.unroute_all()
+    page.route(_api("sources"), _down)
+    page.goto(f"{base}/")
+    expect(alerts.filter(has_text="The trusted sources of ")).to_be_visible()
+    page.unroute_all()
+
+    # One settings panel fails; the others still load.
+    page.route(_api("webhooks"), _down)
+    page.goto(f"{base}/configuracoes/webhooks")
+    expect(alerts.filter(has_text="The webhooks of ")).to_be_visible()
+    page.get_by_role("button", name=re.compile("^Features and team")).click()
+    expect(page.get_by_role("switch", name="Editorial Pipeline")).to_be_visible()
+    page.unroute_all()
+
+
+def _check_failed_draft_actions(page: Page, base: str) -> None:
+    """A draft that does not open, and a publish that fails."""
+    alerts = page.get_by_role("alert")
+    # A draft that does not open.
+    draft_id = str(uuid.uuid4())
+    listed = {"items": [{"id": draft_id, "status": "approved", "payload": {"title": "Shade"}}]}
+    gone = {"code": "NOT_FOUND", "user_message": "That draft is gone"}
+    page.route(_api("drafts"), _reply(listed))
+    page.route(_api(f"drafts/{draft_id}"), _reply(gone, 404))
+    page.goto(f"{base}/")
+    page.get_by_role("button", name=re.compile("Shade")).click()
+    expect(alerts.filter(has_text="The draft did not open: That draft is gone")).to_be_visible()
+
+    # A publish that fails.
+    draft = {
+        "id": draft_id,
+        "revision": 1,
+        "status": "approved",
+        "slug": "shade",
+        "title": "Shade",
+        "meta_description": "",
+        "body_md": "Text.",
+    }
+    page.unroute(_api(f"drafts/{draft_id}"))
+    page.route(
+        _api(f"drafts/{draft_id}"),
+        _reply(
+            {
+                "draft": draft,
+                "claims": [],
+                "checklist": {"verdict": "pass", "score": 90, "checks": {}, "findings": []},
+                "publication": None,
+                "has_publisher": True,
+            }
+        ),
+    )
+    page.route(_api(f"drafts/{draft_id}/ai-proposals"), _reply({"proposals": []}))
+    page.route(_api(f"drafts/{draft_id}/publish"), _reply({"status": "failed", "error": "Refused"}))
+    page.get_by_role("button", name=re.compile("Shade")).click()
+    page.get_by_role("button", name="Publish", exact=True).click()
+    page.get_by_role("button", name="Yes, publish").click()
+    expect(alerts.filter(has_text="Publishing failed: Refused")).to_be_visible()
+    page.unroute_all()
+
+
+def _check_run_reason_and_preset(page: Page, base: str) -> None:
+    """A blocked run, a preset on the chosen app, and Portuguese."""
+    alerts = page.get_by_role("alert")
+    # A blocked run says why.
+    run = {"id": "r-1", "trigger": "manual", "stage": "research", "cost_usd": "0"}
+    blocked = {**run, "created_at": "2026-12-01T00:00:00Z", "status": "blocked"}
+    page.route(_api("runs"), _reply({"items": [{**blocked, "blocked_reason": "cap_reached"}]}))
+    page.goto(f"{base}/execucoes")
+    expect(page.get_by_text("The cost limit of the run was reached.")).to_be_visible()
+    page.unroute_all()
+
+    # A preset that changes the chosen app changes its form.
+    applied: list[bool] = []
+    field = {"name": "model", "title": "Model", "widget": "text", "is_secret": False}
+    fields = [{**field, "default": "", "options": None}]
+    ports = {"llm": [{"plugin": "first", "fields": fields}, {"plugin": "second", "fields": fields}]}
+    presets = [{"name": "p", "label": "Preset P", "description": "d", "ports": {}}]
+
+    def apps(route: Route) -> None:
+        plugin, model = ("second", "new-model") if applied else ("first", "old-model")
+        item = {"port": "llm", "plugin": plugin, "settings": {"model": model}, "secret_set": {}}
+        _reply({"items": [{**item, "last_test_ok": None}], "ports": ports, "presets": presets})(
+            route
+        )
+
+    def preset(route: Route) -> None:
+        applied.append(True)
+        _reply({})(route)
+
+    page.route(_api("integrations"), apps)
+    page.route(_api("admin/integrations/preset"), preset)
+    page.goto(f"{base}/configuracoes/apps")
+    model = page.get_by_role("textbox", name="Model")
+    expect(model).to_have_value("old-model")
+    page.get_by_role("button", name="Apply preset").click()
+    expect(model).to_have_value("new-model")
+    page.unroute_all()
+
+    # Portuguese.
+    page.route(_api("runs"), _down)
+    page.goto(f"{base}/execucoes")
+    page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("pt-BR")
+    expect(alerts.filter(has_text="As execuções de ")).to_be_visible()
+    page.unroute_all()
+
+
+def test_j_studio_feedback_and_roles(studio: tuple[str, dict[str, Any]]) -> None:
+    """#307, #309: a failed action or load says so, and a viewer cannot decide ideas."""
+    base, users = studio
+    runs = re.compile(r"/api/v1/runs(\?|$)")
+
+    def unavailable(route: Route) -> None:
+        route.fulfill(status=503, content_type="application/json", body='{"code":"UNAVAILABLE"}')
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US")
+        _sign_in(page, base, users["fresh"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        page.get_by_role("button", name="Run now").click()
+        alerts = page.get_by_role("alert")
+        expect(alerts.filter(has_text="The run did not start: ")).to_be_visible()
+
+        page.route(runs, unavailable)
+        page.goto(f"{base}/execucoes")
+        expect(alerts.filter(has_text="The runs of ")).to_be_visible()
+        expect(page.get_by_text("No runs yet.")).to_have_count(0)
+        page.unroute(runs, unavailable)
+        page.get_by_role("button", name="Try again").click()
+        expect(page.get_by_text("No runs yet.")).to_be_visible()
+        _check_failed_reads(page, base)
+        _check_failed_draft_actions(page, base)
+        _check_run_reason_and_preset(page, base)
+
+        viewer = browser.new_page(locale="en-US")
+        _sign_in(viewer, base, users["viewer"])
+        language = viewer.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        language.select_option("en-US")
+        for name in ("Approve", "Skip"):
+            button = viewer.get_by_role("button", name=name, exact=True).first
+            expect(button).to_be_disabled()
+            expect(button).to_have_attribute("title", re.compile("decides ideas"))
+        language.select_option("pt-BR")
+        approve = viewer.get_by_role("button", name="Aprovar", exact=True).first
+        expect(approve).to_have_attribute("title", re.compile("decide as ideias"))
+        browser.close()
 
 
 def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> None:

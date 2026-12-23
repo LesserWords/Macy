@@ -17,11 +17,13 @@ interface IdeaCardProps {
   focusable?: boolean;
   /** Disables Approve and Skip and shows why (the role cannot decide). */
   disabledReason?: string;
+  /** Element that shows `disabledReason` on screen. */
+  reasonId?: string;
   children?: ReactNode;
 }
 
 /** Topic card: spine height is the match score, so strong ideas stand out before reading. */
-export function IdeaCard({ item, onDecide, selected, onSelect, focusable, disabledReason, children }: IdeaCardProps) {
+export function IdeaCard({ item, onDecide, selected, onSelect, focusable, disabledReason, reasonId, children }: IdeaCardProps) {
   const { t } = useTranslation();
   const mark = scoreMark(item.score);
   const style = { ...cardName("idea", item.id), "--fill": Math.min(1, item.score / 100) } as CSSProperties;
@@ -53,6 +55,7 @@ export function IdeaCard({ item, onDecide, selected, onSelect, focusable, disabl
             aria-label={t("ideas.approve")}
             title={disabledReason ?? t("ideas.approve")}
             disabled={disabledReason !== undefined}
+            aria-describedby={disabledReason ? reasonId : undefined}
             onClick={() => onDecide(item.id, "approved")}
             className="icon-btn mark-sourced disabled:opacity-40"
           >
@@ -63,6 +66,7 @@ export function IdeaCard({ item, onDecide, selected, onSelect, focusable, disabl
             aria-label={t("ideas.skip")}
             title={disabledReason ?? t("ideas.skip")}
             disabled={disabledReason !== undefined}
+            aria-describedby={disabledReason ? reasonId : undefined}
             onClick={() => onDecide(item.id, "rejected")}
             className="icon-btn mark-strike disabled:opacity-40"
           >

@@ -249,12 +249,7 @@ def _handle_invite_list(args: argparse.Namespace) -> int:
             print(json.dumps(rows, default=str))
         else:
             for item in rows:
-                state = (
-                    "accepted"
-                    if item.get("accepted_at")
-                    else ("revoked" if item.get("revoked_at") else "pending")
-                )
-                print(f"{item['id']}  {item['email']:<28} {item['role']:<8} {state}")
+                print(f"{item['id']}  {item['email']:<28} {item['role']:<8} pending")
         return 0
     except (ValueError, PermissionError) as err:
         print(f"Error: {err}", file=sys.stderr)

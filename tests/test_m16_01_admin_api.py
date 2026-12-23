@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -243,3 +244,43 @@ def test_admin_manages_team_and_invites(
         members = client.get(f"/api/v1/members{q}").json()["items"]
         roles = {m["email"]: m["role"] for m in members}
         assert roles == {team["admin_email"]: "admin", team["viewer_email"]: "editor"}
+
+
+def test_invite_list_holds_only_open_invites(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = str(team["workspace_id"])
+    q = f"?workspace_id={ws}"
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+
+        tag = uuid.uuid4().hex[:8]
+
+        def invite(name: str) -> dict[str, Any]:
+            res = client.post(
+                "/api/v1/admin/invites",
+                json={"workspace_id": ws, "email": f"{name}-{tag}@example.com", "role": "viewer"},
+                headers=hdrs,
+            )
+            assert res.status_code == 201
+            return dict(res.json()["invite"])
+
+        opened = invite("open")
+        accepted = invite("accepted")
+        revoked = invite("revoked")
+        expired = invite("expired")
+
+        services.accept_workspace_invite(token=accepted["token"], email=accepted["email"])
+        assert (
+            client.delete(f"/api/v1/admin/invites/{revoked['id']}{q}", headers=hdrs).status_code
+            == 200
+        )
+        db_conn.execute(
+            "UPDATE workspace_invites SET expires_at = %(past)s WHERE id = %(id)s",
+            {"past": datetime.now(UTC) - timedelta(hours=1), "id": expired["id"]},
+        )
+        db_conn.commit()
+
+        items = client.get(f"/api/v1/admin/invites{q}").json()["items"]
+
+    assert [i["email"] for i in items] == [opened["email"]]
