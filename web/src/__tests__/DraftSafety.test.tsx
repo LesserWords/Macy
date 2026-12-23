@@ -1,0 +1,386 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+import i18n from "../i18n";
+
+const WORKSPACES = [
+  { workspace_id: "ws-1", slug: "acme", name: "Acme", role: "admin", color: null },
+  { workspace_id: "ws-2", slug: "beta-shop", name: "Beta Shop", role: "admin", color: null },
+];
+const CAPS = ["editorial-pipeline"];
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+const TITLE = "Retail growth guide";
+const BODY = "# Retail growth guide\n\nThe market grew 8% in Q3.";
+const TYPED = "A changed title";
+const LEAVE = "This draft has unsaved changes. Leave and lose them?";
+const UNSAVED = "Save or discard your changes first.";
+const PUBLISHED_AT = "2026-12-20T10:00:00Z";
+
+type Json = Record<string, unknown>;
+
+const state = {
+  drafts: [] as Json[],
+  studio: {} as Json,
+  proposals: [] as Json[],
+  publications: [] as Json[],
+};
+
+const listItem = (id: string, title: string, status: string, extra: Json = {}): Json => ({ id, status, payload: { title }, ...extra });
+
+function studioData(status: string, extra: Json = {}): Json {
+  return {
+    draft: {
+      id: "d-1",
+      revision: 0,
+      status,
+      title: TITLE,
+      meta_description: "How stores grow margin.",
+      slug: "retail-growth-guide",
+      body_md: BODY,
+      image_slots: [],
+    },
+    claims: [],
+    checklist: { verdict: "pass", score: 91.5, checks: {}, findings: [] },
+    review: null,
+    publication: null,
+    publications: [],
+    has_publisher: true,
+    brief: { id: "b-1", opportunity_id: "o-1" },
+    ...extra,
+  };
+}
+
+function stub() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path.startsWith("/api/v1/auth/me")) return json({ user: { user_id: "u-1", email: "a@example.test" }, workspaces: WORKSPACES });
+      if (path.startsWith("/api/v1/home")) {
+        const id = new URL(path, "http://local").searchParams.get("workspace_id");
+        const workspace = WORKSPACES.find((w) => w.workspace_id === id) ?? WORKSPACES[0];
+        return json({ workspace, status: {}, enabled_capabilities: CAPS });
+      }
+      if (path.startsWith("/api/v1/capabilities")) return json({ available_capabilities: [], enabled_capabilities: CAPS });
+      if (path.startsWith("/api/v1/auth/providers")) return json({ google: false });
+      if (path.startsWith("/api/v1/mcp/connect")) return json({ mcp_url: null });
+      if (path.startsWith("/api/v1/drafts/")) {
+        if (path.includes("/ai-proposals")) return json({ proposals: state.proposals });
+        const id = path.split("?")[0].split("/")[4];
+        return json({ ...state.studio, draft: { ...(state.studio.draft as Json), id } });
+      }
+      if (path.startsWith("/api/v1/drafts")) return json({ items: state.drafts });
+      if (path.startsWith("/api/v1/ideas/")) {
+        return json({
+          brief: { id: "b-1", version: 1, payload: { topic: "Retail" }, keywords: [] },
+          versions: [{ id: "b-1", version: 1 }],
+          draft_id: "d-1",
+        });
+      }
+      if (path.startsWith("/api/v1/campaign")) return json({ campaign: null });
+      if (path.startsWith("/api/v1/brand")) return json({ brand: null });
+      if (path.startsWith("/api/v1/integrations")) return json({ items: [], ports: {}, presets: [] });
+      if (path.startsWith("/api/v1/publications")) return json({ items: state.publications, total: state.publications.length });
+      return json({ items: [] });
+    }),
+  );
+}
+
+const mainNav = () => within(screen.getByRole("navigation", { name: "Main navigation" }));
+const workspaceNav = () => within(screen.getByRole("navigation", { name: "Workspace" }));
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+async function start() {
+  stub();
+  render(<App />);
+  await screen.findByRole("navigation", { name: "Workspace" });
+  await flush();
+}
+
+async function openDrafts() {
+  await start();
+  fireEvent.click(mainNav().getByRole("button", { name: "Drafts" }));
+  await flush();
+}
+
+async function openStudio(status: string, extra: Json = {}, items: Json[] = [listItem("d-1", TITLE, status)]) {
+  state.drafts = items;
+  state.studio = studioData(status, extra);
+  await openDrafts();
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
+  await screen.findByRole("heading", { level: 1, name: TITLE });
+}
+
+function makeUnsaved() {
+  const edit = screen.queryByRole("button", { name: "Edit text" });
+  if (edit) fireEvent.click(edit);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+}
+
+const titleField = () => screen.getByLabelText("Title") as HTMLInputElement;
+const reason = () => screen.getByText(UNSAVED).closest("[role='status']") as HTMLElement | null;
+const lane = (name: RegExp) => within(screen.getByRole("region", { name }));
+
+beforeEach(async () => {
+  await i18n.changeLanguage("en-US");
+  window.history.replaceState(null, "", "/");
+  sessionStorage.clear();
+  state.drafts = [];
+  state.studio = {};
+  state.proposals = [];
+  state.publications = [];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+describe("Leaving a draft with unsaved text asks first", () => {
+  const LEAVES: Array<[string, () => void]> = [
+    ["a main tab", () => fireEvent.click(mainNav().getByRole("button", { name: "Home" }))],
+    ["a workspace switch", () => fireEvent.click(workspaceNav().getByRole("button", { name: "Beta Shop" }))],
+    ["the back to drafts button", () => fireEvent.click(button("Back to drafts"))],
+    [
+      "browser history",
+      () =>
+        act(() => {
+          window.history.replaceState(null, "", "/");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        }),
+    ],
+  ];
+
+  it.each(LEAVES)("keeps the draft and the text on Cancel and leaves on OK (%s)", async (_name, leave) => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await openStudio("pass");
+    makeUnsaved();
+
+    leave();
+    await flush();
+    expect(confirm).toHaveBeenCalledWith(LEAVE);
+    expect(titleField().value).toBe(TYPED);
+
+    confirm.mockReturnValue(true);
+    leave();
+    await flush();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("marks the page to ask before it closes, only while text is unsaved", async () => {
+    await openStudio("pass");
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
+    makeUnsaved();
+    const dirty = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+  });
+});
+
+describe("Actions that change the status or replace the text wait for a save or a discard", () => {
+  const PROPOSAL = { id: "p-1", body_md: "# Retail growth guide\n\nA proposed line.", title: null, meta_description: null, note: "Try this", stale: false, kind: "draft_edit" };
+  const SLOT = { id: "social-1", purpose: "social", prompt: "A shop window", alt_text: "Shop window", aspect_ratio: "1:1", asset_url: null };
+  const SECOND = listItem("d-2", "Second draft", "pass");
+
+  type Case = {
+    name: string;
+    status: string;
+    extra?: Json;
+    items?: Json[];
+    proposals?: Json[];
+    before?: () => Promise<void> | void;
+    find: () => HTMLElement;
+  };
+
+  const CASES: Case[] = [
+    { name: "Approve", status: "pass", find: () => button("Approve") },
+    {
+      name: "Approve & next",
+      status: "pass",
+      items: [listItem("d-1", TITLE, "pass"), SECOND],
+      find: () => button(/^Approve & next/),
+    },
+    { name: "Decline", status: "pass", find: () => button("Decline") },
+    { name: "Quick check", status: "draft", find: () => button(/^Quick check/) },
+    { name: "Full check", status: "draft", find: () => button("Full check") },
+    { name: "Publish", status: "approved", find: () => button("Publish") },
+    { name: "proposal accept", status: "pass", proposals: [PROPOSAL], find: () => button("Accept") },
+    {
+      name: "image slot save",
+      status: "pass",
+      extra: { draft: { ...(studioData("pass").draft as Json), image_slots: [SLOT] } },
+      before: () => {
+        fireEvent.click(screen.getByRole("tab", { name: "Images" }));
+        fireEvent.change(screen.getByLabelText("Asset delivered (https address)"), { target: { value: "https://img.example.test/a.png" } });
+      },
+      find: () => button("Save asset"),
+    },
+    {
+      name: "Brief Run",
+      status: "pass",
+      before: async () => {
+        fireEvent.click(screen.getByRole("tab", { name: "Brief" }));
+        await screen.findByRole("button", { name: "Regenerate" });
+      },
+      find: () => button("Regenerate"),
+    },
+    {
+      name: "Brief Write",
+      status: "pass",
+      before: async () => {
+        fireEvent.click(screen.getByRole("tab", { name: "Brief" }));
+        await screen.findByRole("button", { name: "Write draft" });
+      },
+      find: () => button("Write draft"),
+    },
+    {
+      name: "accept in Send to AI",
+      status: "pass",
+      before: () => {
+        fireEvent.click(button("Send to AI"));
+        const dialog = screen.getByRole("dialog", { name: "Send to AI" });
+        fireEvent.change(within(dialog).getByLabelText("Paste the AI's answer"), { target: { value: "# Retail growth guide\n\nAnother line." } });
+        fireEvent.click(within(dialog).getByRole("button", { name: "Show changes" }));
+      },
+      find: () => button("Accept changes"),
+    },
+  ];
+
+  it.each(CASES)("disables $name while text is unsaved and enables it without unsaved text", async (c) => {
+    state.proposals = c.proposals ?? [];
+    await openStudio(c.status, c.extra, c.items);
+    await c.before?.();
+
+    expect(c.find()).toBeEnabled();
+    expect(screen.queryByText(UNSAVED)).toBeNull();
+
+    makeUnsaved();
+
+    const control = c.find();
+    const region = reason();
+    expect(region).not.toBeNull();
+    expect(region?.id).toBeTruthy();
+    expect(control).toBeDisabled();
+    expect((control.getAttribute("aria-describedby") ?? "").split(/\s+/)).toContain(region?.id);
+  });
+
+  it("restores the saved text, enables the buttons and focuses the edit toggle on Discard changes", async () => {
+    await openStudio("pass");
+    makeUnsaved();
+    expect(button("Approve")).toBeDisabled();
+
+    fireEvent.click(button("Discard changes"));
+    await flush();
+
+    expect(titleField().value).toBe(TITLE);
+    expect(button("Approve")).toBeEnabled();
+    expect(screen.queryByText(UNSAVED)).toBeNull();
+    expect(document.activeElement).toBe(button(/^(Edit text|Back to reading)$/));
+  });
+});
+
+describe("A post sent in draft mode is not called published", () => {
+  const SENT = "Sent post";
+
+  it.each([
+    ["Drafts", "en-US", "Sent as draft"],
+    ["Drafts", "pt-BR", "Enviado como rascunho"],
+  ])("shows %s with the chip in %s", async (_page, locale, chip) => {
+    state.drafts = [listItem("d-9", SENT, "published", { publication_mode: "draft", publication_destination: "markdown_export" })];
+    await openDrafts();
+    await act(() => i18n.changeLanguage(locale));
+
+    expect(screen.getByText(chip)).toBeInTheDocument();
+    expect(screen.queryByText("Published")).toBeNull();
+    expect(screen.queryByText("Publicado")).toBeNull();
+  });
+
+  it("puts it in the Ready lane on Home, never in Published, in both languages", async () => {
+    state.drafts = [listItem("d-9", SENT, "published", { publication_mode: "draft", publication_destination: "markdown_export" })];
+    await start();
+
+    expect(lane(/^Ready/).getByText(SENT)).toBeInTheDocument();
+    expect(lane(/^Ready/).getByText("Sent as draft")).toBeInTheDocument();
+    expect(lane(/^Ready/).queryByText("Published")).toBeNull();
+    expect(lane(/^Published/).queryByText(SENT)).toBeNull();
+
+    await act(() => i18n.changeLanguage("pt-BR"));
+    expect(screen.getByText("Enviado como rascunho")).toBeInTheDocument();
+  });
+
+  it.each([["live"], [null]])("keeps Published for publication mode %s", async (mode) => {
+    state.drafts = [listItem("d-9", SENT, "published", { publication_mode: mode, publication_destination: "markdown_export" })];
+    await openDrafts();
+    expect(screen.getByText("Published")).toBeInTheDocument();
+    expect(screen.queryByText("Sent as draft")).toBeNull();
+
+    fireEvent.click(mainNav().getByRole("button", { name: "Home" }));
+    await flush();
+    expect(lane(/^Published/).getByText(SENT)).toBeInTheDocument();
+    expect(screen.queryByText("Sent as draft")).toBeNull();
+  });
+
+  it("shows the chip and the destination line for a draft-mode publication in the draft detail", async () => {
+    const date = new Date(PUBLISHED_AT).toLocaleDateString("en-US");
+    await openStudio(
+      "published",
+      { publications: [{ mode: "draft", status: "published", destination: "markdown_export", published_at: PUBLISHED_AT, url: "https://example.test/post" }] },
+      [listItem("d-1", TITLE, "published", { publication_mode: "draft", publication_destination: "markdown_export" })],
+    );
+
+    expect(screen.getByText("Sent as draft")).toBeInTheDocument();
+    expect(screen.getByText(`Sent as draft to markdown_export on ${date}`)).toBeInTheDocument();
+    expect(screen.queryByText("Published")).toBeNull();
+  });
+
+  it("shows Published (live) with the date for a live publication in the draft detail", async () => {
+    const date = new Date(PUBLISHED_AT).toLocaleDateString("en-US");
+    await openStudio(
+      "published",
+      { publications: [{ mode: "live", status: "published", destination: "markdown_export", published_at: PUBLISHED_AT, url: "https://example.test/post" }] },
+      [listItem("d-1", TITLE, "published", { publication_mode: "live", publication_destination: "markdown_export" })],
+    );
+
+    expect(screen.getByText(`Published (live) on ${date}`)).toBeInTheDocument();
+    expect(screen.queryByText("Sent as draft")).toBeNull();
+  });
+
+  it("marks a Published posts row sent in draft mode, and no other row", async () => {
+    const post = (id: string, title: string, mode: string | null): Json => ({
+      id,
+      draft_id: null,
+      destination: "markdown_export",
+      status: "published",
+      url: `https://example.test/${id}`,
+      title,
+      published_at: PUBLISHED_AT,
+      mode,
+    });
+    state.publications = [post("p-1", "Draft mode post", "draft"), post("p-2", "Live post", "live"), post("p-3", "Imported post", null)];
+    await start();
+    fireEvent.click(mainNav().getByRole("button", { name: "Settings" }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /^Published posts/ }));
+    await flush();
+
+    const row = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
+    expect(row("Draft mode post").getByText("Sent as draft")).toBeInTheDocument();
+    expect(row("Live post").queryByText("Sent as draft")).toBeNull();
+    expect(row("Imported post").queryByText("Sent as draft")).toBeNull();
+  });
+});
+
+describe("A draft that did not pass is still on the board", () => {
+  it("shows a rejected draft on Home in the Writing lane with Did not pass", async () => {
+    state.drafts = [listItem("d-7", "Rejected post", "reject")];
+    await start();
+
+    expect(lane(/^Writing/).getByText("Rejected post")).toBeInTheDocument();
+    expect(lane(/^Writing/).getByText("Did not pass")).toBeInTheDocument();
+  });
+});
