@@ -82,6 +82,7 @@ function stub() {
       if (path.startsWith("/api/v1/capabilities")) return json({ available_capabilities: [], enabled_capabilities: CAPS });
       if (path.startsWith("/api/v1/auth/providers")) return json({ google: false });
       if (path.startsWith("/api/v1/mcp/connect")) return json({ mcp_url: null });
+      if (path === "/api/v1/drafts/import") return json({ draft_id: "d-9" });
       if (path.startsWith("/api/v1/drafts/")) {
         if (path.includes("/ai-proposals")) return json({ proposals: state.proposals });
         const id = path.split("?")[0].split("/")[4];
@@ -464,6 +465,26 @@ describe("Edit fields are read-only while a request on the draft is pending", ()
     await flush();
     await flush();
     expect(mainNav().getByRole("button", { name: "Settings" }).getAttribute("aria-current")).toBeTruthy();
+  });
+
+  it("keeps the unsaved draft on screen when an earlier import finishes", async () => {
+    const release = hold("POST", "/api/v1/drafts/import");
+    state.drafts = [listItem("d-1", TITLE, "draft")];
+    state.studio = studioData("draft");
+    await openDrafts();
+    fireEvent.click(await screen.findByRole("button", { name: "Import draft" }));
+    fireEvent.change(screen.getByLabelText("Draft in Markdown"), { target: { value: "# Other" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Import draft" }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(TITLE) }));
+    await screen.findByRole("heading", { level: 1, name: TITLE });
+    fireEvent.click(button("Edit text"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: TYPED } });
+
+    release();
+    await flush();
+    await flush();
+    expect(screen.queryByLabelText("Title")).toHaveValue(TYPED);
   });
 
   it("locks the fields during Save", async () => {
