@@ -61,8 +61,8 @@ Studio SHALL show the reason of a failed action where the member started it.
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
 
 #### Scenario: A publish failed
-- **WHEN** the latest publication of the open draft has status `failed`
-- **THEN** the draft shows the reason
+- **WHEN** a publish fails
+- **THEN** the draft shows the reason from the publish answer; on a later open it says that publishing failed, without the publisher's error text
 - **Slice:** S3
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_feedback_and_roles`, `web/src/__tests__/StudioFailures.test.tsx`
 

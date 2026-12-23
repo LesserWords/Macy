@@ -771,6 +771,7 @@
     "ideasLoadFailed": "The ideas of {{name}} did not load.",
     "draftsLoadFailed": "The drafts of {{name}} did not load.",
     "publishFailed": "Publishing failed: {{error}}",
+    "publishFailedPlain": "Publishing failed.",
     "draftFailed": "The draft did not open: {{error}}",
     "runFailed": "The run did not start: {{error}}",
     "summary": "Waiting for you: {{ideas}} ideas and {{drafts}} drafts.",

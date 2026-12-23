@@ -771,6 +771,7 @@
     "ideasLoadFailed": "As ideias de {{name}} não carregaram.",
     "draftsLoadFailed": "Os rascunhos de {{name}} não carregaram.",
     "publishFailed": "A publicação falhou: {{error}}",
+    "publishFailedPlain": "A publicação falhou.",
     "draftFailed": "O rascunho não abriu: {{error}}",
     "runFailed": "A execução não começou: {{error}}",
     "summary": "Esperando por você: {{ideas}} ideias e {{drafts}} rascunhos.",

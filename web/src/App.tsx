@@ -597,11 +597,14 @@ export function App() {
       setStudioError(null);
       try {
         await track(draftId, async () => {
-          await apiFetch(`/api/v1/drafts/${draftId}${path}`, {
+          const res = await apiFetch<{ status?: string; error?: string } | undefined>(`/api/v1/drafts/${draftId}${path}`, {
             method,
             body: JSON.stringify({ workspace_id: workspaceId, ...extra }),
           });
           await openDraft(workspaceId, draftId, draftId);
+          // A failed publish answers 200, and only this answer carries the publisher's reason.
+          if (path === "/publish" && res?.status === "failed" && !stale(workspaceId) && openId.current === draftId)
+            setStudioError(new ApiError(200, "PUBLISH_FAILED", t("desk.publishFailed", { error: res.error ?? "" }), ""));
         });
         // Outside the lock: the list load never settles after a workspace switch.
         await loadWorkspace(workspaceId);
