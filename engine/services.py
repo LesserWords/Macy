@@ -639,10 +639,11 @@ def _execute_create_workspace(
         msg = f"Workspace with slug '{clean_slug}' already exists"
         raise ValueError(msg) from exc
 
-    db.update_workspace_config(
+    db.set_workspace_config_key(
         conn,
         workspace_id=ws_id,
-        config={"industry_pack_snapshot": loaded_pack.model_dump(mode="json")},
+        key="industry_pack_snapshot",
+        value=loaded_pack.model_dump(mode="json"),
     )
 
     return {
@@ -2734,6 +2735,28 @@ def save_source(  # noqa: PLR0913
         return _execute_save_source(managed_conn, payload)
 
 
+def _lock_source_for_edit(
+    conn: psycopg.Connection[Any],
+    params: dict[str, Any],
+    validated: dict[str, Any],
+    *,
+    enabled_sent: bool,
+) -> dict[str, Any]:
+    """Lock the stored source; an omitted `enabled` or `topics` comes from this locked row."""
+    workspace_id: uuid.UUID = params["workspace_id"]
+    source_id: uuid.UUID = params["source_id"]
+    db.lock_source(conn, workspace_id=workspace_id, source_id=source_id)
+    locked = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
+    if locked is None:
+        msg = f"Source {source_id} not found in workspace {workspace_id}"
+        raise ValueError(msg)
+    if not enabled_sent:
+        validated["enabled"] = bool(locked["enabled"])
+    if params["topics"] is None:
+        validated["topics"] = list(locked["topics"])
+    return locked
+
+
 def _execute_save_source(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -2756,15 +2779,15 @@ def _execute_save_source(
         if existing is None:
             msg = f"Source {source_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
+    enabled_sent = params["enabled"] is not None
     if params["enabled"] is None:
         params["enabled"] = bool(existing["enabled"]) if existing is not None else True
     validated = _validate_source_fields(params)
 
-    if existing is not None and params["topics"] is None:
-        validated["topics"] = list(existing["topics"])
-
     try:
         with conn.transaction():
+            if existing is not None:
+                existing = _lock_source_for_edit(conn, params, validated, enabled_sent=enabled_sent)
             if existing is None:
                 saved = db.create_source(
                     conn,
@@ -3681,6 +3704,7 @@ def _execute_set_integration_parent(
         _emit_link_event(
             conn, parent_id, user_id, {"child_workspace_id": str(workspace_id), "ports": ports}
         )
+        _tell_replaced_parents(conn, workspace_id, user_id, previous, parent_id)
     return {"ports": ports, "kept_own": [p for p in own if p not in replaced]}
 
 
@@ -3716,13 +3740,38 @@ def _execute_clear_integration_parent(
         )
         for parent_id in {parent for _, parent in removed}:
             cleared = [p for p, parent in removed if parent == parent_id]
-            _emit_link_event(
-                conn,
-                parent_id,
-                user_id,
-                {"child_workspace_id": str(workspace_id), "ports": [], "cleared": cleared},
-            )
+            _emit_cleared_link_event(conn, workspace_id, parent_id, user_id, cleared)
     return ports
+
+
+def _emit_cleared_link_event(
+    conn: psycopg.Connection[Any],
+    child_id: uuid.UUID,
+    parent_id: uuid.UUID,
+    user_id: uuid.UUID,
+    cleared: list[str],
+) -> None:
+    """Audit, in the parent's log, that it no longer lends these ports to the child."""
+    _emit_link_event(
+        conn,
+        parent_id,
+        user_id,
+        {"child_workspace_id": str(child_id), "ports": [], "cleared": cleared},
+    )
+
+
+def _tell_replaced_parents(
+    conn: psycopg.Connection[Any],
+    child_id: uuid.UUID,
+    user_id: uuid.UUID,
+    previous: dict[str, str | None],
+    new_parent_id: uuid.UUID,
+) -> None:
+    """Tell each earlier parent, other than the new one, that it lost the child's ports."""
+    for old_id in {uuid.UUID(old) for old in previous.values() if old is not None}:
+        if old_id != new_parent_id:
+            cleared = [p for p, old in previous.items() if old == str(old_id)]
+            _emit_cleared_link_event(conn, child_id, old_id, user_id, cleared)
 
 
 def _emit_link_event(
@@ -7768,10 +7817,10 @@ def _delete_subscription_audited(
     subscription_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> bool:
-    before = db.get_webhook_subscription(
-        conn, workspace_id=workspace_id, subscription_id=subscription_id
-    )
     with conn.transaction():
+        before = db.get_webhook_subscription(
+            conn, workspace_id=workspace_id, subscription_id=subscription_id, for_update=True
+        )
         deleted = db.delete_webhook_subscription(
             conn, workspace_id=workspace_id, subscription_id=subscription_id
         )
@@ -7809,10 +7858,10 @@ def _execute_save_subscription(
         raise ValueError(msg)
 
     if subscription_id is not None:
-        before = db.get_webhook_subscription(
-            conn, workspace_id=workspace_id, subscription_id=subscription_id
-        )
         with conn.transaction():
+            before = db.get_webhook_subscription(
+                conn, workspace_id=workspace_id, subscription_id=subscription_id, for_update=True
+            )
             updated = db.update_webhook_subscription(
                 conn,
                 workspace_id=workspace_id,
@@ -10199,17 +10248,19 @@ def _execute_set_enabled_capabilities(
         msg = f"User {user_id} with role '{role}' is forbidden from updating capabilities"
         raise PermissionError(msg)
     normalized = capabilities.normalize_enabled_capabilities(enabled_capabilities)
-    existing = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
-    updated_config = {**existing, "enabled_capabilities": normalized}
-    raw = existing.get("enabled_capabilities")
-    # Record a stored list as it is: a slug that is no longer installed must not block the repair.
-    previous = (
-        [str(slug) for slug in raw]
-        if isinstance(raw, list)
-        else capabilities.normalize_enabled_capabilities(None)
-    )
     with conn.transaction():
-        db.update_workspace_config(conn, workspace_id=workspace_id, config=updated_config)
+        existing = db.get_workspace_config(conn, workspace_id=workspace_id, for_update=True) or {}
+        raw = existing.get("enabled_capabilities")
+        # Record a stored list as it is: a slug that is no longer installed must not block the
+        # repair.
+        previous = (
+            [str(slug) for slug in raw]
+            if isinstance(raw, list)
+            else capabilities.normalize_enabled_capabilities(None)
+        )
+        db.set_workspace_config_key(
+            conn, workspace_id=workspace_id, key="enabled_capabilities", value=normalized
+        )
         events.emit(
             conn,
             workspace_id=workspace_id,
