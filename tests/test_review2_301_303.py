@@ -117,6 +117,10 @@ def test_a_banned_phrase_in_alt_text_goes_to_the_person_without_a_rewrite(
     assert outcome["final_draft_id"] == ctx["draft_row"]["id"]
     assert outcome["surfaced_to_owner"] is True
     assert "image_alt:hero" in str(outcome["quality_report"]["checks"])
+    (event,) = db.list_events(
+        db_conn, workspace_id=ctx["workspace_id"], event_type="draft.awaiting_approval"
+    )
+    assert event["payload"]["surfaced_after_max_revisions"] is False
 
 
 def test_an_industry_pack_that_cannot_be_read_does_not_block_the_version(
@@ -145,7 +149,7 @@ def test_a_revised_brief_keeps_its_format_and_funnel_stage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: dict[str, Any] = {}
-    stored = {"payload": {"format": "newsletter", "funnel_stage": "bofu"}}
+    stored = {"payload": {"format": "newsletter", "funnel_stage": "bofu", "research_depth": "deep"}}
     monkeypatch.setattr(services, "require_member", lambda *a, **k: "admin")
     monkeypatch.setattr(services, "_authorize", lambda *a, **k: None)
     monkeypatch.setattr(db, "get_latest_brief_for_opportunity", lambda *a, **k: stored)
@@ -161,7 +165,8 @@ def test_a_revised_brief_keeps_its_format_and_funnel_stage(
         findings=["x"],
     )
 
-    assert (seen.get("format_slug"), seen.get("funnel_stage")) == ("newsletter", "bofu")
+    kept = (seen.get("format_slug"), seen.get("funnel_stage"), seen.get("research_depth"))
+    assert kept == ("newsletter", "bofu", "deep")
 
 
 def test_a_stored_format_with_other_case_is_made_again() -> None:
@@ -210,3 +215,60 @@ def test_the_pack_version_ignores_stray_files_and_line_endings(tmp_path: Path) -
         )
 
     assert versions[0] == versions[1]
+
+
+def test_a_stored_brief_with_an_unknown_format_is_not_returned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    existing = {"id": uuid.uuid4(), "payload": {"format": "nope"}}
+    monkeypatch.setattr(services, "_authorize", lambda *a, **k: None)
+    monkeypatch.setattr(services, "require_member", lambda *a, **k: "admin")
+    monkeypatch.setattr(db, "get_opportunity_context", lambda *a, **k: {"run_id": uuid.uuid4()})
+    monkeypatch.setattr(db, "get_latest_brief_for_opportunity", lambda *a, **k: existing)
+
+    err = _raised(
+        lambda: services.get_or_create_mcp_brief(
+            MagicMock(),
+            workspace_id=uuid.uuid4(),
+            opportunity_id=uuid.uuid4(),
+            user_id=uuid.uuid4(),
+            format_slug="nope",
+        )
+    )
+
+    assert isinstance(err, ValueError), err
+    assert "Unknown format_slug" in str(err)
+
+
+def test_a_bad_value_in_a_pack_file_does_not_block_a_run(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pack = f"date-{uuid.uuid4().hex[:8]}"
+    folder = tmp_path / "industries" / pack
+    folder.mkdir(parents=True)
+    (folder / "profile.yaml").write_text("description: 2026-13-45\n", encoding="utf-8")
+    ws, _ = make_workspace(db_conn, "i303-date")
+    db_conn.execute("UPDATE workspaces SET industry_pack = %s WHERE id = %s", (pack, ws))
+    db.set_workspace_config_key(
+        db_conn, workspace_id=ws, key="industry_pack_snapshot", value={"slug": pack}
+    )
+    monkeypatch.setattr(config, "get_packs_roots", lambda: [tmp_path])
+
+    loaded = _raised(lambda: config.load_industry_pack(pack))
+    version = _raised(lambda: scheduler.workspace_pack_version(db_conn, workspace_id=ws))
+
+    assert isinstance(loaded, config.PackValidationError), loaded
+    assert version is None, version
+
+
+def test_a_version_that_cannot_be_computed_is_marked_unavailable(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, _ = make_workspace(db_conn, "i303-unavailable")
+
+    def _fail(*_a: Any, **_k: Any) -> str:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(config, "compute_pack_version", _fail)
+
+    assert scheduler.workspace_pack_version(db_conn, workspace_id=ws) == "unavailable"
