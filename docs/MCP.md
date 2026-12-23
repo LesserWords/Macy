@@ -19,8 +19,8 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
   - `stdio` resolves caller identity from explicit tool args (`actor_email` / `actor_user_id`), `MACY_USER_EMAIL`, or `MACY_ACTOR_USER_ID`. `MACY_TEST_USER_EMAIL` is forbidden in `staging`/`production`/`prod` (`FakeIdentityForbiddenError`), and `--allow-owner-fallback` is disabled by default and rejected in non-local environments.
 - **No Silent Mock Fallback:** `--mock` / `MACY_MCP_STANDALONE=1` boots an isolated in-memory `acme-demo` store (`owner@example.com`) exclusively for local development and is rejected with `MOCK_FORBIDDEN` in `staging`/`production`/`prod`. Normal DB mode fails closed if PostgreSQL is unreachable.
 - **Human-in-the-Loop Approvals & Staging Guard:**
-  - **Gate 1 (`macy_decide_topic`):** Only `owner` matching `campaign.created_by` may approve/reject `'scored'` topics, enforcing weekly `articles_per_week` caps.
-  - **Gate 2 (`macy_decide_draft`) & Publish (`macy_publish_draft`):** Require campaign-creator `owner`; when `APP_ENV=staging`, publishing always forces `mode="draft"`. Studio's Publish dialog offers the same draft or live choice (`F16` AC7).
+  - **Gate 1 (`macy_decide_topic`):** The campaign creator, or any `admin` or `editor` when `team-collab` is on, may approve/reject `'scored'` topics, enforcing weekly `articles_per_week` caps.
+  - **Gate 2 (`macy_decide_draft`) & Publish (`macy_publish_draft`):** Same rule as Gate 1; when `APP_ENV=staging`, publishing always forces `mode="draft"`. Studio's Publish dialog offers the same draft or live choice (`F16` AC7).
 - **Zero `evals/` Runtime Dependency:** Claim grounding in `macy_verify_claims` executes inside runtime `engine/quality/claims.py`; `evals/` stays excluded from `infra/Dockerfile`.
 - **No Raw HTTP Port Exposure in Prod:** In `infra/compose.prod.yaml`, `mcp:8765` binds only on the internal Docker network behind Caddy (`/mcp*` HTTPS reverse proxy).
 
@@ -285,7 +285,7 @@ sequenceDiagram
 Macy supports **Agent-Driven Mode** (an external AI agent conducts search/writing and uses Macy as the Editorial Compliance & Gate 2 Pipeline):
 
 1. **Interactive Clients (Antigravity, Claude Code, Cursor):**
-   - Call `macy_ingest_research_documents(workspace_id, topic, documents)` to register SSRF-validated external sources (`documents` + `research_records`). A document that the workspace already stores does not change; `reused_document_ids` lists it.
+   - Call `macy_ingest_research_documents(workspace_id, topic, documents)` to register SSRF-validated external sources (`documents` + `research_records`). A document that the workspace already stores does not change; `reused_document_ids` lists it. To score these sources, pass the returned `run_id` to `macy_score_topics` and `macy_list_topics_awaiting_approval`; without it, both use the weekly run.
    - Call `macy_import_draft(workspace_id, body_md=..., format_slug="blog-short"|"blog"|"blog-long", deterministic_only=True)` (or `file_path` on `stdio` transport; `streamable-http` requires `body_md`).
    - If `verdict == "REVISION"`, inspect `findings` (e.g. `word_count`, `prohibited_phrases`, `primary_keyword_placement`; an LLM finding may carry `quote`, the exact passage it is about, `ADR-048`), revise the Markdown, and call `macy_import_draft` with the returned `brief_id` (`revision 1..2`).
    - Call `macy_evaluate_draft(workspace_id, draft_id, deterministic_only=...)` and halt at Gate 2 (`macy_decide_draft`) for owner approval.

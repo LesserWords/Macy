@@ -2633,8 +2633,12 @@ def upsert_research_record(  # noqa: PLR0913
     schema_version: int,
     payload: dict[str, Any],
     duplicate_of: uuid.UUID | None = None,
+    keep_existing: bool = False,
 ) -> dict[str, Any]:
-    """Upsert a research_record for (run_id, document_id) within a workspace."""
+    """Upsert a research_record for (run_id, document_id) within a workspace.
+
+    With keep_existing, a stored record is returned unchanged (#295).
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -2647,10 +2651,14 @@ def upsert_research_record(  # noqa: PLR0913
                 %(status)s, %(schema_version)s, %(payload)s
             )
             ON CONFLICT (run_id, document_id) DO UPDATE
-            SET duplicate_of = EXCLUDED.duplicate_of,
-                status = EXCLUDED.status,
-                schema_version = EXCLUDED.schema_version,
-                payload = EXCLUDED.payload
+            SET duplicate_of = CASE WHEN %(keep_existing)s
+                    THEN research_records.duplicate_of ELSE EXCLUDED.duplicate_of END,
+                status = CASE WHEN %(keep_existing)s
+                    THEN research_records.status ELSE EXCLUDED.status END,
+                schema_version = CASE WHEN %(keep_existing)s
+                    THEN research_records.schema_version ELSE EXCLUDED.schema_version END,
+                payload = CASE WHEN %(keep_existing)s
+                    THEN research_records.payload ELSE EXCLUDED.payload END
             WHERE research_records.workspace_id = %(workspace_id)s
             RETURNING workspace_id, id, run_id, document_id, duplicate_of,
                       status, schema_version, payload, created_at
@@ -2663,6 +2671,7 @@ def upsert_research_record(  # noqa: PLR0913
                 "status": status,
                 "schema_version": schema_version,
                 "payload": Jsonb(payload),
+                "keep_existing": keep_existing,
             },
         )
         row = cur.fetchone()

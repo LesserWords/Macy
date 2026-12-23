@@ -139,7 +139,11 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Score verified research records using weighted rubric sub-scores and totals."""
+        """Score verified research records using weighted rubric sub-scores and totals.
+
+        Without `run_id`, it scores the active run or else the newest weekly run. To score an
+        ingest, pass the `run_id` that `macy_ingest_research_documents` returned.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -174,7 +178,11 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """List scored Gate 1 topics awaiting creator approval for a workspace."""
+        """List scored Gate 1 topics awaiting a decision for a workspace.
+
+        The campaign creator decides, or any admin or editor when `team-collab` is on.
+        Without `run_id`, weekly topics come first; pass the `run_id` of an ingest to list its own.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(

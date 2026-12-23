@@ -108,13 +108,13 @@ describe("ContentIdeas", () => {
         onDecide={vi.fn()}
         onBulkDecide={vi.fn()}
         onRejectRest={vi.fn()}
-        readOnlyReason="Only the campaign owner decides ideas."
+        readOnlyReason="Only the person who created the campaign decides ideas."
       />,
     );
 
     const rest = screen.getByRole("button", { name: "Skip the rest (2)" });
     expect(rest).toBeDisabled();
-    expect(rest).toHaveAttribute("title", "Only the campaign owner decides ideas.");
+    expect(rest).toHaveAttribute("title", "Only the person who created the campaign decides ideas.");
     for (const btn of screen.getAllByRole("button", { name: "Approve" })) expect(btn).toBeDisabled();
     expect(screen.getAllByRole("button", { name: "Approve with options", hidden: true })[0]).toBeDisabled();
   });

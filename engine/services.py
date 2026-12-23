@@ -480,6 +480,16 @@ def get_workspace_owner_identity(
         return _execute_get_workspace_owner_identity(managed_conn, workspace_id=workspace_id)
 
 
+# runs.code_version marks ad-hoc runs (import, ingest), stored ones too: do not change it.
+_ADHOC_RUN_VERSION = "m5-07"
+
+
+def _newest_run(runs: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """First run that is not ad hoc, else the first; `runs` is newest first (#297)."""
+    regular = (r for r in runs if r["code_version"] != _ADHOC_RUN_VERSION)
+    return next(regular, runs[0] if runs else None)
+
+
 def _summarize_latest_run(run_row: dict[str, Any] | None) -> dict[str, Any] | None:
     if run_row is None:
         return None
@@ -546,7 +556,7 @@ def _execute_get_workspace_status(
         "configured_ports": configured_ports,
         "gate1_awaiting_count": len(awaiting_topics),
         "gate2_awaiting_count": len(awaiting_drafts),
-        "latest_run": _summarize_latest_run(runs[0] if runs else None),
+        "latest_run": _summarize_latest_run(_newest_run(runs)),
     }
 
 
@@ -4393,10 +4403,6 @@ def run_stage(
         return _exec(managed_conn)
 
 
-# runs.code_version marks ad-hoc runs (import, ingest), stored ones too: do not change it.
-_ADHOC_RUN_VERSION = "m5-07"
-
-
 def _refuse_unsafe_rerun(
     c: psycopg.Connection[Any],
     *,
@@ -4413,16 +4419,7 @@ def _refuse_unsafe_rerun(
         c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
     )
     # A newer queued or running run is left to the claim, which answers 409.
-    # #297: an ad-hoc run (import, ingest) is not the campaign's latest run.
-    latest = next(
-        (
-            r
-            for r in runs
-            if r["status"] not in ("queued", "running")
-            and r.get("code_version") != _ADHOC_RUN_VERSION
-        ),
-        None,
-    )
+    latest = _newest_run([r for r in runs if r["status"] not in ("queued", "running")])
     if latest is not None and str(latest["id"]) != str(run_id):
         msg = "Only the campaign's latest run can be re-run; start a new run instead"
         raise ValueError(msg)
@@ -8508,9 +8505,7 @@ def _resolve_approval_run(
     scored_run_ids = {uuid.UUID(str(opp["run_id"])) for opp in scored}
     runs = db.list_runs(conn, workspace_id=workspace_id)
     with_ideas = [r for r in runs if uuid.UUID(str(r["id"])) in scored_run_ids]
-    # #297: an ad-hoc run (import, ingest) must not hide the weekly ideas.
-    weekly = (r for r in with_ideas if r.get("code_version") != _ADHOC_RUN_VERSION)
-    return next(weekly, with_ideas[0] if with_ideas else None)
+    return _newest_run(with_ideas)
 
 
 def _resolve_approval_limit(
@@ -8848,10 +8843,11 @@ def _execute_score_mcp_topics(  # noqa: PLR0913
             raise ValueError(msg)
     else:
         runs = db.list_runs(conn, workspace_id=workspace_id)
-        if not runs:
+        active = (r for r in runs if r.get("status") in ("running", "queued"))
+        run_row = next(active, _newest_run(runs))
+        if run_row is None:
             msg = f"No runs found for workspace {workspace_id}; run research first"
             raise ValueError(msg)
-        run_row = next((r for r in runs if r.get("status") in ("running", "queued")), runs[0])
 
     target_run_id = uuid.UUID(str(run_row["id"]))
     _execute_preflight_mcp_spend(
@@ -9602,10 +9598,10 @@ def get_weekly_report_resource(
 
     def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
         require_member(c, workspace_id=workspace_id, user_id=user_id)
-        runs = db.list_runs(c, workspace_id=workspace_id)
+        run = _newest_run(db.list_runs(c, workspace_id=workspace_id))
         report_data = (
-            _execute_report(c, workspace_id=workspace_id, run_id=uuid.UUID(str(runs[0]["id"])))
-            if runs
+            _execute_report(c, workspace_id=workspace_id, run_id=uuid.UUID(str(run["id"])))
+            if run
             else {"workspace_id": workspace_id, "run_id": None, "total_count": 0, "items": []}
         )
         awaiting_topics = _execute_list_topics_for_approval(
@@ -9704,6 +9700,7 @@ def _persist_external_doc_and_record(
             "facts": list(doc_spec.get("facts") or []),
             "published_at": str(published_at),
         },
+        keep_existing=True,
     )
     return doc_id, uuid.UUID(str(rec_row["id"])), bool(doc_row.get("kept_existing"))
 
