@@ -389,7 +389,7 @@ def test_scoring_refuses_a_stopped_run_without_its_id(
 ) -> None:
     env = _seed(db_conn)
     _end_weekly_run(db_conn, env, stopped)
-    with pytest.raises(ValueError, match=r"re-run.*run_id"):
+    with pytest.raises(ValueError, match="re-run it before you score"):
         services.score_mcp_topics(
             workspace_id=env["workspace_id"], user_id=env["creator_id"], offline=True
         )
@@ -598,7 +598,7 @@ def test_mock_store_scores_an_ingest() -> None:
     listed = store.list_topics_for_approval(**who, run_id=res["run_id"])
     assert [t["title"] for t in listed] == ["Study"]
     store._runs[res["run_id"]]["status"] = "failed"
-    with pytest.raises(ValueError, match=r"re-run.*run_id"):
+    with pytest.raises(ValueError, match="re-run it before you score"):
         store.score_topics(**who)
 
 

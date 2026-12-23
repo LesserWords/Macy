@@ -146,8 +146,9 @@ def _register_gate1_tools(bundle: MCPBundleProtocol) -> None:
         """Score verified research records using weighted rubric sub-scores and totals.
 
         Without `run_id`, it scores a queued or running run, or else the newest run of any
-        kind; it refuses a failed or blocked run (re-run it, or pass its `run_id`). To score an
-        ingest, pass the `run_id` that `macy_ingest_research_documents` returned.
+        kind; it refuses a failed or blocked run: re-run that run. Scoring a failed or blocked
+        run by `run_id` completes it, and it cannot be re-run afterwards. To score an ingest,
+        pass the `run_id` that `macy_ingest_research_documents` returned.
         """
 
         def _exec() -> dict[str, Any]:

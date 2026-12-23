@@ -499,7 +499,7 @@ def run_to_score(runs: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
     active = (r for r in runs if r["status"] in ("queued", "running"))
     run = next(active, runs[0] if runs else None)
     if run is not None and run["status"] in ("failed", "blocked"):
-        msg = f"Run {run['id']} is {run['status']}: re-run it, or pass its run_id to score it"
+        msg = f"Run {run['id']} is {run['status']}: re-run it before you score"
         raise ValueError(msg)
     return run
 
