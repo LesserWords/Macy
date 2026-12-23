@@ -492,13 +492,13 @@ export function App() {
         `/api/v1/drafts/${draftId}/ai-proposals?workspace_id=${workspaceId}`,
       ).catch(() => null);
       if (gone()) return;
-      setProposals(inbox?.proposals ?? []);
       // The draft card morphs into the studio title (shared view-transition name).
       withTransition(() => {
         // The transition runs later: the workspace may have changed by then.
         if (stale(workspaceId) || gone()) return;
         // The draft after this one (Approve & next) must not replace text typed meanwhile.
         if (from !== undefined && from !== draftId && unsaved.current) return;
+        setProposals(inbox?.proposals ?? []);
         setStudio(data);
         if (from === undefined) setTab("drafts");
       });
