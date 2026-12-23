@@ -155,7 +155,7 @@ Line numbers refer to `5546184`. From here to the end, a line number without a f
 | `decided_by`, `decided_at`, `decision_note` | The human decision |
 | `posted_url`, `posted_at` | Filled by the member after they post |
 
-**Status rule.** `ready` means that all checks passed. An edit returns the piece to `draft`, and the checks run again. A decision changes only a `ready` row, as Gate 2 does with `pass`.
+**Status rule.** `ready` means that all checks passed. An edit returns the piece to `draft`, and the checks run again. A decision changes only a `ready` row, as Gate 2 does with `pass`. An approved piece is locked. A change to it is a new version.
 
 **When the article changes.** An approved article cannot be edited (`engine/db.py:4797`). A change is a newer draft of the same idea, so Macy can find it from `source_draft_id` and needs no hash.
 
@@ -219,7 +219,7 @@ A fixed check cannot see a lost condition, such as "in one trial" or "up to". Th
 5. Run the free checks again after an edit. Show a new estimate before the AI evaluator runs again.
 6. Write each call to `usage_ledger` with the piece as `entity_type` and `entity_id` (`:562`).
 
-**One gap to design for.** The estimate uses paid calls of the same `stage` from the last 90 days (`engine/db.py:825`). A new stage has none, so its first estimate is `unknown`, or `not_tracked` when the plugin reports no real cost. The simplest answer is to run under the existing `write` and `evaluate` stages. `rewrite_draft` already runs under `write`.
+**One gap to design for.** The estimate uses paid calls of the same `stage` from the last 90 days (`engine/db.py:825`). A new stage has none, so its first estimate is `unknown`, or `not_tracked` when the plugin reports no real cost. Give pieces their own stages, and borrow the `write` and `evaluate` rates until they have rows. The borrowed rate can belong to another model, because each stage picks its model. Do not reuse the `write` stage itself. The article preview takes its expected length from all recent `write` rows (`engine/db.py:855`), so short posts would make articles look too cheap.
 
 ---
 
@@ -242,7 +242,7 @@ Three facts in the code also favour export:
 
 Scraping, browser automation, and unofficial APIs stay out, in every slice.
 
-The PRD lists `linkedin` as a later publisher (`docs/prd/MVP-PRD.md:193`). It places social formats in phase 3, each as "new format pack + rubric" (`:45`). This document agrees with the pack, and adds that a pack alone is not enough ([section 5](#5-data-model-from-idea-to-pieces)).
+The PRD lists `linkedin` as a later publisher (`docs/prd/MVP-PRD.md:193`). It places social formats in phase 3, each as "new format pack + rubric" (`docs/prd/MVP-PRD.md:45`). This document agrees with the pack, and adds that a pack alone is not enough ([section 5](#5-data-model-from-idea-to-pieces)).
 
 ### Library
 
@@ -305,8 +305,8 @@ Start with three to five hooks inside the format pack. Each entry has a slug, a 
 | PR | Files | Rough size, without tests |
 |---|---|---|
 | 1. Decision and table | New ADR, an OpenSpec change, `db/migrations/`, `db/schema.sql`, `engine/contracts.py`, `engine/db.py` | 300 lines |
-| 2. Create a piece | `packs/formats/linkedin-post/`, `prompts/`, `engine/config.py`, a new module in `engine/production/`, short-text checks and rubric in `engine/quality/` | 400 lines |
-| 3. Services and routes | `engine/services.py` (estimate, create, check, edit, decide, list; refuse derived formats in article services), `ACTION_ROLES` (`:134`), `engine/mcp/tools_editorial.py`, `engine/capabilities/builtins.py`, `engine/api/` | 350 lines |
+| 2. Create a piece | `packs/formats/linkedin-post/` (limits, hooks, rubric), `prompts/`, `engine/config.py`, a new module in `engine/production/`, short-text checks and the evaluator step in `engine/quality/`. The pack kind and the refusal in `engine/services.py` and `engine/mcp/tools_editorial.py` ship here, with the pack. | 400 lines |
+| 3. Services and routes | `engine/services.py` (estimate, create, check, edit, decide, list), `ACTION_ROLES` (`:134`), `engine/capabilities/builtins.py`, `engine/api/` | 350 lines |
 | 4. Studio | A panel on the article screen, strings in `pt-BR` and `en-US`, the offline journey test | 350 lines |
 
 These sizes are estimates, not measurements. The repo limit is about 400 lines per PR.
