@@ -144,6 +144,8 @@ jobs:
           docker compose -f infra/compose.pocket.yaml config -q
           docker compose -f infra/compose.pocket.yaml --profile mcp config -q
           docker compose -f infra/compose.team.yaml config -q
+          docker compose -f infra/compose.team.yaml -f infra/compose.smoke.yaml config -q
+          docker compose -f infra/compose.pocket.yaml -f infra/compose.smoke-pocket.yaml --profile mcp config -q
       - name: Validate compose.override.yaml (dev)
         run: |
           docker compose -f infra/compose.yaml -f infra/compose.override.yaml config -q
@@ -203,6 +205,7 @@ jobs:
         id: team_up
         continue-on-error: true
         run: |
+          # #340: record any listener on 80/443, to name the holder if a runner image starts one.
           sudo ss -ltnp '( sport = :80 or sport = :443 )' || true
           docker compose -f infra/compose.team.yaml -f infra/compose.smoke.yaml up -d --build --wait --wait-timeout 300
       - name: Probe Team routes (ADR-041)
