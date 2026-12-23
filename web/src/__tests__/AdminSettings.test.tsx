@@ -128,6 +128,17 @@ describe("A second switch cannot undo a first one that is still on its way (#338
     return list;
   };
 
+  it("does not say a feature was turned on when the server refuses", async () => {
+    await openFeatures((path) => {
+      if (path.startsWith("/api/v1/admin/capabilities")) return down();
+      return path.startsWith("/api/v1/capabilities") ? caps(["editorial-pipeline"]) : undefined;
+    });
+    fireEvent.click(seo());
+    await waitFor(() => expect(team().getAttribute("aria-disabled")).toBeNull());
+    expect(screen.queryByText("Turned on: SEO & GEO Audit")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("takes no other switch until the save answered", async () => {
     const save = deferred();
     await openFeatures((path, init) => {

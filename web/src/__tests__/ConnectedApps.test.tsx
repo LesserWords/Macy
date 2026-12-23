@@ -195,6 +195,22 @@ describe("Connected Apps form and the reload after Save app (#331)", () => {
     expect(model()).toHaveValue("m-3");
   });
 
+  it("keeps typed text when the server answers with its own number form and key order", () => {
+    const numbered = [
+      fields[0],
+      { name: "unit_cost_usd", title: "Unit cost", widget: "number", is_secret: false, default: 0, options: null },
+      fields[1],
+    ];
+    const view = (settings: Record<string, unknown>) => (
+      <ConnectedApps {...props(settings)} ports={{ llm: [{ plugin: "openrouter", fields: numbered }] }} />
+    );
+    const { rerender } = render(view({ default_model: "m-1", unit_cost_usd: 0.01, providers: { bb: 1, a: 2 } }));
+    fireEvent.click(screen.getByRole("button", { name: "Save app" }));
+    fireEvent.change(model(), { target: { value: "typed" } });
+    rerender(view({ default_model: "m-1", unit_cost_usd: "0.01", providers: { a: 2, bb: 1 } }));
+    expect(model()).toHaveValue("typed");
+  });
+
   it.each([
     ["a preset", null],
     ["an inherit", { workspace_id: "ws-2", slug: "parent", name: "Parent" }],
