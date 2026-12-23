@@ -1,0 +1,34 @@
+"""Red test for #283: a capability save writes only its own config key."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import psycopg
+import pytest
+
+from engine import db, services
+from tests.concurrency import after_first_read, make_workspace
+
+
+def test_capability_save_keeps_a_colour_saved_during_it(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, admin = make_workspace(db_conn, "i283-config")
+    second = after_first_read(
+        monkeypatch,
+        "get_workspace_config",
+        db_conn,
+        lambda other: services.set_workspace_color(
+            other, workspace_id=ws, user_id=admin, color="#0f766e"
+        ),
+    )
+    saved = services.set_enabled_capabilities(
+        db_conn, workspace_id=ws, user_id=admin, enabled_capabilities=["seo-audit"]
+    )
+    assert second.finish() is None
+    assert saved == ["core-compliance", "seo-audit"]
+    config = db.get_workspace_config(db_conn, workspace_id=ws)
+    assert config is not None
+    assert config.get("color") == "#0f766e"
+    assert config.get("enabled_capabilities") == ["core-compliance", "seo-audit"]
