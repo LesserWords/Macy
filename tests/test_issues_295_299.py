@@ -148,7 +148,9 @@ def test_rejected_import_does_not_reopen_its_idea(db_conn: psycopg.Connection[An
 
 
 def test_rotate_key_names_skipped_rows(
-    db_conn: psycopg.Connection[Any], capsys: pytest.CaptureFixture[str]
+    db_conn: psycopg.Connection[Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ws_id = db.create_workspace(
         db_conn, slug=f"ws-rot-{uuid.uuid4().hex[:8]}", name="Rotation", industry_pack="general"
@@ -170,15 +172,8 @@ def test_rotate_key_names_skipped_rows(
             updated_by=user_id,
             encryption_key=key,
         )
-    code = cli.main(
-        [
-            "rotate-key",
-            f"--current-keys={key1}",
-            f"--new-key={key2}",
-            "--workspace-id",
-            str(ws_id),
-        ]
-    )
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", f"{key2},{key1}")
+    code = cli.main(["rotate-key", "--workspace-id", str(ws_id)])
     captured = capsys.readouterr()
     text = captured.out + captured.err
     assert code == 1

@@ -258,15 +258,8 @@ def test_cli_integrations_set_and_rotate_key(
     )
     assert code == 0
 
-    # Test rotate-key via CLI (use '=' form in case base64 key begins with '-')
-    code_rot = cli.main(
-        [
-            "rotate-key",
-            f"--current-keys={key1}",
-            f"--new-key={key2}",
-            f"--workspace-id={ws_id}",
-        ]
-    )
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", f"{key2},{key1}")
+    code_rot = cli.main(["rotate-key", f"--workspace-id={ws_id}"])
     assert code_rot == 0
 
 

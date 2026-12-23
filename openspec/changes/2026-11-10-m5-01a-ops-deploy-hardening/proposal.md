@@ -4,6 +4,8 @@
 **Features:** F05, F06, F20
 **ADRs:** ADR-008, ADR-012, ADR-019, ADR-024
 
+> D1 (key rotation) is delivered by the change `2026-12-23-key-rotation-coverage`.
+
 ## Why
 
 A post-M5-01 maintainer and operator audit exposed silent runtime and operational failure modes across production deployment, key rotation, data retention, backups, and runbooks. Specifically, `macy rotate-key` ignores `webhook_subscriptions.secret`, `get_retention_connection()` falls back to application `DATABASE_URL` and fails role enforcement whenever `RETENTION_DATABASE_URL` is omitted, `deploy-prod` allows silent unauthenticated smoke bypass and invokes full `scripts/deploy.sh` (including new-bundle migrations) on rollback, and stale `deploy/*/secrets.toml.example` templates plus inaccurate `rclone`/bootstrap steps in `docs/runbook.md` can mislead operators into broken setups.
@@ -29,8 +31,7 @@ A post-M5-01 maintainer and operator audit exposed silent runtime and operationa
 
 ### Modified Capabilities
 - `operations`: Harden retention connection/password enforcement, remove legacy `deploy/*/secrets.toml.example` baseline, clarify container vs host-side `rclone` backup boundary, require authenticated prod J1 smoke by default with migration-free rollback, and align `docs/runbook.md` and `docs/guides/environment-and-credentials.md`.
-- `integrations`: Extend MultiFernet key rotation to execute atomically across both `workspace_integrations.secrets` and `webhook_subscriptions.secret` via `services`.
-- `webhooks`: Ensure stored `webhook_subscriptions.secret` ciphertexts rotate atomically alongside integrations while preserving Standard Webhooks HMAC-SHA256 signing compatibility.
+- `integrations` and `webhooks`: moved to the change `2026-12-23-key-rotation-coverage`.
 
 ## Key Results: Delivered
 
