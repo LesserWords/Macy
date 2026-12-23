@@ -492,7 +492,8 @@ describe("Review findings on the settings load states", () => {
     await flush();
 
     expect(hasAlert(SAVED_BUT)).toBe(true);
-    expect(document.activeElement).toBe(retryButton());
+    // The alert commits before the effect that moves focus runs (it is passive): wait for the move.
+    await waitFor(() => expect(document.activeElement).toBe(retryButton()));
     ctl.failing = [];
     fireEvent.click(retryButton());
     await flush();
