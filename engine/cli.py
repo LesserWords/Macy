@@ -12,9 +12,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import psycopg
+
 from engine import bootstrap, capabilities, config, observability, services
 from engine.contracts import CrawlConfig
-from engine.integrations.config import rotate_workspace_integration_keys
+from engine.integrations.config import (
+    KeyRotation,
+    _resolve_keys,
+    rotate_workspace_integration_keys,
+)
 from engine.integrations.credential_move import encrypt_credentials
 from engine.integrations.registry import list_plugins
 from engine.mcp import server as mcp_server
@@ -219,34 +225,73 @@ def _handle_correct_ingested_documents(args: argparse.Namespace) -> int:
     return 0
 
 
-def _handle_rotate_key(args: argparse.Namespace) -> int:
-    current_keys = [k.strip() for k in args.current_keys.split(",") if k.strip()]
-    ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
-    result = rotate_workspace_integration_keys(
-        conn=None,
-        current_keys=current_keys,
-        new_key=args.new_key,
-        workspace_id=ws_id,
+def _rotation_error(err: BaseException) -> str:
+    """Name the type only: the text of an error can hold a key or a stored value."""
+    if isinstance(err, psycopg.errors.LockNotAvailable):
+        return "Another change holds a stored secret. Nothing changed. Run the command again."
+    return (
+        f"the rotation did not complete ({type(err).__name__}). "
+        "Check the keys and the workspace id, then run the command again."
     )
+
+
+def _handle_rotate_key(args: argparse.Namespace) -> int:
+    configured = os.environ.get("APP_ENCRYPTION_KEY")
+    keys = list(dict.fromkeys(_resolve_keys(None))) if configured else []
+    if len(keys) < 2:
+        print("Error: configure two keys first: the new key, then the old key.", file=sys.stderr)
+        return 1
+    try:
+        result = rotate_workspace_integration_keys(
+            conn=None,
+            current_keys=keys,
+            new_key=keys[0],
+            workspace_id=uuid.UUID(args.workspace_id) if args.workspace_id else None,
+        )
+    except (Exception, KeyboardInterrupt) as err:
+        print(f"Error: {_rotation_error(err)}", file=sys.stderr)
+        return 130 if isinstance(err, KeyboardInterrupt) else 1
+    return _print_rotation(result, all_workspaces=not args.workspace_id)
+
+
+def _print_rotation(result: KeyRotation, *, all_workspaces: bool) -> int:
     print(f"Rotated {result.rotated} integration secret(s)")
-    if not result.skipped:
-        return 0
+    print(f"Rotated {result.webhooks_rotated} webhook secret(s)")
+    opened = result.rotated + result.webhooks_rotated
+    if opened and not result.earlier:
+        print(
+            "Error: Each value that a key opens already opens with the first key. "
+            "If the first key is the new key, these values need no rotation. "
+            "If not, put the new key first and run the command again.",
+            file=sys.stderr,
+        )
+    if result.skipped or result.webhooks_skipped:
+        _print_skipped(result)
+        return 1
+    if opened and not result.earlier:
+        return 1
+    if all_workspaces:
+        print(
+            "All stored values now open with the first key of the list. "
+            "Remove only the keys after it."
+        )
+    return 0
+
+
+def _print_skipped(result: KeyRotation) -> None:
     for skipped_ws, skipped_port in result.skipped:
         print(f"Skipped: workspace {skipped_ws}, port {skipped_port}", file=sys.stderr)
+    for subscription_id in result.webhooks_skipped:
+        print(f"Skipped: webhook {subscription_id}", file=sys.stderr)
     print(
-        f"Skipped {len(result.skipped)} integration secret(s): "
+        f"Skipped {len(result.skipped)} integration secret(s) and "
+        f"{len(result.webhooks_skipped)} webhook secret(s): "
         "no current key decrypts them. Keep the old key.",
         file=sys.stderr,
     )
-    return 1
 
 
 def _handle_encrypt_credentials(args: argparse.Namespace) -> int:
-    try:  # Pocket keeps the key in a file, not in the environment
-        bootstrap.ensure_pocket_secrets(create=False)
-    except (OSError, RuntimeError, ValueError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
     has_key = bool(os.environ.get("APP_ENCRYPTION_KEY", "").strip())
     if not has_key:
         print("Error: APP_ENCRYPTION_KEY is not set. The move needs it.", file=sys.stderr)
@@ -1014,9 +1059,9 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     preset_apply_parser.set_defaults(func=_handle_integrations_preset_apply)
 
     # rotate-key
-    rotate_parser = subparsers.add_parser("rotate-key")
-    rotate_parser.add_argument("--current-keys", required=True)
-    rotate_parser.add_argument("--new-key", required=True)
+    rotate_parser = subparsers.add_parser(
+        "rotate-key", help="Encrypt stored secrets with the first key of APP_ENCRYPTION_KEY"
+    )
     rotate_parser.add_argument("--workspace-id", default=None)
     rotate_parser.set_defaults(func=_handle_rotate_key)
 
@@ -1549,12 +1594,25 @@ def main(args: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    parsed_args = parser.parse_args(cmd_args)
+    parsed_args, unknown = parser.parse_known_args(cmd_args)
     handler = getattr(parsed_args, "func", None)
+    rotates_key = handler is _handle_rotate_key
+    if unknown:  # the text can hold a key
+        parser.error(
+            "rotate-key takes only --workspace-id. It reads the keys from APP_ENCRYPTION_KEY."
+            if rotates_key
+            else f"unrecognized arguments: {' '.join(unknown)}"
+        )
     if handler is not None:
-        observability.ensure_sentry_initialized()
-        # The name only: reports leave out the arguments, because they can hold a secret.
-        observability.set_observability_tags(command=parsed_args.subcommand)
+        try:
+            bootstrap.ensure_pocket_secrets(create=False)
+        except (OSError, RuntimeError, ValueError) as err:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+        if not rotates_key:  # this command holds keys: no error report
+            observability.ensure_sentry_initialized()
+            # The name only: reports leave out the arguments, because they can hold a secret.
+            observability.set_observability_tags(command=parsed_args.subcommand)
         return handler(parsed_args)  # type: ignore[no-any-return]
 
     parser.print_help()

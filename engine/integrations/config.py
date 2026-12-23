@@ -57,6 +57,14 @@ def rotate_secrets(
     return mf.rotate(raw_bytes)
 
 
+def _opens(value: bytes | memoryview, key: str) -> bool:
+    try:
+        Fernet(key).decrypt(bytes(value))
+    except InvalidToken:
+        return False
+    return True
+
+
 def mask_secrets(secrets: dict[str, Any]) -> dict[str, str]:
     """Return dictionary with all secret values masked."""
     return {k: "********" for k in secrets}
@@ -286,12 +294,18 @@ def set_workspace_integration(  # noqa: PLR0913
         )
 
 
+LOCK_TIMEOUT = "10s"  # a rotation waits this long for a save, and saves wait for the rotation
+
+
 @dataclass(frozen=True)
 class KeyRotation:
     """Result of a key rotation: rows re-encrypted and rows no current key decrypts (#299)."""
 
     rotated: int
     skipped: list[tuple[uuid.UUID, str]]  # (workspace, port) only, never a secret
+    webhooks_rotated: int
+    webhooks_skipped: list[uuid.UUID]  # subscription ids
+    earlier: int  # values that did not open with the new key alone before
 
 
 def _execute_rotate_keys(
@@ -301,7 +315,10 @@ def _execute_rotate_keys(
     new_key: str,
     workspace_id: uuid.UUID | None = None,
 ) -> KeyRotation:
-    with conn.cursor() as cur:
+    earlier = 0
+    # Event writes take a key-share lock on webhooks: NO KEY UPDATE does not block them.
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("SELECT set_config('lock_timeout', %s, true)", (LOCK_TIMEOUT,))
         query = (
             "SELECT workspace_id, port, secrets, key_version "
             "FROM workspace_integrations WHERE secrets IS NOT NULL"
@@ -310,7 +327,7 @@ def _execute_rotate_keys(
         if workspace_id is not None:
             query += " AND workspace_id = %s"
             params.append(workspace_id)
-        query += " ORDER BY workspace_id, port"
+        query += ' ORDER BY workspace_id, port COLLATE "C" FOR NO KEY UPDATE'
 
         cur.execute(query, tuple(params))
         rows = cur.fetchall()
@@ -323,6 +340,7 @@ def _execute_rotate_keys(
             except InvalidToken:
                 skipped.append((ws_id, port))
                 continue
+            earlier += not _opens(old_secrets, new_key)
             cur.execute(
                 """
                 UPDATE workspace_integrations
@@ -333,8 +351,33 @@ def _execute_rotate_keys(
             )
             count += 1
 
+        cur.execute(
+            "SELECT workspace_id, id, secret FROM webhook_subscriptions "
+            "WHERE %(ws)s::uuid IS NULL OR workspace_id = %(ws)s ORDER BY id FOR NO KEY UPDATE",
+            {"ws": workspace_id},
+        )
+        webhooks = cur.fetchall()
+        webhooks_skipped: list[uuid.UUID] = []
+        for ws_id, subscription_id, old_secret in webhooks:
+            try:
+                new_secret = rotate_secrets(old_secret, current_keys, new_key)
+            except InvalidToken:
+                webhooks_skipped.append(subscription_id)
+                continue
+            earlier += not _opens(old_secret, new_key)
+            cur.execute(
+                "UPDATE webhook_subscriptions SET secret = %s WHERE workspace_id = %s AND id = %s",
+                (new_secret, ws_id, subscription_id),
+            )
+
     conn.commit()
-    return KeyRotation(rotated=count, skipped=skipped)
+    return KeyRotation(
+        rotated=count,
+        skipped=skipped,
+        webhooks_rotated=len(webhooks) - len(webhooks_skipped),
+        webhooks_skipped=webhooks_skipped,
+        earlier=earlier,
+    )
 
 
 def rotate_workspace_integration_keys(
@@ -344,7 +387,7 @@ def rotate_workspace_integration_keys(
     new_key: str,
     workspace_id: uuid.UUID | None = None,
 ) -> KeyRotation:
-    """Re-encrypt all secrets in workspace_integrations under new_key."""
+    """Re-encrypt every value stored under the instance key (apps and webhooks) with new_key."""
     if conn is not None:
         return _execute_rotate_keys(
             conn, current_keys=current_keys, new_key=new_key, workspace_id=workspace_id

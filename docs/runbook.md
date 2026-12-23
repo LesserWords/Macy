@@ -386,11 +386,17 @@ The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-ht
 - `APP_ENCRYPTION_KEY` accepts a comma-separated key list for zero-downtime rotation:
   1. Prepend the new key alongside the old one (`"<new>,<old>"`), deploy, and run:
      ```sh
-     dc run --rm --no-deps studio macy rotate-key --current-keys "<old>,<new>" --new-key "<new>"
+     dc run --rm --no-deps studio macy rotate-key
      ```
-  2. Read the result. The command names each integration secret that it skipped (workspace and port) and then exits with an error.
-  3. For each skipped secret, add its old key to `--current-keys` and run the command again. If that key is lost, save the secret again in Studio.
-  4. Keep `<old>` in `.env`, after `<new>`. This command covers integration secrets only; other encrypted values can still need `<old>`.
+     The command takes the keys from `APP_ENCRYPTION_KEY` and encrypts with the first one. The deploy must come first: from then on, each process saves with `<new>`. If a local MCP client has its own `APP_ENCRYPTION_KEY`, set it to `<new>,<old>` too and restart that client.
+  2. Read the result. The command names each secret that it skipped (workspace and port of an app, or the id of a webhook) and then exits with an error.
+  3. A skipped secret needs another key. Add that key at the end of the list in `.env` (`"<new>,<old>,<that key>"`) and run the command again. If that key is lost, save the app again in Studio and enter all its secrets. If you do not want one of these secrets any more, save another app for that port first and then this app again. For a webhook, delete it, add it again and give the new secret to its receiver. This also deletes its delivery history and the deliveries that wait.
+  4. Check that the first key in the list is `<new>`, then run the command without `--workspace-id`. The rotation is complete when it names no skipped secret and says that the values open with the first key. An error that they already open with the first key is correct here, because `<new>` is the first key. Then remove only the keys after `<new>` from `.env` and from each local MCP client, and deploy again.
+  5. Keep each earlier key in the password manager until the last backup from before that run expires. A restored backup needs it.
+  - **Keys only in the list:** the command has no option for a key. Thus no key goes into the shell history or the process list. Edit `.env` in an editor.
+  - **An app or a webhook needs a key that you already removed:** put that key back after the current one (`"<current>,<earlier>"`), deploy, and do steps 1 to 4 with that list.
+  - **A leaked key:** a rotation is not enough. The leaked key still opens each copy of the database from before the rotation, backups included. Rotate, then replace the credentials of each connected app at its vendor, and delete and add each webhook to get a new secret.
+  - **The Pocket and Team stacks** keep the key list in `/data/.macy_secrets.json`, not in `.env`. See [Rotate the key in Pocket mode](#rotate-the-key-in-pocket-mode).
 - The GHCR pull token in CI is the workflow's short-lived `GITHUB_TOKEN` piped over SSH stdin; no long-lived registry credentials are stored on the host.
 - Staging and production never receive `MACY_TEST_USER_EMAIL`; users sign in to Studio with a password or Google.
 
@@ -728,6 +734,50 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
      macy init --email admin@example.com --password '<12 or more characters>' \
      --slug my-ws --name "My Workspace" --preset pocket_free --non-interactive
    ```
+
+### Rotate the key in Pocket mode
+
+The key list is `APP_ENCRYPTION_KEY` in `/data/.macy_secrets.json`, in the `macy_data` volume. The first key encrypts, and each key decrypts. Only the `macy` service creates the file. Each `macy` command and the `mcp` service read it, because `infra/compose.pocket.yaml` mounts the volume in both containers. A command that finds no key there exits with an error.
+
+- **Team stack:** do the same steps with `infra/compose.team.yaml`, the service `studio` (volume `team_data`), and `restart studio worker mcp` in steps 2 and 5. The `worker` service also reads the key list from the file, and only when it starts (#327).
+- **Key in the environment:** if you give the containers `APP_ENCRYPTION_KEY` yourself (override file), that value replaces the one in the file. Then do the steps in [Secrets and rotation](#secrets-and-rotation) with your override file. After each change of the value, create the containers again with `up -d`: `restart` does not apply it.
+
+1. Show the file and save the key in your password manager:
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml exec macy cat /data/.macy_secrets.json
+   ```
+
+2. Add a new key in front of the old one, then restart Macy. The restart must come before step 3: from then on, Macy saves with the new key.
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml exec macy python -c "import json, pathlib; from cryptography.fernet import Fernet; p = pathlib.Path('/data/.macy_secrets.json'); s = json.loads(p.read_text()); s['APP_ENCRYPTION_KEY'] = Fernet.generate_key().decode() + ',' + s['APP_ENCRYPTION_KEY']; t = p.with_suffix('.tmp'); t.touch(0o600); t.write_text(json.dumps(s)); t.replace(p)"
+   docker compose -f infra/compose.pocket.yaml restart macy
+   ```
+
+   Do step 1 again to save the new key too, then clear the terminal. If Macy does not start because the file is damaged, write the saved copy back. Run this command, paste the copy, press Enter and then Ctrl-D, and restart Macy:
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'umask 077; cat > /data/.macy_secrets.json'
+   ```
+
+3. Rotate. The command reads the key list from the file:
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml exec macy macy rotate-key
+   ```
+
+4. If the command names a skipped secret, do step 3 of [Secrets and rotation](#secrets-and-rotation) with the list in the file. To add a key at the end of the list, show the file (step 1), add the key to the copy in an editor and write the copy back with the last command of step 2. Restart Macy and do step 3 again. Do the same for a key that you already removed.
+5. When the rotation is complete (step 4 of [Secrets and rotation](#secrets-and-rotation)), remove the earlier keys from the file and restart Macy. If you did step 2 again after the last rotation, do step 3 again first.
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml exec macy python -c "import json, pathlib; p = pathlib.Path('/data/.macy_secrets.json'); s = json.loads(p.read_text()); s['APP_ENCRYPTION_KEY'] = s['APP_ENCRYPTION_KEY'].split(',')[0]; t = p.with_suffix('.tmp'); t.touch(0o600); t.write_text(json.dumps(s)); t.replace(p)"
+   docker compose -f infra/compose.pocket.yaml restart macy
+   ```
+
+   Keep the earlier key in your password manager as long as you have a copy of the database from before step 3.
+
+If you use the `mcp` profile, restart that service after steps 2 and 5: `docker compose -f infra/compose.pocket.yaml --profile mcp restart mcp`.
 
 ### Path B — Zero-Docker Stateless CLI & MCP
 

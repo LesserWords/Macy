@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 import yaml
+from cryptography.fernet import InvalidToken
 from pydantic import BaseModel, SecretStr
 
 from engine import budget, capabilities, config, db, events, passwords, safe_http, sitemap, webhooks
@@ -3678,6 +3679,25 @@ def save_integration(  # noqa: PLR0913
         return _execute_save_integration(managed_conn, payload)
 
 
+def _open_saved_secrets(
+    saved: bytes, keys: list[str], *, plugin_cls: type[Any], new: dict[str, Any]
+) -> dict[str, Any]:
+    try:
+        return decrypt_secrets(saved, keys)
+    except InvalidToken:
+        fields = [
+            f["name"] for f in extract_settings_field_specs(plugin_cls.Settings) if f["is_secret"]
+        ]
+        # The saved value does not say which fields it holds, so a save must replace them all.
+        if set(fields) <= set(_merge_secret_inputs(new, {})):
+            return {}
+        msg = (
+            "No current key opens the saved secrets. "
+            f"Enter all secrets of this app again: {', '.join(fields)}."
+        )
+        raise ValueError(msg) from None
+
+
 def _upsert_integration_inside_tx(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -3704,7 +3724,9 @@ def _upsert_integration_inside_tx(
             existing_secrets = credentials
             if existing.get("secrets") is not None:
                 keys = _resolve_keys(encryption_key)
-                existing_secrets |= decrypt_secrets(existing["secrets"], keys)
+                existing_secrets |= _open_saved_secrets(
+                    existing["secrets"], keys, plugin_cls=plugin_cls, new=params["secrets"]
+                )
 
     clean_settings, clean_secrets = _merge_and_split_integration_inputs(
         plugin_cls,
@@ -4010,7 +4032,8 @@ def _execute_apply_integration_preset(
 
     results: list[dict[str, Any]] = []
     with conn.transaction():
-        for port, plugin in preset["ports"].items():
+        # A key rotation locks the rows in this order too.
+        for port, plugin in sorted(preset["ports"].items()):
             override = overrides.get(port, {})
             results.append(
                 _upsert_integration_inside_tx(

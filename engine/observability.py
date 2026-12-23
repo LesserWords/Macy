@@ -38,6 +38,8 @@ _SECRET_PREFIX_RE = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{8,}|whsec_[A-Za-z0-9+/=_-]{6,}|BSA[A-Za-z0-9_-]{8,})"
 )
 
+_FERNET_KEY_RE = re.compile(r"[A-Za-z0-9_-]{43}(?:=|%3D)")
+
 NON_SENSITIVE_EXCLUSIONS = frozenset(
     {
         "prompt_tokens",
@@ -65,8 +67,13 @@ SENSITIVE_PATTERNS = frozenset(
         "credential",
         "private_key",
         "service_account_json",
+        "encryption_key",
     }
 )
+
+
+# Whole names: "new_key" is also a part of "new_keyword".
+SENSITIVE_NAMES = frozenset({"current_keys", "new_key"})
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -74,7 +81,7 @@ def _is_sensitive_key(key: str) -> bool:
     clean = key.lower().replace("-", "_")
     if clean in NON_SENSITIVE_EXCLUSIONS:
         return False
-    return any(pat in clean for pat in SENSITIVE_PATTERNS)
+    return clean in SENSITIVE_NAMES or any(pat in clean for pat in SENSITIVE_PATTERNS)
 
 
 def _scrub_string(value: str) -> str:
@@ -82,7 +89,8 @@ def _scrub_string(value: str) -> str:
     scrubbed = _DSN_USERINFO_RE.sub(r"\1[REDACTED]\3", value)
     scrubbed = _BEARER_TOKEN_RE.sub("Bearer [REDACTED]", scrubbed)
     scrubbed = _SENSITIVE_QUERY_RE.sub(r"\1[REDACTED]", scrubbed)
-    return _SECRET_PREFIX_RE.sub("[REDACTED]", scrubbed)
+    scrubbed = _SECRET_PREFIX_RE.sub("[REDACTED]", scrubbed)
+    return _FERNET_KEY_RE.sub("[REDACTED]", scrubbed)
 
 
 def scrub_text(value: str) -> str:
@@ -90,15 +98,19 @@ def scrub_text(value: str) -> str:
     return _scrub_string(value)
 
 
+def _scrub_field(name: str, value: Any) -> Any:
+    if isinstance(value, dict):
+        return _scrub_value(value)
+    if isinstance(value, list):
+        return [_scrub_field(name, item) for item in value]
+    return "[REDACTED]" if _is_sensitive_key(name) else _scrub_value(value)
+
+
 def _scrub_value(value: Any) -> Any:
     """Recursively redact values associated with sensitive keys and inline credentials."""
     if isinstance(value, dict):
         return {
-            k: (
-                _scrub_value(v)
-                if isinstance(v, (dict, list))
-                else ("[REDACTED]" if _is_sensitive_key(str(k)) else _scrub_value(v))
-            )
+            k: _scrub_field(str(k), v)
             for k, v in value.items()
             if k != "vars"  # stack-frame locals are never reported
         }

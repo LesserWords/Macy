@@ -585,11 +585,11 @@ def delete_workspace_integrations(
     ports: list[str],
 ) -> None:
     """Remove own integration rows so linked ports fall back to the parent (ADR-046)."""
-    conn.execute(
-        "DELETE FROM workspace_integrations "
-        "WHERE workspace_id = %(workspace_id)s AND port = ANY(%(ports)s)",
-        {"workspace_id": workspace_id, "ports": ports},
-    )
+    for port in sorted(ports):  # a key rotation locks the rows in this order too
+        conn.execute(
+            "DELETE FROM workspace_integrations WHERE workspace_id = %s AND port = %s",
+            (workspace_id, port),
+        )
 
 
 def update_integration_link_test_status(
