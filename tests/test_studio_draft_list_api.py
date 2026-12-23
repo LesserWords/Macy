@@ -410,3 +410,31 @@ def test_a_failed_retry_keeps_the_publication_that_succeeded(
     assert row["title"] == first["title"]
     assert row["response"] == first["response"]
     assert row["error"] == "HTTP 500"
+
+
+def test_a_failed_retry_answers_failed_while_the_success_stays(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    base = _bed(db_conn, "answer")
+    draft = _add_idea(db_conn, base, "sent", ("published",))[-1]
+    _publish(db_conn, base, draft, "draft")
+    db_conn.commit()
+    meta = {
+        "workspace_id": base["workspace_id"],
+        "draft_id": draft["id"],
+        "destination": "markdown_export",
+        "mode": "live",
+        "title": "Other title",
+    }
+
+    answer = services._record_failed_publication(db_conn, meta=meta, error_msg="HTTP 500")
+    stored = db.get_publication_for_draft(
+        db_conn,
+        workspace_id=base["workspace_id"],
+        draft_id=draft["id"],
+        destination="markdown_export",
+    )
+
+    assert (answer["status"], answer["mode"]) == ("failed", "live")
+    assert stored is not None
+    assert (stored["status"], stored["mode"]) == ("published", "draft")

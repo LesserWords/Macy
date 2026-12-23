@@ -42,7 +42,7 @@ The **Published posts** list shows the same chip on a row sent in draft mode. Th
 
 ## Pasted answer (#310)
 
-An answer is broken when it starts with `{` or a JSON code fence, or names `"body_md"`, and it does not parse into the expected shape. Plain Markdown stays valid. The error is below the field (`role="alert"`, linked with `aria-describedby`). Focus stays on **Show changes**.
+An answer is broken when it starts with `{` or a JSON code fence, or names `"body_md"`, and it does not parse into the expected shape. JSON of another shape is refused too, as is a line that opens an object outside a code fence. Plain Markdown stays valid. The error is below the field (`role="alert"`, linked with `aria-describedby`). Focus stays on **Show changes**.
 
 | Key | en-US | pt-BR |
 |-----|-------|-------|

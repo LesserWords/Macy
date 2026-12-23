@@ -89,6 +89,9 @@ const unfence = (text: string) => text.trim().replace(/^```(?:json)?\s*\n/i, "")
 const looksJson = (text: string, key: string) =>
   /^(\{|```json)/i.test(text.trim()) || unfence(text).startsWith("{") || new RegExp(`["“”]${key}["“”]`).test(text);
 
+/** A line that opens a JSON object, outside code fences (a fence may show JSON on purpose). */
+const opensObject = (text: string) => /^\s*\{\s*"/m.test(text.replace(/```[\s\S]*?```/g, ""));
+
 /** The answer is `{"prompt": …}` as JSON (optionally fenced) or the plain prompt; `null` when broken. */
 function parsePrompt(text: string, slot: SlotRef): Changes | null {
   const raw = unfence(text);
@@ -100,7 +103,7 @@ function parsePrompt(text: string, slot: SlotRef): Changes | null {
   } catch {
     // not JSON: the whole answer is the prompt
   }
-  return looksJson(text, "prompt") ? null : promptChange(raw, slot);
+  return looksJson(text, "prompt") || opensObject(raw) ? null : promptChange(raw, slot);
 }
 
 /** The answer is a `ContentDraft` as JSON (optionally fenced) or plain Markdown for the body; `null` when broken. */
@@ -111,7 +114,10 @@ function parseAnswer(text: string, draft: Record<AiField, string>): Changes | nu
     json = JSON.parse(raw);
   } catch {
     // Not JSON: Markdown for the body, unless it holds JSON that did not parse (a fence or an object).
-    const broken = looksJson(text, "body_md") || /^\s*\{"/m.test(text) || (/```json/i.test(text) && !draft.body_md.includes("```json"));
+    const broken =
+      looksJson(text, "body_md") ||
+      (opensObject(text) && !opensObject(draft.body_md)) ||
+      (/```json/i.test(text) && !draft.body_md.includes("```json"));
     return broken ? null : changedFields({ body_md: raw }, draft);
   }
   const answer = json && typeof json === "object" ? (json as Record<string, unknown>) : {};

@@ -336,12 +336,19 @@ export function App() {
       setConnectOpen(route.tab === "connect_ai");
       setTab(route.tab === "connect_ai" ? "home" : route.tab);
       setPanel(route.panel ?? null);
+      opens.current += 1;
       setStudio(null);
       setPendingDraft(route.draftId ?? null);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // Leaving for another tab or workspace drops an open that has not answered. Declared before the
+  // effect that opens a deep link, so that open counts as the newer one.
+  useEffect(() => {
+    opens.current += 1;
+  }, [tab, wsId]);
 
   useEffect(() => {
     if (!wsId) return;
@@ -485,7 +492,7 @@ export function App() {
   async function openDraft(workspaceId: string, draftId: string, from?: string) {
     // An open the person asked for applies only while it is the newest one (a slow first answer loses).
     const seq = from === undefined ? ++opens.current : 0;
-    const gone = () => (from === undefined ? seq !== opens.current : openId.current !== from || stale(workspaceId));
+    const gone = () => stale(workspaceId) || (from === undefined ? seq !== opens.current : openId.current !== from);
     const get = <T,>(path: string) => (from === undefined ? fetchFor<T>(workspaceId, path) : apiFetch<T>(path));
     if (!gone()) setStudioError(null);
     try {
@@ -1039,6 +1046,7 @@ export function App() {
       activeWorkspaceId={ws?.workspace_id}
       onSwitchWorkspace={(id) => {
         if (!confirmLeave.current()) return;
+        opens.current += 1;
         leaveSettings();
         setPendingDraft(null);
         setTab("home");
@@ -1153,7 +1161,11 @@ export function App() {
       ) : shown === "drafts" && ws ? (
         studio ? (
           <div className="space-y-3">
-            <button type="button" onClick={() => confirmLeave.current() && withTransition(() => setStudio(null))} className="btn">
+            <button type="button" onClick={() => {
+              if (!confirmLeave.current()) return;
+              opens.current += 1;
+              void withTransition(() => setStudio(null));
+            }} className="btn">
               <ArrowLeft aria-hidden size={14} />
               {t("studio.back")}
             </button>

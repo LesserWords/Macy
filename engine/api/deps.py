@@ -46,3 +46,16 @@ def require_csrf(request: Request) -> None:
             user_message="Your session security token is missing or expired.",
             recovery_hint="Refresh the page and try submitting again.",
         )
+
+
+# Publication fields a route returns. The publisher's raw response and error stay on the server.
+PUBLICATION_FIELDS = (
+    "id",
+    "draft_id",
+    "destination",
+    "mode",
+    "status",
+    "url",
+    "title",
+    "published_at",
+)

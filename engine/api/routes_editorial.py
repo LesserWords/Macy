@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine import capabilities, services
-from engine.api.deps import get_current_user, require_csrf
+from engine.api.deps import PUBLICATION_FIELDS, get_current_user, require_csrf
 from engine.contracts import ResearchDepth
 
 router = APIRouter(prefix="/api/v1", tags=["editorial"])
@@ -373,8 +373,10 @@ def _bundle(workspace_id: uuid.UUID, draft_id: uuid.UUID, user: dict[str, Any]) 
 
 def _publication_view(row: dict[str, Any] | None) -> dict[str, Any] | None:
     """The publication fields Studio reads; the publisher's raw response and error stay out."""
-    keys = ("id", "destination", "mode", "status", "url", "title", "published_at")
-    return None if row is None else {k: row[k] for k in keys}
+    if row is None:
+        return None
+    # The list's fields, without `draft_id`: the caller asked for this draft.
+    return {k: row[k] for k in PUBLICATION_FIELDS if k != "draft_id"}
 
 
 @router.get("/drafts/{draft_id}")

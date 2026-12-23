@@ -1694,6 +1694,56 @@ def _check_bar_clears_header(page: Page) -> None:
         )
 
 
+def _check_late_open_and_long_list(page: Page) -> None:
+    """A list over 50 shows 50; an open that answers after the person left changes nothing."""
+
+    def pad(route: Route) -> None:
+        response = route.fetch()
+        body = response.json()
+        first = body["items"][0]
+        extra = [
+            {**first, "id": str(uuid.uuid4()), "payload": {"title": f"Filler {i}"}}
+            for i in range(60)
+        ]
+        route.fulfill(response=response, json={**body, "items": [*body["items"], *extra]})
+
+    page.route(re.compile(r"/api/v1/drafts\?"), pad)
+    page.reload()
+    _nav(page, "^Drafts")
+    page.get_by_role("button", name="Back to drafts").click()
+    filler = page.get_by_role("button", name=re.compile("Filler"))
+    expect(page.get_by_role("button", name="Show more")).to_be_visible()
+    expect(filler).not_to_have_count(60)
+    page.get_by_role("button", name="Show more").click()
+    expect(filler).to_have_count(60)
+
+    held: list[Route] = []
+    page.route(re.compile(r"/api/v1/drafts/[0-9a-f-]+\?"), held.append)
+    page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+    _nav(page, "^Home$")
+    with page.expect_response(re.compile(r"/api/v1/drafts/[0-9a-f-]+\?")):
+        held[0].continue_()
+    page.wait_for_timeout(200)  # the answer has no visible effect to wait for
+    expect(
+        page.get_by_role("navigation", name="Main navigation").get_by_role(
+            "button", name=re.compile("^Home$")
+        )
+    ).to_have_attribute("aria-current", "page")
+    page.unroute_all()
+
+
+def _check_busy_then_approved(page: Page) -> None:
+    """While Approve runs the actions wait; an approved draft cannot be edited."""
+    held: list[Route] = []
+    page.route("**/decide", held.append)
+    approve = page.get_by_role("button", name="Approve", exact=True)
+    approve.click()
+    expect(approve).to_be_disabled()
+    expect(page.get_by_role("button", name="Decline")).to_be_disabled()
+    held[0].continue_()
+    expect(page.get_by_role("button", name="Edit text")).to_be_disabled()
+
+
 def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
     """Unsaved text blocks Approve, survives a refused page change, and Discard frees Approve."""
     base, users = studio
@@ -1716,6 +1766,10 @@ def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
         expect(approve).to_be_enabled()
         _check_broken_paste(page)
         _check_bar_clears_header(page)
+        _check_late_open_and_long_list(page)
+        page.get_by_role("button", name=re.compile("^Drafts")).click()
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        _check_busy_then_approved(page)
         browser.close()
 
     assert axe == []

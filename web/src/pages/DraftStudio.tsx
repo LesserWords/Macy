@@ -293,6 +293,10 @@ export function DraftStudio({
     refocusDraft = null;
     editToggle.current?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The request settled and this studio stayed (a failed save): no later mount takes the focus.
+  useEffect(() => {
+    if (!busy && refocusDraft === d.id) refocusDraft = null;
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     onUnsavedChange?.(unsaved);
   }, [unsaved]); // eslint-disable-line react-hooks/exhaustive-deps

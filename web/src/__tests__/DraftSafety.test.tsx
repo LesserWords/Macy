@@ -878,6 +878,37 @@ describe("Leaving cancels an open that has not answered", () => {
   });
 });
 
+describe("Publish, Approve and Decline wait for a running request", () => {
+  const expectWaits = (name: string) => {
+    const region = screen.getByText(WORKING).closest("[role='status']") as HTMLElement;
+    expect(button(name)).toBeDisabled();
+    expect((button(name).getAttribute("aria-describedby") ?? "").split(/\s+/)).toContain(region.id);
+  };
+
+  it("blocks Publish while the publish request runs, so it is sent once", async () => {
+    const release = hold("POST", "/publish");
+    await openStudio("approved");
+    fireEvent.click(button("Publish"));
+    const dialog = screen.getByRole("dialog", { hidden: true, name: /Publish/ });
+    fireEvent.click(within(dialog).getByRole("button", { hidden: true, name: "Yes, publish" }));
+    await act(flush);
+    expectWaits("Publish");
+    release();
+    await waitFor(() => expect(screen.queryByText(WORKING)).toBeNull());
+  });
+
+  it("blocks Approve and Decline while the decision request runs", async () => {
+    const release = hold("POST", "/decide");
+    await openStudio("pass");
+    fireEvent.click(button("Approve"));
+    await act(flush);
+    expectWaits("Approve");
+    expectWaits("Decline");
+    release();
+    await waitFor(() => expect(screen.queryByText(WORKING)).toBeNull());
+  });
+});
+
 describe("A failed save does not leave focus waiting", () => {
   it("does not move focus when the same draft opens again", async () => {
     await openStudio("draft");
