@@ -1,0 +1,337 @@
+"""Front matter of an imported draft: plain values only, and one clear error for the rest."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pymupdf
+import pytest
+import yaml
+
+from engine import cli, services
+from engine.contracts import ContentDraft, DraftClaim, FAQItem
+from engine.mcp.mock_store import DEMO_WS_ID
+from engine.mcp.server import create_mcp_server
+from engine.production import writer
+from tests import test_m16_01_admin_api as admin_api
+from tests import test_m18_06_import as import_api
+from tests.test_m16_01_admin_api import _client, _login
+from tests.test_mcp_research_gate1 import _call_mcp_tool
+
+team = admin_api.team
+adapt_ready = import_api.adapt_ready
+BODY = "\n---\n\n# Heading\n\nBody text.\n"
+ALIAS = "---\nslug: &a stock\ntitle: *a" + BODY
+REFUSED = {
+    "alias": ALIAS,
+    "anchor": "---\ntitle: &t Stock control" + BODY,
+    "syntax": "---\ntitle: a: b: c" + BODY,
+    "unclosed": "---\ntitle: [a" + BODY,
+    "too many lists": "---\nextra: " + "[" * 10 + "]" * 10 + BODY,
+    "too many maps": "---\nextra: " + "{a: " * 10 + "b" + "}" * 10 + BODY,
+    "bad date": "---\ntitle: 2026-13-45" + BODY,
+    "long number": "---\ntitle: " + "9" * 5000 + BODY,
+    "long hex number": "---\ntitle: 0x" + "f" * 5000 + BODY,
+    "typed date": "---\ndate: !!timestamp soon" + BODY,
+    "typed number": "---\ncount: !!int ''" + BODY,
+    "typed boolean": "---\nready: !!bool soon" + BODY,
+    "boolean title": "---\ntitle: no" + BODY,
+    "faq": "---\nfaq: [" + "a, " * 2_000 + "a]" + BODY,
+    "claims": "---\nclaims: [{kind: fact, text: a}]" + BODY,
+    "list title": "---\ntitle: [a, b]" + BODY,
+    "map slug": "---\nslug: {a: b}" + BODY,
+    "list description": "---\nmeta_description: [a]" + BODY,
+    "binary title": "---\ntitle: !!binary aGVsbG8=" + BODY,
+    "long title": f"---\ntitle: {'t' * 301}" + BODY,
+    "long slug": f"---\nslug: {'s' * 301}" + BODY,
+    "long description": f"---\nmeta_description: {'d' * 501}" + BODY,
+    "number of 1,000 characters": f"---\ncount: {'1' * 1000}" + BODY,
+    "number with a type": f'---\ncount: !!int "1 :{"1:" * 500}1"' + BODY,
+    "tag without a name": "---\ntitle: ! '1:1'" + BODY,
+    "tag on a map": "---\ntitle: !!int {=: '1:1'}" + BODY,
+    "tag on a list": "---\nextra: !!set [a]" + BODY,
+    "201 source addresses": "---\nsource_urls: {"
+    + ", ".join(f"d{n}: 'https://example.com/{n}'" for n in range(201))
+    + "}"
+    + BODY,
+    "long front matter": f"---\nnote: {'n' * 100_001}" + BODY,
+}
+
+
+@pytest.mark.parametrize("name", REFUSED)
+def test_front_matter_that_is_not_plain_is_refused(name: str) -> None:
+    error: Exception | None = None
+    try:
+        writer.parse_markdown_draft(REFUSED[name])
+    except Exception as exc:
+        error = exc
+    assert isinstance(error, ValueError)
+    assert str(error).startswith("Front matter ")
+    assert len(str(error)) < 200
+
+
+@pytest.mark.parametrize(
+    "name", ["alias", "anchor", "tag on a map", "too many lists", "long front matter"]
+)
+def test_refused_before_a_value_is_built(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    calls: list[object] = []
+
+    def _load(*args: object, **_kwargs: object) -> dict[str, Any]:
+        calls.append(args)
+        return {}
+
+    monkeypatch.setattr(yaml, "load", _load)
+    try:
+        writer.parse_markdown_draft(REFUSED[name])
+        refused = False
+    except ValueError:
+        refused = True
+    assert (refused, calls) == (True, [])
+
+
+def test_values_at_the_limits_are_kept() -> None:
+    head = f"slug: {'s' * 300}\nmeta_description: {'d' * 500}\nnote: "
+    # The front matter is the text between the `---` lines, with its two line breaks.
+    text = head + "n" * (100_000 - len(head) - 2)
+    draft = writer.parse_markdown_draft(f"---\n{text}" + BODY)
+    assert (len(draft.slug), len(draft.meta_description)) == (300, 500)
+
+
+def test_long_heading_gives_a_title_that_can_be_imported_again() -> None:
+    draft = writer.parse_markdown_draft(f"# {'t' * 400}\n\nText.")
+    assert (len(draft.title), len(draft.slug)) == (300, 300)
+    text = services.render_draft_markdown(draft)
+    assert writer.parse_markdown_draft(text).title == draft.title
+
+
+def test_source_urls_are_text_and_limited() -> None:
+    def _urls(entries: str) -> dict[str, str]:
+        text = f"---\nsource_urls: {{{entries}}}" + BODY
+        return services._extract_source_url_map(file_path=None, markdown_text=text)
+
+    address = "https://example.com/a"
+    assert _urls(f"d1: '{address}', d2: [a], 3: '{address}', d4: ''") == {"d1": address}
+    not_a_map = "---\nsource_urls: text" + BODY
+    assert services._extract_source_url_map(file_path=None, markdown_text=not_a_map) == {}
+    many = [f"d{n}: '{address}'" for n in range(201)]
+    assert len(_urls(", ".join(many[:200]))) == 200
+    error = ""
+    try:
+        _urls(", ".join(many))
+    except ValueError as exc:
+        error = str(exc)
+    assert error == "Front matter field 'source_urls' has more than 200 entries."
+
+
+def test_long_text_that_is_not_a_number_is_kept() -> None:
+    text = f"---\nnote: '{'1' * 1000}'\nline: '{'-' * 1000}'\ntitle: a" + BODY
+    assert writer.parse_markdown_draft(text).title == "a"
+
+
+LONGEST = "# Heading\n\n" + "t" * (200_000 - 11)
+TOO_LONG = "The draft is longer than 200000 characters."
+
+
+@pytest.mark.parametrize("adapt", [False, True])
+def test_long_draft_is_refused_by_the_services(
+    adapt_ready: dict[str, Any], db_conn: psycopg.Connection[Any], adapt: bool
+) -> None:
+    ws = str(adapt_ready["workspace_id"])
+    db_conn.commit()
+    before = _rows(db_conn, ws)
+    call = services.adapt_draft_for_workspace if adapt else services.import_external_draft
+    error = ""
+    try:
+        call(
+            db_conn,
+            workspace_id=adapt_ready["workspace_id"],
+            user_id=adapt_ready["admin"],
+            markdown_text=LONGEST + "t",
+            offline=True,
+        )
+    except ValueError as exc:
+        error = str(exc)
+    assert error == TOO_LONG
+    assert _rows(db_conn, ws) == before
+
+
+@pytest.mark.parametrize("mode", ["database", "stateless", "mock"])
+@pytest.mark.parametrize("tool", ["macy_import_draft", "macy_adapt_draft"])
+def test_long_draft_is_refused_by_mcp(
+    adapt_ready: dict[str, Any], db_conn: psycopg.Connection[Any], tool: str, mode: str
+) -> None:
+    db_conn.commit()
+    arguments = {
+        "workspace_id": str(adapt_ready["workspace_id"] if mode == "database" else DEMO_WS_ID),
+        "body_md": LONGEST + "t",
+        "actor_email": adapt_ready["admin_email"] if mode == "database" else "owner@example.com",
+        "offline": True,
+    }
+    server = create_mcp_server(mock=mode == "mock", stateless=mode == "stateless")
+    assert TOO_LONG in json.dumps(_call_mcp_tool(server, tool, arguments))
+
+
+@pytest.mark.parametrize("suffix", [".md", ".pdf"])
+@pytest.mark.parametrize("command", ["import-draft", "adapt-draft"])
+def test_long_draft_is_refused_by_the_cli(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    suffix: str,
+) -> None:
+    file = tmp_path / f"draft{suffix}"
+    refusal = TOO_LONG
+    if suffix == ".pdf":
+        # A real PDF through the real extractor. It needs 30 s for 200,000 characters,
+        # so the limit is lower here.
+        with pymupdf.open() as pdf:  # type: ignore[no-untyped-call]
+            pdf.new_page().insert_text((72, 72), "Stock control in a small shop")
+            pdf.save(file)
+        monkeypatch.setattr(writer, "MAX_DRAFT_CHARS", 20, raising=False)
+        refusal = "The draft is longer than 20 characters."
+    else:
+        file.write_text(LONGEST + "t", encoding="utf-8")
+    assert cli.main([command, "--file", str(file), "--stateless"]) == 1
+    assert capsys.readouterr().err.strip() == f"Error: {refusal}"
+
+
+def test_longest_draft_is_accepted() -> None:
+    assert len(LONGEST) == 200_000
+    assert writer.parse_markdown_draft(LONGEST).title == "Heading"
+
+
+def test_syntax_error_names_the_line() -> None:
+    error = ""
+    try:
+        writer.parse_markdown_draft("---\nslug: stock\ntitle: a: b" + BODY)
+    except Exception as exc:
+        error = str(exc)
+    assert error == (
+        'Front matter is not valid (line 3). Put a value that contains ": " in quotes.'
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "title"),
+    [
+        ("Stock control", "Stock control"),
+        ("'Stock: control'", "Stock: control"),
+        ("2026", "2026"),
+        ("2026-12-23", "2026-12-23"),
+        ("", "Heading"),
+        ("t" * 300, "t" * 300),
+    ],
+)
+def test_plain_title_is_kept(value: str, title: str) -> None:
+    assert writer.parse_markdown_draft(f"---\ntitle: {value}" + BODY).title == title
+
+
+def test_rules_in_the_body_are_not_front_matter() -> None:
+    text = "# Heading\n\nFirst part.\n\n---\n\na: &a [b]\n\n---\n\nLast part."
+    assert writer.parse_markdown_draft(text).body_md == text
+
+
+def test_byte_order_mark_before_the_front_matter(tmp_path: Path) -> None:
+    file = tmp_path / "draft.md"
+    file.write_text("---\ntitle: Controle de estoque na ótica" + BODY, encoding="utf-8-sig")
+    draft = writer.parse_markdown_draft(writer.extract_file_to_markdown(file))
+    assert draft.title == "Controle de estoque na ótica"
+    assert draft.body_md == "# Heading\n\nBody text."
+
+
+def _rows(conn: psycopg.Connection[Any], workspace_id: str) -> tuple[Any, ...] | None:
+    return conn.execute(
+        """
+        SELECT (SELECT count(*) FROM runs WHERE workspace_id = %(ws)s),
+               (SELECT count(*) FROM documents WHERE workspace_id = %(ws)s),
+               (SELECT count(*) FROM drafts WHERE workspace_id = %(ws)s)
+        """,
+        {"ws": workspace_id},
+    ).fetchone()
+
+
+@pytest.mark.parametrize("adapt", [False, True])
+@pytest.mark.parametrize(
+    "name",
+    ["alias", "syntax", "too many lists", "typed date", "201 source addresses"],
+)
+def test_import_route_answers_400(
+    adapt_ready: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    adapt: bool,
+) -> None:
+    ws = str(adapt_ready["workspace_id"])
+    db_conn.commit()
+    before = _rows(db_conn, ws)
+    body = {"workspace_id": ws, "body_md": REFUSED[name], "adapt": adapt}
+    with _client(monkeypatch) as client:
+        monkeypatch.setattr(client._transport, "raise_server_exceptions", False)
+        hdrs = _login(client, adapt_ready["editor_email"])
+        answer = client.post("/api/v1/drafts/import", json=body, headers=hdrs)
+    assert answer.status_code == 400
+    assert answer.json()["code"] == "INVALID_REQUEST"
+    assert answer.json()["user_message"].startswith("Front matter ")
+    db_conn.commit()
+    assert _rows(db_conn, ws) == before
+
+
+def test_only_yaml_front_matter_is_read() -> None:
+    text = '{\n"title": "a"\n}\n\n# Heading\n\nText.'
+    draft = writer.parse_markdown_draft(text)
+    assert (draft.title, draft.body_md) == ("Heading", text)
+
+
+def test_nine_levels_are_accepted() -> None:
+    draft = writer.parse_markdown_draft("---\nextra: " + "[" * 9 + "]" * 9 + "\ntitle: a" + BODY)
+    assert draft.title == "a"
+
+
+def test_mcp_import_refuses_it() -> None:
+    arguments = {
+        "workspace_id": str(DEMO_WS_ID),
+        "body_md": ALIAS,
+        "actor_email": "owner@example.com",
+    }
+    server = create_mcp_server(mock=True, transport="stdio")
+    answer = _call_mcp_tool(server, "macy_import_draft", arguments)
+    assert "Front matter cannot use YAML anchors" in json.dumps(answer)
+
+
+def test_exported_draft_is_imported_again_with_a_byte_order_mark() -> None:
+    draft = ContentDraft(
+        title="Estoque: guia",
+        slug="estoque-guia",
+        meta_description="Como reduzir perdas",
+        body_md="# Estoque\n\nTexto.",
+        faq=[FAQItem(question="Quando?", answer="Todo mês.")],
+        claims=[DraftClaim(text=f"Dado {n}: " + "x" * 250, kind="analysis") for n in range(170)],
+    )
+    text = "\ufeff" + services.render_draft_markdown(
+        draft, source_url_by_doc_id={"d1": "https://example.com/a"}
+    )
+    back = writer.parse_markdown_draft(text)
+    assert back.model_dump(exclude={"image_slots"}) == draft.model_dump(exclude={"image_slots"})
+    adapted = services.adapt_draft_stateless(markdown_text=text, offline=True)
+    assert "https://example.com/a" in adapted["adapted_markdown"]
+
+
+def test_cli_import_and_stateless_check_refuse_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "draft.md"
+    file.write_text(ALIAS, encoding="utf-8")
+    assert cli.main(["import-draft", "--file", str(file), "--stateless"]) == 1
+    assert capsys.readouterr().err.startswith("Error: Front matter ")
+    error = ""
+    try:
+        result = services.check_draft_stateless(markdown_text=ALIAS)
+        error = json.dumps(result, default=str)
+    except ValueError as exc:
+        error = str(exc)
+    assert error.startswith("Front matter ")
