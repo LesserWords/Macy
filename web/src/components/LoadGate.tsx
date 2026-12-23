@@ -38,7 +38,7 @@ export function LoadGate({ loaded, failed, retrying, name, message, onRetry, chi
     held.current = false;
     // Not when the admin moved focus to another control meanwhile.
     if (document.activeElement !== document.body) return;
-    const heading = panel.current?.querySelector("h3");
+    const heading = panel.current?.querySelector<HTMLElement>("h2, h3");
     if (!heading) return;
     heading.tabIndex = -1;
     heading.focus();

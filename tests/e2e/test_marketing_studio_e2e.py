@@ -1677,13 +1677,6 @@ def _check_failed_draft_actions(page: Page, base: str) -> None:
     page.route(_api(f"drafts/{draft_id}/ai-proposals"), _reply({"proposals": []}))
     page.route(_api(f"drafts/{draft_id}/publish"), _reply({"status": "failed", "error": "Refused"}))
     page.get_by_role("button", name=re.compile("Shade")).click()
-    print(
-        "DBG",
-        page.url,
-        page.get_by_role("alert").all_inner_texts(),
-        page.get_by_role("heading").all_inner_texts(),
-        page.get_by_role("button").all_inner_texts(),
-    )
     page.get_by_role("button", name="Publish", exact=True).click()
     page.get_by_role("button", name="Yes, publish").click()
     expect(alerts.filter(has_text="Publishing failed: Refused")).to_be_visible()

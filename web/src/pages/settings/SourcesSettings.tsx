@@ -71,6 +71,11 @@ export function SourcesSettings({ sources, onSave, onToggle, onVerify, reloading
       <h3 className="font-medium">{t("settings.sources.title")}</h3>
       <p className="text-slate-600">{t("settings.sources.help")}</p>
       <p className="text-meta text-on-surface-muted">{t("settings.sources.requiredHint")}</p>
+      {reloading && (
+        <p id="sources-reloading" role="status" className="text-meta text-on-surface-muted">
+          {t("settings.sources.reloading")}
+        </p>
+      )}
       <ul aria-label={t("settings.sources.list")} className="space-y-1">
         {sources.map((s) => (
           <li key={s.id} className="flex items-center justify-between gap-2">
@@ -89,7 +94,7 @@ export function SourcesSettings({ sources, onSave, onToggle, onVerify, reloading
               type="button"
               aria-label={t("settings.sources.edit", { name: s.name })}
               disabled={reloading}
-              title={reloading ? t("settings.sources.reloading") : undefined}
+              aria-describedby={reloading ? "sources-reloading" : undefined}
               onClick={() => {
                 setEditing(s.id);
                 setForm({

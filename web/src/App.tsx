@@ -119,7 +119,7 @@ export function App() {
   const [campaign, setCampaign] = useState<Campaign | null | undefined>(undefined);
   // A failed flag only shows while the value is still unloaded: a failed reload keeps loaded values.
   const [failed, setFailed] = useState<Partial<Record<FailKey, boolean>>>({});
-  const [panelRetrying, setPanelRetrying] = useState<Partial<Record<FailKey, boolean>>>({});
+  const [panelRetrying, setPanelRetrying] = useState<Partial<Record<FailKey | "checklist", boolean>>>({});
   // Values a successful write changed: if their reload fails, the old value must not stay on screen.
   const outdated = useRef(new Set<FailKey>());
   // Counts the successful writes per value: a read that started before a write must not replace the value.
@@ -624,7 +624,8 @@ export function App() {
             setStudioError(new ApiError(200, "PUBLISH_FAILED", t("desk.publishFailed", { error: res.error ?? "" }), ""));
         });
         // Outside the lock: the list load never settles after a workspace switch.
-        await loadWorkspace(workspaceId);
+        // Its failure is the page's, not the action's: the page banner offers the retry.
+        await loadWorkspace(workspaceId).catch(() => setOpenFailed(true));
         return true;
       } catch (err) {
         fail(err);
@@ -1367,7 +1368,14 @@ export function App() {
                 apps: failed.apps ? t("apps.loadFailed", { name: ws?.name ?? "" }) : undefined,
                 posts: failed.posts ? t("posts.loadFailed", { name: ws?.name ?? "" }) : undefined,
               },
-              onRetry: () => ws && void loadSetup(ws.workspace_id, editorial).catch(() => undefined),
+              busy: panelRetrying.checklist && ws ? t("nav.opening", { name: ws.name }) : undefined,
+              onRetry: () => {
+                if (!ws) return;
+                setPanelRetrying((prev) => ({ ...prev, checklist: true }));
+                void loadSetup(ws.workspace_id, editorial)
+                  .catch(() => undefined)
+                  .finally(() => setPanelRetrying((prev) => ({ ...prev, checklist: false })));
+              },
             }}
             onOpenSettings={
               role === "admin"

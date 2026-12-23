@@ -1,5 +1,5 @@
 import { CircleCheck, CircleDashed } from "lucide-react";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { StudioTab } from "../components/AppShell";
 import { DraftCard, IdeaCard } from "../components/Cards";
@@ -41,6 +41,8 @@ export interface Readiness {
   /** Panel → message, for a value that did not load. */
   failed?: Record<string, string | undefined>;
   onRetry?: () => void;
+  /** Set while the retry runs: what to say meanwhile. */
+  busy?: string;
 }
 
 /** Sources → brand voice → apps → published posts → run, so nobody starts a run blind (M18-03 R2, M18-06 S13). */
@@ -52,6 +54,19 @@ function ReadinessList({ readiness: r, onOpenSettings, onStartRun }: { readiness
     { panel: "apps", done: r.appsTotal === undefined ? undefined : r.appsTotal > 0 && r.appsVerified === r.appsTotal, label: t("apps.verified", { ok: r.appsVerified, count: r.appsTotal }) },
     { panel: "posts", done: r.published === undefined ? undefined : r.published > 0, label: r.published ? t("desk.ready.postsDone", { count: r.published }) : t("desk.ready.posts") },
   ];
+  const anyFailed = steps.some(({ panel, done }) => done === undefined && r.failed?.[panel]);
+  const retry = useRef<HTMLButtonElement>(null);
+  const held = useRef(false);
+  // Read before the commit removes the button: afterwards the focus is already lost.
+  if (!anyFailed && retry.current && document.activeElement === retry.current) held.current = true;
+  useEffect(() => {
+    if (anyFailed || !held.current) return;
+    held.current = false;
+    const heading = document.getElementById("first-run");
+    if (!heading || document.activeElement !== document.body) return;
+    heading.tabIndex = -1;
+    heading.focus();
+  }, [anyFailed]);
   return (
     <ol aria-label={t("desk.ready.title")} className="mt-3 space-y-2">
       {steps.map(({ panel, done, label }) => {
@@ -77,11 +92,24 @@ function ReadinessList({ readiness: r, onOpenSettings, onStartRun }: { readiness
           </li>
         );
       })}
-      {steps.some(({ panel, done }) => done === undefined && r.failed?.[panel]) && (
-        <li>
-          <button type="button" onClick={r.onRetry} className="btn">
+      {anyFailed && (
+        <li className="flex flex-wrap items-center gap-3">
+          <button
+            ref={retry}
+            type="button"
+            aria-disabled={r.busy ? true : undefined}
+            onClick={() => {
+              if (!r.busy) r.onRetry?.();
+            }}
+            className="btn"
+          >
             {t("nav.retry")}
           </button>
+          {r.busy && (
+            <span role="status" className="text-on-surface-muted">
+              {r.busy}
+            </span>
+          )}
         </li>
       )}
       <li className="flex flex-wrap items-center gap-3 pt-1">
@@ -213,8 +241,13 @@ export function Home({
           if (lane === "ideas") {
             return (
               <LaneColumn key={lane} lane={lane} index={i} count={openIdeas.length} missing={unloaded.ideas} more={moreButton(openIdeas.length - PER_LANE, "ideas")}>
+                {ideasReadOnlyReason && (
+                  <p id="ideas-read-only" className="text-meta text-on-surface-muted">
+                    {ideasReadOnlyReason}
+                  </p>
+                )}
                 {openIdeas.slice(0, PER_LANE).map((item) => (
-                  <IdeaCard key={item.id} item={item} onDecide={decide} disabledReason={ideasReadOnlyReason} />
+                  <IdeaCard key={item.id} item={item} onDecide={decide} disabledReason={ideasReadOnlyReason} reasonId="ideas-read-only" />
                 ))}
               </LaneColumn>
             );
