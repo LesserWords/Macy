@@ -510,19 +510,9 @@ def test_stored_scheduled_default_mode_publishes_as_draft_331(
         "WHERE workspace_id = %s AND plugin = 'markdown_export'",
         (Jsonb({"default_mode": "scheduled"}), bed["workspace_id"]),
     )
-    services.decide_draft(
-        db_conn,
-        workspace_id=bed["workspace_id"],
-        draft_id=bed["draft"]["id"],
-        decision="approved",
-        user_id=bed["creator_id"],
-    )
-    res = services.publish_draft(
-        db_conn,
-        workspace_id=bed["workspace_id"],
-        draft_id=bed["draft"]["id"],
-        user_id=bed["creator_id"],
-    )
+    ids = {"workspace_id": bed["workspace_id"], "draft_id": bed["draft"]["id"]}
+    services.decide_draft(db_conn, **ids, decision="approved", user_id=bed["creator_id"])
+    res = services.publish_draft(db_conn, **ids, user_id=bed["creator_id"])
     assert res["mode"] == "draft"
     assert "draft: true" in Path(res["response"]["path"]).read_text(encoding="utf-8")
 
