@@ -195,9 +195,21 @@ describe("Connected Apps form and the reload after Save app (#331)", () => {
     expect(model()).toHaveValue("m-3");
   });
 
-  it.each(["a preset", "an inherit"])("the JSON field follows the app saved by %s", () => {
+  it.each([
+    ["a preset", null],
+    ["an inherit", { workspace_id: "ws-2", slug: "parent", name: "Parent" }],
+  ])("the JSON field follows the app saved by %s", (_name, inherited_from) => {
     const view = render(<ConnectedApps {...props({ default_model: "m-1", providers: { a: 1 } })} />);
-    view.rerender(<ConnectedApps {...props({ default_model: "m-9", providers: { b: 2 } })} />);
+    const next = props({ default_model: "m-9", providers: { b: 2 } });
+    view.rerender(<ConnectedApps {...next} items={[{ ...next.items[0], inherited_from }]} />);
     expect(screen.getByLabelText("Providers")).toHaveValue('{"b":2}');
+  });
+
+  it("follows a preset after a save that changed no setting", () => {
+    const view = render(<ConnectedApps {...props({ default_model: "m-1", providers: {} })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save app" }));
+    fireEvent.change(model(), { target: { value: "typed" } });
+    view.rerender(<ConnectedApps {...props({ default_model: "m-9", providers: {} })} />);
+    expect(model()).toHaveValue("m-9");
   });
 });

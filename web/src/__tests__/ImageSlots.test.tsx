@@ -368,3 +368,32 @@ describe("unsaved image slot text counts as unsaved changes (#325)", () => {
     expect(within(slot("hero")).getByLabelText("Alt text")).toHaveValue("Typed");
   });
 });
+
+describe("unsaved slot text during and after a save (#325)", () => {
+  const openText = () => {
+    fireEvent.click(within(slot("hero")).getByRole("button", { name: "Edit alt text and prompt" }));
+    return within(slot("hero")).getByLabelText("Alt text");
+  };
+
+  it("keeps what was typed while the save ran", async () => {
+    const onSlotSave = renderStudio(draft());
+    let finish: (ok: boolean) => void = () => {};
+    onSlotSave.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
+    const alt = openText();
+    fireEvent.change(alt, { target: { value: "Sent" } });
+    fireEvent.click(within(slot("hero")).getByRole("button", { name: "Save text" }));
+    fireEvent.change(alt, { target: { value: "Typed later" } });
+    finish(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(slot("hero")).getByLabelText("Alt text")).toHaveValue("Typed later");
+  });
+
+  it("is dropped by Discard changes, also for an address that cannot be saved", () => {
+    renderStudio(draft());
+    const asset = () => within(slot("hero")).getByLabelText("Asset delivered (https address)");
+    fireEvent.change(asset(), { target: { value: "http://not-https" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(asset()).toHaveValue("");
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});

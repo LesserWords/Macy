@@ -206,3 +206,19 @@ describe("The reason of a failed publish is kept (#331)", () => {
     expect(await screen.findByText(REASON)).toBeInTheDocument();
   });
 });
+
+describe("A failed re-publish of a published draft says why (#331)", () => {
+  it("shows the reason", async () => {
+    await i18n.changeLanguage("en-US");
+    window.history.replaceState(null, "", "/rascunhos/d-1");
+    const routes = draftRoutes("published", { publication: { status: "published" } });
+    stubApp({
+      on: (path) => (path === "/api/v1/drafts/d-1/publish" ? json({ status: "failed", error: "Connection refused" }) : routes(path)),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, publish", hidden: true }));
+    expect(await screen.findByText("Publishing failed: Connection refused")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+});
