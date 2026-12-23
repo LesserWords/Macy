@@ -236,3 +236,25 @@ def test_publications_route_returns_mode(
     assert items[0].get("mode") == "draft"
     assert "response" not in items[0]
     assert "error" not in items[0]
+
+
+def test_draft_detail_names_every_publication_mode(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "detail")
+    sent = _add_idea(db_conn, base, "sent", ("published",))[-1]
+    _publish(db_conn, base, sent, "draft")
+    db_conn.commit()
+
+    client = _client(base, monkeypatch)
+    try:
+        res = client.get(f"/api/v1/drafts/{sent['id']}?workspace_id={base['workspace_id']}")
+    finally:
+        client.__exit__(None, None, None)
+
+    assert res.status_code == 200
+    rows = res.json().get("publications", [])
+    assert [(r["mode"], r["status"], r["destination"]) for r in rows] == [
+        ("draft", "published", "markdown_export")
+    ]
+    assert not {"response", "error"} & set(rows[0])
