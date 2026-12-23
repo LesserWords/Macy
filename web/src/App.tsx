@@ -90,7 +90,8 @@ export function App() {
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("invite"));
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  // Undefined until this workspace's campaign has loaded: the form must not show another state first.
+  const [campaign, setCampaign] = useState<Campaign | null | undefined>(null);
   const [brand, setBrand] = useState<BrandProfile | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [publications, setPublications] = useState<{ items: Publication[]; total: number }>({ items: [], total: 0 });
@@ -107,7 +108,7 @@ export function App() {
     subscriptions: [],
     deliveries: [],
   });
-  // Shown once, so kept for the workspace that made it until its admin sees it and leaves Settings.
+  // Shown once, so kept for the workspace that made it until its admin leaves Settings with its panel open.
   const [oneTime, setOneTime] = useState<Record<string, { invite?: string; secret?: string }>>({});
   const [setup, setSetup] = useState<Pick<OnboardingWizardProps, "capabilities" | "presets"> | null>(null);
   const [setupBusy, setSetupBusy] = useState(false);
@@ -121,6 +122,8 @@ export function App() {
   const [opened, setOpened] = useState(0);
   const [retrying, setRetrying] = useState(false);
   const stale = (workspaceId: string) => current.current !== workspaceId;
+  // The history listener is set once, so it reaches the latest leaveSettings through this.
+  const leaving = useRef<() => void>(() => {});
   async function fetchFor<T>(workspaceId: string, path: string): Promise<T> {
     try {
       const value = await apiFetch<T>(path);
@@ -230,7 +233,7 @@ export function App() {
     setIdeas([]);
     setDrafts([]);
     setProposals([]);
-    setCampaign(null);
+    setCampaign(undefined);
     setSources([]);
     setBrand(null);
     setApps({ items: [], ports: {}, presets: [] });
@@ -257,6 +260,7 @@ export function App() {
   useEffect(() => {
     const onPop = () => {
       const route = pathToRoute(window.location.pathname);
+      if (route.tab !== "settings") leaving.current();
       setConnectOpen(route.tab === "connect_ai");
       setTab(route.tab === "connect_ai" ? "home" : route.tab);
       setPanel(route.panel ?? null);
@@ -707,7 +711,20 @@ export function App() {
         title: t("settings.campaign.title"),
         summary: campaign ? t("settings.campaignSummary", { count: campaign.articles_per_week }) : "",
         icon: Megaphone,
-        content: <CampaignSettings key={`campaign-${JSON.stringify(campaign)}`} campaign={campaign} onSave={a.onSaveCampaign} onEstimate={a.onEstimateCampaign} />,
+        content:
+          campaign === undefined ? (
+            <p role="status" className="text-on-surface-muted">
+              {t("nav.opening", { name: ws.name })}
+            </p>
+          ) : (
+            <CampaignSettings
+              key={`campaign-${ws.workspace_id}-${JSON.stringify(campaign)}`}
+              workspaceId={ws.workspace_id}
+              campaign={campaign}
+              onSave={a.onSaveCampaign}
+              onEstimate={a.onEstimateCampaign}
+            />
+          ),
       },
       editorial && {
         id: "sources",
@@ -841,10 +858,13 @@ export function App() {
   }
   const startRun = (workspaceId: string, options?: RunOptions) => runAction(workspaceId, "/api/v1/runs", { ...options });
 
-  /** Leaving Settings forgets the one-time values the admin had on screen. */
+  /** Leaving Settings forgets the one-time value on screen: the one whose panel is open. */
   const leaveSettings = () => {
-    if (shown === "settings" && ws) setOneTime(({ [ws.workspace_id]: _seen, ...rest }) => rest);
+    const onScreen = panel === "hooks" ? "secret" : panel === "features" ? "invite" : null;
+    if (shown === "settings" && ws && onScreen)
+      setOneTime((prev) => ({ ...prev, [ws.workspace_id]: { ...prev[ws.workspace_id], [onScreen]: undefined } }));
   };
+  leaving.current = leaveSettings;
 
   return (
     <AppShell

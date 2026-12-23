@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from engine import db, passwords, services
+from engine import db, events, passwords, services
 from tests.conftest import TEST_DATABASE_URL
 
 PASSWORD = "ColourPass!2026"  # noqa: S105
@@ -216,3 +216,18 @@ def _wait_for_lock(pid: int) -> None:
                 return
             time.sleep(0.01)
     pytest.fail("the second save never waited for the first one")
+
+
+def test_workspace_color_is_not_written_when_the_audit_event_fails(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, admin = _audit_workspace(db_conn)
+    assert db_conn.autocommit  # without a transaction the write alone would stay
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("audit store is down")
+
+    monkeypatch.setattr(events, "emit", fail)
+    with pytest.raises(RuntimeError, match="audit store is down"):
+        services.set_workspace_color(db_conn, workspace_id=ws, user_id=admin, color="#0f766e")
+    assert "color" not in (db.get_workspace_config(db_conn, workspace_id=ws) or {})

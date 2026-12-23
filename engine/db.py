@@ -138,20 +138,31 @@ def set_workspace_color(
     *,
     workspace_id: uuid.UUID,
     color: str | None,
-) -> None:
-    """Write or remove only `config.color`, so a parallel config write is not undone."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            UPDATE workspaces
-            SET config = CASE
-                WHEN %(color)s::text IS NULL THEN COALESCE(config, '{}'::jsonb) - 'color'
-                ELSE COALESCE(config, '{}'::jsonb) || jsonb_build_object('color', %(color)s::text)
-            END
+) -> str | None:
+    """Write or remove only `config.color`; return the colour this write replaced.
+
+    Only that key, so a parallel config write is not undone. The row lock makes a second save
+    wait, then read the first one's colour.
+    """
+    row = conn.execute(
+        """
+        WITH prev AS (
+            SELECT id, config->>'color' AS color FROM workspaces
             WHERE id = %(workspace_id)s
-            """,
-            {"workspace_id": workspace_id, "color": color},
+            FOR NO KEY UPDATE
         )
+        UPDATE workspaces w
+        SET config = CASE
+            WHEN %(color)s::text IS NULL THEN COALESCE(w.config, '{}'::jsonb) - 'color'
+            ELSE COALESCE(w.config, '{}'::jsonb) || jsonb_build_object('color', %(color)s::text)
+        END
+        FROM prev
+        WHERE w.id = prev.id
+        RETURNING prev.color
+        """,
+        {"workspace_id": workspace_id, "color": color},
+    ).fetchone()
+    return row[0] if row else None
 
 
 def get_membership(

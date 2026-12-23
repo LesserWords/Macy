@@ -31,6 +31,8 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
   const invalid = selected === "custom" && !isHexColor(trimmed);
   const effective = selected === "custom" ? (isHexColor(trimmed) ? trimmed.toLowerCase() : fallback) : (selected ?? fallback);
   const pick = (next: string | null) => {
+    // Not a disabled fieldset: that drops keyboard focus from the radio to the page body.
+    if (busy) return;
     setSelected(next);
     setCustom("");
     setResult(null);
@@ -58,7 +60,7 @@ export function WorkspaceColor({ color, fallback, onSave }: WorkspaceColorProps)
           setResult(ok ? "saved" : "failed");
         }}
       >
-        <fieldset disabled={busy} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <fieldset className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <legend className="sr-only">{t("settings.color.choose")}</legend>
           {options.map((o) => (
             <label

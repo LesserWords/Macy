@@ -10267,15 +10267,14 @@ def _execute_set_workspace_color(
             raise ValueError(msg)
         normalized = color.lower()
     with conn.transaction():
-        existing = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
-        db.set_workspace_color(conn, workspace_id=workspace_id, color=normalized)
+        before = db.set_workspace_color(conn, workspace_id=workspace_id, color=normalized)
         events.emit(
             conn,
             workspace_id=workspace_id,
             event_type="settings.changed",
             entity_type="workspace",
             entity_id=workspace_id,
-            payload={"before": {"color": existing.get("color")}, "after": {"color": normalized}},
+            payload={"before": {"color": before}, "after": {"color": normalized}},
             actor_user_id=user_id,
         )
     return normalized

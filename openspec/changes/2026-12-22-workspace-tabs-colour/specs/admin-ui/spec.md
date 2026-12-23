@@ -23,13 +23,13 @@ Studio SHALL let an `admin` set or clear a workspace colour through an admin-tie
 - **WHEN** an admin saves a palette or custom colour in Workspace Settings, then saves **Default**
 - **THEN** `GET /api/v1/auth/me` returns that colour and then `null`, and each change records `settings.changed` with the colour before and after
 - **Slice:** S1
-- **Tests:** `tests/test_workspace_color.py::test_admin_sets_and_clears_workspace_color`, `tests/test_workspace_color.py::test_workspace_color_change_is_audited_with_before_and_after`, `web/src/__tests__/WorkspaceColor.test.tsx`
+- **Tests:** `tests/test_workspace_color.py::test_admin_sets_and_clears_workspace_color`, `tests/test_workspace_color.py::test_workspace_color_change_is_audited_with_before_and_after`, `tests/test_workspace_color.py::test_two_saves_at_once_record_the_colour_each_one_replaced`, `tests/test_workspace_color.py::test_workspace_color_is_not_written_when_the_audit_event_fails`, `web/src/__tests__/WorkspaceColor.test.tsx`
 
 #### Scenario: The workspace list carries the colour
 - **WHEN** an authenticated actor lists workspaces, in Studio or through `macy_list_workspaces`
 - **THEN** each row has `color`, the saved `#rrggbb` or `null`
 - **Slice:** S1
-- **Tests:** `tests/test_workspace_color.py::test_admin_sets_and_clears_workspace_color`, `tests/test_mcp_server.py::test_mock_mode_initializes_demo_store`
+- **Tests:** `tests/test_workspace_color.py::test_admin_sets_and_clears_workspace_color`, `tests/test_mcp_server.py::test_mock_mode_initializes_demo_store`, `tests/test_mcp_auth.py::test_services_list_accessible_workspaces_and_caps`
 
 #### Scenario: Editor and viewer cannot change the colour
 - **WHEN** an `editor`, a `viewer`, or an admin of another workspace sends the change
