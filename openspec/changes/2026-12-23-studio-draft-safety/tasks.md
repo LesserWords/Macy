@@ -18,5 +18,5 @@
   - **Red:** `web/src/__tests__/SendToAI.test.tsx`.
   - **Green:** `web/src/components/SendToAI.tsx`, `web/src/locales/`.
   - **Verify:** `npm --prefix web test`.
-- [ ] **S5. Journey and evidence**
+- [x] **S5. Journey and evidence**
   - **Green:** one step with axe in `tests/e2e/test_marketing_studio_e2e.py`; screenshots at 375 and 1280 px.

@@ -27,7 +27,7 @@ Studio SHALL show **Sent as draft** with the destination and date for a post tha
 #### Scenario: Draft mode
 - **WHEN** an approved draft is sent to a destination in draft mode
 - **THEN** the decision bar, the Drafts list, Home and Published posts show **Sent as draft** and never **Published**, in `en-US` and `pt-BR`
-- **Tests:** `tests/test_studio_draft_list_api.py::test_draft_list_names_the_publication_mode`, `web/src/__tests__/DraftSafety.test.tsx`
+- **Tests:** `tests/test_studio_draft_list_api.py::test_draft_list_names_the_publication_mode`, `tests/test_studio_draft_list_api.py::test_draft_detail_names_every_publication_mode`, `tests/test_studio_draft_list_api.py::test_publications_route_returns_mode`, `web/src/__tests__/DraftSafety.test.tsx`
 
 ### Requirement: A broken pasted answer is not offered as a change
 Send to AI SHALL show an error for a pasted answer that is broken JSON, and SHALL offer no change.
