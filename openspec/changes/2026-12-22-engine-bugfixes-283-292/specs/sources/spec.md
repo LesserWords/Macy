@@ -15,6 +15,12 @@ A run SHALL collect from the workspace's own enabled sources and the enabled sha
 - **Slice:** S1
 - **Tests:** `tests/test_issue_291_run_sources.py::test_run_reads_the_enabled_sources_settings_lists`
 
+#### Scenario: A run resolves no source
+- **WHEN** a run finds no enabled source
+- **THEN** the log holds a warning that names the pack and `seed-sources`
+- **Slice:** S1
+- **Tests:** `tests/test_issue_291_run_sources.py::test_a_run_with_no_sources_logs_a_warning`
+
 ### Requirement: A source edit keeps a concurrent switch-off
 A source edit that omits `enabled` or `topics` SHALL take them, and the audit `before`, from the row locked in the write transaction (`F04`).
 

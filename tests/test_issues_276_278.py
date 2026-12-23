@@ -361,8 +361,8 @@ def test_capability_change_repairs_an_unknown_stored_slug(
     db_conn: psycopg.Connection[Any],
 ) -> None:
     ws = team["workspace_id"]
-    db.update_workspace_config(
-        db_conn, workspace_id=ws, config={"enabled_capabilities": ["removed-plugin"]}
+    db.set_workspace_config_key(
+        db_conn, workspace_id=ws, key="enabled_capabilities", value=["removed-plugin"]
     )
     services.set_enabled_capabilities(
         db_conn, workspace_id=ws, user_id=team["admin"], enabled_capabilities=["seo-audit"]

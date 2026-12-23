@@ -584,6 +584,15 @@ macy mcp --transport stdio --stateless --check
 2. Update local/remote AI client MCP configs (Antigravity, Claude Desktop, Claude Code, Cursor) to invoke `macy mcp`.
 3. Pin `APP_IMAGE` explicitly in existing VPS `.env` files if pulling a historical pre-M9 container image tag.
 
+### Upgrading: runs read only the workspace's pack (#291)
+
+A run now reads the workspace's own sources and the shared sources of its industry pack. Before, it read the shared sources of every pack.
+
+1. Run `macy seed-sources --pack <pack>` for each pack that a workspace uses.
+2. Open **Settings → Sources** in each workspace and check that the list is not empty.
+
+A run with no source writes a warning in the `worker` log. Two packs that list the same domain share one shared source, and the last seeded pack owns it (#316).
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

@@ -284,8 +284,11 @@ def test_gsc_with_route_monitors_off_has_no_data(
 ) -> None:
     ws_id = seed_workspace(db_conn)
     gsc = FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 30)]})
-    db.update_workspace_config(
-        db_conn, workspace_id=ws_id, config={"enabled_capabilities": ["core-compliance"]}
+    db.set_workspace_config_key(
+        db_conn,
+        workspace_id=ws_id,
+        key="enabled_capabilities",
+        value=["core-compliance"],
     )
 
     kw = lookup_one(db_conn, ws_id)

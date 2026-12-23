@@ -147,7 +147,9 @@ def test_switchboard_persists_capabilities_and_protects_core(db_conn: object) ->
     with pytest.raises(ValueError, match="not found"):
         services.get_enabled_capabilities(conn, workspace_id=uuid.uuid4())
     with pytest.raises(ValueError, match="not found"):
-        db.update_workspace_config(conn, workspace_id=uuid.uuid4(), config={})
+        db.set_workspace_config_key(
+            conn, workspace_id=uuid.uuid4(), key="enabled_capabilities", value=[]
+        )
 
 
 def test_cli_capabilities_list_enable_disable(

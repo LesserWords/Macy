@@ -644,6 +644,17 @@ def _resolve_sources_by_mode(
 _LOG = logging.getLogger(__name__)
 
 
+def _warn_no_sources(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> None:
+    workspace = db.get_workspace(conn, workspace_id=workspace_id)
+    pack = str(workspace["industry_pack"]) if workspace else ""
+    _LOG.warning(
+        "run has no enabled sources (workspace %s, pack %s); run: macy seed-sources --pack %s",
+        workspace_id,
+        pack,
+        pack,
+    )
+
+
 def collect_feed_sources(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
@@ -1114,6 +1125,8 @@ def collect(  # noqa: PLR0913
         for s in _list_pack_sources(conn, workspace_id=workspace_id, include_shared=include_shared)
         if s.get("enabled")
     ]
+    if not enabled_sources:
+        _warn_no_sources(conn, workspace_id)
     feed_sources = [s for s in enabled_sources if s.get("fetch_mode") == "feed"]
     site_search_sources = [s for s in enabled_sources if s.get("fetch_mode") == "site_search"]
 

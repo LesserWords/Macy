@@ -112,30 +112,6 @@ def get_workspace_config(
         return dict(row["config"]) if row is not None else None
 
 
-def update_workspace_config(
-    conn: psycopg.Connection[Any],
-    *,
-    workspace_id: uuid.UUID,
-    config: dict[str, Any],
-) -> dict[str, Any]:
-    """Persist JSON config dictionary for a workspace."""
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            """
-            UPDATE workspaces
-            SET config = %(config)s
-            WHERE id = %(workspace_id)s
-            RETURNING COALESCE(config, '{}'::jsonb) AS config
-            """,
-            {"workspace_id": workspace_id, "config": Jsonb(config)},
-        )
-        row = cur.fetchone()
-        if row is None:
-            msg = f"Workspace {workspace_id} not found"
-            raise ValueError(msg)
-        return dict(row["config"])
-
-
 def set_workspace_config_key(
     conn: psycopg.Connection[Any],
     *,

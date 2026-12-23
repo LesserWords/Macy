@@ -22,11 +22,14 @@ def test_config_key_write_for_an_unknown_workspace_is_refused(
 
 
 def test_capability_save_keeps_a_colour_saved_during_it(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     ws, admin = make_workspace(db_conn, "i283-config")
     second = after_first_read(
         monkeypatch,
+        request,
         "get_workspace_config",
         db_conn,
         lambda other: services.set_workspace_color(

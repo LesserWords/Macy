@@ -3673,6 +3673,8 @@ def _execute_set_integration_parent(
     ports = _inherit_ports(conn, parent_id, params["port"])
     previous: dict[str, str | None] = {}
     with conn.transaction():
+        # Re-points of one child run one at a time, so `previous` is the committed parent.
+        db.get_workspace_config(conn, workspace_id=workspace_id, for_update=True)
         for port in ports:
             old = db.upsert_integration_link(
                 conn,
@@ -3727,6 +3729,8 @@ def _execute_clear_integration_parent(
     conn: psycopg.Connection[Any], workspace_id: uuid.UUID, user_id: uuid.UUID, port: str | None
 ) -> list[str]:
     with conn.transaction():
+        # Same lock as a re-point: the removed parents are the committed ones.
+        db.get_workspace_config(conn, workspace_id=workspace_id, for_update=True)
         removed = db.delete_integration_links(conn, workspace_id=workspace_id, port=port)
         ports = [p for p, _ in removed]
         if not ports:

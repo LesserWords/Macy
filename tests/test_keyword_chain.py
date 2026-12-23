@@ -308,8 +308,11 @@ def test_chain_without_search_console_access_still_caches_the_later_answer(
     term = f"lentes sem gsc {uuid.uuid4().hex[:6]}"
     ws_id = seed_workspace(db_conn, with_gsc=access == "route_monitors_off")
     if access == "route_monitors_off":
-        db.update_workspace_config(
-            db_conn, workspace_id=ws_id, config={"enabled_capabilities": ["core-compliance"]}
+        db.set_workspace_config_key(
+            db_conn,
+            workspace_id=ws_id,
+            key="enabled_capabilities",
+            value=["core-compliance"],
         )
     FakeSearchConsole(monkeypatch)
     FakeAutocomplete(monkeypatch, {term: ["lentes de contato"]})
@@ -388,8 +391,11 @@ def test_chain_with_route_monitors_off_falls_through_to_autocomplete(
     ws_id = seed_workspace(db_conn)
     gsc = FakeSearchConsole(monkeypatch, {"lentes": [row("lentes", 10)]})
     FakeAutocomplete(monkeypatch, {"lentes": ["lentes online"]})
-    db.update_workspace_config(
-        db_conn, workspace_id=ws_id, config={"enabled_capabilities": ["core-compliance"]}
+    db.set_workspace_config_key(
+        db_conn,
+        workspace_id=ws_id,
+        key="enabled_capabilities",
+        value=["core-compliance"],
     )
 
     (kw,) = _lookup(_chain(), db_conn, ws_id, ["lentes"])

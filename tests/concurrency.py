@@ -20,43 +20,58 @@ FINISH_SECONDS = 10
 class SecondWriter:
     """Runs `writer` on a new connection in a thread; keeps the error it raised."""
 
-    def __init__(self, writer: Callable[[psycopg.Connection[Any]], object]) -> None:
+    def __init__(
+        self,
+        writer: Callable[[psycopg.Connection[Any]], object],
+        lock_timeout: str | None = None,
+    ) -> None:
         self._writer = writer
-        self._thread = threading.Thread(target=self._run)
+        self._lock_timeout = lock_timeout
+        self._thread = threading.Thread(target=self._run, daemon=True)
         self.started = False
-        self.blocked = False
         self.error: BaseException | None = None
 
     def _run(self) -> None:
         try:
             with db.get_connection(TEST_DATABASE_URL) as other:
+                if self._lock_timeout is not None:
+                    other.execute(
+                        "SELECT set_config('lock_timeout', %s, false)", (self._lock_timeout,)
+                    )
                 self._writer(other)
         except BaseException as exc:  # noqa: BLE001
             self.error = exc
 
     def start_and_wait(self) -> None:
-        """Start the writer; wait one second. A blocked writer is still alive afterwards."""
+        """Start the writer. Wait one second, or until it is done when it has a lock timeout."""
         self.started = True
         self._thread.start()
-        self._thread.join(timeout=WAIT_SECONDS)
-        self.blocked = self._thread.is_alive()
+        self._thread.join(timeout=WAIT_SECONDS if self._lock_timeout is None else FINISH_SECONDS)
+
+    def join(self) -> None:
+        """Wait for the thread if it started; used in teardown."""
+        if self.started:
+            self._thread.join(timeout=FINISH_SECONDS)
 
     def finish(self) -> BaseException | None:
         """Wait for the writer; return the exception it raised, if any."""
-        self._thread.join(timeout=FINISH_SECONDS)
+        self.join()
         assert not self._thread.is_alive(), "the second writer never finished"
         return self.error
 
 
-def after_first_read(
+def after_first_read(  # noqa: PLR0913
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
     name: str,
     main_conn: psycopg.Connection[Any],
     writer: Callable[[psycopg.Connection[Any]], object],
+    lock_timeout: str | None = None,
 ) -> SecondWriter:
     """Start `writer` once the first `db.<name>` call on `main_conn` has returned."""
     original = getattr(db, name)
-    second = SecondWriter(writer)
+    second = SecondWriter(writer, lock_timeout)
+    request.addfinalizer(second.join)
 
     def wrapper(conn: psycopg.Connection[Any], *args: Any, **kwargs: Any) -> Any:
         result = original(conn, *args, **kwargs)

@@ -84,7 +84,9 @@ def test_source_switched_off_during_an_edit_stays_off(
 
 
 def test_source_deleted_during_an_edit_is_refused(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     ws, admin = make_workspace(db_conn, "i287-source-gone")
     fields = _source_fields(ws, admin, "site_search")
@@ -95,7 +97,7 @@ def test_source_deleted_during_an_edit_is_refused(
             "DELETE FROM sources WHERE workspace_id = %s AND id = %s", (ws, created["id"])
         )
 
-    second = after_first_read(monkeypatch, "get_source", db_conn, delete)
+    second = after_first_read(monkeypatch, request, "get_source", db_conn, delete)
     with pytest.raises(ValueError, match="not found"):
         services.save_source(db_conn, name="Feed news daily", source_id=created["id"], **fields)
     assert second.finish() is None
@@ -104,7 +106,9 @@ def test_source_deleted_during_an_edit_is_refused(
 
 
 def test_a_document_is_stored_while_a_source_edit_holds_its_row(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     ws, admin = make_workspace(db_conn, "i287-source-doc")
     fields = _source_fields(ws, admin, "site_search")
@@ -112,6 +116,7 @@ def test_a_document_is_stored_while_a_source_edit_holds_its_row(
     url = f"https://{fields['domain']}/2026/11/03/story"
     second = after_first_read(
         monkeypatch,
+        request,
         "lock_source",
         db_conn,
         lambda other: db.upsert_document(
@@ -124,11 +129,10 @@ def test_a_document_is_stored_while_a_source_edit_holds_its_row(
             date_status="verified",
             fetch_status="ok",
         ),
+        lock_timeout="5s",
     )
     services.save_source(db_conn, name="Feed news daily", source_id=created["id"], **fields)
-    error = second.finish()
-    assert second.blocked is False
-    assert error is None
+    assert second.finish() is None
 
 
 def _is_edit(payload: dict[str, Any]) -> bool:
@@ -169,13 +173,16 @@ def _original(sub_id: uuid.UUID) -> dict[str, Any]:
 
 
 def test_webhook_save_records_the_row_it_replaced(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     _webhook_setup(monkeypatch)
     ws, admin = make_workspace(db_conn, "i287-hook-save")
     sub_id = _save(db_conn, ws, admin, ["topic.decided"])["id"]
     second = after_first_read(
         monkeypatch,
+        request,
         "get_webhook_subscription",
         db_conn,
         lambda other: _save(other, ws, admin, ["draft.approved"], subscription_id=sub_id),
@@ -186,13 +193,16 @@ def test_webhook_save_records_the_row_it_replaced(
 
 
 def test_webhook_delete_records_the_row_it_removed(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     _webhook_setup(monkeypatch)
     ws, admin = make_workspace(db_conn, "i287-hook-delete")
     sub_id = _save(db_conn, ws, admin, ["topic.decided"])["id"]
     second = after_first_read(
         monkeypatch,
+        request,
         "get_webhook_subscription",
         db_conn,
         lambda other: _save(other, ws, admin, ["draft.approved"], subscription_id=sub_id),
@@ -210,27 +220,31 @@ def test_webhook_delete_records_the_row_it_removed(
 
 
 def test_an_event_is_delivered_while_a_webhook_save_holds_its_row(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     _webhook_setup(monkeypatch)
     ws, admin = make_workspace(db_conn, "i287-hook-lock")
     sub_id = _save(db_conn, ws, admin, ["settings.changed"])["id"]
     second = after_first_read(
         monkeypatch,
+        request,
         "get_webhook_subscription",
         db_conn,
         lambda other: services.set_workspace_color(
             other, workspace_id=ws, user_id=admin, color="#0f766e"
         ),
+        lock_timeout="5s",
     )
     _save(db_conn, ws, admin, ["settings.changed"], subscription_id=sub_id)
-    error = second.finish()
-    assert second.blocked is False
-    assert error is None
+    assert second.finish() is None
 
 
 def test_capability_save_records_the_list_it_replaced(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     ws, admin = make_workspace(db_conn, "i287-caps")
     services.set_enabled_capabilities(
@@ -238,6 +252,7 @@ def test_capability_save_records_the_list_it_replaced(
     )
     second = after_first_read(
         monkeypatch,
+        request,
         "get_workspace_config",
         db_conn,
         lambda other: services.set_enabled_capabilities(
