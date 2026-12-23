@@ -14,7 +14,7 @@ import psycopg
 import pytest
 from cryptography.fernet import Fernet
 from psycopg.types.json import Jsonb
-from pydantic import AfterValidator, SecretStr, create_model
+from pydantic import AfterValidator, Field, SecretStr, create_model
 
 from engine import cli, db, integrations, pipeline, services
 from engine.integrations.config import decrypt_secrets, encrypt_secrets
@@ -379,15 +379,20 @@ def test_plugin_with_an_untyped_credential_is_not_saved(
         "login": (Annotated[SecretStr, "note"] | None, None),
         "signing_key": (str, ""),
         "auth": (str | None, None),
+        "pin": (str, Field("", json_schema_extra={"format": "password"})),
+        "code": (Annotated[str, Field(json_schema_extra={"format": "password"})] | None, None),
         "auth_mode": (Literal["basic", "bearer"], "basic"),
         "max_tokens": (int, 1),
         "token_url": (str, ""),
         "api_key": (SecretStr | None, None),
     }
-    members = {"Settings": create_model("Settings", **fields), "plain_settings": ("token_url",)}
+    members = {
+        "Settings": create_model("Settings", **fields),
+        "plain_settings": ("token_url", "pin"),
+    }
     outside = type("outside", (), members)
     monkeypatch.setattr(services, "get_plugin", lambda port, plugin: outside)
-    with pytest.raises(ValueError, match="as SecretStr: auth, signing_key$"):
+    with pytest.raises(ValueError, match="as SecretStr: auth, code, pin, signing_key$"):
         services.save_integration(
             db_conn,
             workspace_id=ws,
@@ -401,10 +406,10 @@ def test_plugin_with_an_untyped_credential_is_not_saved(
         "engine.integrations.credentials.discover_plugins",
         lambda port: {port: {"gsc": outside}},
     )
-    _put(db_conn, team, {"signing_key": "VALUE-key", "login": "VALUE-login", "token_url": "t"})
+    _put(db_conn, team, {"signing_key": "VALUE-key", "pin": "VALUE-pin", "token_url": "t"})
     [app] = services.list_integrations(db_conn, workspace_id=ws, user_id=team["viewer"])
     assert app["settings"] == {"token_url": "t"}
-    assert app["masked_secrets"] == {"signing_key": "********", "login": "********"}
+    assert app["masked_secrets"] == {"signing_key": "********", "pin": "********"}
 
 
 def test_text_that_a_plugin_writes_about_a_setting_is_not_repeated(

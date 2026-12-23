@@ -54,10 +54,16 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 - **Tests:** `tests/test_plugin_credentials.py::test_preset_and_inherited_app_show_no_stored_credential`
 
 #### Scenario: Plugin with an untyped credential
-- **WHEN** a plugin has a text field with a credential-like name that is not a `SecretStr`
-- **THEN** the save names the field and stores nothing, and the app list hides a value stored before, unless the plugin lists it in `plain_settings`
+- **WHEN** a plugin has a text field with a credential-like name, or with the schema format `password`, that is not a `SecretStr`
+- **THEN** the save names the field and stores nothing, and the app list hides a value stored before, unless the plugin lists the name in `plain_settings` (a `password` format has no exception)
 - **Slice:** S1
 - **Tests:** `tests/test_plugin_credentials.py::test_plugin_with_an_untyped_credential_is_not_saved`, `tests/test_plugin_credentials.py::test_credential_fields_of_all_plugins_are_secrets`
+
+#### Scenario: Credential name in an error report
+- **WHEN** an error report holds a value under a credential-like name
+- **THEN** the value is redacted before the report leaves the process
+- **Slice:** S1
+- **Tests:** `tests/test_observability.py::test_scrub_plugin_credentials`
 
 ### Requirement: Operator command encrypts stored credentials
 `macy encrypt-credentials` SHALL move each credential from `settings` to `secrets`, one transaction per row. It SHALL NOT print a value.
