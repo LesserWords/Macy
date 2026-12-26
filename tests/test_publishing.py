@@ -740,7 +740,8 @@ def test_live_publish_answered_scheduled_keeps_the_decision_354(
 
 SCHEDULED_REFUSED = (
     "The destination scheduled this post to go live, but Macy asked for a draft. "
-    "Cancel the schedule there (post {id}), make it answer drafts as `draft`, then publish again."
+    "Cancel the schedule there (post {id}). "
+    'Change the flow so that it answers "draft" to a draft request, then publish again.'
 )
 
 
@@ -810,8 +811,9 @@ def test_scheduled_answer_keeps_the_date_of_an_earlier_live_decision_366(
     planned = _scheduled_at(db_conn, ids)
     assert planned is not None
 
-    assert services.publish_draft(db_conn, **ids, mode="draft")["status"] == "failed"
+    refused = services.publish_draft(db_conn, **ids, mode="draft")
 
+    assert refused["error"] == SCHEDULED_REFUSED.format(id=f"cms-{ids['draft_id']}")
     assert _scheduled_at(db_conn, ids) == planned
 
 
@@ -823,12 +825,13 @@ def test_scheduled_answer_on_staging_is_refused_366(
     """Staging asks for a draft whatever the person chose, so no post may be scheduled there."""
     srv, ids = live_webhook
     monkeypatch.setenv("APP_ENV", "staging")
-    srv.answer = SCHEDULED
+    srv.answer = {**SCHEDULED, "external_id": "p" * 2000}
     services.decide_draft(db_conn, **ids, decision="approved")
 
     refused = services.publish_draft(db_conn, **ids, mode="live")
 
     assert (refused["status"], refused["mode"]) == ("failed", "draft")
+    assert refused["error"] == SCHEDULED_REFUSED.format(id="p" * 100)  # the repair is not cut off
 
 
 @pytest.mark.parametrize(
@@ -864,9 +867,12 @@ def test_cli_publish_failure_gives_the_reason_and_exit_code_1_366(
     monkeypatch.setattr(cli, "_resolve_workspace_and_owner", lambda _ws: (uuid.uuid4(),) * 2)
     monkeypatch.setattr(services, "publish_draft", lambda **_kwargs: row)
 
-    assert cli.main(["publish", "--workspace", "acme", "--draft-id", str(uuid.uuid4())]) == 1
-
+    command = ["publish", "--workspace", "acme", "--draft-id", str(uuid.uuid4())]
+    assert cli.main(command) == 1
     assert "Cancel the schedule there" in capsys.readouterr().err
+
+    assert cli.main([*command, "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "failed"
 
 
 def test_publish_draft_permissions_and_guards(db_conn: psycopg.Connection[Any]) -> None:

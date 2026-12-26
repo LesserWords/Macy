@@ -7571,8 +7571,8 @@ def _validate_publish_outcome(raw_result: Any, *, mode: str) -> PublishedContent
         # It would go live later without a live decision in Macy (#366).
         msg = (
             "The destination scheduled this post to go live, but Macy asked for a draft. "
-            f"Cancel the schedule there (post {published.external_id}), "
-            "make it answer drafts as `draft`, then publish again."
+            f"Cancel the schedule there (post {published.external_id[:100]}). "
+            'Change the flow so that it answers "draft" to a draft request, then publish again.'
         )
         raise PublishError(msg)
     return published

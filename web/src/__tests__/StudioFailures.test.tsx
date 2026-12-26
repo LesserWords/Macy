@@ -191,7 +191,9 @@ describe("A failed action says so where the person clicked (#307)", () => {
   it.each(["Approve", "Approve & next (1)"])("shows why the publish of %s failed (#366)", async (button) => {
     stub();
     let decided = false;
+    let openedNext = false;
     ctl.on = (path) => {
+      openedNext ||= path.startsWith("/api/v1/drafts/d-2");
       if (path === "/api/v1/drafts/d-1/decide") {
         decided = true;
         return json({ status: "approved", publication: { status: "failed", error: "Cancel the schedule there" } });
@@ -209,6 +211,10 @@ describe("A failed action says so where the person clicked (#307)", () => {
     };
     open("/rascunhos/d-1");
     fireEvent.click(await screen.findByRole("button", { name: button }));
+    await findAlert("Publishing failed: Cancel the schedule there");
+    // The list reload that comes before "next" has settled: the person is still on this draft.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(openedNext).toBe(false);
     await findAlert("Publishing failed: Cancel the schedule there");
   });
 
