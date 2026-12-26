@@ -9942,6 +9942,24 @@ def merge_duplicate_documents(
         return document_cleanup.run(managed_conn, workspace_id=workspace_id, apply=apply)
 
 
+def correct_ingested_documents(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Mark documents of the ingest before #296 as not fetched and not dated by Macy (#348).
+
+    An operator command, so it takes no user. It changes nothing unless `apply` is true.
+    """
+    from engine import document_cleanup
+
+    if conn is not None:
+        return document_cleanup.correct(conn, workspace_id=workspace_id, apply=apply)
+    with db.get_connection() as managed_conn:
+        return document_cleanup.correct(managed_conn, workspace_id=workspace_id, apply=apply)
+
+
 @_authorized
 def ingest_external_research(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
