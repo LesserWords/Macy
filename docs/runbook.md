@@ -390,7 +390,7 @@ The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-ht
      ```
      The command takes the keys from `APP_ENCRYPTION_KEY` and encrypts with the first one. The deploy must come first: from then on, each process saves with `<new>`. If a local MCP client has its own `APP_ENCRYPTION_KEY`, set it to `<new>,<old>` too and restart that client.
   2. Read the result. The command names each secret that it skipped (workspace and port of an app, or the id of a webhook) and then exits with an error.
-  3. A skipped secret needs another key. Add that key at the end of the list in `.env` (`"<new>,<old>,<that key>"`) and run the command again. If that key is lost, save the app again in Studio and enter all its secrets. If you do not want one of these secrets any more, save another app for that port first and then this app again. For a webhook, delete it, add it again and give the new secret to its receiver. This also deletes its delivery history and the deliveries that wait.
+  3. A skipped secret needs another key. Add that key at the end of the list in `.env` (`"<new>,<old>,<that key>"`) and run the command again. If that key is lost, save the app again in Studio and enter all its secrets. If you do not want one of these secrets any more, save another app for that port first and then this app again. With the API or `macy integrations set`, `null` in `secrets` clears a secret instead. For a webhook, delete it, add it again and give the new secret to its receiver. This also deletes its delivery history and the deliveries that wait.
   4. Check that the first key in the list is `<new>`, then run the command without `--workspace-id`. The rotation is complete when it names no skipped secret and says that the values open with the first key. An error that they already open with the first key is correct here, because `<new>` is the first key. Two counts of 0 without a skipped secret mean that nothing is stored: check that the command uses the correct database. Then remove only the keys after `<new>` from `.env` and from each local MCP client, and deploy again.
   5. Keep each earlier key in the password manager until the last backup from before that run expires. A restored backup needs it.
   - **Keys only in the list:** the command has no option for a key. Thus no key goes into the shell history or the process list. Edit `.env` in an editor.
@@ -438,7 +438,7 @@ For a managed database, run the SQL as the table owner in the database console, 
 
    | Error | Action |
    |---|---|
-   | `InvalidToken` | **Stop. Do not go to step 4.** The key that you gave does not open a credential that the row already has. Compare it with the `APP_ENCRYPTION_KEY` of the running app. If they are different, see "Wrong key" below. If they are the same, add the earlier key of this row after the current key (`"<current>,<earlier>"`) in `APP_ENCRYPTION_KEY`. The first key encrypts, so the current key must stay first. Run the command again. |
+   | `InvalidToken` | **Stop. Do not go to step 4.** The key that you gave does not open a credential that the row already has. Compare it with the `APP_ENCRYPTION_KEY` of the running app. If they are different, see "Wrong key" below. If they are the same, add the earlier key of this row after the current key (`"<current>,<earlier>"`) in `APP_ENCRYPTION_KEY`. The first key encrypts, so the current key must stay first. Run the command again. If that key is lost, save the app again and enter all its secrets. |
    | `ValueError` | Set a correct `APP_ENCRYPTION_KEY`. Run the command again. |
    | `Unknown settings: <names>` | The plugin does not declare these settings. Save the app again in **Connected Apps**. Then rotate a credential that was in one of them. |
    | `Credentials not typed as SecretStr: <names>` | Install a version of the plugin that types these settings as `SecretStr`. Run the command again. Then rotate these credentials. |
@@ -446,7 +446,11 @@ For a managed database, run the SQL as the table owner in the database console, 
    | `Invalid settings: <field>: <reason>` | Correct the field in **Connected Apps** and save the app. |
    | `IntegrationMissing` | Install the plugin again, or select another plugin for this port in **Connected Apps**. |
 
-   **Wrong key.** The command cannot know that a valid key is not the key of the app. It reports `InvalidToken` only for a row that already has an encrypted credential. It encrypts each other row with the wrong key and shows no error, and the app cannot read these credentials. Keep the wrong key, and run `macy rotate-key --current-keys "<app key>,<wrong key>" --new-key "<app key>"`. Then run this command again with the key of the app.
+   **Wrong key.** The command cannot know that a valid key is not the key of the app. It reports `InvalidToken` only for a row that already has an encrypted credential. It encrypts each other row with the wrong key and shows no error, and the app cannot read these credentials. Keep the wrong key, and do these steps:
+
+   1. Set `APP_ENCRYPTION_KEY` to `"<app key>,<wrong key>"`. The key of the app must be first, because the first key encrypts. If your key list is in the Pocket key file, write this list into the file: steps 1 to 3 of [Restore the key file](#restore-the-key-file).
+   2. Run `dc run --rm --no-deps studio macy rotate-key`. An error that the values already open with the first key is correct here: the wrong key encrypted nothing. If the command names a skipped secret, do step 3 of [Secrets and rotation](#secrets-and-rotation).
+   3. Remove the wrong key from the list. Then run `dc run --rm --no-deps studio macy encrypt-credentials` again.
 
    In Pocket, **Connected Apps** is not available before step 8. Do its actions after step 8, then do the procedure again.
 
@@ -764,7 +768,7 @@ The key list is `APP_ENCRYPTION_KEY` in `/data/.macy_secrets.json`, in the `macy
    ```
 
 4. If the command names a skipped secret, do step 3 of [Secrets and rotation](#secrets-and-rotation) with the list in the file. To add a key at the end of the list, show the file (step 1), add the key to the copy in an editor, and do steps 2 to 4 of [Restore the key file](#restore-the-key-file) with your edited copy as it is. Do step 3 again. Do the same for a key that you already removed.
-5. When the rotation is complete (step 4 of [Secrets and rotation](#secrets-and-rotation)), remove the earlier keys from the file and restart Macy. If you did step 2 again after the last rotation, do step 3 again first.
+5. When the rotation is complete (step 4 of [Secrets and rotation](#secrets-and-rotation)), remove the earlier keys from the file and restart Macy. If you did step 2 again after the last rotation, do step 3 again first. Delete each `.macy_secrets.damaged-…` file too.
 
    ```sh
    docker compose -f infra/compose.pocket.yaml exec macy python -c "import json, pathlib; p = pathlib.Path('/data/.macy_secrets.json'); s = json.loads(p.read_text()); s['APP_ENCRYPTION_KEY'] = s['APP_ENCRYPTION_KEY'].split(',')[0]; t = p.with_suffix('.tmp'); t.touch(0o600); t.write_text(json.dumps(s)); t.replace(p)"

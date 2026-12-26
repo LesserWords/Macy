@@ -101,6 +101,21 @@
 - **Slice:** S1
 - **Tests:** `tests/test_key_rotation_coverage.py::test_removal_of_apps_takes_its_locks_in_the_order_of_the_rotation`
 
+### Requirement: Credential move follows the rules of the rotation
+`macy encrypt-credentials` SHALL encrypt with the first key of the configured list. It SHALL lock each row that it changes. It SHALL NOT show an instance key.
+
+#### Scenario: Move and rotation at the same time
+- **WHEN** one of the two commands holds an app that the other one needs
+- **THEN** the other command waits, no value is lost, and all values open with the first key
+- **Slice:** S1
+- **Tests:** `tests/test_key_rotation_coverage.py::test_move_of_credentials_during_a_rotation_loses_no_value`
+
+#### Scenario: Move with a wrong key
+- **WHEN** a key of the list is not valid
+- **THEN** the command names the row and the error type, changes nothing and shows no key
+- **Slice:** S1
+- **Tests:** `tests/test_key_rotation_coverage.py::test_move_of_credentials_with_a_wrong_key_shows_no_key`
+
 ### Requirement: Error reports hide instance keys
 An error report SHALL NOT hold an instance key, in a named field or in a text.
 
@@ -111,13 +126,13 @@ An error report SHALL NOT hold an instance key, in a named field or in a text.
 - **Tests:** `tests/test_key_rotation_coverage.py::test_error_report_shows_no_instance_key`
 
 ### Requirement: An unreadable app secret can be replaced
-When no current key opens the saved secrets of an app, the system SHALL accept a save that has a new value for each secret field. It SHALL refuse any other save, name the fields, and keep the saved value.
+When no current key opens the saved secrets of an app, the system SHALL accept a save that sets or clears each secret field. A new value can come in `secrets` or in `settings`, and `null` in `secrets` clears a field. It SHALL refuse any other save, name the fields, and keep the saved value.
 
 #### Scenario: Key lost
 - **WHEN** an admin saves such an app
 - **THEN** new secrets replace the saved value, and a save without all secret fields changes nothing
 - **Slice:** S2
-- **Tests:** `tests/test_key_rotation_coverage.py::test_app_with_an_unreadable_secret_takes_new_secrets`, `tests/test_key_rotation_coverage.py::test_unreadable_app_with_two_secrets_needs_both`
+- **Tests:** `tests/test_key_rotation_coverage.py::test_app_with_an_unreadable_secret_takes_new_secrets`, `tests/test_key_rotation_coverage.py::test_unreadable_app_with_two_secrets_needs_both`, `tests/test_key_rotation_coverage.py::test_unreadable_app_takes_each_form_of_a_new_secret`
 
 ### Requirement: Commands use the stored key in Pocket mode
 In Pocket mode, each `macy` command that uses the database SHALL read the key list from `.macy_secrets.json` when `APP_ENCRYPTION_KEY` is not set. It SHALL NOT create or change that file. `capabilities list`, a command that uses no database, and a command with `--stateless` or `--mock` SHALL need no key.

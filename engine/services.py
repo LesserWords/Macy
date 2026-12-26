@@ -3680,20 +3680,20 @@ def save_integration(  # noqa: PLR0913
 
 
 def _open_saved_secrets(
-    saved: bytes, keys: list[str], *, plugin_cls: type[Any], new: dict[str, Any]
+    saved: bytes, keys: list[str], *, plugin_cls: type[Any], params: dict[str, Any]
 ) -> dict[str, Any]:
     try:
         return decrypt_secrets(saved, keys)
     except InvalidToken:
-        fields = [
-            f["name"] for f in extract_settings_field_specs(plugin_cls.Settings) if f["is_secret"]
-        ]
-        # The saved value does not say which fields it holds, so a save must replace them all.
-        if set(fields) <= set(_merge_secret_inputs(new, {})):
+        fields = secret_fields(plugin_cls.Settings)
+        # The saved value does not say which fields it holds, so a save must set or clear them all.
+        sent = [*split_credentials(params["settings"], fields)[1].items()]
+        sent += params["secrets"].items()
+        if fields <= {name for name, value in sent if value is None or str(value).strip()}:
             return {}
         msg = (
             "No current key opens the saved secrets. "
-            f"Enter all secrets of this app again: {', '.join(fields)}."
+            f"Enter all secrets of this app again: {', '.join(sorted(fields))}."
         )
         raise ValueError(msg) from None
 
@@ -3725,7 +3725,7 @@ def _upsert_integration_inside_tx(
             if existing.get("secrets") is not None:
                 keys = _resolve_keys(encryption_key)
                 existing_secrets |= _open_saved_secrets(
-                    existing["secrets"], keys, plugin_cls=plugin_cls, new=params["secrets"]
+                    existing["secrets"], keys, plugin_cls=plugin_cls, params=params
                 )
 
     clean_settings, clean_secrets = _merge_and_split_integration_inputs(
