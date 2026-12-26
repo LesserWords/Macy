@@ -86,6 +86,39 @@ def test_scenario_check_finds_missing_tests(
     assert bool(scenario_violations(tmp_path)) is bad
 
 
+WEB_TEST = """describe("Drafts", () => {
+  it("says why a save failed", () => {});
+  it.each([
+    ["a"],
+  ])("opens %s", async (name) => {});
+});
+expect(screen.getByText("Not a test", { exact: false }));
+"""
+
+
+@pytest.mark.parametrize(
+    ("web", "problem"),
+    [
+        ("web/src/Demo.test.tsx::says why a save failed", None),
+        ("web/src/Demo.test.tsx::opens %s", None),
+        ("web/src/Demo.test.tsx::Drafts", "not found"),
+        ("web/src/Demo.test.tsx::Not a test", "not found"),
+        ("web/src/Gone.test.tsx::says why a save failed", "not found"),
+        ("web/src/Demo.test.tsx", "no `- **Tests:**"),
+    ],
+)
+def test_scenario_check_accepts_a_web_test_by_file_and_title(
+    tmp_path: Path, web: str, problem: str | None
+) -> None:
+    """#353: a web test counts by file and title; a file alone or a wrong title fails."""
+    _change(tmp_path, tests=f"- **Tests:** `{web}`")
+    (tmp_path / "web" / "src").mkdir(parents=True)
+    (tmp_path / "web" / "src" / "Demo.test.tsx").write_text(WEB_TEST, encoding="utf-8")
+    problems = scenario_violations(tmp_path)
+    assert len(problems) == (0 if problem is None else 1)
+    assert problem is None or problem in problems[0]
+
+
 SLICED_SPEC = """# tooling Delta Specification
 
 ## ADDED Requirements

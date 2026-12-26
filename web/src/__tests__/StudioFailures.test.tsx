@@ -675,3 +675,88 @@ describe("Notices about a reload name only what is really out of date (#331)", (
     expect(hasAlert("did not load")).toBe(false);
   });
 });
+
+describe("A brief that was written never reads as failed (#352)", () => {
+  const draft = (id: string, title: string) => ({
+    draft: { id, revision: 1, status: "pass", slug: id, title, meta_description: "", body_md: "Text." },
+    claims: [],
+    checklist: { verdict: "pass", score: 90, checks: {}, findings: [] },
+    publication: null,
+    has_publisher: false,
+    brief: { id: "b-1", opportunity_id: "o-1" },
+  });
+  const estimate = { estimate: { status: "estimated", cost_usd: "0.01", calls: 1 }, budget: { monthly_remaining_usd: "9" } };
+  const brief = { brief: { id: "b-1", version: 1, payload: { topic: "Trees" }, keywords: [] }, versions: [{ id: "b-1", version: 1 }], draft_id: "d-1" };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  let written = 0;
+
+  /** Writes the brief; the answer names draft `made`, and then `failing` reads fail. */
+  async function write(made: string, failing: string[], refuse = false) {
+    stub();
+    written = 0;
+    ctl.on = (path, init) => {
+      if (path === "/api/v1/briefs/b-1/write") {
+        if (String(init?.body).includes("preview")) return json(estimate);
+        if (refuse) return json({ code: "INVALID", user_message: "That brief was replaced" }, 400);
+        written += 1;
+        ctl.failing = failing;
+        return json({ draft: { id: made } });
+      }
+      if (path.startsWith("/api/v1/ideas/o-1/brief")) return json(brief);
+      if (path.startsWith("/api/v1/drafts/d-1?")) return json(draft("d-1", "Shade trees"));
+      if (path.startsWith("/api/v1/drafts/d-2?")) return json(draft("d-2", "Rain barrels"));
+      return undefined;
+    };
+    open("/rascunhos/d-1");
+    fireEvent.click(await screen.findByRole("tab", { name: "Brief" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write draft" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write now" }));
+    await settle();
+  }
+
+  it("keeps the write when only the list reload fails", async () => {
+    await write("d-1", ["/api/v1/home"]);
+
+    await findAlert("Some of Acme did not load.");
+    expect(hasAlert("Request failed")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Write now" })).toBeNull();
+    expect(written).toBe(1);
+  });
+
+  it("says that the new draft did not open, not that the write failed", async () => {
+    await write("d-2", ["/api/v1/drafts/d-2"]);
+
+    await findAlert("The draft was written but did not open:");
+    expect(screen.queryByRole("button", { name: "Write now" })).toBeNull();
+    expect(written).toBe(1);
+  });
+
+  it("still says why the server refused a write", async () => {
+    await write("d-2", [], true);
+
+    await findAlert("That brief was replaced");
+    expect(screen.getByRole("button", { name: "Write now" })).toBeTruthy();
+  });
+});
+
+describe("An idea decision that worked says when the list did not reload (#353)", () => {
+  it.each([
+    ["Home", "/"],
+    ["Ideas", "/ideias"],
+  ])("on %s", async (_screen, path) => {
+    stub();
+    ctl.on = (url, init) => {
+      if (url === "/api/v1/ideas/o-1/decide" && init?.method === "POST") {
+        ctl.failing = ["/api/v1/home"];
+        return json({});
+      }
+      return url.startsWith("/api/v1/ideas?") ? json({ items: [{ id: "o-1", title: "Shade trees", total: 90 }] }) : undefined;
+    };
+    open(path);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await findAlert("Some of Acme did not load.");
+    expect(screen.queryByRole("article", { name: "Shade trees" })).toBeNull();
+  });
+});

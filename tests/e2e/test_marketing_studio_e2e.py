@@ -1793,6 +1793,80 @@ def test_j_studio_feedback_and_roles(studio: tuple[str, dict[str, Any]]) -> None
         browser.close()
 
 
+def _check_written_brief(page: Page) -> None:
+    """#352: the brief was written, but its draft does not open: never shown as a failed write."""
+    preview = {
+        "estimate": {"status": "estimated", "cost_usd": "0.01", "calls": 1},
+        "budget": {"monthly_remaining_usd": "9"},
+    }
+    made = str(uuid.uuid4())
+
+    def write(route: Route) -> None:
+        asked = bool((route.request.post_data_json or {}).get("preview"))
+        _reply(preview if asked else {"draft": {"id": made}})(route)
+
+    page.route(re.compile(r"/api/v1/briefs/[^/]+/write$"), write)
+    page.route(_api(f"drafts/{made}"), _down)
+    page.get_by_role("tab", name="Brief").click()
+    page.get_by_role("button", name="Write draft").click()
+    page.get_by_role("button", name="Write now").click()
+    alert = page.get_by_role("alert").filter(has_text="The draft was written but did not open:")
+    expect(alert).to_be_visible()
+    expect(page.get_by_role("button", name="Write now")).to_have_count(0)
+    page.unroute_all()
+
+
+def test_j_studio_decisions_without_team_collab(studio: tuple[str, dict[str, Any]]) -> None:
+    """#352, #353: honest action results, and Gate 2 for the campaign creator only."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["editor"])
+        language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        language.select_option("en-US")
+        idea = page.get_by_role("article", name="Desk Idea 3")
+        expect(idea).to_be_visible()
+        page.route(_api("home"), _down)
+        idea.get_by_role("button", name="Skip").click()
+        banner = page.get_by_role("alert").filter(has_text=re.compile("^Some of .* did not load"))
+        expect(banner).to_be_visible()
+        expect(idea).to_have_count(0)
+        page.unroute_all()
+        banner.get_by_role("button", name="Try again").click()
+        expect(banner).to_have_count(0)
+
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        expect(page.get_by_role("button", name="Approve", exact=True)).to_be_enabled()
+        _check_written_brief(page)
+
+        with psycopg.connect(users["db_url"]) as conn:
+            workspace_id = uuid.UUID(users["workspace_id"])
+            creator = conn.execute(
+                "SELECT created_by FROM campaigns WHERE workspace_id = %s LIMIT 1", (workspace_id,)
+            ).fetchone()
+            assert creator is not None
+            services.set_enabled_capabilities(
+                conn,
+                workspace_id=workspace_id,
+                user_id=creator[0],
+                enabled_capabilities=[c for c in TEAM_CAPS if c != "team-collab"],
+            )
+            conn.commit()
+        page.reload()
+        reason = page.get_by_text(re.compile("^Only the person who created the campaign approves"))
+        expect(reason).to_be_visible()
+        for name in ("Approve", "Decline", "Publish"):
+            expect(page.get_by_role("button", name=name, exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="Edit text", exact=True)).to_be_enabled()
+        axe = _serious_axe_violations(page, "Draft Studio without team-collab")
+        language.select_option("pt-BR")
+        expect(page.get_by_text(re.compile("^Só quem criou a campanha aprova"))).to_be_visible()
+        browser.close()
+    assert axe == []
+
+
 def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> None:
     """#289, #290: a panel that did not load shows an alert, and Try again keeps focus."""
     base, users = studio
