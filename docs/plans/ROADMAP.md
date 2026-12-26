@@ -5,7 +5,7 @@
 > **Reference:** [Delivery Plan](README.md) · [H1 Plan](H1.md) · [H2 Plan](H2.md) · [M15 Plan](M15.md) · [M16 Plan](M16.md) · [M17 Plan](M17.md) · [ADR-036](../adr/ADR-036-marketing-studio-react-fastapi.md) · [ADR-037](../adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md) · [Security Policy](../../SECURITY.md)
 
 ## Quick Summary
-- `M13`, `M14`, `M15`, `H1`, and `H2` are complete. `v0.5.0` promotes them to `main`. `M16` is complete (exit review in #28); `v0.6.0` promotes it to `main`. `M17-01`–`M17-03` are merged; `v0.7.0` promotes them to `main`. The `M17` exit gate waits for the owner's hallway test and Sentry alert check.
+- `M13`, `M14`, `M15`, `H1`, and `H2` are complete. `v0.5.0` promotes them to `main`. `M16` is complete (exit review in #28); `v0.6.0` promotes it to `main`. `M17-01`–`M17-03` are merged; `v0.7.0` promotes them to `main`. `M18-01`–`M18-06` are merged; `v0.8.0` promotes them to `main`, with the security fixes of #382. The `M17` exit gate waits for the owner's hallway test and Sentry alert check.
 - A post-`M14` architecture review (`2026-12-05`) found defects in access control, remote MCP deployment, and sign-in topology.
 - A follow-up analysis found why tests and CI missed them. `H2` closes those verification gaps (#43). `H2-01` and `H2-02` land before `H1-04`.
 - Run the **`H1` hardening milestone first**. Then resume `M15-03`.
@@ -63,6 +63,7 @@ flowchart LR
 | 28 | `M18-04` — Studio UX feedback fixes: Connect AI modal, MCP address warning, short menu, language menu, form feedback, switches | Feature | `M18-03` | [change](../../openspec/changes/archive/2026-12-15-m18-04-studio-ux-feedback/proposal.md) | #124 |
 | 29 | `M18-05` — Integration inheritance: workspaces use a parent workspace's apps per port (ADR-046) | Feature | `v0.7.0` | [change](../../openspec/changes/archive/2026-12-15-m18-05-integration-inheritance/proposal.md) | #147 |
 | 30 | `M18-06` — Draft Studio reading layout and passage anchors, Send to AI (integrated, local, open chat), image briefs, Studio parity with API/MCP/CLI (slices S1–S16) *(Done)* | Feature | `M18-02`, `M18-04`, `M18-05` (S5 `llm_local` builds on inherited apps) | [change](../../openspec/changes/archive/2026-12-15-m18-06-studio-parity-send-to-ai/proposal.md) | #130–#145 |
+| 31 | Release `v0.8.0` (`dev` → `main`) | Release | `M18-01`–`M18-06` and #382 merged | [README.md](README.md) | — |
 
 ---
 
