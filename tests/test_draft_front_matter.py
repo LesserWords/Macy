@@ -287,7 +287,9 @@ def test_hint_about_quotes_is_for_syntax_errors_only() -> None:
         writer.parse_markdown_draft(REFUSED["bad date"])
     except ValueError as exc:
         error = str(exc)
-    assert error == "Front matter is not valid."
+    assert error == (
+        "Front matter is not valid: a date, a number or a character in it is not valid."
+    )
 
 
 NOT_A_MAP = (

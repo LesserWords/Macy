@@ -67,6 +67,17 @@ def _check_events(text: str, name: str) -> None:
             raise PlainYAMLError(msg)
 
 
+def _error_place(exc: Exception) -> str:
+    """Say where YAML is wrong; an open quote or bracket is found later than it starts."""
+    end, start = getattr(exc, "problem_mark", None), getattr(exc, "context_mark", None)
+    if end is None:
+        return ": a date, a number or a character in it is not valid"
+    if start is None:
+        return f" (line {end.line + 1})"
+    part = f"the part that starts at line {start.line + 1}, column {start.column + 1}"
+    return f" (line {end.line + 1}, in {part})"
+
+
 def load_plain_yaml(text: str, *, name: str) -> Any:
     """Load YAML without anchors, aliases or tags; the checks run before a value is built."""
     if len(text) > MAX_YAML_CHARS:
@@ -81,10 +92,8 @@ def load_plain_yaml(text: str, *, name: str) -> Any:
         msg = f"{name} has the same key twice in one map."
         raise PlainYAMLError(msg) from None
     except (yaml.YAMLError, RecursionError, *_VALUE_ERRORS) as exc:
-        mark = getattr(exc, "problem_mark", None)
-        line = f" (line {mark.line + 1})" if mark is not None else ""
         hint = (
             ' Put a value that contains ": " in quotes.' if isinstance(exc, _SYNTAX_ERRORS) else ""
         )
-        msg = f"{name} is not valid{line}.{hint}"
+        msg = f"{name} is not valid{_error_place(exc)}.{hint}"
         raise PlainYAMLError(msg) from None

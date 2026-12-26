@@ -181,7 +181,7 @@ def _llm(base_url: str) -> dict[str, Any]:
             {"yaml_text": "positioning: submitted-text\nvoice: 2024-13-45"},
             "a date, a number or a character in it is not valid",
         ),
-        ("brand/yaml", {"yaml_text": "positioning: x\nvoice: *submitted-text"}, "line 2"),
+        ("brand/yaml", {"yaml_text": "positioning: x\nvoice: *submitted-text"}, "aliases (*)"),
         ("brand/yaml", {"yaml_text": "voice: !!int submitted-text"}, "YAML"),
     ],
 )
