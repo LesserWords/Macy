@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import i18n from "../i18n";
-import { json, stubApp, studioDraft, WORKSPACE } from "../test/appStub";
+import { deferred, down, json, stubApp, studioDraft, WORKSPACE } from "../test/appStub";
 
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 const item = (n: number, status = "pass") => ({ id: `d-${n}`, status, payload: { title: `Draft ${n}` } });
@@ -99,6 +99,97 @@ describe("The draft list is fetched a page at a time (#324)", () => {
     expect(published.getByText("70")).toBeInTheDocument();
     expect(published.getByText("Draft 101")).toBeInTheDocument();
     expect(published.getByRole("button", { name: /65/ })).toBeInTheDocument();
+  });
+});
+
+/** A server of 120 drafts whose next `limit=` reads are answered by `answers`, in order. */
+function serveMore(...answers: Array<Response | Promise<Response>>) {
+  const page = serve(many(120));
+  return (path: string) => {
+    if (path.startsWith("/api/v1/drafts?") && path.includes("limit=") && answers.length > 0) {
+      listed.push(path);
+      return answers.shift();
+    }
+    return page(path);
+  };
+}
+
+const showMore = () => screen.getByRole("button", { name: "Show more" });
+
+describe("Show more says what happens (#324)", () => {
+  it("says that it failed next to the button, until a later try works", async () => {
+    stubApp({ on: serveMore(down()) });
+    await open("Drafts");
+
+    fireEvent.click(showMore());
+    await flush();
+
+    expect(screen.getByText("More drafts did not load. Try again.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    fireEvent.click(showMore());
+    await flush();
+
+    expect(cards()).toHaveLength(100);
+    expect(screen.queryByText("More drafts did not load. Try again.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("asks once while it loads and then moves focus to the first new card", async () => {
+    const answer = deferred();
+    stubApp({ on: serveMore(answer.promise) });
+    await open("Drafts");
+
+    showMore().focus();
+    fireEvent.click(showMore());
+    await flush();
+    fireEvent.click(showMore());
+    await flush();
+
+    expect(showMore()).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Loading more drafts…")).toHaveAttribute("role", "status");
+    expect(listed.filter((p) => p.includes("limit="))).toHaveLength(1);
+
+    answer.release(json({ items: many(100), total: 120, counts: { pass: 120 }, heads: [] }));
+    await flush();
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Draft 51(?!\d)/ }));
+    expect(showMore()).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByText("Loading more drafts…")).toBeNull();
+  });
+
+  it("asks the next workspace for its first page and drops a late answer", async () => {
+    const workspaces = [WORKSPACE, { ...WORKSPACE, workspace_id: "ws-2", slug: "beta", name: "Beta Shop" }];
+    const late = deferred();
+    const page = serveMore(late.promise);
+    stubApp({
+      on: (path) => {
+        if (path.startsWith("/api/v1/auth/me")) return json({ user: { user_id: "u-1", email: "a@example.test" }, workspaces });
+        if (path.startsWith("/api/v1/home")) {
+          const workspace = workspaces.find((w) => path.endsWith(w.workspace_id));
+          return json({ workspace, status: {}, enabled_capabilities: ["editorial-pipeline"] });
+        }
+        return page(path);
+      },
+    });
+    await open("Drafts");
+    fireEvent.click(showMore());
+    await flush();
+    const switchTo = async (name: RegExp) => {
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("button", { name }));
+      await flush();
+    };
+
+    listed = [];
+    await switchTo(/Beta Shop/);
+    await switchTo(/Acme/);
+    late.release(json({ items: many(100), total: 120, counts: { pass: 120 }, heads: [] }));
+    await flush();
+
+    expect(listed).toEqual(["/api/v1/drafts?workspace_id=ws-2", "/api/v1/drafts?workspace_id=ws-1"]);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("button", { name: /^Drafts/ }));
+    await flush();
+    expect(cards()).toHaveLength(50);
   });
 });
 

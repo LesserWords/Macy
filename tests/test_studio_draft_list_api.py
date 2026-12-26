@@ -581,3 +581,44 @@ def test_draft_queue_service_refuses_a_non_member(db_conn: psycopg.Connection[An
         )
 
     assert own["total"] == 1
+
+
+def test_draft_list_order_is_action_then_waiting_then_newest(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "order")
+    # label: status, created_at, decided_at
+    rows = {
+        "pass_old": ("pass", "2026-12-01", None),
+        "pass_new": ("pass", "2026-12-03", None),
+        "revision_old": ("revision", "2026-12-02", None),
+        "revision_new": ("revision", "2026-12-05", None),
+        "published_old": ("published", "2026-12-04", None),
+        "published_new": ("published", "2026-12-06", None),
+        "approved_old": ("approved", "2026-11-02", None),
+        "approved_new": ("approved", "2026-11-01", "2026-12-07"),
+    }
+    ids: dict[str, str] = {}
+    for label, (status, created, decided) in rows.items():
+        ids[label] = str(_add_idea(db_conn, base, label.replace("_", "-"), (status,))[-1]["id"])
+        db_conn.execute(
+            "UPDATE drafts SET created_at = %s, decided_at = %s WHERE id = %s",
+            (created, decided, ids[label]),
+        )
+    db_conn.commit()
+
+    (answer,) = _list(base, monkeypatch, "&limit=3")
+
+    assert [i["id"] for i in answer["items"]] == [
+        ids["pass_new"],
+        ids["pass_old"],
+        ids["revision_new"],
+    ]
+    assert [i["id"] for i in answer["heads"]] == [
+        ids["revision_old"],
+        ids["approved_new"],
+        ids["published_new"],
+        ids["published_old"],
+        ids["approved_old"],
+    ]
+    assert answer["items"][0]["payload"] == {"title": "Title pass-new r0"}
