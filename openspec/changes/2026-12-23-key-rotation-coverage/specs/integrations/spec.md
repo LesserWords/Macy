@@ -129,7 +129,7 @@ In Pocket mode, each `macy` command that uses the database SHALL read the key li
 - **Tests:** `tests/test_key_rotation_coverage.py::test_command_in_pocket_mode_uses_the_stored_key`
 
 #### Scenario: Missing key file
-- **WHEN** a command that uses the database runs in Pocket mode, and the file has no key or does not exist
+- **WHEN** a command that uses the database runs in Pocket mode, and the file does not exist
 - **THEN** the command names the file, exits with an error and writes no file
 - **Slice:** S3
 - **Tests:** `tests/test_key_rotation_coverage.py::test_command_in_pocket_mode_without_the_key_file_creates_no_key`
@@ -141,13 +141,13 @@ In Pocket mode, each `macy` command that uses the database SHALL read the key li
 - **Tests:** `tests/test_key_rotation_coverage.py::test_command_without_the_database_needs_no_key`
 
 #### Scenario: Damaged key file
-- **WHEN** the key file cannot be read, and `APP_ENCRYPTION_KEY` is not set
-- **THEN** the command names the file and the restore step in the runbook, shows no text of the file and does not change it
+- **WHEN** Studio or a command that needs the key finds a key file that is damaged, empty or without a key
+- **THEN** it names the file and the restore step in the runbook, shows no text of the file and does not change it
 - **Slice:** S3
 - **Tests:** `tests/test_key_rotation_coverage.py::test_damaged_key_file_is_named_with_the_way_back`
 
 #### Scenario: Key in the environment
-- **WHEN** the key file cannot be read, and `APP_ENCRYPTION_KEY` is set
+- **WHEN** a command runs, the key file cannot be read, and `APP_ENCRYPTION_KEY` is set
 - **THEN** the command uses that key and does not read the file
 - **Slice:** S3
 - **Tests:** `tests/test_key_rotation_coverage.py::test_key_in_the_environment_needs_no_key_file`

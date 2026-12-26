@@ -29,19 +29,24 @@ def _atomic_write_secrets(target: Path, payload: dict[str, str]) -> None:
     os.replace(tmp_path, target)
 
 
+def _unusable(secrets_file: Path, reason: str) -> RuntimeError:
+    return RuntimeError(
+        f"Cannot read the key file {secrets_file} ({reason}). "
+        'See "Restore the key file" in docs/runbook.md.'
+    )
+
+
 def _load_stored_secrets(secrets_file: Path) -> dict[str, str]:
     try:
         if not secrets_file.is_file():
             return {}
         loaded = json.loads(secrets_file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
-        msg = (
-            f"Cannot read the key file {secrets_file} ({type(err).__name__}). "
-            'See "Restore the key file" in docs/runbook.md.'
-        )
-        raise RuntimeError(msg) from None  # a JSON error holds the text of the file
-    if not isinstance(loaded, dict):
-        return {}
+        # A JSON error holds the text of the file, so it is not the cause.
+        raise _unusable(secrets_file, type(err).__name__) from None
+    key = loaded.get("APP_ENCRYPTION_KEY") if isinstance(loaded, dict) else None
+    if not isinstance(key, str) or not key.strip():
+        raise _unusable(secrets_file, "no key in it")  # a new key would not open saved secrets
     return {str(k): str(v) for k, v in loaded.items()}
 
 

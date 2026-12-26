@@ -18,7 +18,7 @@ An operator removes the earlier instance key after a rotation. Thus, the command
 - It needs two different keys, and says when values are stored and none needed an earlier key.
 - It waits at most 10 seconds for a lock. An interrupt ends it with the code 130. It sends no error report, and error reports hide instance keys.
 - In Pocket mode each `macy` command that uses the database, `macy mcp` included, reads the key list from `.macy_secrets.json`. It never creates a key: a missing file is an error. A command without the database needs no key.
-- A key file that cannot be read gives an error that names the file and the restore step. A key in the environment makes the file unnecessary.
+- A key file that is damaged or holds no key gives an error that names the file and the restore step. Studio stops too and does not replace the file. For a command, a key in the environment makes the file unnecessary.
 - An error of the command shows its type only.
 - The runbook says when to remove the earlier key, also for Pocket mode.
 

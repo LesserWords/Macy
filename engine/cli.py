@@ -24,6 +24,7 @@ from engine.integrations.config import (
 from engine.integrations.credential_move import encrypt_credentials
 from engine.integrations.registry import list_plugins
 from engine.mcp import server as mcp_server
+from engine.mcp.mock_store import is_mock_mode_requested
 
 
 def list_plugins_command() -> list[dict[str, str]]:
@@ -643,7 +644,9 @@ def _is_stateless_mode(args: argparse.Namespace) -> bool:
 
 def _needs_instance_key(args: argparse.Namespace) -> bool:
     """Say if the command can use a value that is stored under the instance key."""
-    if getattr(args, "mock", False) or (hasattr(args, "stateless") and _is_stateless_mode(args)):
+    if hasattr(args, "mock") and is_mock_mode_requested(args.mock):
+        return False
+    if hasattr(args, "stateless") and _is_stateless_mode(args):
         return False
     return bool(getattr(args, "needs_key", True))
 

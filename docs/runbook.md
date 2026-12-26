@@ -777,18 +777,26 @@ If you use the `mcp` profile, restart that service after steps 2 and 5: `docker 
 
 #### Restore the key file
 
-Macy stops with `Cannot read the key file` when the file is damaged or not readable. It does not change the file.
+Macy stops with `Cannot read the key file` when the file is damaged, not readable, or holds no key. It does not change the file.
 
 1. Get the copy of the file from your password manager.
 2. Run this command, paste the copy, press Enter and then Ctrl-D:
 
    ```sh
-   docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'umask 077; cat > /data/.macy_secrets.json'
+   docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'umask 077; rm -f /data/.macy_secrets.json; cat > /data/.macy_secrets.json'
    ```
 
 3. Restart Macy: `docker compose -f infra/compose.pocket.yaml restart macy`. For the Team stack, use `infra/compose.team.yaml` and `studio` in step 2, and `restart studio worker mcp` here.
 
-Do not delete the file without a copy: Studio then creates a new key, and the stored secrets do not open with it.
+**Without a copy:** Studio creates a new key when there is no file, and stored secrets do not open with a new key.
+
+- **Nothing is stored yet** (for example, after an interrupted first start): delete the file, then do step 3.
+
+  ```sh
+  docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy rm -f /data/.macy_secrets.json
+  ```
+
+- **Secrets are stored:** look for the key in your password manager first. If it is lost, delete the file, do step 3, and enter each secret again: step 3 of [Secrets and rotation](#secrets-and-rotation).
 
 ### Path B — Zero-Docker Stateless CLI & MCP
 
