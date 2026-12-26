@@ -45,8 +45,16 @@ MAX_IMPORT_BYTES = 10 * 1024 * 1024
 MAX_FRONT_MATTER_FIELDS = {"title": 300, "slug": 300, "meta_description": 500}
 MAX_SOURCE_URLS = 200
 MAX_IMPORT_PDF_PAGES = 50
-# Editors and copied text put a byte-order mark or zero-width characters here.
-_HIDDEN_START_RE = re.compile(r"\A[\s\u200b-\u200f\u2060\ufeff]+")
+_OTHER_FORMAT_RE = re.compile(r"\{\s*(?:\"|$)|\+{3,}\s*$", re.MULTILINE)
+_EMPTY_LINE_RE = re.compile(r"\n[ \t]*\n(?=\S)")
+_EMPTY_LINE = (
+    "The text between the first two `---` lines has an empty line. "
+    "Remove it, or add the closing `---` line."
+)
+_NO_END = (
+    "The first line starts with `---`, but no complete block follows. "
+    "Add the closing `---` line, or remove the first line."
+)
 _NOT_A_MAP = (
     "The text between the first two `---` lines is not `name: value` lines. "
     "Correct it, or remove the lines."
@@ -635,6 +643,14 @@ def extract_file_to_markdown(file_path: Path | str) -> str:
         return str(pymupdf4llm.to_markdown(doc))
 
 
+def _strip_hidden_start(text: str) -> str:
+    """Leave out white space and characters without a shape, such as a byte-order mark."""
+    for start, char in enumerate(text):
+        if not char.isspace() and unicodedata.category(char) not in {"Cc", "Cf"}:
+            return text[start:]
+    return ""
+
+
 def split_front_matter(markdown_text: str) -> tuple[dict[str, Any], str]:
     """Split Markdown into its YAML front matter, if any, and its body."""
     if len(markdown_text) > MAX_DRAFT_CHARS:
@@ -642,18 +658,20 @@ def split_front_matter(markdown_text: str) -> tuple[dict[str, Any], str]:
     if UNSAVABLE_RE.search(markdown_text):
         msg = "The draft has a character that Macy cannot save."
         raise ValueError(msg)
-    text = re.sub(r"\r\n?", "\n", _HIDDEN_START_RE.sub("", markdown_text)).strip()
+    text = re.sub(r"\r\n?", "\n", _strip_hidden_start(markdown_text)).strip()
     # Metadata can hold internal notes, so what Macy cannot read must not reach the article.
-    if text.partition("\n")[0].rstrip() in {"{", "+++"}:
+    if _OTHER_FORMAT_RE.match(text):
         raise PlainYAMLError(_OTHER_FORMAT)
     parts = YAMLHandler.FM_BOUNDARY.split(text, 2)
     if parts[0] or len(parts) < 3:
         if text.startswith("---"):
-            raise PlainYAMLError(_NOT_A_MAP)
+            raise PlainYAMLError(_NO_END)
         return {}, text
     _, block, body = parts
     if not block.strip():
         return {}, body.strip()
+    if _EMPTY_LINE_RE.search(block.strip()):  # the closing rule can be a rule of the body
+        raise PlainYAMLError(_EMPTY_LINE)
     meta = load_plain_yaml(block, name="Front matter")
     if not isinstance(meta, dict):
         raise PlainYAMLError(_NOT_A_MAP)

@@ -66,7 +66,8 @@ def normalize_keyword(term: str) -> str:
     if not term:
         return ""
     # NFKD decomposes unicode characters (including math/compatibility symbols to base characters)
-    nfkd = unicodedata.normalize("NFKD", term.strip())
+    # One character at a time: on a long run of accents the time grows with the square.
+    nfkd = "".join(unicodedata.normalize("NFKD", ch) for ch in term.strip())
     # Strip combining marks (accents, tildes, cedillas, etc.)
     unaccented = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
     # Lowercase after decomposition to ensure idempotent normalization
