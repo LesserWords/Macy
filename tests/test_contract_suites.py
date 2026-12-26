@@ -432,6 +432,15 @@ def test_non_idempotent_fake_publisher_fails_contract() -> None:
                 raw={"mode": "live", "is_live": True},
             )
 
+    class _ScheduledDraftFakePublisher(_LiveInDraftFakePublisher):
+        def publish(self, request: PublishRequest) -> PublishedContent:
+            answer = super().publish(request)
+            raw = {"mode": "draft", "is_live": False}
+            return answer.model_copy(update={"status": "scheduled", "raw": raw})
+
+    with pytest.raises(AssertionError):
+        verify_publisher_contract(_ScheduledDraftFakePublisher())
+
     with pytest.raises(AssertionError):
         verify_publisher_contract(_NonIdempotentFakePublisher())
 
