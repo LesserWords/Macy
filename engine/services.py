@@ -34,6 +34,7 @@ from pydantic import BaseModel, SecretStr
 
 from engine import budget, capabilities, config, db, events, passwords, safe_http, sitemap, webhooks
 from engine.audit import audit_url as _run_url_audit_core
+from engine.config import UnknownBriefFormatError as UnknownBriefFormatError
 from engine.contracts import (
     NOT_FETCHED,
     BrandProfile,
@@ -6475,7 +6476,10 @@ def _execute_get_brief_for_idea(
         msg = f"No brief for idea {opp_id}"
         raise LookupError(msg)
     draft = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=latest["id"])
+    installed = config.list_available_format_packs()
+    stored_format = latest["payload"].get("format") or "blog"
     return {
+        "format_choices": [] if stored_format in installed else installed,
         "brief": {**latest, "research_depth": latest["payload"].get("research_depth")},
         "versions": [
             {
@@ -6507,9 +6511,20 @@ def get_brief_for_idea(
         return _execute_get_brief_for_idea(managed_conn, params)
 
 
+def _check_brief_format_choice(kind: str, format_slug: str | None) -> None:
+    """A chosen format replaces the stored one only in a regeneration (#329)."""
+    if format_slug is None:
+        return
+    if kind != "regenerate_brief":
+        msg = "The format goes only with regenerate_brief"
+        raise ValueError(msg)
+    config.require_format_pack(format_slug)
+
+
 def _brief_action_request(params: Mapping[str, Any]) -> tuple[str, str | None, str | None]:
     """Kind, notes and depth the run could use, or the reason it could not (before any call)."""
     kind, depth = params["kind"], params.get("research_depth")
+    _check_brief_format_choice(kind, params.get("format_slug"))
     if kind in DRAFT_AI_ACTION_KINDS:
         msg = f"'{kind}' is a draft action: use build_ai_action"
         raise ValueError(msg)
@@ -6571,7 +6586,11 @@ def _execute_build_brief_ai_action(
     ws_id = params["workspace_id"]
     row = _latest_approved_brief(conn, params)
     parts = build_brief_action_prompt(
-        conn, workspace_id=ws_id, brief_row=row, revision_findings=[notes] if notes else []
+        conn,
+        workspace_id=ws_id,
+        brief_row=row,
+        revision_findings=[notes] if notes else [],
+        format_slug=params.get("format_slug"),
     )
     action = {
         "kind": kind,
@@ -6630,6 +6649,7 @@ def build_brief_ai_action(  # noqa: PLR0913
         "kind": kind,
         "instructions": instructions,
         "research_depth": research_depth,
+        "format_slug": format_slug,
     }
     if conn is not None:
         return _execute_build_brief_ai_action(conn, params)
@@ -6660,7 +6680,7 @@ def _execute_run_brief_ai_action(
             "user_id": params["user_id"],
             "offline": params["offline"],
             "llm_adapter": params["llm_adapter"],
-            "format_slug": payload.get("format") or "blog",
+            "format_slug": params.get("format_slug") or payload.get("format") or "blog",
             "funnel_stage": payload.get("funnel_stage"),
             "research_depth": payload.get("research_depth") if revise else action["research_depth"],
             "revision_findings": [params["instructions"].strip()] if revise else None,
@@ -6706,6 +6726,7 @@ def run_brief_ai_action(  # noqa: PLR0913
         "target": target,
         "instructions": instructions,
         "research_depth": research_depth,
+        "format_slug": format_slug,
         "confirm_unknown_cost": confirm_unknown_cost,
         "llm_adapter": llm_adapter,
         "offline": offline,

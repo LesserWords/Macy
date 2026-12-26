@@ -102,11 +102,20 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             user_message="The requested item could not be found.",
             recovery_hint="Refresh the page and try again.",
         )
+    return _bad_request(exc)
+
+
+def _bad_request(exc: Exception) -> PlainAPIError:
+    """A refused request; a brief with an unknown format names the Studio repair (#329)."""
+    code, hint = "INVALID_REQUEST", "Check your input values and try again."
+    if isinstance(exc, services.UnknownBriefFormatError):
+        code = "BRIEF_FORMAT_UNKNOWN"
+        hint = "Open the Brief tab of the draft, choose a format and click Regenerate."
     return PlainAPIError(
         status_code=400,
-        code="INVALID_REQUEST",
+        code=code,
         user_message=str(exc) or "Invalid request.",
-        recovery_hint="Check your input values and try again.",
+        recovery_hint=hint,
     )
 
 

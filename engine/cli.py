@@ -39,6 +39,17 @@ def _resolve_workspace_owner_id(ws: dict[str, Any]) -> uuid.UUID:
     return uuid.UUID(str(user_id))
 
 
+def _print_brief_error(err: Exception) -> None:
+    """Print the error; for a brief with an unknown format, add the CLI repair (#329)."""
+    repair = ""
+    if isinstance(err, services.UnknownBriefFormatError):
+        repair = (
+            ". Make a new brief: `macy brief --workspace <workspace> --topic-id <topic id> "
+            "--force --format-slug <slug>`"
+        )
+    print(f"Error: {err}{repair}", file=sys.stderr)
+
+
 def _resolve_workspace_and_owner(identifier: str | None) -> tuple[uuid.UUID, uuid.UUID]:
     ws = services.resolve_workspace(workspace_identifier=identifier)
     return uuid.UUID(str(ws["workspace_id"])), _resolve_workspace_owner_id(ws)
@@ -574,7 +585,7 @@ def _handle_import_draft(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 
@@ -695,7 +706,7 @@ def _handle_write(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 
@@ -720,7 +731,7 @@ def _handle_evaluate(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 

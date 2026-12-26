@@ -68,6 +68,12 @@ def format_exception_error(
         return MCPError(MCPErrorCode.BUDGET_CAP_EXCEEDED, str(exc)).to_dict()
     if isinstance(exc, services.MCP_STATE_EXCEPTIONS):
         return MCPError(MCPErrorCode.INVALID_STATE, str(exc)).to_dict()
+    if isinstance(exc, services.UnknownBriefFormatError):
+        msg = (
+            f"{exc}. Make a new brief: call `macy_get_editorial_brief` with "
+            "`force_regenerate=true` and a known `format_slug`."
+        )
+        return MCPError(MCPErrorCode.INVALID_STATE, msg).to_dict()
     if isinstance(exc, ValueError):
         lowered = str(exc).lower()
         code = (

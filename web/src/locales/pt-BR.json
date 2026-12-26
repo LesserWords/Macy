@@ -127,6 +127,9 @@
       "estimate": "{{value}} estimativa",
       "volume": "{{value}} volume de busca"
     },
+    "format": "Formato",
+    "chooseFormat": "Escolha um formato",
+    "formatUnknown": "O formato “{{format}}” deste briefing não está instalado. Escolha um formato e gere o briefing de novo.",
     "depth": "Profundidade da pesquisa",
     "regenerate": "Gerar de novo",
     "notes": "Notas para a revisão",

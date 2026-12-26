@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -9,6 +10,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import cli, db, services
+from engine.api.app import create_api_app
 from engine.mcp.server import create_mcp_server
 from tests.test_m18_06_ai_actions import _login
 from tests.test_m18_06_brief import _route_bed, _run
@@ -25,6 +27,13 @@ def _unknown_format_bed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     bed = _route_bed(conn)
     _store_format(conn, bed, "blogg")
     return bed
+
+
+@pytest.fixture
+def api_bed(db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A brief with an unknown format, ready for requests over the API."""
+    monkeypatch.setenv("APP_ENV", "test")
+    return _unknown_format_bed(db_conn)
 
 
 def _store_format(conn: psycopg.Connection[Any], bed: dict[str, Any], slug: str) -> None:
@@ -46,11 +55,18 @@ def _latest(conn: psycopg.Connection[Any], bed: dict[str, Any]) -> tuple[int, st
 
 @pytest.mark.parametrize(
     "command",
-    [["write", "--brief-id", "brief"], ["evaluate", "--draft-id", "draft"]],
-    ids=["write", "evaluate"],
+    [
+        ["write", "--brief-id", "brief"],
+        ["evaluate", "--draft-id", "draft"],
+        ["import-draft", "--brief-id", "brief"],
+    ],
+    ids=["write", "evaluate", "import"],
 )
 def test_cli_refusal_names_the_cli_repair(
-    db_conn: psycopg.Connection[Any], capsys: pytest.CaptureFixture[str], command: list[str]
+    db_conn: psycopg.Connection[Any],
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    tmp_path: Path,
 ) -> None:
     bed = _unknown_format_bed(db_conn)
     db_conn.execute("UPDATE drafts SET status = 'draft' WHERE id = %s", (bed["draft_id"],))
@@ -58,7 +74,12 @@ def test_cli_refusal_names_the_cli_repair(
     ids = {"brief": str(bed["brief_row"]["id"]), "draft": str(bed["draft_id"])}
     name, flag, key = command
 
-    code = cli.main([name, "--workspace", str(bed["workspace_id"]), flag, ids[key], "--offline"])
+    argv = [name, "--workspace", str(bed["workspace_id"]), flag, ids[key], "--offline"]
+    if name == "import-draft":
+        (tmp_path / "draft.md").write_text("# T\n\nBody.", encoding="utf-8")
+        argv += ["--file", str(tmp_path / "draft.md")]
+
+    code = cli.main(argv)
 
     err = capsys.readouterr().err
     assert code == 1
@@ -86,13 +107,8 @@ def test_mcp_refusal_names_the_mcp_repair(db_conn: psycopg.Connection[Any]) -> N
     assert "macy brief" not in out["message"]
 
 
-def test_api_refusal_names_the_studio_repair(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from engine.api.app import create_api_app
-
-    bed = _unknown_format_bed(db_conn)
-    monkeypatch.setenv("APP_ENV", "test")
+def test_api_refusal_names_the_studio_repair(api_bed: dict[str, Any]) -> None:
+    bed = api_bed
     ws, url = str(bed["workspace_id"]), f"/api/v1/briefs/{bed['brief_row']['id']}"
     revise = {"workspace_id": ws, "kind": "revise_brief", "instructions": "shorter"}
 
@@ -118,12 +134,9 @@ def test_api_refusal_names_the_studio_repair(
 
 
 def test_api_regenerates_with_the_chosen_format(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any], api_bed: dict[str, Any]
 ) -> None:
-    from engine.api.app import create_api_app
-
-    bed = _unknown_format_bed(db_conn)
-    monkeypatch.setenv("APP_ENV", "test")
+    bed = api_bed
     ws, url = str(bed["workspace_id"]), f"/api/v1/briefs/{bed['brief_row']['id']}"
     view = f"/api/v1/ideas/{bed['opportunity']['id']}/brief?workspace_id={ws}"
     body = {"workspace_id": ws, "kind": "regenerate_brief", "format_slug": "blog-short"}
@@ -188,12 +201,9 @@ def test_bad_format_choice_is_refused(
 
 
 def test_viewer_cannot_choose_a_format(
-    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    db_conn: psycopg.Connection[Any], api_bed: dict[str, Any]
 ) -> None:
-    from engine.api.app import create_api_app
-
-    bed = _unknown_format_bed(db_conn)
-    monkeypatch.setenv("APP_ENV", "test")
+    bed = api_bed
     with TestClient(create_api_app()) as client:
         hdrs = _login(client, bed["viewer"]["email"])
         resp = client.post(

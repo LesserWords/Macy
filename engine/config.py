@@ -307,6 +307,10 @@ def list_available_format_packs(base_dir: Path | str | None = None) -> list[str]
     return sorted(slugs)
 
 
+class UnknownBriefFormatError(ValueError):
+    """A stored brief names a format no pack has; each surface adds its own repair (#329)."""
+
+
 def require_format_slug(format_slug: str) -> str:
     """Return `format_slug` if it names a known format pack, else raise ValueError."""
     known = list_available_format_packs()
@@ -327,15 +331,13 @@ def require_format_pack(format_slug: str) -> FormatPack:
 
 
 def require_stored_format_pack(format_slug: str | None) -> FormatPack:
-    """Load the format of a stored brief; a refusal names how to make a new brief."""
+    """Load the format of a stored brief; an unknown one raises `UnknownBriefFormatError`."""
+    slug = format_slug or "blog"
     try:
-        return require_format_pack(format_slug or "blog")
+        require_format_slug(slug)
     except ValueError as exc:
-        msg = (
-            f"{exc}. Make a new brief with a known format: "
-            "`macy brief --force --format-slug <slug>` or MCP `force_regenerate`."
-        )
-        raise ValueError(msg) from exc
+        raise UnknownBriefFormatError(str(exc)) from exc
+    return require_format_pack(slug)
 
 
 def _safe_load_yaml(file_path: Path, filename_for_error: str) -> dict[str, Any]:

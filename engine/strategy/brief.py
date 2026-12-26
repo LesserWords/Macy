@@ -948,6 +948,7 @@ def build_brief_action_prompt(
     workspace_id: uuid.UUID,
     brief_row: dict[str, Any],
     revision_findings: list[str],
+    format_slug: str | None = None,
 ) -> dict[str, Any]:
     """Prompt template and input of a brief action from the stored brief (M18-06 S9).
 
@@ -962,7 +963,8 @@ def build_brief_action_prompt(
         msg = "The idea or the brand profile of this brief is missing"
         raise ValueError(msg)
     payload = brief_row["payload"]
-    format_pack = config.require_stored_format_pack(payload.get("format")).model_dump(mode="json")
+    stored = config.require_stored_format_pack(format_slug or payload.get("format"))
+    format_pack = stored.model_dump(mode="json")
     base_prompt, prompt_ver = get_brief_prompt_and_version()
     system_prompt = build_brief_system_prompt(
         base_prompt=base_prompt,

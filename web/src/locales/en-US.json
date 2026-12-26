@@ -127,6 +127,9 @@
       "estimate": "{{value}} estimate",
       "volume": "{{value}} search volume"
     },
+    "format": "Format",
+    "chooseFormat": "Choose a format",
+    "formatUnknown": "The format “{{format}}” of this brief is not installed. Choose a format and regenerate the brief.",
     "depth": "Research depth",
     "regenerate": "Regenerate",
     "notes": "Notes for the revision",
