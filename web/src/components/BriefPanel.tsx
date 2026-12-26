@@ -16,6 +16,8 @@ export interface BriefData {
   brief: { id: string; version: number; payload: Record<string, unknown>; keywords?: BriefKeyword[] };
   versions: { id: string; version: number }[];
   draft_id: string | null;
+  /** The installed formats; filled only when the stored format of the brief is unknown (#329). */
+  format_choices?: string[];
 }
 export interface BriefPreview {
   estimate: { status: "estimated" | "unknown" | "not_tracked"; cost_usd: string | null; calls: number };
@@ -25,6 +27,7 @@ export interface BriefActionInput {
   kind: BriefKind;
   instructions?: string;
   research_depth?: BriefDepth;
+  format_slug?: string;
 }
 export type BriefRunInput = BriefActionInput & { confirm_unknown_cost: boolean };
 
@@ -54,6 +57,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
   const [depth, setDepth] = useState<BriefDepth | "">("");
   const [notes, setNotes] = useState("");
+  const [format, setFormat] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,6 +75,10 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
   const trimmed = notes.trim();
   const reasonId = `${ids}-reason`;
   const notesReasonId = `${ids}-notes`;
+  const formatReasonId = `${ids}-format`;
+  const choices = data.format_choices ?? [];
+  // Writing and revising reuse the stored format, so only a regeneration can replace it (#329).
+  const unknownFormat = choices.length > 0 ? formatReasonId : undefined;
 
   // A new version replaces what the preview was made for.
   useEffect(() => {
@@ -107,14 +115,20 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
     }
   };
 
+  /** A preview is made for one format and depth, so another choice needs a new one (#329). */
+  const dropPreview = () => {
+    setPending(null);
+    setConfirmed(false);
+  };
   const costLine = (p: BriefPreview) =>
     p.estimate.status === "estimated" && p.estimate.cost_usd !== null
       ? t("brief.estimate.estimated", { cost: usd.format(Number(p.estimate.cost_usd)), count: p.estimate.calls })
       : t(`brief.estimate.${p.estimate.status}`);
+  /** `own` is the id of the text that says why this action is off. */
   const blocked = (own?: string) => ({
     disabled: busy || readOnlyReason !== undefined || own !== undefined || blockedBy !== undefined,
     title: blockedBy ? t(blockedKey(blockedBy)) : undefined,
-    "aria-describedby": [readOnlyReason && reasonId, own && notesReasonId, blockedBy].filter(Boolean).join(" ") || undefined,
+    "aria-describedby": [readOnlyReason && reasonId, own, blockedBy].filter(Boolean).join(" ") || undefined,
   });
   const unconfirmed = pending !== null && pending.preview.estimate.status !== "estimated" && !confirmed;
   const writing = pending?.action === "write";
@@ -182,13 +196,43 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
       )}
 
       <div className="space-y-2 border-t border-rule pt-3">
+        {unknownFormat && (
+          <>
+            <p id={formatReasonId} className="text-strike">
+              {t("brief.formatUnknown", { format: text(payload.format) })}
+            </p>
+            <label className="block">
+              {t("brief.format")}
+              <select
+                value={format}
+                onChange={(e) => {
+                  setFormat(e.target.value);
+                  dropPreview();
+                }}
+                className={field}
+                disabled={busy || readOnlyReason !== undefined}
+                aria-describedby={readOnlyReason ? reasonId : formatReasonId}
+              >
+                <option value="">{t("brief.chooseFormat")}</option>
+                {choices.map((slug) => (
+                  <option key={slug} value={slug}>
+                    {t(`ideas.brief.values.${slug}`, { defaultValue: slug })}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
         <label className="block">
           {t("brief.depth")}
           <select
             value={depth}
-            onChange={(e) => setDepth(e.target.value as BriefDepth | "")}
+            onChange={(e) => {
+              setDepth(e.target.value as BriefDepth | "");
+              dropPreview();
+            }}
             className={field}
-            disabled={readOnlyReason !== undefined}
+            disabled={busy || readOnlyReason !== undefined}
             aria-describedby={readOnlyReason ? reasonId : undefined}
           >
             <option value="">{t("ideas.brief.default")}</option>
@@ -202,8 +246,14 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
         <button
           type="button"
           className="btn"
-          {...blocked()}
-          onClick={() => void ask({ kind: "regenerate_brief", ...(depth && { research_depth: depth }) })}
+          {...blocked(format ? undefined : unknownFormat)}
+          onClick={() =>
+            void ask({
+              kind: "regenerate_brief",
+              ...(depth && { research_depth: depth }),
+              ...(unknownFormat && { format_slug: format }),
+            })
+          }
         >
           {t("brief.regenerate")}
         </button>
@@ -221,7 +271,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
             aria-describedby={readOnlyReason ? reasonId : undefined}
           />
         </label>
-        {!trimmed && (
+        {!trimmed && !unknownFormat && (
           <p id={notesReasonId} className="text-meta text-on-surface-muted">
             {t("brief.needNotes")}
           </p>
@@ -229,7 +279,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
         <button
           type="button"
           className="btn"
-          {...blocked(trimmed ? undefined : "notes")}
+          {...blocked(unknownFormat ?? (trimmed ? undefined : notesReasonId))}
           onClick={() => void ask({ kind: "revise_brief", instructions: trimmed })}
         >
           {t("brief.revise")}
@@ -237,7 +287,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
       </div>
 
       <div className="border-t border-rule pt-3">
-        <button type="button" className="btn btn-primary" {...blocked()} onClick={() => void ask("write")}>
+        <button type="button" className="btn btn-primary" {...blocked(unknownFormat)} onClick={() => void ask("write")}>
           {t("brief.write")}
         </button>
       </div>

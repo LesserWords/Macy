@@ -127,6 +127,9 @@
       "estimate": "{{value}} estimate",
       "volume": "{{value}} search volume"
     },
+    "format": "Format",
+    "chooseFormat": "Choose a format",
+    "formatUnknown": "The format “{{format}}” of this brief is not installed. Choose a format and regenerate the brief.",
     "depth": "Research depth",
     "regenerate": "Regenerate",
     "notes": "Notes for the revision",
@@ -291,6 +294,8 @@
       "BUDGET_CAP_EXCEEDED": "You reached your spending limit.",
       "PERMISSION_DENIED": "Your role cannot do this.",
       "NOT_FOUND": "This draft is no longer available.",
+      "BRIEF_FORMAT_UNKNOWN": "The format of this draft's brief is not installed. Open the Brief tab, choose a format and click Regenerate. Then click Write draft: this draft keeps its old brief.",
+      "BRIEF_FORMAT_REPAIRED": "The format of this draft's brief is not installed. Open the Brief tab and click Write draft to write a new draft from the new brief.",
       "DRAFT_CHANGED_SAVED": "Someone saved this draft after the AI read it.",
       "DRAFT_CHANGED": "Someone saved this draft after the AI read it. Run the action again so the AI reads the saved text."
     },

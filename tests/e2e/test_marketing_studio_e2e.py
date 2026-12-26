@@ -1392,6 +1392,56 @@ def test_j_studio_m18_06_brief_panel_viewer(studio: tuple[str, dict[str, Any]]) 
         browser.close()
 
 
+def test_j_studio_brief_unknown_format(studio: tuple[str, dict[str, Any]]) -> None:
+    """#329: a brief with an unknown format is regenerated with an installed one."""
+    base, users = studio
+    latest = (
+        "SELECT id, payload->>'format', version FROM briefs WHERE workspace_id = %s "
+        "ORDER BY version DESC LIMIT 1"
+    )
+    set_format = (
+        "UPDATE briefs SET payload = jsonb_set(payload, '{format}', to_jsonb(%s::text)) "
+        "WHERE id = %s"
+    )
+    with psycopg.connect(users["db_url"]) as conn:
+        before = conn.execute(latest, (users["workspace_id"],)).fetchone()
+        assert before is not None
+        conn.execute(set_format, ("blogg", before[0]))
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page(locale="en-US", reduced_motion="reduce")
+            _sign_in(page, base, users["editor"])
+            page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option(
+                "en-US"
+            )
+            _nav(page, "^Drafts$")
+            page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+            panel = page.get_by_role("complementary", name="Notes")
+            panel.get_by_role("tab", name="Brief").click()
+            expect(panel.get_by_role("button", name="Regenerate")).to_be_disabled()
+            axe = _serious_axe_violations(page, "Brief with an unknown format")
+            panel.get_by_label("Format").select_option("blog-short")
+            panel.get_by_role("button", name="Regenerate").click()
+            panel.get_by_role("button", name="Create new version").click()
+            expect(panel.get_by_text(f"Version {before[2] + 1} of {before[2] + 1}")).to_be_visible()
+            expect(panel.get_by_label("Format")).to_have_count(0)
+            browser.close()
+        with psycopg.connect(users["db_url"]) as conn:
+            after = conn.execute(latest, (users["workspace_id"],)).fetchone()
+    finally:
+        with psycopg.connect(users["db_url"]) as conn:
+            conn.execute(
+                "DELETE FROM briefs WHERE workspace_id = %s AND version > %s",
+                (users["workspace_id"], before[2]),
+            )
+            conn.execute(set_format, (before[1], before[0]))
+    assert axe == []
+    assert after is not None
+    assert after[1:] == ("blog-short", before[2] + 1)
+
+
 def _add_image_slots(users: dict[str, Any]) -> None:
     """Gives the seeded draft a hero, an inline slot with its marker and a social slot."""
     slots = [

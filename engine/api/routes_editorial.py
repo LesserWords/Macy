@@ -593,6 +593,7 @@ class BriefActionRequest(WorkspaceRequest):
     kind: Literal["regenerate_brief", "revise_brief"]
     instructions: str | None = Field(default=None, max_length=4_000)
     research_depth: ResearchDepth | None = None
+    format_slug: str | None = Field(default=None, max_length=64)
 
 
 class BriefActionRunRequest(BriefActionRequest):
@@ -635,6 +636,7 @@ def preview_brief_ai_action(
         kind=payload.kind,
         instructions=payload.instructions,
         research_depth=payload.research_depth,
+        format_slug=payload.format_slug,
     )
 
 
@@ -653,6 +655,7 @@ def run_brief_ai_action(
         target=payload.target,
         instructions=payload.instructions,
         research_depth=payload.research_depth,
+        format_slug=payload.format_slug,
         confirm_unknown_cost=payload.confirm_unknown_cost,
         offline=_offline_brief(payload.workspace_id, user["user_id"]),
     )

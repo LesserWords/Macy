@@ -201,8 +201,7 @@ def test_the_write_preview_refuses_a_brief_with_an_unknown_format(
         )
     )
 
-    assert isinstance(err, ValueError), err
-    assert "force" in str(err)
+    assert isinstance(err, services.UnknownBriefFormatError), err
 
 
 def test_the_pack_version_ignores_stray_files_and_line_endings(tmp_path: Path) -> None:
@@ -311,6 +310,5 @@ def test_an_import_into_a_brief_with_an_unknown_format_stores_nothing(
         )
     )
 
-    assert isinstance(err, ValueError), err
-    assert "force" in str(err)
+    assert isinstance(err, services.UnknownBriefFormatError), err
     assert _rows() == before
