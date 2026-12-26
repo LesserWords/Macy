@@ -450,7 +450,7 @@ An older ingest stored each document as fetched and verified, although the calle
 - `fetched before the ingest` means that Macy fetched the page first. An older ingest then replaced its text and date, so the correction applies to it too.
 - A brief no longer takes such a page as evidence from its source, until Macy fetches it again.
 - A document with stored details does not change, because Macy fetched it last.
-- After an error, for example a deadlock, run the command again. Workspaces before the error stay corrected, but only the dry-run file lists them.
+- After an error, for example a deadlock, repeat step 5 only. Do not repeat step 3: workspaces before the error stay corrected, and only the first dry-run file lists them.
 - A second run finds nothing to correct.
 - A stored quality report does not change. The next evaluation of a draft that cites such a document shows the warning.
 - That evaluation can change a draft from "needs changes" (source too old) to a pass with a minor warning. Macy never checked that date, so it no longer counts.
