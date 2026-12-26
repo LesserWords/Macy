@@ -16,7 +16,8 @@ Every external connection must be set up by the user, not by a developer or a de
 ## Decision
 A.
 - **Configuration storage:** `workspace_integrations` holds one row per (workspace, port): plugin, non-secret settings, and the secrets encrypted with Fernet under `APP_ENCRYPTION_KEY`.
-  - Keys are rotated with MultiFernet and `cli.py rotate-key`.
+  - Keys are rotated with MultiFernet and `cli.py rotate-key`. The command covers each column that holds a value under the instance key: `workspace_integrations.secrets` and `webhook_subscriptions.secret`.
+  - When a plugin field becomes a `SecretStr`, `macy encrypt-credentials` moves stored values to `secrets`. It is a command, not a migration, because SQL has no access to `APP_ENCRYPTION_KEY`. `services` never shows a `SecretStr` value, wherever it is stored.
   - Secrets are masked in the UI, never logged, and never returned by `services`.
 - **Settings form:** the UI form is generated from each plugin's `Settings` JSON Schema, with a **Test connection** button (`healthcheck()`).
 - **Lookup:** every module gets its settings through `plugin_config(workspace_id, port)`.

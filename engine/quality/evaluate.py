@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from engine import config, db, events, llm
 from engine.config import FormatPack, RubricCriterion
 from engine.contracts import (
+    UNCHECKED_SOURCES_CRITERION,
     BrandProfile,
     ContentDraft,
     EditorialBrief,
@@ -25,6 +26,12 @@ from engine.contracts import (
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
 from engine.quality import checks
+from engine.quality.review import (
+    ReviewInput,
+    SerpAdapters,
+    merge_into_quality_report,
+    review_draft,
+)
 
 EvaluatorFn = Callable[..., QualityReport]
 RouteTarget = Literal["pass", "write", "brief", "research"]
@@ -34,7 +41,16 @@ EVALUATE_VERSION_PREFIX = "evaluate.md"
 DEFAULT_PASS_SCORE = 70.0
 MAX_EVAL_REVISION = 2
 
-_ALLOWED_DRAFT_KEYS = ("title", "meta_description", "slug", "body_md", "faq", "cta", "claims")
+_ALLOWED_DRAFT_KEYS = (
+    "title",
+    "meta_description",
+    "slug",
+    "body_md",
+    "faq",
+    "cta",
+    "claims",
+    "image_slots",
+)
 _ALLOWED_BRIEF_KEYS = (
     "topic",
     "target_audience",
@@ -76,21 +92,23 @@ class EvalExecutionSpec:
     actor_user_id: uuid.UUID | None = None
     options: checks.DeterministicRunOptions | None = None
     deterministic_only: bool = False
+    serp_adapters: Callable[[uuid.UUID], SerpAdapters] | None = None
 
 
 def _resolve_word_bounds(
     format_slug: str,
     options: checks.DeterministicRunOptions | None = None,
 ) -> checks.DeterministicRunOptions:
-    """Populate min_words/max_words from format pack unless already set in options."""
+    """Fill word bounds and image-slot limits from the format pack unless already set."""
     base = options or checks.DeterministicRunOptions()
-    if base.min_words is not None or base.max_words is not None:
+    has_words = base.min_words is not None or base.max_words is not None
+    if has_words and base.image_slots is not None:
         return base
-    try:
-        fmt = config.load_format_pack(format_slug)
-    except (FileNotFoundError, ValueError, config.PackValidationError):
-        return base
-    return base.model_copy(update={"min_words": fmt.min_words, "max_words": fmt.max_words})
+    fmt = config.require_format_pack(format_slug)
+    update: dict[str, Any] = {"image_slots": base.image_slots or fmt.image_slots}
+    if not has_words:
+        update |= {"min_words": fmt.min_words, "max_words": fmt.max_words}
+    return base.model_copy(update=update)
 
 
 def get_evaluate_prompt_and_version() -> tuple[str, str]:
@@ -230,6 +248,7 @@ def _normalize_finding(item: Finding) -> Finding:
         severity=norm_sev,
         detail=item.detail,
         responsible_module=norm_mod,
+        quote=item.quote,
     )
 
 
@@ -240,9 +259,10 @@ def determine_revision_route(report: QualityReport) -> RouteTarget:
         return "pass"
     if verdict == "REJECT":
         return "research"
+    findings = _verdict_findings(report.findings)
     for tier in _SEVERITY_TIERS:
         tier_modules = [
-            f.responsible_module for f in report.findings if f.severity.strip().lower() == tier
+            f.responsible_module for f in findings if f.severity.strip().lower() == tier
         ]
         if tier_modules:
             chosen = min(tier_modules, key=lambda m: _MODULE_PRIORITY.get(m, 9))
@@ -251,11 +271,17 @@ def determine_revision_route(report: QualityReport) -> RouteTarget:
     return "write"
 
 
+def _verdict_findings(findings: Sequence[Finding]) -> list[Finding]:
+    """Findings that count for the verdict and the route: not the source warning (#296)."""
+    return [f for f in findings if f.criterion != UNCHECKED_SOURCES_CRITERION]
+
+
 def _merge_findings(
     raw_findings: Sequence[Finding],
     det_findings: Sequence[Finding],
 ) -> list[Finding]:
-    merged = [_normalize_finding(f) for f in raw_findings]
+    # Only the deterministic check writes the source warning, so a judge cannot raise it (#296).
+    merged = _verdict_findings([_normalize_finding(f) for f in raw_findings])
     seen_criteria = {f.criterion for f in merged}
     return [
         *merged,
@@ -284,7 +310,7 @@ def _coerce_verdict_and_score(
         score is not None and score < DEFAULT_PASS_SCORE
     )
     if verdict == "PASS" and needs_downgrade:
-        has_research = any(f.responsible_module == "research" for f in merged)
+        has_research = any(f.responsible_module == "research" for f in _verdict_findings(merged))
         verdict = "REJECT" if has_research else "REVISION"
         if score is not None and score >= DEFAULT_PASS_SCORE:
             score = 60.0
@@ -302,7 +328,7 @@ def _normalize_quality_report(
     verdict, score = _coerce_verdict_and_score(
         raw_report.verdict, raw_report.score, merged, critical_criteria
     )
-    if verdict in {"REVISION", "REJECT"} and not merged:
+    if verdict in {"REVISION", "REJECT"} and not _verdict_findings(merged):
         merged.append(
             Finding(
                 criterion="overall_quality",
@@ -391,8 +417,8 @@ def _run_llm_rubric_call(  # noqa: PLR0913
         locale=locale,
         funnel_stage=funnel_stage,
     )
-    resolved_adapter = llm_adapter or (
-        FakeLLM() if conn is None else llm._resolve_llm_adapter(conn, workspace_id, None)
+    resolved_adapter = llm.metered_adapter(
+        conn, workspace_id, llm_adapter or (FakeLLM() if conn is None else None), run_id
     )
     raw_report: QualityReport = llm.structured_call(
         stage="evaluate",
@@ -421,6 +447,9 @@ def evaluate(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     llm_evaluator: EvaluatorFn | None = None,
     deterministic_only: bool = False,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
     **check_kwargs: Any,
 ) -> QualityReport:
     """Evaluate draft: run deterministic checks first, then isolated LLM rubric."""
@@ -475,6 +504,9 @@ def evaluate(  # noqa: PLR0913
         format_slug=fmt_slug,
         industry_slug=industry_slug,
         llm_adapter=llm_adapter,
+        conn=conn,
+        workspace_id=workspace_id,
+        run_id=run_id,
         model=model,
     )
     return report
@@ -517,14 +549,50 @@ def _load_draft_evidence_docs(
     return docs
 
 
+def _require_brief_format(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, ctx: Mapping[str, Any]
+) -> None:
+    """Refuse a draft whose brief has an unknown format; say if the idea has a new brief."""
+    opportunity_id = uuid.UUID(str(ctx["opportunity_id"]))
+    try:
+        config.require_stored_format_pack(
+            (ctx["brief_payload"] or {}).get("format"), opportunity_id=opportunity_id
+        )
+    except config.UnknownBriefFormatError as exc:
+        exc.draft = True
+        latest = db.get_latest_brief_for_opportunity(
+            conn, workspace_id=workspace_id, opportunity_id=opportunity_id
+        )
+        if latest and config.is_installed_format(latest["payload"].get("format")):
+            exc.new_brief_id = latest["id"]
+        raise
+
+
+def _revision_for_routing(det_report: checks.DeterministicReport, revision: int) -> int:
+    """Return the last revision when only image alt text failed, so no rewrite is paid.
+
+    A revision keeps the previous image slots, so it cannot change their alt text.
+    """
+    failed = [c for c in det_report.checks.values() if not c.passed and c.severity == "critical"]
+    only_alt_text = bool(failed) and all(
+        c.check == "prohibited_phrases"
+        and all(m.startswith("image_alt:") for m in c.metadata.get("matches", []))
+        for c in failed
+    )
+    return MAX_EVAL_REVISION if only_alt_text else revision
+
+
 def _resolve_persistence_outcome(
     route: RouteTarget,
     revision: int,
+    *,
+    idea_from_import: bool = False,
 ) -> tuple[str, str, bool, bool]:
     if route == "pass":
         return "pass", "pass", False, False
     if route == "research":
-        return "reject", "reject", False, True
+        # #297: a draft import made its own idea; a rejection must not reopen it at Gate 1.
+        return "reject", "reject", False, not idea_from_import
     if revision >= MAX_EVAL_REVISION:
         return "revision", "pass", True, False
     return "revision", "revision", False, False
@@ -562,10 +630,36 @@ def _emit_draft_awaiting_approval_if_needed(
             "revision": int(ctx["revision"]),
             "verdict": report.verdict,
             "score": report.score,
-            "surfaced_after_max_revisions": surfaced_after_max,
+            # An alt-text-only failure is surfaced earlier, with no rewrite (#302).
+            "surfaced_after_max_revisions": surfaced_after_max
+            and int(ctx["revision"]) >= MAX_EVAL_REVISION,
         },
         actor_user_id=actor_user_id,
     )
+
+
+def _apply_review(
+    conn: psycopg.Connection[Any],
+    spec: EvalExecutionSpec,
+    item: ReviewInput,
+    report: QualityReport,
+    eval_model: str,
+) -> QualityReport:
+    if eval_model == "deterministic" or determine_revision_route(report) != "pass":
+        return report
+    adapter = spec.llm_adapter or (
+        FakeLLM() if spec.offline else llm._resolve_llm_adapter(conn, spec.workspace_id, None)
+    )
+    review = review_draft(
+        conn, item, llm_adapter=adapter, model=spec.model, serp_adapters=spec.serp_adapters
+    )
+    return merge_into_quality_report(report, review)
+
+
+def _require_usable_ai_app(conn: psycopg.Connection[Any], spec: EvalExecutionSpec) -> None:
+    """Building the adapter refuses a saved app with an address that cannot be used."""
+    if not (spec.llm_adapter or spec.llm_evaluator or spec.offline or spec.deterministic_only):
+        llm._resolve_llm_adapter(conn, spec.workspace_id, None)
 
 
 def evaluate_persisted_draft(
@@ -579,6 +673,10 @@ def evaluate_persisted_draft(
     if ctx is None:
         msg = f"Draft {spec.draft_id} not found in workspace {spec.workspace_id}"
         raise ValueError(msg)
+
+    # Refuse a bad format pack or AI app while the draft is still in `draft`.
+    _require_brief_format(conn, spec.workspace_id, ctx)
+    _require_usable_ai_app(conn, spec)
 
     evaluating_row = db.transition_draft_status(
         conn,
@@ -653,10 +751,27 @@ def evaluate_persisted_draft(
             run_id=uuid.UUID(str(ctx["run_id"])),
             model=spec.model,
         )
+    report = _apply_review(
+        conn,
+        spec,
+        ReviewInput(
+            ctx=ctx,
+            draft=draft_model,
+            brief=brief_model,
+            brand=brand_model,
+            evidence=_sanitize_eval_evidence(evidence_docs),
+            locale=locale,
+            funnel_stage=funnel_stage,
+        ),
+        report,
+        eval_model,
+    )
 
     route = determine_revision_route(report)
     qr_verdict, new_status, surfaced, returned = _resolve_persistence_outcome(
-        route, int(ctx["revision"])
+        route,
+        _revision_for_routing(det_report, int(ctx["revision"])),
+        idea_from_import=bool(ctx.get("idea_from_import")),
     )
     qr_row = db.upsert_quality_report(
         conn,

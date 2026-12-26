@@ -1,6 +1,6 @@
 # Design — `M16-01` Campaign and Brand Settings
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-01) · [ADR-014](../../../docs/adr/ADR-014-admin-ui-and-services.md)
+> **Reference:** [M16 Plan](../../../../docs/plans/M16.md#m16-01) · [ADR-014](../../../../docs/adr/ADR-014-admin-ui-and-services.md)
 
 ```mermaid
 flowchart LR

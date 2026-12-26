@@ -8,14 +8,24 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import cast
 
+import psycopg
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+from starlette.responses import Response
+from starlette.types import Scope
 
 from engine import __main__ as engine_main
 from engine import __version__, bootstrap, capabilities, services
 from engine.api.consent import CONSENT_ROUTES
-from engine.api.errors import PlainAPIError, plain_error_handler
+from engine.api.errors import (
+    PlainAPIError,
+    plain_error_handler,
+    request_validation_handler,
+    unsaved_text_handler,
+)
 from engine.api.google_oidc import load_google_config
 from engine.api.routes_admin import router as admin_router
 from engine.api.routes_audit import router as audit_router
@@ -24,6 +34,25 @@ from engine.api.routes_editorial import router as editorial_router
 from engine.api.routes_mcp import router as mcp_router
 from engine.mcp.oauth import build_authorization_server_routes, resolve_issuer
 from engine.pipeline import ActiveRunExistsError
+
+# The longest article (200,000 characters) fits, also with escaped accents. Same value: Caddyfiles.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+
+
+class _StudioFiles(StaticFiles):
+    """Serve `index.html` for Studio screen paths such as `/configuracoes/fontes` (M18-03)."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as exc:
+            parts = Path(path).parts  # `path` uses OS separators
+            if parts[:1] == ("api",):  # an unknown API route is 404 for every method
+                raise HTTPException(status_code=404) from exc
+            # Files and `.well-known` keep their 404.
+            if exc.status_code != 404 or any("." in p for p in parts):
+                raise
+            return await super().get_response("index.html", scope)
 
 
 def create_api_app(
@@ -41,7 +70,12 @@ def create_api_app(
         engine_main.start_embedded_worker()  # no-op unless EMBEDDED_WORKER=true (Pocket)
         yield
 
-    app = FastAPI(title="Macy Studio API", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="Macy Studio API",
+        version=__version__,
+        lifespan=lifespan,
+        max_body_size=MAX_BODY_BYTES,
+    )
     app.state.google = load_google_config(source)
     app.state.issuer = issuer
     for exc_type in (
@@ -51,8 +85,13 @@ def create_api_app(
         PermissionError,
         LookupError,
         ValueError,
+        services.SafeHTTPError,
+        services.DraftChanged,
     ):
         app.add_exception_handler(cast(type[Exception], exc_type), plain_error_handler)
+
+    app.add_exception_handler(RequestValidationError, request_validation_handler)
+    app.add_exception_handler(psycopg.DataError, unsaved_text_handler)
 
     app.include_router(auth_router)
     app.include_router(editorial_router)
@@ -75,6 +114,6 @@ def create_api_app(
 
     web_dist = static_dir or (Path(__file__).resolve().parents[2] / "web" / "dist")
     if web_dist.is_dir():  # mounted last: API, OAuth, and health routes win (ADR-041 §3 ended)
-        app.mount("/", StaticFiles(directory=str(web_dist), html=True), name="studio-spa")
+        app.mount("/", _StudioFiles(directory=str(web_dist), html=True), name="studio-spa")
 
     return app

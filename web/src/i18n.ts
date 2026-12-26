@@ -13,4 +13,9 @@ void i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+// Screen readers and spell-check read the page language from <html lang> (M18-03 G5).
+const syncLang = (lng: string) => document.documentElement.setAttribute("lang", lng);
+syncLang(i18n.language);
+i18n.on("languageChanged", syncLang);
+
 export default i18n;

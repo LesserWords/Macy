@@ -1,14 +1,14 @@
 # Design: M5-05 — MCP Briefing, Drafting, Runtime Claim Check, Gate 2, Spend & Resources
 
-**ADR:** [`docs/adr/ADR-027-mcp-server.md`](../../../docs/adr/ADR-027-mcp-server.md) · **Plan Item:** `M5-05` (`<= ~400` non-test LOC)
+**ADR:** [`docs/adr/ADR-027-mcp-server.md`](../../../../docs/adr/ADR-027-mcp-server.md) · **Plan Item:** `M5-05` (`<= ~400` non-test LOC)
 
 ## Real Service & Runtime Boundary Fixes
 
 | Requirement | Prior Draft Bug | `M5-05` Implementation |
 |---|---|---|
 | Claim verification | Called `evals.harness` (excluded from Docker image, uses unbundled `httpx2`) | New `engine/quality/claims.py` + `services.verify_claims`: deterministic number/date/quote matching + injected `LLMPort` / `safe_http.safe_request` Jev client (`ADR-026`); meters USD via `db.record_usage` |
-| Gate 2 decision | Passed `"accepted"` / `"declined"` | Uses real [`_normalize_draft_decision`](../../../engine/services.py#L2349-L2357): **`"approved"`** / **`"declined"`** via `services.decide_draft` |
-| Publish auth & staging | Assumed `Member` role | Uses `services.publish_draft` enforcing [`_validate_topic_approver`](../../../engine/services.py#L3540-L3545) (`owner` + `campaign.created_by`) and staging `mode="draft"` ([`_resolve_publish_mode`](../../../engine/services.py#L3346-L3350)) |
+| Gate 2 decision | Passed `"accepted"` / `"declined"` | Uses real [`_normalize_draft_decision`](../../../../engine/services.py#L2349-L2357): **`"approved"`** / **`"declined"`** via `services.decide_draft` |
+| Publish auth & staging | Assumed `Member` role | Uses `services.publish_draft` enforcing [`_validate_topic_approver`](../../../../engine/services.py#L3540-L3545) (`owner` + `campaign.created_by`) and staging `mode="draft"` ([`_resolve_publish_mode`](../../../../engine/services.py#L3346-L3350)) |
 | Spend cap preflight | Non-existent `check_budget_guardrails` / `record_spend` | New `services.preflight_mcp_spend` wrapping `budget.check_monthly_budget` & `budget.check_run_budget` + mapping `MonthlyCapReached`/`BudgetCapReached` -> `BUDGET_CAP_EXCEEDED` |
 
 ## Module Breakdown (`engine/mcp/`, `engine/quality/`, `engine/services.py`)

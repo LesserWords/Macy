@@ -175,7 +175,7 @@ CREATE TABLE public.documents (
     meta jsonb DEFAULT '{}'::jsonb NOT NULL,
     fetched_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT documents_date_status_check CHECK ((date_status = ANY (ARRAY['verified'::text, 'inferred'::text, 'unverified'::text]))),
-    CONSTRAINT documents_fetch_status_check CHECK ((fetch_status = ANY (ARRAY['ok'::text, 'http_error'::text, 'blocked'::text, 'extraction_failed'::text, 'paywalled'::text])))
+    CONSTRAINT documents_fetch_status_check CHECK ((fetch_status = ANY (ARRAY['ok'::text, 'http_error'::text, 'blocked'::text, 'extraction_failed'::text, 'paywalled'::text, 'not_fetched'::text])))
 );
 
 
@@ -642,7 +642,7 @@ CREATE TABLE public.workspace_integrations (
     last_tested_at timestamp with time zone,
     updated_by uuid NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT workspace_integrations_port_check CHECK ((port = ANY (ARRAY['llm'::text, 'feed_source'::text, 'news_search'::text, 'extractor'::text, 'keyword_provider'::text, 'publisher'::text, 'analytics_source'::text])))
+    CONSTRAINT workspace_integrations_port_check CHECK ((port = ANY (ARRAY['llm'::text, 'llm_local'::text, 'feed_source'::text, 'news_search'::text, 'extractor'::text, 'keyword_provider'::text, 'publisher'::text, 'analytics_source'::text])))
 );
 
 
@@ -995,14 +995,6 @@ ALTER TABLE ONLY public.sources
 
 
 --
--- Name: sources sources_workspace_id_domain_key; Type: CONSTRAINT; Schema: public; Owner: owner
---
-
-ALTER TABLE ONLY public.sources
-    ADD CONSTRAINT sources_workspace_id_domain_key UNIQUE NULLS NOT DISTINCT (workspace_id, domain);
-
-
---
 -- Name: url_monitors url_monitors_pkey; Type: CONSTRAINT; Schema: public; Owner: owner
 --
 
@@ -1206,6 +1198,20 @@ CREATE UNIQUE INDEX runs_one_active ON public.runs USING btree (campaign_id) WHE
 --
 
 CREATE INDEX site_audits_ws_created_idx ON public.site_audits USING btree (workspace_id, created_at DESC);
+
+
+--
+-- Name: sources_pack_domain_key; Type: INDEX; Schema: public; Owner: owner
+--
+
+CREATE UNIQUE INDEX sources_pack_domain_key ON public.sources USING btree (industry_pack, domain) WHERE (workspace_id IS NULL);
+
+
+--
+-- Name: sources_workspace_domain_key; Type: INDEX; Schema: public; Owner: owner
+--
+
+CREATE UNIQUE INDEX sources_workspace_domain_key ON public.sources USING btree (workspace_id, domain) WHERE (workspace_id IS NOT NULL);
 
 
 --
@@ -1963,6 +1969,76 @@ ALTER TABLE public.user_sessions OWNER TO owner;
 CREATE INDEX user_sessions_user_idx ON public.user_sessions USING btree (user_id);
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.user_sessions TO app;
 
+--
+-- Name: workspace_integration_links; Type: TABLE; Schema: public; Owner: owner (M18-05, ADR-046)
+--
+
+CREATE TABLE public.workspace_integration_links (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+    port text NOT NULL CHECK ((port = ANY (ARRAY['llm'::text, 'news_search'::text, 'extractor'::text, 'keyword_provider'::text, 'feed_source'::text]))),
+    parent_workspace_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+    created_by uuid NOT NULL REFERENCES public.users(id),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_test_ok boolean,
+    last_tested_at timestamp with time zone,
+    PRIMARY KEY (workspace_id, port),
+    CHECK ((workspace_id <> parent_workspace_id))
+);
+
+ALTER TABLE public.workspace_integration_links OWNER TO owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workspace_integration_links TO app;
+GRANT SELECT ON TABLE public.workspace_integration_links TO readonly;
+
+
+--
+-- Name: workspace_source_overrides; Type: TABLE; Schema: public; Owner: owner (F04, ADR-022)
+--
+
+CREATE TABLE public.workspace_source_overrides (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+    source_id uuid NOT NULL REFERENCES public.sources(id) ON DELETE CASCADE,
+    enabled boolean NOT NULL,
+    updated_by uuid NOT NULL REFERENCES public.users(id),
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    PRIMARY KEY (workspace_id, source_id)
+);
+
+ALTER TABLE public.workspace_source_overrides OWNER TO owner;
+GRANT SELECT,INSERT,UPDATE ON TABLE public.workspace_source_overrides TO app;
+GRANT SELECT ON TABLE public.workspace_source_overrides TO readonly;
+
+
+--
+-- Name: ai_proposals; Type: TABLE; Schema: public; Owner: owner (M18-06 S15, ADR-047)
+--
+
+CREATE TABLE public.ai_proposals (
+    workspace_id uuid NOT NULL,
+    id uuid DEFAULT uuidv7() NOT NULL,
+    draft_id uuid NOT NULL,
+    base_revision bigint NOT NULL,
+    base_body_sha256 text NOT NULL,
+    body_md text NOT NULL,
+    title text,
+    meta_description text,
+    note text,
+    status text DEFAULT 'pending'::text NOT NULL CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'discarded'::text]))),
+    proposed_by uuid NOT NULL REFERENCES public.users(id),
+    decided_by uuid REFERENCES public.users(id),
+    decided_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    kind text DEFAULT 'draft_edit'::text NOT NULL,
+    slot_id text,
+    PRIMARY KEY (workspace_id, id),
+    FOREIGN KEY (workspace_id, draft_id) REFERENCES public.drafts(workspace_id, id) ON DELETE CASCADE,
+    CONSTRAINT ai_proposals_kind_slot_check CHECK (((kind = ANY (ARRAY['draft_edit'::text, 'image_prompt'::text])) AND ((kind = 'image_prompt'::text) = (slot_id IS NOT NULL))))
+);
+
+ALTER TABLE public.ai_proposals OWNER TO owner;
+CREATE INDEX ai_proposals_ws_draft_idx ON public.ai_proposals USING btree (workspace_id, draft_id, created_at);
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ai_proposals TO app;
+GRANT SELECT ON TABLE public.ai_proposals TO readonly;
+GRANT SELECT,DELETE ON TABLE public.ai_proposals TO retention;
 
 --
 -- Name: TABLE workspaces; Type: ACL; Schema: public; Owner: owner

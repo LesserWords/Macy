@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from engine import capabilities, services
 from engine.api import google_oidc
@@ -238,12 +238,13 @@ class SetupRequest(BaseModel):
     """First-boot wizard answers (ADR-031)."""
 
     email: str
-    password: str = Field(min_length=1)
+    password: str
     workspace_name: str
     workspace_slug: str
     enabled_capabilities: list[str] | None = None
     preset_name: str = "pocket_free"
     llm_base_url: str = ""
+    free_local: bool = False
     api_key: str = ""
     site_url: str = ""
 
@@ -265,12 +266,27 @@ def setup_status() -> dict[str, Any]:
     }
 
 
+# LLM plugins whose settings take `free_local` (`engine/integrations/openai_compat.py`, #197).
+_FREE_LOCAL_LLMS = frozenset({"ollama", "openai_compat"})
+
+
+def _preset_llm(preset_name: str) -> str | None:
+    name = preset_name.strip().lower()  # as `presets.get_preset` reads it
+    presets = services.list_integration_presets()
+    return next((p["ports"].get("llm") for p in presets if p["name"] == name), None)
+
+
 @router.post("/setup")
 def setup(payload: SetupRequest, response: Response) -> dict[str, Any]:
     """Create the first admin and workspace on an empty database, then sign the admin in."""
     llm: dict[str, Any] = {}
+    settings: dict[str, Any] = {}
     if payload.llm_base_url.strip():
-        llm["settings"] = {"base_url": payload.llm_base_url.strip()}
+        settings["base_url"] = payload.llm_base_url.strip()
+    if payload.free_local and _preset_llm(payload.preset_name) in _FREE_LOCAL_LLMS:
+        settings["free_local"] = True
+    if settings:
+        llm["settings"] = settings
     if payload.api_key.strip():
         llm["secrets"] = {"api_key": payload.api_key.strip()}
     boot = services.bootstrap_onboarding(

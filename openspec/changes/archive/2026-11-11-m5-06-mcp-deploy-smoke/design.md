@@ -1,6 +1,6 @@
 # Design: M5-06 — MCP Deployment Integration, Smoke, Offline/Live E2E & Operator Docs
 
-**ADR:** [`docs/adr/ADR-027-mcp-server.md`](../../../docs/adr/ADR-027-mcp-server.md) · **Plan Item:** `M5-06` (`<= ~400` non-test LOC)
+**ADR:** [`docs/adr/ADR-027-mcp-server.md`](../../../../docs/adr/ADR-027-mcp-server.md) · **Plan Item:** `M5-06` (`<= ~400` non-test LOC)
 
 ## Container & Compose Topology (`ADR-012`)
 

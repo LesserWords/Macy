@@ -3,17 +3,29 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict
 
-from engine.contracts import DraftCTA, PublishedContent, PublishRequest
+from engine.contracts import (
+    DraftCTA,
+    ImageSlot,
+    PublishDefaultMode,
+    PublishedContent,
+    PublishError,
+    PublishRequest,
+)
+from engine.safe_http import without_credentials
 
 _SEGMENT_RE = re.compile(r"[^a-zA-Z0-9_-]+")
+_MARKER_RE = re.compile(r"<!-- macy:image ([^ >]+) -->")
+_SLOT_ID_RE = re.compile(r"^[a-z0-9-]{1,32}$")
+_ALT_ESCAPE_RE = re.compile(r"([\\\[\]])")
 
 
 def _sanitize_segment(value: str, fallback: str) -> str:
@@ -33,6 +45,31 @@ def _format_cta_section(cta: DraftCTA | dict[str, str]) -> str:
     if button:
         return button
     return core
+
+
+def _image_markdown(slot: ImageSlot) -> str:
+    """Delivered image, or a placeholder comment that cannot close early (ADR-048)."""
+    if slot.asset_url:
+        alt = _ALT_ESCAPE_RE.sub(r"\\\1", " ".join(slot.alt_text.split()))
+        url = urllib.parse.quote(slot.asset_url, safe=":/?#@!$&*+,;=%~")
+        return f"![{alt}]({url})"
+    inner = f"macy:image {slot.id} {slot.purpose}: {slot.prompt}"
+    inner = re.sub(r"-{2,}", "-", inner).replace("<", "&lt;").replace(">", "&gt;")
+    return f"<!-- {' '.join(inner.split())} -->"
+
+
+def _body_with_images(body_md: str, slots: list[ImageSlot]) -> str:
+    """Put each slot at its marker (hero at the top, social nowhere); drop unknown markers."""
+    valid: dict[str, ImageSlot] = {}
+    for s in slots:
+        if _SLOT_ID_RE.fullmatch(s.id):
+            valid.setdefault(s.id, s)  # the first slot of a duplicate id, as the SQL update does
+    marked = {i: s for i, s in valid.items() if s.purpose in ("inline", "diagram")}
+    body = _MARKER_RE.sub(
+        lambda m: _image_markdown(marked[m[1]]) if m[1] in marked else "", body_md.strip()
+    )
+    heroes = [_image_markdown(s) for s in valid.values() if s.purpose == "hero"]
+    return "\n\n".join([*heroes, body])
 
 
 def _render_markdown(request: PublishRequest) -> str:
@@ -58,7 +95,8 @@ def _render_markdown(request: PublishRequest) -> str:
         default_flow_style=False,
     ).strip()
 
-    parts = [f"---\n{fm_yaml}\n---", request.draft.body_md.strip()]
+    body = _body_with_images(request.draft.body_md, request.draft.image_slots)
+    parts = [f"---\n{fm_yaml}\n---", body]
     if request.draft.faq:
         faq_lines = ["## FAQ", ""]
         for item in request.draft.faq:
@@ -83,7 +121,7 @@ class MarkdownExportPublisher:
         model_config = ConfigDict(extra="forbid")
         export_dir: str = "./exports"
         base_url: str | None = None
-        default_mode: Literal["draft", "scheduled", "live"] = "draft"
+        default_mode: PublishDefaultMode = "draft"
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or self.Settings()
@@ -104,6 +142,13 @@ class MarkdownExportPublisher:
     def publish(self, request: PublishRequest) -> PublishedContent:
         """Export draft Markdown file idempotently and return PublishedContent."""
         self.healthcheck()
+        base_url = without_credentials(self.settings.base_url or "", keep_query=False)
+        if base_url == "hidden address":
+            msg = (
+                "The base_url of the export app has a malformed host or port, or an '@' that can "
+                "follow a password. An admin must save the app again with a corrected address."
+            )
+            raise PublishError(msg)
         key = (request.draft_id, request.destination)
         cached = self._exported.get(key)
         if cached is not None:
@@ -124,17 +169,11 @@ class MarkdownExportPublisher:
         target_file.write_text(markdown, encoding="utf-8")
 
         pub_at = datetime.fromtimestamp(target_file.stat().st_mtime, tz=UTC)
-        url = (
-            f"{self.settings.base_url.rstrip('/')}/{safe_slug}"
-            if self.settings.base_url
-            else target_file.as_uri()
-        )
-        status = "scheduled" if request.mode == "scheduled" else "published"
+        url = f"{base_url.rstrip('/')}/{safe_slug}" if base_url else target_file.as_uri()
         result = PublishedContent(
             destination=request.destination,
             external_id=f"md-{request.draft_id}",
             url=url,
-            status=status,
             published_at=pub_at,
             raw={
                 "path": str(target_file),

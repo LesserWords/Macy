@@ -3,18 +3,23 @@
 
 from typing import Any
 
-from engine import config, contracts, db, services
+from engine import config, contracts, db, safe_http, services
 from engine.api import app as api_app
 from engine.api import routes_admin, routes_audit, routes_auth, routes_editorial, routes_mcp
+from engine.integrations import keyword_chain
 from engine.mcp import oauth as mcp_oauth
 
 _: Any = None
 
 # Pydantic contract attributes and validators
 _.validate_total = contracts.ScoringWeights.validate_total
+_._check_providers = keyword_chain.ChainKeywordProvider.Settings._check_providers
+_._adapt_starts_its_own_brief = routes_editorial.DraftImportRequest._adapt_starts_its_own_brief
 _.goal = contracts.CampaignConfig.goal
 _.cta_intensity_limits = contracts.CampaignConfig.cta_intensity_limits
 _.pillars = contracts.CampaignConfig.pillars
+_.image_briefs = contracts.CampaignConfig.image_briefs
+_.validate_cta_intensity_limits = contracts.CampaignConfig.validate_cta_intensity_limits
 
 _.voice = contracts.BrandProfile.voice
 _.positioning = contracts.BrandProfile.positioning
@@ -88,6 +93,8 @@ _.search_volume = contracts.KeywordData.search_volume
 _.difficulty = contracts.KeywordData.difficulty
 _.cpc_usd = contracts.KeywordData.cpc_usd
 _.intent = contracts.KeywordData.intent
+_.related_queries = contracts.KeywordData.related_queries
+_.cacheable = contracts.KeywordData.cacheable
 
 # Config pack models
 _.locales = config.IndustryPack.locales
@@ -147,13 +154,26 @@ _.normalize_score = contracts.SubScore.normalize_score
 _.report = services.report
 _.get_opportunity_report_items = db.get_opportunity_report_items
 
-from tests import conftest, test_live_e2e_j0_j4, test_post_deploy_smoke, test_webhooks
+from tests import test_m18_06_image_api
+from tests import (
+    conftest,
+    test_live_e2e_j0_j4,
+    test_m18_06_llm_local,
+    test_post_deploy_smoke,
+    test_webhooks,
+)
 
 _.do_GET = test_post_deploy_smoke._SmokeHandler.do_GET
 _.do_POST = test_webhooks.MockWebhookHandler.do_POST
 _.log_message = test_webhooks.MockWebhookHandler.log_message
 _.pytestmark = test_live_e2e_j0_j4.pytestmark
 _.pytest_configure = conftest.pytest_configure  # pytest hook (H2-01)
+_.pytest_configure_node = conftest.pytest_configure_node  # pytest-xdist hook (#335)
+_._fresh_host_lookups = conftest._fresh_host_lookups  # autouse fixture (#151)
+_._network_backend  # httpcore2 pool attribute set by openai_compat (#151)
+_._fresh_llm_plugin_cache = conftest._fresh_llm_plugin_cache  # autouse fixture (#162)
+_._no_exported_git_repo = conftest._no_exported_git_repo  # autouse fixture
+_._dns = test_m18_06_llm_local._dns  # autouse fixture (#134)
 
 # M6-02 HTMLParser hooks and Pydantic contract fields
 from engine.audit import page_checks
@@ -192,17 +212,25 @@ _.get_capabilities = routes_editorial.get_capabilities
 _.get_home = routes_editorial.get_home
 _.list_ideas = routes_editorial.list_ideas
 _.decide_idea = routes_editorial.decide_idea
+_.rerun_run_stage = routes_editorial.rerun_run_stage
+_.reject_rest_ideas = routes_editorial.reject_rest_ideas
 _.list_drafts = routes_editorial.list_drafts
 _.decide_draft = routes_editorial.decide_draft
 _.get_draft_studio = routes_editorial.get_draft_studio
 _.check_draft = routes_editorial.check_draft
-_.fix_draft = routes_editorial.fix_draft
+_.verify_draft_claims = routes_editorial.verify_draft_claims
+_.preview_ai_action = routes_editorial.preview_ai_action
+_.run_ai_action = routes_editorial.run_ai_action
+_.get_idea_brief = routes_editorial.get_idea_brief
+_.preview_brief_ai_action = routes_editorial.preview_brief_ai_action
 _.run_url_audit = routes_audit.run_url_audit
 _.run_site_crawl = routes_audit.run_site_crawl
 _.list_integrations = routes_admin.list_integrations
 _.save_integration = routes_admin.save_integration
 _.apply_integration_preset = routes_admin.apply_integration_preset
 _.test_integration = routes_admin.test_integration
+_.inherit_integrations = routes_admin.inherit_integrations
+_.clear_inherited_integrations = routes_admin.clear_inherited_integrations
 _.list_webhooks = routes_admin.list_webhooks
 _.list_webhook_deliveries = routes_admin.list_webhook_deliveries
 _.create_webhook = routes_admin.create_webhook
@@ -216,6 +244,8 @@ _.revoke_token = routes_mcp.revoke_token
 
 # Test fixtures (uvicorn.Server.should_exit shutdown flag)
 _.should_exit
+_.readable  # io.RawIOBase hooks of the dripping test socket (M18-06 S13)
+_.readinto
 
 # M10 typed draft schema
 _.question = contracts.FAQItem.question
@@ -241,6 +271,7 @@ _.revoke_invite = routes_admin.revoke_invite
 _.set_member_role = routes_admin.set_member_role
 _.remove_member = routes_admin.remove_member
 _.get_campaign = routes_admin.get_campaign
+_.estimate_campaign = routes_admin.estimate_campaign
 _.save_campaign = routes_admin.save_campaign
 _.get_brand = routes_admin.get_brand
 _.export_brand_yaml = routes_admin.export_brand_yaml
@@ -249,3 +280,13 @@ _.import_brand_yaml = routes_admin.import_brand_yaml
 _.list_sources = routes_admin.list_sources
 _.save_source = routes_admin.save_source
 _.set_source_enabled = routes_admin.set_source_enabled
+_.style_notes = contracts.ImageSlot.style_notes  # S8 export and Studio read it
+_.asset_url = contracts.ImageSlot.asset_url  # S8 update_image_slot sets it
+_._public_dns = test_m18_06_image_api._public_dns
+_.set_image_slot = routes_editorial.set_image_slot
+# urllib calls these by name for a redirect
+_.http_error_301 = safe_http.SafeRedirectHandler.http_error_301
+_.http_error_303 = safe_http.SafeRedirectHandler.http_error_303
+_.http_error_307 = safe_http.SafeRedirectHandler.http_error_307
+_.http_error_308 = safe_http.SafeRedirectHandler.http_error_308
+_._drop_claims = contracts.DraftTextAnswer._drop_claims

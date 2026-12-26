@@ -116,3 +116,122 @@ The Studio API SHALL sign in an existing user with Google OpenID Connect (author
 - **WHEN** `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and a public origin are set
 - **THEN** `/api/v1/auth/providers` reports Google and the sign-in screen shows **Continue with Google**; otherwise the start route returns 404
 - **Tests:** `tests/test_m15_05_google_sign_in.py::test_google_provider_off_without_config`, `web/src/__tests__/SignIn.test.tsx`
+
+### Requirement: Invite redemption authenticates existing accounts and never lowers roles
+The system SHALL require proof of identity before `accept_workspace_invite` grants a membership to an email that already belongs to a user, SHALL NOT change an existing user's credentials during redemption, SHALL keep the higher of the existing and invited role, and SHALL report whether the caller authenticated so user interfaces open sessions only after authentication (`ADR-037`, `F01`).
+
+#### Scenario: Existing account without valid proof fails closed
+- **WHEN** `accept_workspace_invite` targets an email that already has a user and the caller supplies neither a matching `authenticated_email` nor that user's current password
+- **THEN** the call fails with `PermissionError`, the user's stored password hash is unchanged, and no membership is created
+- **Tests:** `tests/test_h1_01_invite_redemption_auth.py::test_existing_account_without_proof_keeps_credentials`
+
+#### Scenario: Existing account with valid proof joins without credential change
+- **WHEN** the caller supplies the user's current password or an `authenticated_email` equal to the invited email
+- **THEN** the membership is created with `authenticated=True`, `accepted_at` is stamped, and the stored password hash is unchanged
+- **Tests:** `tests/test_h1_01_invite_redemption_auth.py::test_existing_account_with_valid_proof_joins_without_credential_change`
+
+#### Scenario: Redemption never demotes an existing member
+- **WHEN** an existing `admin` or `editor` of the workspace redeems an invite for a lower role
+- **THEN** the membership keeps the existing higher role
+- **Tests:** `tests/test_h1_01_invite_redemption_auth.py::test_redemption_never_demotes_existing_member`
+
+#### Scenario: New account still redeems with or without a password
+- **WHEN** the invited email has no user and the caller supplies a password
+- **THEN** the user is created with that password and `authenticated=True`; without a password the user is created with `authenticated=False`
+- **Tests:** `tests/test_h1_01_invite_redemption_auth.py::test_new_account_redeems_with_or_without_password`
+
+### Requirement: Central action policy authorizes every workspace service before work
+The system SHALL map every public workspace service to exactly one set of allowed roles in a single action policy table, SHALL authorize the acting member against that table before validation, I/O, or spend, and SHALL reject roles outside the table with `PermissionError` (`ADR-037`, `F01`).
+
+#### Scenario: Viewer is denied every write and spend action
+- **WHEN** a `viewer` calls any workspace service whose policy omits `viewer`, directly or through an MCP personal access token
+- **THEN** the call fails with `PermissionError` (MCP: `PERMISSION_DENIED`) before any database write, model call, or HTTP fetch
+- **Tests:** `tests/test_h1_02_rbac_action_policy.py::test_roles_are_denied_every_action_outside_their_policy`, `tests/test_h1_02_rbac_action_policy.py::test_viewer_token_cannot_import_draft_over_mcp`
+
+#### Scenario: Editor keeps daily work but not admin settings
+- **WHEN** an `editor` calls research, scoring, brief, draft, import, audit, or gate services
+- **THEN** authorization passes; **WHEN** the `editor` calls brand, source, integration, webhook, campaign, capability, or member services **THEN** the call fails with `PermissionError`
+- **Tests:** `tests/test_h1_02_rbac_action_policy.py::test_viewer_is_read_only_and_editor_keeps_daily_work`, `tests/test_h1_02_rbac_action_policy.py::test_editor_is_not_denied_its_write_actions`
+
+#### Scenario: New services cannot skip the policy
+- **WHEN** a public service that takes `workspace_id` and an acting user has no entry in the action policy table
+- **THEN** the contract test fails
+- **Tests:** `tests/test_h1_02_rbac_action_policy.py::test_every_workspace_action_has_exactly_one_policy_entry`
+
+### Requirement: Session-based OAuth consent with client identity
+The OAuth consent page SHALL require a Studio session and a matching CSRF token, SHALL NOT ask for a password, SHALL show the client name and the redirect host, SHALL refuse framing, and SHALL return a plain `400` page for an unknown request or workspace (`ADR-040`, `F21`).
+
+#### Scenario: Signed-out user
+- **WHEN** a user without a Studio session opens `/oauth/consent?request_id=R`
+- **THEN** Studio redirects to `/studio/?next=/oauth/consent?request_id=R` and a POST issues no code
+- **Tests:** `tests/test_h1_05_oauth_consent.py::test_consent_without_session_sends_user_to_sign_in`
+
+#### Scenario: Client transparency
+- **WHEN** a signed-in user opens the consent page
+- **THEN** the page shows the client name and redirect host, has no password field, and sends `X-Frame-Options: DENY`
+- **Tests:** `tests/test_h1_05_oauth_consent.py::test_consent_shows_client_name_and_redirect_host`
+
+#### Scenario: Google-only user
+- **WHEN** a user with no password and a Studio session approves with a valid CSRF token
+- **THEN** Studio redirects to the client with a single-use code
+- **Tests:** `tests/test_h1_05_oauth_consent.py::test_google_only_user_approves_with_studio_session`
+
+### Requirement: Refresh token replay revokes the grant
+The authorization server SHALL revoke the whole grant when a client presents a refresh token that was already rotated (`ADR-038`, `F21`).
+
+#### Scenario: Replay after rotation
+- **WHEN** a client refreshes with token T1, gets T2, then presents T1 again
+- **THEN** the request fails, T2 fails, and the access token from T2 is no longer valid
+- **Tests:** `tests/test_h1_05_oauth_consent.py::test_refresh_token_replay_revokes_the_grant`
+
+### Requirement: Revocable server-side Studio sessions
+Studio SHALL store sessions server-side as hashes of opaque cookie values, SHALL end a session on sign-out, SHALL end every session of a user on password change, and SHALL NOT accept a cookie signed with `APP_ENCRYPTION_KEY` (`ADR-040`, `F01`).
+
+#### Scenario: Sign-out
+- **WHEN** a user signs out and the old cookie is sent again
+- **THEN** `/api/v1/auth/me` returns `401`
+- **Tests:** `tests/test_h1_06_sessions.py::test_logout_ends_the_session`
+
+#### Scenario: Password change
+- **WHEN** a user's password is set while a session is open
+- **THEN** that session returns `401` on the next request
+- **Tests:** `tests/test_h1_06_sessions.py::test_password_change_ends_existing_sessions`
+
+#### Scenario: Forged cookie
+- **WHEN** a cookie is HMAC-signed with `APP_ENCRYPTION_KEY`
+- **THEN** Studio returns `401`
+- **Tests:** `tests/test_h1_06_sessions.py::test_app_encryption_key_cannot_forge_a_session`
+
+### Requirement: Secure cookies outside local environments
+Studio SHALL set the `Secure` flag on session and CSRF cookies when `APP_ENV` is `staging`, `production`, or `prod` (`F19`).
+
+#### Scenario: Production sign-in
+- **WHEN** a user signs in with `APP_ENV=production`
+- **THEN** both cookies carry `Secure`
+- **Tests:** `tests/test_h1_06_sessions.py::test_session_cookies_are_secure_outside_local`
+
+### Requirement: Token checks do not block the event loop
+MCP Bearer verification and OAuth provider database calls SHALL run in a worker thread (`F21`).
+
+#### Scenario: Bearer check
+- **WHEN** `/mcp` receives a Bearer token
+- **THEN** the PAT and OAuth verifiers run outside the event loop thread
+- **Tests:** `tests/test_h1_06_sessions.py::test_mcp_bearer_verification_runs_off_the_event_loop`
+
+### Requirement: Abuse-case contracts for tenant isolation and credential writers
+The test suite SHALL deny every public workspace service to a member of another workspace before any work, and SHALL fail when a service that writes a password hash, token, invite, or OAuth grant has no proof kind in `CREDENTIAL_WRITERS` (`ADR-037`, `F01`, `F21`).
+
+#### Scenario: Cross-tenant call
+- **WHEN** the owner of workspace A calls any workspace action with workspace B's ID
+- **THEN** the service raises `PermissionError`
+- **Tests:** `tests/contracts/test_abuse_cases.py::test_member_of_a_cannot_act_on_workspace_b`
+
+#### Scenario: New credential writer
+- **WHEN** a new public service writes to a credential table and is not in `CREDENTIAL_WRITERS`
+- **THEN** `test_every_credential_writer_is_classified` fails and names it
+- **Tests:** `tests/contracts/test_abuse_cases.py::test_every_credential_writer_is_classified`
+
+#### Scenario: Wrong secret
+- **WHEN** a secret-proof writer gets a wrong token or password
+- **THEN** it does not succeed
+- **Tests:** `tests/contracts/test_abuse_cases.py::test_secret_writers_reject_a_wrong_secret`

@@ -11,8 +11,10 @@ from engine.mcp.auth import (
     DraftDecisionRequest,
     EvaluateDraftRequest,
     GenerateDraftRequest,
+    ImageAssetRequest,
     ImportDraftRequest,
     MCPBundleProtocol,
+    ProposeDraftEditRequest,
     PublishDraftRequest,
     ResolvedActor,
     VerifyClaimsRequest,
@@ -235,7 +237,10 @@ def _register_gate2_and_publish_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """List Gate 2 evaluated drafts awaiting campaign creator decision."""
+        """List Gate 2 evaluated drafts awaiting a decision.
+
+        The campaign creator decides, or any admin or editor when `team-collab` is on.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -261,7 +266,10 @@ def _register_gate2_and_publish_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Record Gate 2 decision ('approved' or 'declined') by campaign creator owner."""
+        """Record Gate 2 decision ('approved' or 'declined').
+
+        The campaign creator decides, or any admin or editor when `team-collab` is on.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -290,7 +298,10 @@ def _register_gate2_and_publish_tools(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Publish an approved draft via PublisherPort (creator only; staging forces draft)."""
+        """Publish an approved draft via PublisherPort (staging forces draft).
+
+        The campaign creator publishes, or any admin or editor when `team-collab` is on.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = authorize_bundle_workspace(
@@ -319,6 +330,39 @@ def _register_gate2_and_publish_tools(bundle: MCPBundleProtocol) -> None:
         macy_publish_draft,
     ):
         bundle.mcp.tool()(tool_fn)
+
+
+def _register_image_asset_tool(bundle: MCPBundleProtocol) -> None:
+    def macy_set_image_asset(  # noqa: PLR0913
+        workspace_id: str,
+        draft_id: str,
+        slot_id: str,
+        asset_url: str,
+        actor_email: str | None = None,
+        actor_user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Deliver an https image asset for a draft slot (editor+); status and Gate 2 unchanged."""
+
+        def _exec() -> dict[str, Any]:
+            ws_uuid, actor = authorize_bundle_workspace(
+                bundle,
+                workspace_id=workspace_id,
+                actor_email=actor_email,
+                actor_user_id=actor_user_id,
+            )
+            return bundle.store.set_image_asset(
+                ImageAssetRequest(
+                    workspace_id=ws_uuid,
+                    draft_id=parse_uuid(draft_id, "draft_id"),
+                    slot_id=slot_id,
+                    asset_url=asset_url,
+                    user_id=actor.user_id,
+                )
+            )
+
+        return run_mcp_tool("macy_set_image_asset", _exec, workspace_id=workspace_id)
+
+    bundle.mcp.tool()(macy_set_image_asset)
 
 
 def _register_audit_tools(bundle: MCPBundleProtocol) -> None:
@@ -396,7 +440,12 @@ def _register_adapt_draft_tool(bundle: MCPBundleProtocol) -> None:
         actor_email: str | None = None,
         actor_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Adapt an exported Markdown draft into another brand/persona by value (ADR-034)."""
+        """Adapt an exported Markdown draft into another brand/persona by value (ADR-034).
+
+        In stateless mode set `offline: true`: a priced LLM needs a workspace (ADR-016).
+        reused_documents names each address in the `source_urls` front matter that was already
+        stored and kept, with its statuses.
+        """
 
         def _exec() -> dict[str, Any]:
             ws_uuid, actor = _authorize_draft_transfer(
@@ -429,10 +478,60 @@ def _register_adapt_draft_tool(bundle: MCPBundleProtocol) -> None:
     bundle.mcp.tool()(macy_adapt_draft)
 
 
+def _register_propose_draft_edit_tool(bundle: MCPBundleProtocol) -> None:
+    def macy_propose_draft_edit(  # noqa: PLR0913
+        workspace_id: str,
+        draft_id: str,
+        base_revision: int,
+        base_body_sha256: str,
+        body_md: str,
+        title: str | None = None,
+        meta_description: str | None = None,
+        note: str | None = None,
+        kind: str = "draft_edit",
+        slot_id: str | None = None,
+        actor_email: str | None = None,
+        actor_user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Store an AI edit as a proposal for an editor to accept; the draft stays unchanged.
+
+        `kind="image_prompt"` with `slot_id` sends a new prompt for that image slot as body_md.
+        """
+
+        def _exec() -> dict[str, Any]:
+            ws_uuid, actor = authorize_bundle_workspace(
+                bundle,
+                workspace_id=workspace_id,
+                actor_email=actor_email,
+                actor_user_id=actor_user_id,
+            )
+            return bundle.store.propose_draft_edit(
+                ProposeDraftEditRequest(
+                    workspace_id=ws_uuid,
+                    draft_id=parse_uuid(draft_id, "draft_id"),
+                    user_id=actor.user_id,
+                    base_revision=base_revision,
+                    base_body_sha256=base_body_sha256,
+                    body_md=body_md,
+                    title=title,
+                    meta_description=meta_description,
+                    note=note,
+                    kind=kind,
+                    slot_id=slot_id,
+                )
+            )
+
+        return run_mcp_tool("macy_propose_draft_edit", _exec, workspace_id=workspace_id)
+
+    bundle.mcp.tool()(macy_propose_draft_edit)
+
+
 def register_editorial_tools(bundle: MCPBundleProtocol) -> None:
     """Register M5-05 editorial, runtime claim check, Gate 2, and publish MCP tools."""
     _register_brief_and_draft_tools(bundle)
     _register_gate2_and_publish_tools(bundle)
+    _register_image_asset_tool(bundle)
     _register_import_draft_tool(bundle)
     _register_adapt_draft_tool(bundle)
+    _register_propose_draft_edit_tool(bundle)
     _register_audit_tools(bundle)

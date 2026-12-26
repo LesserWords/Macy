@@ -3,11 +3,27 @@
 import math
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    WithJsonSchema,
+    field_validator,
+    model_validator,
+)
+from pydantic.json_schema import SkipJsonSchema
+
+# A `scheduled` default stored before #331 reads as `draft`, never `live`.
+PublishDefaultMode = Annotated[
+    Literal["draft", "live"], BeforeValidator(lambda v: "draft" if v == "scheduled" else v)
+]
 
 
 class ScoringWeights(BaseModel):
@@ -145,13 +161,43 @@ class CampaignConfig(BaseModel):
     candidate_themes_count: int = Field(default=10, ge=5, le=30)
     research_depth: ResearchDepth = "standard"
     auto_widen_window: bool = True
+    image_briefs: bool = True
     max_per_source: int | None = Field(default=None, ge=1, le=30)
+
+    @field_validator("cta_intensity_limits", mode="before")
+    @staticmethod
+    def validate_cta_intensity_limits(value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        # Older configs may hold any case ({"tofu": "Low"}); quality checks always normalised it.
+        value = {
+            str(stage).strip().upper(): level.strip().lower() if isinstance(level, str) else level
+            for stage, level in value.items()
+        }
+        bad = {
+            stage: level
+            for stage, level in value.items()
+            if stage not in ("TOFU", "MOFU", "BOFU") or level not in ("low", "medium", "high")
+        }
+        if bad:
+            msg = f"cta_intensity_limits expects TOFU/MOFU/BOFU set to low/medium/high, got {bad}"
+            raise ValueError(msg)
+        return value
+
+
+def image_briefs_enabled(campaign_config: CampaignConfig | Mapping[str, Any] | None) -> bool:
+    """Return the campaign `image_briefs` switch (default true, M18-06 S7)."""
+    if isinstance(campaign_config, CampaignConfig):
+        return campaign_config.image_briefs
+    return (
+        not isinstance(campaign_config, Mapping) or campaign_config.get("image_briefs") is not False
+    )
 
 
 class BrandProfile(BaseModel):
     """Brand voice, positioning and rules contract."""
 
-    schema_version: int = 1
+    schema_version: int = Field(default=1, ge=-(2**63), le=2**63 - 1)  # a bigint column
     brand_name: str | None = None
     target_persona: str | None = None
     canonical_domain: str | None = None
@@ -186,7 +232,7 @@ class BrandProfile(BaseModel):
     @staticmethod
     def validate_list_entries(items: list[str], info: ValidationInfo) -> list[str]:
         cleaned_items: list[str] = []
-        for item in items:
+        for position, item in enumerate(items, 1):
             stripped = item.strip()
             if not stripped:
                 msg = f"Field '{info.field_name}' must not contain empty entries"
@@ -194,11 +240,20 @@ class BrandProfile(BaseModel):
             if info.field_name == "prohibited_phrases":
                 try:
                     re.compile(stripped)
-                except re.error as e:
-                    msg = f"Invalid regex in prohibited_phrases '{stripped}': {e}"
+                except (re.error, OverflowError, RecursionError) as e:
+                    # The text of `e` can quote the phrase.
+                    msg = f"Entry {position} of prohibited_phrases is not a valid regex"
                     raise ValueError(msg) from e
             cleaned_items.append(stripped)
         return cleaned_items
+
+
+# documents.fetch_status of a text that a caller supplied: Macy did not fetch it (#296).
+NOT_FETCHED = "not_fetched"
+# The statuses whose stored text a brief or a draft may cite.
+CITABLE_FETCH_STATUSES = ("ok", NOT_FETCHED)
+# The Gate 2 warning about such a source. It never changes a verdict or a route.
+UNCHECKED_SOURCES_CRITERION = "sources_checked_by_macy"
 
 
 class ResearchRecord(BaseModel):
@@ -320,6 +375,53 @@ class RequiredFact(BaseModel):
         return _validate_document_uuid(value)
 
 
+ImagePurpose = Literal["hero", "inline", "diagram", "social"]
+IMAGE_MARKER_RE = re.compile(r"<!--\s*macy:image\s+(\S+?)\s*-->")
+MARKED_IMAGE_PURPOSES = ("inline", "diagram")
+IMAGE_SLOT_ID_RE = re.compile(r"^[a-z0-9-]{1,32}$")
+
+
+class ImageIdea(BaseModel):
+    """Brief-level image suggestion for one outline section (M18-06 S7, ADR-048)."""
+
+    section: str
+    purpose: ImagePurpose
+    idea: str
+
+
+class ImageSlot(BaseModel):
+    """Draft image placeholder (M18-06 S7, ADR-048).
+
+    The anchor is derived, not stored: an inline or diagram slot sits at the
+    `<!-- macy:image <id> -->` marker in body_md, the hero at the top, and a
+    social slot has no marker. `id` and `aspect_ratio` stay plain strings so one
+    bad model value fails a non-critical check, not the whole draft. The delivered image
+    URL is left out of the model schema and set only by `update_image_slot` (ADR-048 §6).
+    """
+
+    id: str
+    purpose: ImagePurpose
+    prompt: str
+    alt_text: str = ""
+    aspect_ratio: str = "16:9"
+    style_notes: str = ""
+    asset_url: SkipJsonSchema[str | None] = None
+
+
+class ImagePromptProposal(BaseModel):
+    """Send to AI `image_prompt` answer: a new prompt for one image slot (M18-06 S8c, ADR-048)."""
+
+    prompt: str = Field(min_length=1, max_length=4_000)
+
+
+class ImageSlotLimits(BaseModel):
+    """Format-pack bounds for the number of image slots in a draft."""
+
+    min: int = Field(ge=0)
+    max: int = Field(ge=0)
+    require_hero: bool = True
+
+
 class EditorialBrief(BaseModel):
     """Editorial brief approved for writing."""
 
@@ -336,6 +438,7 @@ class EditorialBrief(BaseModel):
     outline: list[str] = Field(default_factory=list)
     required_facts: list[RequiredFact] = Field(default_factory=list)
     cta_goal: str
+    image_ideas: list[ImageIdea] = Field(default_factory=list)
 
     @field_validator("funnel_stage", mode="before")
     @classmethod
@@ -343,11 +446,20 @@ class EditorialBrief(BaseModel):
         return _parse_funnel_stage(v)
 
 
+# The kinds that `draft_claims` accepts. An empty kind was always stored as `analysis`.
+# The model still gets a plain string in its answer schema, as the prompts were tested.
+ClaimKind = Annotated[
+    Literal["fact", "analysis", "recommendation"],
+    BeforeValidator(lambda v: v.strip().lower() or "analysis" if isinstance(v, str) else v),
+    WithJsonSchema({"type": "string"}),
+]
+
+
 class DraftClaim(BaseModel):
     """Atomic claim with provenance tracing."""
 
     text: str
-    kind: str = "analysis"  # fact, analysis, recommendation
+    kind: ClaimKind = "analysis"
     source_id: str | uuid.UUID | None = None
 
     @model_validator(mode="after")
@@ -422,6 +534,9 @@ class DraftCTA(_DictAccessModel):
         )
 
 
+MAX_DRAFT_CHARS = 200_000  # the Markdown text of a draft, with its front matter
+
+
 class ContentDraft(BaseModel):
     """Generated article draft with claims and metadata."""
 
@@ -433,6 +548,21 @@ class ContentDraft(BaseModel):
     faq: list[FAQItem] = Field(default_factory=list)
     cta: DraftCTA = Field(default_factory=DraftCTA)
     claims: list[DraftClaim] = Field(default_factory=list)
+    image_slots: list[ImageSlot] = Field(default_factory=list)
+
+
+# A Send to AI answer. Macy keeps its text fields only, so a wrong claim does not fail a paid
+# answer. The title and the docstring keep the answer schema equal to that of `ContentDraft`.
+# The answer that the usage ledger logs holds no claims.
+class DraftTextAnswer(ContentDraft):
+    """Generated article draft with claims and metadata."""
+
+    model_config = ConfigDict(title="ContentDraft")
+
+    @field_validator("claims", mode="before")
+    @classmethod
+    def _drop_claims(cls, _value: Any) -> list[Any]:
+        return []
 
 
 class Finding(BaseModel):
@@ -442,6 +572,7 @@ class Finding(BaseModel):
     severity: str  # critical, major, minor
     detail: str
     responsible_module: str  # research, brief, write
+    quote: str | None = None  # passage as the reader sees it, no Markdown (M18-06, ADR-048)
 
 
 class QualityReport(BaseModel):
@@ -451,6 +582,15 @@ class QualityReport(BaseModel):
     verdict: str  # PASS, REVISION, REJECT
     findings: list[Finding] = Field(default_factory=list)
     score: float | None = None
+
+
+class ReviewReport(BaseModel):
+    """Editorial review verdict, routed findings and non-blocking human-input notes (M18-02)."""
+
+    schema_version: int = 1
+    verdict: str  # PASS, REVISION, REJECT
+    findings: list[Finding] = Field(default_factory=list)
+    human_input_notes: list[str] = Field(default_factory=list)
 
 
 class PublishError(RuntimeError):
@@ -465,7 +605,7 @@ class PublishRequest(BaseModel):
     draft: ContentDraft
     locale: str
     destination: str
-    mode: str = "draft"  # draft, scheduled, live
+    mode: str = "draft"  # draft, live
     scheduled_at: datetime | None = None
     schema_json_ld: dict[str, Any] | list[dict[str, Any]] | None = None
 
@@ -473,7 +613,7 @@ class PublishRequest(BaseModel):
     @classmethod
     def validate_mode(cls, value: str) -> str:
         norm = value.strip().lower()
-        if norm not in ("draft", "scheduled", "live"):
+        if norm not in ("draft", "live"):
             msg = f"Unsupported publish mode '{value}'"
             raise ValueError(msg)
         return norm
@@ -510,6 +650,11 @@ class KeywordData(BaseModel):
     cpc_usd: float = 0.0
     intent: str = "informational"
     is_estimate: bool = False
+    related_queries: list[str] = Field(default_factory=list)
+    # Plugin that made the row: "gsc", "autocomplete" or "dataforseo" (ADR-049). None before #195.
+    source: str | None = None
+    # False for a placeholder made after a failed lookup: returned once, never cached.
+    cacheable: bool = Field(default=True, exclude=True)
 
 
 AuditCategory = Literal[

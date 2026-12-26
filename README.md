@@ -39,7 +39,7 @@ Macy runs cleanly across three complementary workflow models — see the full **
 Git Packs (industry, format, prompts) + Postgres Workspace Config (brand, campaign, sources, encrypted integrations)
   │
   ▼
-1. Research & Dedup     ──► Poll RSS feeds + Brave site search ─► Trafilatura extract ─► date verification
+1. Research & Dedup     ──► Poll RSS feeds + TinyFish site search ─► Trafilatura extract ─► date verification
   │                         └─► Canonical URL + pg_trgm title dedup (+ imported blog sitemap inventory)
   ▼
 2. Scoring & Report     ──► LLM rubric sub-scores + code-computed weighted total ─► Top 10 Weekly Report
@@ -53,6 +53,8 @@ Git Packs (industry, format, prompts) + Postgres Workspace Config (brand, campai
   ▼
 4. Write & Evaluate     ──► Draft with FK-enforced `draft_claims` ─► Free deterministic checks (lingua-py, SEO, brand)
   │                         └─► Isolated LLM evaluator ─► PASS, or REVISION (≤ 2 loops to brief/write), or REJECT
+  │                         └─► Editorial reviewer (on PASS): sameness vs recent drafts + top search results
+  │                             ─► invented or generic content goes back to write/brief (same ≤ 2 cap)
   ▼
 [GATE 2: Human Owner]   ──► Inspect Markdown, Claims & Sources table, findings, and run cost ─► Approve / Decline
   │
@@ -102,7 +104,7 @@ Open Macy Studio at [http://localhost:8000](http://localhost:8000) to walk throu
 
 ```sh
 docker compose -f infra/compose.pocket.yaml exec macy \
-  macy init --email admin@example.com --password '<secret>' \
+  macy init --email admin@example.com --password '<12 or more characters>' \
   --slug my-ws --name "My Workspace" --preset pocket_free --non-interactive
 ```
 
@@ -113,7 +115,7 @@ Install the slim core extra (`[core]`) and run single-URL SEO/GEO audits, bounde
 ```sh
 macy audit https://example.com --stateless --json
 macy import-draft --file ./draft.md --format blog-short --stateless --json
-macy adapt-draft --file ./draft.md --stateless --brand-fixture seed_vertical.yaml --industry-pack b2b-saas --json
+macy adapt-draft --file ./draft.md --stateless --offline --brand-fixture seed_vertical.yaml --industry-pack b2b-saas --json
 macy mcp --transport stdio --stateless --check
 ```
 
@@ -138,8 +140,9 @@ Database migrations create the schema and roles without seeding tenant rows. To 
 1. **Create the first workspace and admin, then seed brand + sources:**
 
    ```sh
-   docker compose exec studio macy init --email editor@example.com --password '<secret>'      --slug acme-demo --name "Acme Demo" --preset pocket_free --non-interactive
+   docker compose exec studio macy init --email editor@example.com --password '<12 or more characters>'      --slug acme-demo --name "Acme Demo" --preset pocket_free --non-interactive
    docker compose exec studio macy seed-brand acme-demo
+   # Use the workspace's pack: a run reads only the shared sources of that pack.
    docker compose exec studio macy seed-sources --pack general
    ```
 
@@ -184,7 +187,7 @@ Run via `docker compose exec studio macy <command>` or `uv run macy <command>`:
 - **Bootstrap & Sources:** `init`, `create-workspace`, `add-owner`, `seed-brand`, `seed-sources`, `verify-sources`, `import-sitemap`
 - **Capabilities & Compliance / SEO Audits:** `capabilities {list,enable,disable}`, `import-draft [--stateless]`, `adapt-draft [--stateless]`, `audit [--stateless]`
 - **Runs & Delivery:** `run-week`, `run-now`, `run-stage`, `crontab`, `webhooks-deliver`
-- **Integrations, MCP & Ops:** `plugins list`, `integrations set`, `integrations preset {list,apply}`, `rotate-key`, `test-sentry`, `mcp [--stateless]`
+- **Integrations, MCP & Ops:** `plugins list`, `integrations set`, `integrations preset {list,apply}`, `rotate-key`, `encrypt-credentials`, `test-sentry`, `mcp [--stateless]`
 - **Retention & LGPD:** `purge`, `anonymise-user`
 
 ### Model Context Protocol (`macy mcp`)
@@ -201,8 +204,8 @@ Macy exposes **18 MCP tools**, **3 JSON resources**, and **1 review prompt** ove
 |---|---|---|
 | `llm` (`LLMPort`) | `openrouter`, `openai_compat`, `ollama`, `fake` | Structured LLM calls via OpenRouter, any OpenAI-compatible API, or zero-key local Ollama + Instructor |
 | `feed_source` (`FeedSourcePort`) | `rss`, `fake` | RSS/Atom polling via `feedparser` + `safe_http` |
-| `news_search` (`NewsSearchPort`) | `brave`, `gnews_rss`, `fake` | Domain-scoped `site_search` and news queries via Brave Search API or zero-key Google News RSS |
-| `extractor` (`ExtractorPort`) | `trafilatura`, `fake` | Main-text, publication date, author, and outbound link extraction honoring `robots.txt` |
+| `news_search` (`NewsSearchPort`) | `tinyfish`, `brave`, `gnews_rss`, `fake` | Domain-scoped `site_search` and news queries via TinyFish Search (free Hobby allowance), Brave Search API, or zero-key Google News RSS |
+| `extractor` (`ExtractorPort`) | `trafilatura`, `tinyfish_fetch`, `fake` | Main-text, publication date, author, and outbound link extraction honoring `robots.txt` (`tinyfish_fetch` reads pages that block direct fetches) |
 | `keyword_provider` (`KeywordProviderPort`) | `dataforseo`, `autocomplete`, `fake` | Search volume & keyword metrics (`dataforseo` 30-day cache or zero-key `autocomplete` estimates) |
 | `publisher` (`PublisherPort`) | `markdown_export`, `http_webhook`, `fake` | Export YAML front-matter Markdown files (with optional JSON-LD) or POST signed `PublishRequest` to n8n / any CMS |
 | `analytics_source` (`AnalyticsSourcePort`) | `gsc`, `fake` | Google Search Console (`service_account` / `oauth2`) analytics + 12h-cached URL inspection |
@@ -219,14 +222,14 @@ macy/
 ├── web/                    # Macy Studio React SPA (Vite + Tailwind; built into the image)
 ├── engine/                 # Modular monolith (audit, crawl, monitors, mcp, research, strategy, seo, production, quality, integrations)
 ├── packs/                  # Built-in OSS packs (industries/{general,b2b-saas}, formats/{blog,blog-short,blog-long} + rubric)
-├── prompts/                # Versioned domain-agnostic LLM prompts (extract_research, score, brief, write_blog, rewrite_draft, evaluate)
+├── prompts/                # Versioned domain-agnostic LLM prompts (extract_research, score, brief, write_blog, rewrite_draft, evaluate, review)
 ├── fixtures/               # Neutral starter brand fixture (seed_example.yaml)
 ├── context/                # Git-ignored private overlay drop-in (packs/industries/*, fixtures/seed_*.yaml)
 ├── db/                     # dbmate SQL migrations + committed db/schema.sql
 ├── evals/                  # Regression evaluation cases (cases 01–07) & pytest -m eval suite
 ├── tests/                  # Unit, contract, schema constraint, tenant scoping, overlay smoke & Playwright E2E suites
 ├── openspec/               # Capability specs (specs/) and sanitized archived PR changes (changes/archive/)
-├── docs/                   # PRD, ADRs (001–032), features (F01–F23), guides, runbook, milestone plans (M0–M8)
+├── docs/                   # PRD, ADRs (001–049), features (F01–F23), guides, runbook, milestone plans (M0–M8)
 ├── scripts/                # Quality gate runner (check.sh), OSS hygiene audit (check_oss_hygiene.py), deploy, backup, stack smoke
 ├── infra/                  # Compose stacks (compose.yaml, compose.pocket.yaml, compose.context.example.yaml, compose.{override,e2e}.yaml)
 ├── LICENSE                 # Apache License 2.0
@@ -274,5 +277,5 @@ See the **[Developer & CLI Guide](docs/guides/developer-guide.md)** for offline 
 | **[Operations Runbook](docs/runbook.md)** | Operators | VPS setup, staging/prod Compose deploys, rollback, opt-in MCP operations, backups/restore, retention purge, LGPD anonymisation |
 | **[MVP PRD](docs/prd/MVP-PRD.md)** | Product / Engineering | Problem statement, MVP scope, pilot success criteria (§3), and stack rationale |
 | **[Data Model](docs/architecture/DATA-MODEL.md)** | Engineers | PostgreSQL schema, composite FKs, state machines, and retention policy |
-| **[ADRs](docs/adr/README.md)** & **[Features](docs/features/README.md)** | Product / Engineering | 32 Architecture Decision Records (`ADR-001`–`032`) and 23 feature specs (`F01`–`F23`) |
+| **[ADRs](docs/adr/README.md)** & **[Features](docs/features/README.md)** | Product / Engineering | 49 Architecture Decision Records (`ADR-001`–`049`; 48 accepted, 1 superseded) and 23 feature specs (`F01`–`F23`) |
 | **[Delivery Plan](docs/plans/README.md)** | Project Lead | PR workflow, milestone gates (`M0`–`M8`), and close-out evidence |

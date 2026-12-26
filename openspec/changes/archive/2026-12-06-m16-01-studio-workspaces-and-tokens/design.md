@@ -1,6 +1,6 @@
 # Design — `M16-01` Studio Workspaces and Tokens
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-01) · [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-038](../../../docs/adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md)
+> **Reference:** [M16 Plan](../../../../docs/plans/M16.md#m16-01) · [ADR-037](../../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [ADR-038](../../../../docs/adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md)
 
 ```mermaid
 flowchart LR

@@ -7,6 +7,7 @@ import hashlib
 import logging
 import posixpath
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field
 from engine import db, events, llm
 from engine.config import load_prompt
 from engine.contracts import (
+    CITABLE_FETCH_STATUSES,
     CampaignConfig,
     ResearchDepthProfile,
     ResearchRecord,
@@ -112,13 +114,19 @@ def canonicalize_url(url: str) -> str:
         msg = "Invalid URL: empty string"
         raise ValueError(msg)
 
-    parsed = urlsplit(cleaned)
+    # No error repeats the URL: this text reaches run errors, events and logs.
+    try:
+        parsed = urlsplit(cleaned)
+        port = parsed.port
+    except ValueError:
+        msg = "Invalid URL: malformed host or port"
+        raise ValueError(msg) from None
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https") or not parsed.hostname:
-        msg = f"Invalid URL: {url}"
+        msg = "Invalid URL: use http or https and a host name"
         raise ValueError(msg)
 
-    netloc = _format_netloc(scheme, parsed.hostname.lower(), parsed.port)
+    netloc = _format_netloc(scheme, parsed.hostname.lower(), port)
     path = _normalize_url_path(parsed.path)
 
     kept_params = [
@@ -193,11 +201,17 @@ def _get_language_detector() -> LanguageDetector:
     ).build()
 
 
+_LONG_WORD_RE = re.compile(r"(\S{60})(?=\S)")
+
+
 def detect_language(text: str | None) -> str | None:
     """Detect primary BCP-47 language tag ('pt' or 'en') using lingua-py."""
     if not text or not text.strip():
         return None
-    detected = _get_language_detector().detect_language_of(text)
+    # The detector and NFC are slow on one very long word, so the split comes first.
+    # The detector does not know an accent that is apart from its letter, so NFC joins them.
+    sample = unicodedata.normalize("NFC", _LONG_WORD_RE.sub(r"\1 ", text))
+    detected = _get_language_detector().detect_language_of(sample)
     if detected is None:
         return None
     return "pt" if detected == Language.PORTUGUESE else "en"
@@ -381,6 +395,8 @@ def _enrich_hydrated_doc_with_llm(  # noqa: PLR0913
             source_role=source_role,
             llm_adapter=llm_adapter,
         )
+    except llm.STOP_RUN_ERRORS:
+        raise
     except Exception as exc:
         _LOG.warning("Hydration LLM extraction skipped for %s: %s", document_id, exc)
         return
@@ -546,6 +562,8 @@ def process_feed_item(  # noqa: PLR0913
             source_role=str(source_row.get("role", "news")),
             llm_adapter=llm_adapter,
         )
+    except llm.STOP_RUN_ERRORS:
+        raise
     except Exception as exc:
         return db.upsert_research_record(
             conn,
@@ -601,6 +619,25 @@ def _process_collected_items(  # noqa: PLR0913
     return collected
 
 
+def _list_pack_sources(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    include_shared: bool = True,
+) -> list[dict[str, Any]]:
+    """List the workspace's own sources and the shared sources of its industry pack only."""
+    workspace = db.get_workspace(conn, workspace_id=workspace_id)
+    if workspace is None:
+        msg = f"Workspace {workspace_id} not found"
+        raise ValueError(msg)
+    return db.list_sources(
+        conn,
+        workspace_id=workspace_id,
+        industry_pack=str(workspace["industry_pack"]),
+        include_shared=include_shared,
+    )
+
+
 def _resolve_sources_by_mode(
     conn: psycopg.Connection[Any],
     *,
@@ -613,12 +650,23 @@ def _resolve_sources_by_mode(
         return sources
     return [
         s
-        for s in db.list_sources(conn, workspace_id=workspace_id)
+        for s in _list_pack_sources(conn, workspace_id=workspace_id)
         if s.get("enabled") and s.get("fetch_mode") == fetch_mode and s.get(required_field)
     ]
 
 
 _LOG = logging.getLogger(__name__)
+
+
+def _warn_no_sources(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> None:
+    workspace = db.get_workspace(conn, workspace_id=workspace_id)
+    pack = str(workspace["industry_pack"]) if workspace else ""
+    _LOG.warning(
+        "run has no enabled sources (workspace %s, pack %s); check the sources in Settings, "
+        "and seed the pack only if it was never seeded",
+        workspace_id,
+        pack,
+    )
 
 
 def collect_feed_sources(  # noqa: PLR0913
@@ -653,7 +701,7 @@ def collect_feed_sources(  # noqa: PLR0913
             items = feed_adapter.fetch_feed(str(feed_url), since=since)
         except Exception as exc:
             failures.append(exc)
-            _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+            _LOG.warning("research feed source skipped (%s): %s", src.get("domain"), exc)
             continue
         results.extend(
             _process_collected_items(
@@ -839,7 +887,7 @@ def _fetch_feed_batches(
     feed_adapter: FeedSourcePort,
 ) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
     batches: list[tuple[dict[str, Any], list[ResearchRecord]]] = []
-    failures: list[Exception] = []
+    failures: list[tuple[Any, Exception]] = []
     attempted = 0
     for src in feed_sources:
         feed_url = src.get("feed_url")
@@ -849,10 +897,12 @@ def _fetch_feed_batches(
         try:
             batches.append((src, feed_adapter.fetch_feed(str(feed_url), since=since)))
         except Exception as exc:
-            failures.append(exc)
-            _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+            failures.append((src.get("domain"), exc))
+            _LOG.warning("research feed source skipped (%s): %s", src.get("domain"), exc)
     if failures and len(failures) == attempted:
-        raise failures[0]
+        domain, first = failures[0]
+        msg = f"{domain}: {first}"  # several sources can share one feed host
+        raise RuntimeError(msg) from first
     return batches
 
 
@@ -1088,9 +1138,11 @@ def collect(  # noqa: PLR0913
 
     enabled_sources = [
         s
-        for s in db.list_sources(conn, workspace_id=workspace_id, include_shared=include_shared)
+        for s in _list_pack_sources(conn, workspace_id=workspace_id, include_shared=include_shared)
         if s.get("enabled")
     ]
+    if not enabled_sources:
+        _warn_no_sources(conn, workspace_id)
     feed_sources = [s for s in enabled_sources if s.get("fetch_mode") == "feed"]
     site_search_sources = [s for s in enabled_sources if s.get("fetch_mode") == "site_search"]
 
@@ -1209,7 +1261,7 @@ def re_run_failed_record(  # noqa: PLR0913
     if not doc_row:
         return None
 
-    if doc_row.get("fetch_status") != "ok" and extractor_adapter is not None:
+    if doc_row.get("fetch_status") not in CITABLE_FETCH_STATUSES and extractor_adapter is not None:
         extracted = extractor_adapter.extract(doc_row["canonical_url"])
         item_stub = ResearchRecord(
             url=doc_row["url"],
@@ -1229,7 +1281,7 @@ def re_run_failed_record(  # noqa: PLR0913
             extracted=extracted,
         )
 
-    if doc_row.get("fetch_status") != "ok":
+    if doc_row.get("fetch_status") not in CITABLE_FETCH_STATUSES:
         return db.upsert_research_record(
             conn,
             workspace_id=workspace_id,
@@ -1262,6 +1314,8 @@ def re_run_failed_record(  # noqa: PLR0913
             source_role=source_role,
             llm_adapter=llm_adapter,
         )
+    except llm.STOP_RUN_ERRORS:
+        raise
     except Exception as exc:
         return db.upsert_research_record(
             conn,

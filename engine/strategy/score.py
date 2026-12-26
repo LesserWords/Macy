@@ -14,7 +14,7 @@ from typing import Any
 import psycopg
 from pydantic import BaseModel
 
-from engine import budget, config, db, events, llm
+from engine import budget, config, db, events, llm, seo
 from engine.contracts import (
     CampaignConfig,
     Opportunity,
@@ -78,10 +78,11 @@ def _prepare_score_input(
 
 def _apply_keyword_estimate_flag(opp: Opportunity, keyword_data: Any | None) -> None:
     """Ensure SEO / trend score is flagged is_estimate when keyword metrics are absent (F09 AC2)."""
-    if keyword_data is None or getattr(keyword_data, "search_volume", 0) == 0:
-        opp.trend.is_estimate = True
-    else:
-        opp.trend.is_estimate = False
+    opp.trend.is_estimate = (
+        keyword_data is None
+        or getattr(keyword_data, "search_volume", 0) == 0
+        or bool(getattr(keyword_data, "is_estimate", False))
+    )
 
 
 def score_record_with_prompt(  # noqa: PLR0913
@@ -93,8 +94,14 @@ def score_record_with_prompt(  # noqa: PLR0913
     llm_adapter: LLMPort | None = None,
     keyword_data: Any | None = None,
     model: str | None = None,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
 ) -> Opportunity:
-    """Evaluate record with LLM scoring prompt and compute weighted total in code (F09 AC1)."""
+    """Evaluate record with LLM scoring prompt and compute weighted total in code (F09 AC1).
+
+    A priced adapter needs `conn` and `workspace_id`, so the call is capped and recorded.
+    """
     prompt_text, prompt_ver = get_score_prompt_and_version()
     input_payload = _prepare_score_input(record, brand_profile, industry_pack)
 
@@ -103,7 +110,10 @@ def score_record_with_prompt(  # noqa: PLR0913
         model_cls=Opportunity,
         prompt=prompt_text,
         input=input_payload,
-        plugin=llm_adapter,
+        workspace_id=workspace_id,
+        run_id=run_id,
+        conn=conn,
+        plugin=llm.metered_adapter(conn, workspace_id, llm_adapter, run_id),
         prompt_version=prompt_ver,
         model=model,
     )
@@ -198,15 +208,17 @@ def _fetch_verified_records_for_scoring(
             JOIN documents d
               ON d.workspace_id = rr.workspace_id AND d.id = rr.document_id
             LEFT JOIN sources s
-              ON s.workspace_id = d.workspace_id AND s.id = d.source_id
+              ON s.id = d.source_id AND (s.workspace_id = d.workspace_id OR s.workspace_id IS NULL)
             WHERE rr.workspace_id = %(workspace_id)s
               AND rr.run_id = %(run_id)s
               AND rr.status NOT IN ('duplicate', 'failed')
-              AND d.fetch_status = 'ok'
               AND (
-                  rr.status = 'verified'
-                  OR d.date_status = 'verified'
-                  OR COALESCE(rr.payload->>'verification_status', '') = 'verified'
+                  d.fetch_status = 'not_fetched'
+                  OR (d.fetch_status = 'ok' AND (
+                      rr.status = 'verified'
+                      OR d.date_status = 'verified'
+                      OR COALESCE(rr.payload->>'verification_status', '') = 'verified'
+                  ))
               )
             ORDER BY rr.created_at ASC
             """,
@@ -280,13 +292,17 @@ def _filter_prescore_candidates(
     return viable
 
 
-def _lookup_prescore_keyword_data(
+def _lookup_prescore_keyword_data(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
     record_row: dict[str, Any],
     *,
     keyword_provider: KeywordProviderPort | None,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
     locale: str,
     market: str,
 ) -> Any | None:
+    """Look up the seed through the 30-day cache; a paid call is ledgered and capped (ADR-016)."""
     if keyword_provider is None:
         return None
     payload = record_row.get("payload") or {}
@@ -294,7 +310,18 @@ def _lookup_prescore_keyword_data(
     if not seed:
         return None
     try:
-        hits = keyword_provider.lookup([seed], locale=locale, market=market)
+        hits = seo.keywords_for(
+            [seed],
+            conn=conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            locale=locale,
+            market=market,
+            provider=keyword_provider,
+            provider_name=seo.provider_name_for(keyword_provider),
+        )
+    except (*llm.STOP_RUN_ERRORS, psycopg.Error):
+        raise
     except Exception:
         return None
     return hits[0] if hits else None
@@ -380,14 +407,20 @@ def score_run(
     )
     scored_count = 0
     for rec in viable_records:
-        kw_data = (
-            _lookup_prescore_keyword_data(
-                rec, keyword_provider=keyword_provider, locale=locale, market=market
-            )
-            if profile.pre_score_seo_volume
-            else None
-        )
         try:
+            kw_data = (
+                _lookup_prescore_keyword_data(
+                    conn,
+                    rec,
+                    keyword_provider=keyword_provider,
+                    workspace_id=ws_id,
+                    run_id=run_id,
+                    locale=locale,
+                    market=market,
+                )
+                if profile.pre_score_seo_volume
+                else None
+            )
             score_record(
                 conn,
                 workspace_id=ws_id,

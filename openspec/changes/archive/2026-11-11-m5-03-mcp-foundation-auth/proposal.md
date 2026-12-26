@@ -1,6 +1,6 @@
 # Proposal: M5-03 — MCP Server Foundation, Fail-Closed Auth, Services Boundary & CLI
 
-**Plan Item:** M5-03 ([docs/plans/M5.md](../../../docs/plans/M5.md)) · **Features:** F01, F21 · **ADRs:** ADR-006, ADR-009, ADR-013, ADR-014, ADR-019, ADR-020, ADR-023, ADR-027
+**Plan Item:** M5-03 ([docs/plans/M5.md](../../../../docs/plans/M5.md)) · **Features:** F01, F21 · **ADRs:** ADR-006, ADR-009, ADR-013, ADR-014, ADR-019, ADR-020, ADR-023, ADR-027
 
 ## Why
 
@@ -10,7 +10,7 @@ This change (`M5-03`) establishes the audited MCP server foundation: dual `stdio
 
 ## What Changes
 
-- **Architecture & Documentation:** Add accepted-format ADR draft [`docs/adr/ADR-027-mcp-server.md`](../../../docs/adr/ADR-027-mcp-server.md), feature spec [`docs/features/F21-mcp-server.md`](../../../docs/features/F21-mcp-server.md), and split milestone slices `M5-03`–`M5-06` in `docs/plans/M5.md`.
+- **Architecture & Documentation:** Add accepted-format ADR draft [`docs/adr/ADR-027-mcp-server.md`](../../../../docs/adr/ADR-027-mcp-server.md), feature spec [`docs/features/F21-mcp-server.md`](../../../../docs/features/F21-mcp-server.md), and split milestone slices `M5-03`–`M5-06` in `docs/plans/M5.md`.
 - **Dependency & Boundary Contract:** Add `mcp>=1.2.0` to `pyproject.toml` and `uv.lock`; add `importlinter` forbidden contract `"MCP imports services and contracts only"` (`engine.mcp` -> never `engine.db`) matching CLI/UI (`ADR-014`).
 - **Service Layer Foundation (`engine/services.py`):** Expose `list_accessible_workspaces`, `get_workspace_status`, and non-production `get_workspace_owner_identity` so MCP handlers remain pure thin adapters with zero direct DB imports.
 - **Core MCP Package (`engine/mcp/`):** Implement `errors.py` (structured `MCPError` codes without secret leakage), `auth.py` (fail-closed HTTP Bearer validation via `hmac.compare_digest` + pinned `MCP_ACTOR_EMAIL`; 3-tier `stdio` identity resolution rejecting `MACY_TEST_USER_EMAIL` in `staging`/`production`/`prod` and gating owner fallback behind explicit non-prod `--allow-owner-fallback`), `mock_store.py` (isolated general demo store refused in `staging`/`prod` and never auto-triggered on DB outage), and `server.py` (stdout->stderr pipe guard for clean `stdio` JSON-RPC framing + HTTP `/healthz` & `/mcp` mount).

@@ -14,7 +14,7 @@ Macy Gate 2 Approved ──(Signed POST PublishRequest)──► n8n Webhook Nod
                                                Check Idempotency-Key
                                                             │
                                                             ▼
-                                               CMS Node (mode: draft/live/scheduled)
+                                               CMS Node (mode: draft/live)
                                                             │
                                                             ▼
 Macy stores URL & row ◄──(PublishedContent JSON)── Respond to Webhook Node
@@ -30,7 +30,7 @@ Unlike outbound lifecycle notifications ([`docs/guides/n8n-webhooks.md`](n8n-web
 2. Set **`endpoint_url`** to your n8n Webhook Trigger URL (configured with **Respond: Using 'Respond to Webhook' Node**), for example:
    - `https://n8n.example.com/webhook/macy-publish`
 3. Set **`signing_secret`** (`whsec_...` or any strong shared secret; stored encrypted at rest with Fernet per `ADR-008`).
-4. Set **`default_mode`** (`draft`, `scheduled`, or `live`). When `APP_ENV=staging`, Macy always forces `mode = "draft"`.
+4. Set **`default_mode`** (`draft` or `live`). When `APP_ENV=staging`, Macy always forces `mode = "draft"`.
 5. Click **Save Integration** and **Test Connection**.
 
 ---
@@ -125,10 +125,9 @@ return $input.first().json.body;
 
 ### Step B: Enforce `mode` and Idempotency in Your CMS Node
 
-1. **Deduplicate using `Idempotency-Key`** (`<draft_id>:<destination>`): Look up or upsert the post in your CMS by `external_id` / Macy `draft_id` metadata rather than creating a second post on retry.
+1. **Deduplicate using `Idempotency-Key`** (`<draft_id>:<destination>`): Look up or upsert the post in your CMS by `external_id` / Macy `draft_id` metadata rather than creating a second post on retry. Answer with the current state of the post, not with a stored answer.
 2. **Never publish live when `mode === "draft"`:**
    - Map `mode === "draft"` → WordPress `status: "draft"`, Ghost `status: "draft"`, Webflow `isDraft: true`.
-   - Map `mode === "scheduled"` → scheduled status with `scheduled_at` ISO timestamp.
    - Map `mode === "live"` → published status.
    - If Macy sees `raw.is_live === true`, `raw.live === true`, or `raw.public === true` in the response while `mode === "draft"`, Macy treats the response as a contract violation (`PublishError`).
 
@@ -157,5 +156,9 @@ End the n8n workflow with a **Respond to Webhook** node returning HTTP `200` and
 
 ### Valid `status` Values and Error Handling
 
-- **Success statuses:** `"published"`, `"scheduled"`, `"draft"`. Macy records `external_id`, `url`, `published_at`, and `raw` in `publications`, marks the draft as published, and emits the `article.published` domain event.
-- **Failure handling:** If your n8n workflow returns HTTP `>= 300`, invalid JSON, schema errors, or `PublishedContent.status == "failed"`, Macy stores `publications.status = 'failed'` with the error message and enables **Retry Publish** in the Draft Review UI.
+- **Success statuses:** `"published"`, `"draft"`, and `"scheduled"` only when `mode === "live"`. Macy records `external_id`, `url`, `published_at`, and `raw` in `publications`, marks the draft as published, and emits the `article.published` domain event.
+- **`"scheduled"` and `"draft"` mean "not live yet":** Macy stores the row with `mode = 'draft'` and the send time as `published_at`. Studio shows **Sent as draft**. The event keeps your `status` and the requested mode.
+- **Never answer `"scheduled"` when `mode === "draft"`:** The post would go live later without a live decision in Macy. Macy refuses the answer and stores the publish as failed. Answer `"draft"` and leave the post without a date.
+- **Planned time:** With `"scheduled"`, put the go-live time in `published_at`. Macy keeps it in `publications.scheduled_at`.
+- **When the post goes live later:** Macy does not learn it by itself. Publish again as **Live (public)** and answer `"published"` with the same `external_id`. Without `published_at`, Macy uses the time of this publish.
+- **Failure handling:** If your n8n workflow returns HTTP `>= 300`, invalid JSON, schema errors, `PublishedContent.status == "failed"`, or `"scheduled"` for a draft request, Macy stores `publications.status = 'failed'` with the error message and enables **Retry Publish** in the Draft Review UI.

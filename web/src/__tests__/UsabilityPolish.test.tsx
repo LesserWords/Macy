@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Megaphone, Palette } from "lucide-react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import i18n from "../i18n";
 import { ConnectAIDrawer } from "../components/ConnectAIDrawer";
 import { SettingsDeck } from "../components/SettingsDeck";
 import { withTransition } from "../lib/motion";
 import { ContentIdeas, type ContentIdeaItem } from "../pages/ContentIdeas";
+import { DraftQueue } from "../pages/DraftQueue";
 import { DraftStudio, type StudioDraft } from "../pages/DraftStudio";
 import { Home } from "../pages/Home";
 import { OnboardingWizard } from "../pages/OnboardingWizard";
@@ -169,13 +171,19 @@ const DRAFT: StudioDraft = {
       { criterion: "brand_voice_alignment", severity: "minor", detail: "Warmer tone." },
     ],
   },
-  can_ask_ai_fix: true,
   publication: null,
   has_publisher: true,
 };
 
 describe("A3 Reading-first Draft Studio", () => {
-  const handlers = () => ({ onSave: vi.fn(), onCheck: vi.fn(), onFix: vi.fn(), onApprove: vi.fn(), onPublish: vi.fn() });
+  const handlers = () => ({
+    onSave: vi.fn(),
+    onCheck: vi.fn(),
+    onApprove: vi.fn(),
+    onPublish: vi.fn(),
+    onAiPreview: vi.fn(),
+    onAiAccept: vi.fn(),
+  });
 
   it("renders lists, emphasis and safe links in reading mode", () => {
     render(<DraftStudio data={DRAFT} error={null} {...handlers()} />);
@@ -207,9 +215,11 @@ describe("A3 Reading-first Draft Studio", () => {
   it("asks AI to fix all findings at once", () => {
     const h = handlers();
     render(<DraftStudio data={DRAFT} error={null} {...h} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Quality Checklist" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
     fireEvent.click(screen.getByRole("button", { name: "Ask AI to fix all" }));
-    expect(h.onFix).toHaveBeenCalledWith(["clarity_and_structure", "brand_voice_alignment"]);
+    const ai = screen.getByRole("dialog", { name: "Send to AI" });
+    expect(within(ai).getByLabelText("What should the AI do?")).toHaveValue("apply_findings");
+    expect(within(ai).getByText("2 findings go with the prompt.")).toBeInTheDocument();
   });
 
   it("confirms Publish in a native dialog that cancel closes", () => {
@@ -272,16 +282,35 @@ describe("A5 Connect AI", () => {
   });
 });
 
+describe("Empty screens point to the previous step (M18-04 Y7)", () => {
+  it("links empty Ideas to Runs and empty Drafts to Ideas", () => {
+    const onNavigate = vi.fn();
+    const { unmount } = render(<ContentIdeas items={[]} onDecide={vi.fn()} onBulkDecide={vi.fn()} onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Runs" }));
+    expect(onNavigate).toHaveBeenLastCalledWith("runs");
+    unmount();
+    render(<DraftQueue items={[]} onOpen={vi.fn()} onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Ideas" }));
+    expect(onNavigate).toHaveBeenLastCalledWith("ideas");
+  });
+});
+
 describe("Settings deck", () => {
   it("opens one settings form at a time from a tile", () => {
-    render(
-      <SettingsDeck
-        panels={[
-          { id: "campaign", title: "Campaign", summary: "2 articles a week", icon: Megaphone, content: <p>Campaign form</p> },
-          { id: "brand", title: "Brand Voice", summary: "Brand voice set", icon: Palette, content: <p>Brand form</p> },
-        ]}
-      />,
-    );
+    function Deck() {
+      const [open, setOpen] = useState<string | null>(null);
+      return (
+        <SettingsDeck
+          open={open}
+          onOpen={setOpen}
+          panels={[
+            { id: "campaign", title: "Campaign", summary: "2 articles a week", icon: Megaphone, content: <p>Campaign form</p> },
+            { id: "brand", title: "Brand Voice", summary: "Brand voice set", icon: Palette, content: <p>Brand form</p> },
+          ]}
+        />
+      );
+    }
+    render(<Deck />);
     expect(screen.queryByText("Campaign form")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
     expect(screen.getByText("Campaign form")).toBeInTheDocument();
@@ -293,7 +322,10 @@ describe("Settings deck", () => {
 
 describe("Motion", () => {
   const stubMotion = (reduce: boolean) => {
-    const start = vi.fn((cb: () => void) => cb());
+    const start = vi.fn((cb: () => void) => {
+      cb();
+      return { updateCallbackDone: Promise.resolve() };
+    });
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: reduce && q.includes("reduce") }));
     Object.defineProperty(document, "startViewTransition", { value: start, configurable: true });
     return start;
@@ -340,7 +372,7 @@ describe("v0.6.0 release-check findings (#97)", () => {
   it("translates quick setups in Connected Apps too", async () => {
     await i18n.changeLanguage("pt-BR");
     render(
-      <ConnectedApps items={[]} ports={{}} presets={apiPresets} results={{}} onApplyPreset={vi.fn()} onSave={vi.fn()} onTest={vi.fn()} />,
+      <ConnectedApps items={[]} ports={{}} presets={apiPresets} results={{}} onApplyPreset={vi.fn()} onSave={vi.fn()} onTest={vi.fn()} parents={[]} onInherit={vi.fn()} onStopInheriting={vi.fn()} />,
     );
     expect(screen.getByRole("option", { name: "Pro na Nuvem" })).toBeInTheDocument();
   });

@@ -221,9 +221,9 @@ def test_fastapi_daily_endpoints_roundtrip(
             assert dec_draft.status_code == 200
 
         # LookupError -> 404, ValueError -> 400
-        with patch("engine.services.list_draft_reviews", side_effect=LookupError("missing")):
+        with patch("engine.services.list_draft_queue", side_effect=LookupError("missing")):
             assert client.get(f"/api/v1/drafts?workspace_id={ws_id}").status_code == 404
-        with patch("engine.services.list_draft_reviews", side_effect=ValueError("bad limit")):
+        with patch("engine.services.list_draft_queue", side_effect=ValueError("bad limit")):
             assert client.get(f"/api/v1/drafts?workspace_id={ws_id}").status_code == 400
 
 

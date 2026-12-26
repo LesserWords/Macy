@@ -12,7 +12,7 @@ from typing import Any
 import psycopg
 
 import engine
-from engine import db, observability, pipeline, services, webhooks
+from engine import bootstrap, db, observability, pipeline, services, webhooks
 
 DEFAULT_WORKER_POLL_SECONDS: float = 15.0
 MACY_WORKER_LOCK_ID: int = 7_622_001
@@ -124,13 +124,19 @@ def start_embedded_worker() -> bool:
         return True
 
 
+def _run_worker_process() -> None:
+    """Run the worker loop in its own process: it reads the instance key, never creates it."""
+    bootstrap.ensure_pocket_secrets(create=False)
+    observability.ensure_sentry_initialized()
+    run_worker_loop()
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run engine CLI entrypoint or worker loop."""
     print(f"Content Intelligence Engine v{engine.__version__}")
     raw_args = sys.argv[1:] if argv is None else argv
     if "--worker" in raw_args:
-        observability.ensure_sentry_initialized()
-        run_worker_loop()
+        _run_worker_process()
         return 0
     keep_alive = os.getenv("KEEP_ALIVE", "").lower() in ("1", "true", "yes")
     if keep_alive and "--once" not in raw_args:
@@ -141,7 +147,6 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":  # pragma: no cover
     if os.getenv("KEEP_ALIVE", "").lower() in ("1", "true", "yes"):
         main(["--once"])
-        observability.ensure_sentry_initialized()
-        run_worker_loop()
+        _run_worker_process()
     else:
         raise SystemExit(main())

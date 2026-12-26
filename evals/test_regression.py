@@ -9,6 +9,8 @@ Runs against the 5 regression cases in evals/cases/ verifying priority bands:
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -182,31 +184,49 @@ def test_calibrated_regression_cases_priority_bands() -> None:
         )
 
 
-@pytest.mark.eval
-def test_live_regression_cases_scoring() -> None:
-    """Run regression cases 1-5 against live LLM when OPENROUTER_API_KEY is available (F09 AC6)."""
+@contextmanager
+def _live_openrouter() -> Iterator[tuple[Any, dict[str, Any]]]:
+    """Live adapter and the test workspace that records its spend in the ledger (ADR-016, #171).
+
+    The workspace has no campaign, so no cap applies: the OpenRouter key's own limit does.
+    """
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
         pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("TEST_DATABASE_URL is not configured: live evals record their spend there")
 
     from pydantic import SecretStr
 
+    from engine import db
     from engine.integrations.openrouter import OpenRouterLLM
+    from tests.dbenv import resolve_test_db_env
+
+    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
+    with db.get_connection(resolve_test_db_env(os.environ)["DATABASE_URL"]) as conn:
+        ws = db.get_workspace_by_slug(conn, slug="live-eval")
+        ws_id = ws["workspace_id"] if ws else None
+        if ws_id is None:
+            ws_id = db.create_workspace(
+                conn, slug="live-eval", name="Live eval", industry_pack="general"
+            )
+        yield adapter, {"conn": conn, "workspace_id": ws_id}
+
+
+@pytest.mark.eval
+def test_live_regression_cases_scoring() -> None:
+    """Run regression cases 1-5 against live LLM when OPENROUTER_API_KEY is available (F09 AC6)."""
     from engine.strategy.score import score_record_with_prompt
 
     cases = load_regression_cases()
-    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-
-    for case in cases:
-        opp = score_record_with_prompt(
-            case["record"],
-            llm_adapter=adapter,
-        )
-        band = determine_priority_band(opp.weighted_total)
-        assert band == case["expected_band"], (
-            f"Case {case['id']} ({case['name']}) landed in band '{band}' "
-            f"with total {opp.weighted_total}, expected '{case['expected_band']}'"
-        )
+    with _live_openrouter() as (adapter, ledger):
+        for case in cases:
+            opp = score_record_with_prompt(case["record"], llm_adapter=adapter, **ledger)
+            band = determine_priority_band(opp.weighted_total)
+            assert band == case["expected_band"], (
+                f"Case {case['id']} ({case['name']}) landed in band '{band}' "
+                f"with total {opp.weighted_total}, expected '{case['expected_band']}'"
+            )
 
 
 def test_brief_regression_case_fixtures_validity() -> None:
@@ -269,7 +289,9 @@ def _load_seed_brand_for_regression(
     return brand_profile, prohibited, uuid.uuid4()
 
 
-def _run_brief_regression_cases(adapter: Any, *, include_prohibited: bool) -> None:
+def _run_brief_regression_cases(
+    adapter: Any, *, include_prohibited: bool, ledger: dict[str, Any] | None = None
+) -> None:
     from engine.strategy.brief import synthesize_brief_with_prompt
 
     cases = load_brief_regression_cases()
@@ -287,6 +309,7 @@ def _run_brief_regression_cases(adapter: Any, *, include_prohibited: bool) -> No
             brand_version=1,
             locale=case["campaign"]["locale"],
             llm_adapter=adapter,
+            **(ledger or {}),
         )
         valid_doc_ids = {str(d["id"]) for d in case["evidence_documents"]}
         assert brief_model.brand_profile_id == pinned_brand_id
@@ -303,16 +326,8 @@ def test_brief_cases_synthesize_grounded_briefs() -> None:
 @pytest.mark.eval
 def test_live_regression_cases_brief() -> None:
     """Run brief regression cases 6-7 against live LLM when OPENROUTER_API_KEY is available."""
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
-
-    from pydantic import SecretStr
-
-    from engine.integrations.openrouter import OpenRouterLLM
-
-    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-    _run_brief_regression_cases(adapter, include_prohibited=False)
+    with _live_openrouter() as (adapter, ledger):
+        _run_brief_regression_cases(adapter, include_prohibited=False, ledger=ledger)
 
 
 def _check_draft_prohibited_patterns(
@@ -420,7 +435,9 @@ def test_stub_draft_fails_regression_assertions() -> None:
             assert_draft_meets_regression_spec(stub_draft, sample_brief, case, valid_ids)
 
 
-def _run_write_regression_cases(adapter: Any, *, include_prohibited: bool) -> None:
+def _run_write_regression_cases(
+    adapter: Any, *, include_prohibited: bool, ledger: dict[str, Any] | None = None
+) -> None:
     from engine.production.writer import write_draft_with_prompt
     from engine.strategy.brief import synthesize_brief_with_prompt
 
@@ -440,6 +457,7 @@ def _run_write_regression_cases(adapter: Any, *, include_prohibited: bool) -> No
             brand_version=1,
             locale=locale,
             llm_adapter=adapter,
+            **(ledger or {}),
         )
         draft_model = write_draft_with_prompt(
             brief=brief_model,
@@ -448,11 +466,29 @@ def _run_write_regression_cases(adapter: Any, *, include_prohibited: bool) -> No
             brand_version=1,
             locale=locale,
             llm_adapter=adapter,
+            **(ledger or {}),
         )
         valid_doc_ids = {str(d["id"]) for d in case["evidence_documents"]}
         assert_draft_meets_regression_spec(
             draft_model, brief_model, case, valid_doc_ids, prohibited
         )
+        _assert_image_slots_pass(draft_model, brief_model)
+
+
+def _assert_image_slots_pass(draft: ContentDraft, brief: EditorialBrief) -> None:
+    """M18-06 S7: image briefs are on by default, so the four image checks must pass."""
+    from engine import config
+    from engine.quality import checks
+
+    limits = config.load_format_pack(brief.format or "blog").image_slots
+    report = checks.run(
+        draft, brief=brief, options=checks.DeterministicRunOptions(image_slots=limits)
+    )
+    names = ("image_alt_text", "image_slot_count", "image_anchor", "image_aspect_ratio")
+    missing = [n for n in names if n not in report.checks]
+    assert not missing, f"image checks did not run: {missing}"
+    failed = {n: report.checks[n].detail for n in names if not report.checks[n].passed}
+    assert not failed, failed
 
 
 def test_write_cases_produce_grounded_drafts() -> None:
@@ -463,18 +499,10 @@ def test_write_cases_produce_grounded_drafts() -> None:
 
 
 @pytest.mark.eval
-def test_live_regression_cases_write() -> None:
-    """Run writer regression cases 6-7 against live LLM when OPENROUTER_API_KEY is available."""
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
-
-    from pydantic import SecretStr
-
-    from engine.integrations.openrouter import OpenRouterLLM
-
-    adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-    _run_write_regression_cases(adapter, include_prohibited=False)
+def test_live_regression_cases_write_with_images() -> None:
+    """Live writer cases 6-7: grounding and M18-06 S7 image checks (needs OPENROUTER_API_KEY)."""
+    with _live_openrouter() as (adapter, ledger):
+        _run_write_regression_cases(adapter, include_prohibited=False, ledger=ledger)
 
 
 def _fresh_case_evidence(case: dict[str, Any]) -> list[dict[str, Any]]:
@@ -592,6 +620,45 @@ def _generate_case_draft_bundle(
     return brief_model, draft_model, evidence
 
 
+def _case_good_draft(case: dict[str, Any]) -> ContentDraft:
+    """Return the hand-written good draft that the live evaluator must PASS (#176)."""
+    return ContentDraft.model_validate(case["good_draft"])
+
+
+def test_live_eval_good_drafts_are_publishable() -> None:
+    """#176: the live evaluator's good draft is real prose, not repeated writer filler."""
+    from engine import quality
+    from engine.integrations.fakes import FakeLLM
+
+    brand_profile, _, pinned_brand_id = _load_seed_brand_for_regression(include_prohibited=True)
+    for case in load_brief_regression_cases():
+        brief_model, _, evidence = _generate_case_draft_bundle(
+            case, FakeLLM(), brand_profile, pinned_brand_id
+        )
+        draft = _case_good_draft(case)
+        paragraphs = [
+            block.strip()
+            for block in draft.body_md.split("\n\n")
+            if block.strip() and not block.lstrip().startswith(("#", "<!--"))
+        ]
+        repeated = {p for p in paragraphs if paragraphs.count(p) > 1}
+        assert not repeated, f"{case['id']} repeats paragraphs: {sorted(repeated)[:1]}"
+        for fact in brief_model.required_facts:
+            assert fact.fact in draft.body_md, f"{case['id']} misses required fact {fact.fact}"
+        evidence_ids = {str(doc["id"]) for doc in evidence}
+        assert {str(c.source_id) for c in draft.claims if c.kind == "fact"} <= evidence_ids
+        report = quality.evaluate(
+            draft,
+            brief=brief_model,
+            evidence=evidence,
+            brand_profile=brand_profile,
+            locale=case["campaign"]["locale"],
+            funnel_stage=case["opportunity"]["funnel_stage"],
+            deterministic_only=True,
+        )
+        assert report.verdict == "PASS", f"{case['id']} fails code checks: {report.findings}"
+
+
 def test_stub_evaluator_fails_known_bad_drafts() -> None:
     """M4-03 Step 1 (Red check): rubber-stamp stub evaluator passes known-bad drafts."""
     from engine.contracts import Finding, QualityReport
@@ -681,48 +748,128 @@ def test_evaluate_cases_score_good_and_bad_drafts() -> None:
 @pytest.mark.eval
 def test_live_regression_cases_evaluate() -> None:
     """Run evaluation regression cases 6-7 against live LLM when OPENROUTER_API_KEY set."""
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        pytest.skip("OPENROUTER_API_KEY is not configured for live LLM evals")
-
-    from pydantic import SecretStr
-
-    from engine import quality
     from engine.integrations.fakes import FakeLLM
-    from engine.integrations.openrouter import OpenRouterLLM
+
+    with _live_openrouter() as (eval_adapter, ledger):
+        _run_live_evaluate_cases(FakeLLM(), eval_adapter, ledger)
+
+
+def _run_live_evaluate_cases(writer_adapter: Any, eval_adapter: Any, ledger: Any) -> None:
+    from engine import quality
 
     cases = load_brief_regression_cases()
     brand_profile, _, pinned_brand_id = _load_seed_brand_for_regression(include_prohibited=True)
-    writer_adapter = FakeLLM()
-    eval_adapter = OpenRouterLLM(settings=OpenRouterLLM.Settings(api_key=SecretStr(api_key)))
-
     for case in cases:
         locale = case["campaign"]["locale"]
-        brief_model, draft_model, evidence = _generate_case_draft_bundle(
+        brief_model, _, evidence = _generate_case_draft_bundle(
             case, writer_adapter, brand_profile, pinned_brand_id
         )
-        good_report = quality.evaluate(
-            draft_model,
-            brief=brief_model,
-            evidence=evidence,
-            brand_profile=brand_profile,
-            locale=locale,
-            funnel_stage=case["opportunity"]["funnel_stage"],
-            llm_adapter=eval_adapter,
-        )
-        assert good_report.verdict == "PASS"
-
-        bad_variants = _build_known_bad_draft_variants(draft_model, brief_model, locale)
-        for label, (bad_draft, _expected_criterion) in bad_variants.items():
-            bad_report = quality.evaluate(
-                bad_draft,
+        draft_model = _case_good_draft(case)
+        # #347: caller-supplied text, as `_load_draft_evidence_docs` reads it, is no reason to fail.
+        ingested = [
+            {
+                **doc,
+                "source_name": "evidence",
+                "source_role": "data",
+                "published_at": None,
+                "date_status": "unverified",
+                "fetch_status": "not_fetched",
+                "summary": " ".join([str(doc["summary"]), *doc["facts"]])[:500],
+                "facts": [],
+            }
+            for doc in evidence
+        ]
+        for label, documents in (("fetched", evidence), ("ingested", ingested)):
+            good_report = quality.evaluate(
+                draft_model,
                 brief=brief_model,
-                evidence=evidence,
+                evidence=documents,
                 brand_profile=brand_profile,
                 locale=locale,
                 funnel_stage=case["opportunity"]["funnel_stage"],
                 llm_adapter=eval_adapter,
+                **ledger,
+            )
+            assert good_report.verdict == "PASS", f"{case['id']}:{label} {good_report.findings}"
+
+        bad_variants = _build_known_bad_draft_variants(draft_model, brief_model, locale)
+        bad_runs = [(label, draft, evidence) for label, (draft, _) in bad_variants.items()]
+        bad_runs.append(("ingested", bad_variants["hallucinated_stat"][0], ingested))
+        for label, bad_draft, documents in bad_runs:
+            bad_report = quality.evaluate(
+                bad_draft,
+                brief=brief_model,
+                evidence=documents,
+                brand_profile=brand_profile,
+                locale=locale,
+                funnel_stage=case["opportunity"]["funnel_stage"],
+                llm_adapter=eval_adapter,
+                **ledger,
             )
             assert bad_report.verdict in {"REVISION", "REJECT"}, (
                 f"Live evaluator passed known-bad draft {case['id']}:{label}"
             )
+
+
+_REWRITE_DOC_ID = "6f1c2a8e-5b3d-4c7a-9e21-0a1b2c3d4e5f"
+_REWRITE_PASSAGE = (
+    "Neste artigo, que é um artigo sobre estoque, vamos falar sobre estoque, porque o estoque "
+    "é um assunto importante e por isso vamos falar dele ao longo de todo este artigo."
+)
+_REWRITE_KEEP = "Controlar o giro de armações por faixa de preço melhora a liquidez da loja."
+
+
+def _rewrite_eval_draft() -> ContentDraft:
+    fact = "As vendas do varejo óptico cresceram 6,4% em 12 meses."
+    return ContentDraft(
+        title="Gestão de estoque em óticas independentes",
+        meta_description=(
+            "Como organizar o estoque de armações em óticas independentes para reduzir perdas "
+            "e aumentar o giro mensal, com passos práticos para a equipe."
+        ),
+        slug="gestao-estoque-oticas",
+        body_md=(
+            f"# Gestão de estoque em óticas independentes\n\n{_REWRITE_PASSAGE}\n\n"
+            f"## Diagnóstico semanal\n\n{_REWRITE_KEEP} {fact}\n\n"
+            "## Próximos passos\n\nRevise o inventário toda segunda-feira."
+        ),
+        claims=[DraftClaim(text=fact, kind="fact", source_id=_REWRITE_DOC_ID)],
+    )
+
+
+@pytest.mark.eval
+def test_live_rewrite_apply_findings_and_change_request() -> None:
+    """M18-06 S3: the two Send to AI modes change only the passage asked and keep sources."""
+    from engine.production import rewrite
+
+    finding = {
+        "criterion": "clarity_and_structure",
+        "severity": "minor",
+        "detail": "The opening repeats itself; cut it to one short sentence.",
+        "quote": _REWRITE_PASSAGE,
+    }
+    extras: dict[str, dict[str, Any]] = {
+        "apply_findings": {"findings": [finding]},
+        "change_request": {
+            "instructions": "Encurte esta passagem para uma frase curta.",
+            "passage": {"text": _REWRITE_PASSAGE, "occurrence": 0},
+        },
+    }
+    with _live_openrouter() as (adapter, ledger):
+        outs = {
+            mode: rewrite.rewrite_draft(
+                _rewrite_eval_draft(),
+                mode=mode,
+                primary_keyword="gestão de estoque em óticas",
+                locale="pt-BR",
+                extra=extra,
+                llm_adapter=adapter,
+                **ledger,
+            )
+            for mode, extra in extras.items()
+        }
+    for mode, out in outs.items():
+        assert _REWRITE_PASSAGE not in out.body_md, mode
+        assert _REWRITE_KEEP in out.body_md, mode
+        facts = {str(c.source_id) for c in out.claims if c.kind == "fact"}
+        assert facts == {_REWRITE_DOC_ID}, mode

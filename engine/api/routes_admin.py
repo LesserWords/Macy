@@ -5,6 +5,7 @@ Routes add no role checks: each calls one service from `services.ACTION_ROLES` (
 
 from __future__ import annotations
 
+import http.client
 import uuid
 from typing import Any
 
@@ -12,7 +13,8 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from engine import services
-from engine.api.deps import get_current_user, require_csrf
+from engine.api.deps import PUBLICATION_FIELDS, get_current_user, require_csrf
+from engine.api.errors import PlainAPIError
 from engine.contracts import normalize_workspace_role
 
 router = APIRouter(prefix="/api/v1", tags=["admin"])
@@ -158,7 +160,14 @@ class BrandYamlRequest(BaseModel):
     """Brand profile as `.yaml` text."""
 
     workspace_id: uuid.UUID
-    yaml_text: str
+    yaml_text: str  # the service checks the length, after the role
+
+
+class WorkspaceColorRequest(BaseModel):
+    """Per-workspace colour (`#rrggbb`), or null to reset to default."""
+
+    workspace_id: uuid.UUID
+    color: str | None  # required: only an explicit null clears it
 
 
 @router.get("/campaign")
@@ -170,6 +179,26 @@ def get_campaign(
     return {
         "campaign": services.get_active_campaign(workspace_id=workspace_id, user_id=user["user_id"])
     }
+
+
+@router.get("/campaign/estimate")
+def estimate_campaign(  # noqa: PLR0913
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    articles_per_week: int = Query(...),
+    candidate_themes_count: int = Query(10),
+    research_depth: str = Query("standard"),
+    image_briefs: bool = Query(True),
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Rough monthly cost in USD at fixed rates for the Campaign form (M18-06 S11, S7)."""
+    return services.estimate_campaign_cost(
+        workspace_id=workspace_id,
+        user_id=user["user_id"],
+        articles_per_week=articles_per_week,
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+        image_briefs=image_briefs,
+    )
 
 
 @router.put("/admin/campaign", dependencies=_CSRF)
@@ -218,6 +247,18 @@ def save_brand(
     return {"brand": brand}
 
 
+@router.put("/admin/workspace-color", dependencies=_CSRF)
+def set_workspace_color(
+    payload: WorkspaceColorRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Set or clear the workspace colour (`#rrggbb`)."""
+    color = services.set_workspace_color(
+        workspace_id=payload.workspace_id, user_id=user["user_id"], color=payload.color
+    )
+    return {"color": color}
+
+
 @router.post("/admin/brand/yaml", dependencies=_CSRF)
 def import_brand_yaml(
     payload: BrandYamlRequest,
@@ -243,7 +284,7 @@ class SourceRequest(BaseModel):
     locales: list[str]
     feed_url: str | None = None
     topics: list[str] | None = None
-    enabled: bool = True
+    enabled: bool | None = None
     source_id: uuid.UUID | None = None
 
 
@@ -276,6 +317,18 @@ def save_source(
     return {"source": source}
 
 
+@router.post("/admin/sources/verify", dependencies=_CSRF)
+def verify_sources(
+    payload: WorkspaceRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Check every listed source for recent dated items (Sources › Check all)."""
+    items = services.verify_workspace_sources(
+        workspace_id=payload.workspace_id, user_id=user["user_id"]
+    )
+    return {"items": items}
+
+
 @router.put("/admin/sources/{source_id}/enabled", dependencies=_CSRF)
 def set_source_enabled(
     source_id: uuid.UUID,
@@ -306,6 +359,22 @@ class PresetRequest(BaseModel):
 
     workspace_id: uuid.UUID
     preset_name: str
+
+
+class InheritRequest(BaseModel):
+    """Use a parent workspace's apps for one port or every inheritable port (ADR-046)."""
+
+    workspace_id: uuid.UUID
+    parent_workspace_id: uuid.UUID
+    port: str | None = None
+    replace_own: bool = False
+
+
+class InheritClearRequest(BaseModel):
+    """Stop inheriting one port, or every port when `port` is empty."""
+
+    workspace_id: uuid.UUID
+    port: str | None = None
 
 
 class WorkspaceRequest(BaseModel):
@@ -365,6 +434,33 @@ def apply_integration_preset(
         preset_name=payload.preset_name,
     )
     return {"items": [_public_integration(r) for r in rows]}
+
+
+@router.post("/admin/integrations/inherit", dependencies=_CSRF)
+def inherit_integrations(
+    payload: InheritRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, list[str]]:
+    """Link this workspace's apps to a parent workspace; secrets stay in the parent."""
+    return services.set_integration_parent(
+        workspace_id=payload.workspace_id,
+        user_id=user["user_id"],
+        parent_workspace_id=payload.parent_workspace_id,
+        port=payload.port,
+        replace_own=payload.replace_own,
+    )
+
+
+@router.post("/admin/integrations/inherit/clear", dependencies=_CSRF)
+def clear_inherited_integrations(
+    payload: InheritClearRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, list[str]]:
+    """Stop inheriting apps from the parent workspace."""
+    ports = services.clear_integration_parent(
+        workspace_id=payload.workspace_id, user_id=user["user_id"], port=payload.port
+    )
+    return {"ports": ports}
 
 
 @router.post("/admin/integrations/{port}/test", dependencies=_CSRF)
@@ -458,3 +554,51 @@ def resend_webhook_delivery(
         user_id=user["user_id"],
         execute_immediately=True,
     )
+
+
+class SitemapImportRequest(BaseModel):
+    """Sitemap of the workspace's own site; the server always fetches it in production mode."""
+
+    workspace_id: uuid.UUID
+    url: str
+    fetch_titles: bool = False
+
+
+@router.get("/publications")
+def list_publications(
+    workspace_id: uuid.UUID = Query(...),  # noqa: B008
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """List the posts already published, so ideas skip them (F08 AC3)."""
+    rows = services.list_publications(workspace_id=workspace_id, user_id=user["user_id"])
+    return {
+        "items": [{key: row[key] for key in PUBLICATION_FIELDS} for row in rows],
+        "total": rows[0]["total"] if rows else 0,
+        "live": rows[0]["live"] if rows else 0,
+    }
+
+
+@router.post("/admin/publications/import-sitemap", dependencies=_CSRF)
+def import_sitemap(
+    payload: SitemapImportRequest,
+    user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Import a sitemap's posts. Production mode: HTTPS only, no private hosts, no local files."""
+    try:
+        return services.import_sitemap(
+            workspace_id=payload.workspace_id,
+            user_id=user["user_id"],
+            sitemap_url=payload.url,
+            fetch_titles=payload.fetch_titles,
+            is_production=True,
+        )
+    except PermissionError:
+        raise
+    # OSError covers URLError, timeouts and dropped connections.
+    except (RuntimeError, OSError, http.client.HTTPException) as exc:
+        raise PlainAPIError(
+            status_code=502,
+            code="SITEMAP_FETCH_FAILED",
+            user_message="Macy could not read that sitemap.",
+            recovery_hint="Check that the address opens in a browser, then try again.",
+        ) from exc

@@ -6,12 +6,11 @@ import base64
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from engine import safe_http, webhooks
-from engine.contracts import PublishedContent, PublishError, PublishRequest
+from engine.contracts import PublishDefaultMode, PublishedContent, PublishError, PublishRequest
 
 
 def _normalize_webhook_secret(secret: str) -> str:
@@ -51,7 +50,7 @@ class HttpWebhookPublisher:
         endpoint_url: str = ""
         signing_secret: SecretStr = Field(default=SecretStr(""))
         timeout_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
-        default_mode: Literal["draft", "scheduled", "live"] = "draft"
+        default_mode: PublishDefaultMode = "draft"
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or self.Settings()

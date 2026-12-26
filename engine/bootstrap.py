@@ -29,12 +29,24 @@ def _atomic_write_secrets(target: Path, payload: dict[str, str]) -> None:
     os.replace(tmp_path, target)
 
 
+def _unusable(secrets_file: Path, reason: str) -> RuntimeError:
+    return RuntimeError(
+        f"Cannot read the key file {secrets_file} ({reason}). "
+        'See "Restore the key file" in docs/runbook.md.'
+    )
+
+
 def _load_stored_secrets(secrets_file: Path) -> dict[str, str]:
-    if not secrets_file.is_file():
-        return {}
-    loaded = json.loads(secrets_file.read_text(encoding="utf-8"))
-    if not isinstance(loaded, dict):
-        return {}
+    try:
+        if not secrets_file.is_file():
+            return {}
+        loaded = json.loads(secrets_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        # A JSON error holds the text of the file, so it is not the cause.
+        raise _unusable(secrets_file, type(err).__name__) from None
+    key = loaded.get("APP_ENCRYPTION_KEY") if isinstance(loaded, dict) else None
+    if not isinstance(key, str) or not key.strip():
+        raise _unusable(secrets_file, "no key in it")  # a new key would not open saved secrets
     return {str(k): str(v) for k, v in loaded.items()}
 
 
@@ -51,8 +63,9 @@ def ensure_pocket_secrets(
     *,
     data_dir: Path | str | None = None,
     env: MutableMapping[str, str] | None = None,
+    create: bool = True,
 ) -> dict[str, str]:
-    """Load or generate the persistent APP_ENCRYPTION_KEY in Pocket mode."""
+    """Load the persistent APP_ENCRYPTION_KEY in Pocket mode; only `create` may generate it."""
     target_env: MutableMapping[str, str] = os.environ if env is None else env
     if not is_pocket_mode(target_env):
         return {}
@@ -61,17 +74,21 @@ def ensure_pocket_secrets(
         data_dir if data_dir is not None else target_env.get("MACY_DATA_DIR") or "/data"
     )
     secrets_file = resolved_dir / SECRETS_FILENAME
-    stored = _load_stored_secrets(secrets_file)
+    env_is_enough = not create and target_env.get("APP_ENCRYPTION_KEY", "").strip()
+    stored = {} if env_is_enough else _load_stored_secrets(secrets_file)
 
     resolved = {
         "APP_ENCRYPTION_KEY": _resolve_secret(
             "APP_ENCRYPTION_KEY",
             target_env,
             stored,
-            Fernet.generate_key().decode("ascii"),
+            Fernet.generate_key().decode("ascii") if create else "",
         ),
     }
-    if stored != resolved:
+    if not resolved["APP_ENCRYPTION_KEY"]:
+        msg = f"No instance key in {secrets_file}. Start Studio first: it creates the key."
+        raise RuntimeError(msg)
+    if create and stored != resolved:
         _atomic_write_secrets(secrets_file, resolved)
 
     target_env.update(resolved)

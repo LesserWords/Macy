@@ -1,6 +1,6 @@
 # Tasks: M5-03 — MCP Server Foundation, Fail-Closed Auth, Services Boundary & CLI
 
-**PR:** `M5-03` (branch `m5-03-mcp-foundation-auth`, `<= ~400` non-test LOC per `ADR-019`) · **Plan:** [docs/plans/M5.md](../../../docs/plans/M5.md)
+**PR:** `M5-03` (branch `m5-03-mcp-foundation-auth`, `<= ~400` non-test LOC per `ADR-019`) · **Plan:** [docs/plans/M5.md](../../../../docs/plans/M5.md)
 
 ## 1. Boundary Contract, Dependencies & Foundation Services
 

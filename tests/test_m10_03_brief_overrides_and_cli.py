@@ -63,7 +63,7 @@ def test_execute_get_or_create_mcp_brief_regenerates_when_format_or_funnel_diffe
     new_row = {
         "id": uuid.uuid4(),
         "version": 2,
-        "payload": {"format": "linkedin_post", "primary_keyword": "kw2", "outline": ["b"]},
+        "payload": {"format": "blog-long", "primary_keyword": "kw2", "outline": ["b"]},
         "funnel_stage": "mofu",
     }
     captured_gen: dict[str, Any] = {}
@@ -93,11 +93,11 @@ def test_execute_get_or_create_mcp_brief_regenerates_when_format_or_funnel_diffe
             opportunity_id=opp_id,
             user_id=user_id,
             offline=True,
-            format_slug="linkedin_post",
+            format_slug="blog-long",
             funnel_stage="mofu",
         )
     assert out["created"] is True
-    assert captured_gen["format_slug"] == "linkedin_post"
+    assert captured_gen["format_slug"] == "blog-long"
     assert captured_gen["funnel_stage"] == "mofu"
 
     # Also test when format matches ("blog"), only funnel_stage differs ("tofu" vs "bofu"),
@@ -174,7 +174,7 @@ def test_strategy_brief_applies_format_slug_and_funnel_stage_overrides() -> None
         patch.object(brief_mod, "_resolve_brief_keywords", return_value=[]),
         patch.object(
             brief_mod,
-            "_safe_load_format_pack",
+            "_load_format_pack",
             side_effect=lambda slug: {"slug": slug, "name": slug},
         ) as fmt_loader,
         patch.object(brief_mod, "_call_brief_llm", side_effect=_fake_call_llm),

@@ -51,3 +51,106 @@ write_expected:
   min_fact_claims: 2
   min_faq_items: 2
   slug_pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+
+good_draft:
+  title: "Pediatric myopia control optometry: a workflow guide for independent practices"
+  meta_description: "Pediatric myopia control optometry for independent practices: market data, a parent education workflow, and a readiness checklist for your team."
+  slug: "pediatric-myopia-control-optometry"
+  body_md: |-
+    # Pediatric myopia control optometry: a workflow guide for independent practices
+
+    More families are bringing children in for eye care, and many parents now arrive with questions about screens, nearsightedness, and specialty lenses. For independent practices, pediatric myopia control optometry is less about adding a product and more about building a clinical workflow and a parent education routine that the whole team can run consistently. This guide looks at the demand signals, the business case, and the practical steps to organize the service.
+
+    ## Market context: rising pediatric demand
+
+    The demand side is moving. Data from The Vision Council shows the trend. Annual pediatric comprehensive eye exams grew 14% year-over-year across independent practices. The same consumer research points to growing parental concern about childhood screen exposure and progressive myopia.
+
+    <!-- macy:image image-1 -->
+
+    For a practice owner, that combination matters. More pediatric exams mean more conversations with parents, and each conversation is a moment where clear education builds trust. Practices that treat those visits as a routine, with defined steps and consistent messages, are better placed to serve families who want to understand their options.
+
+    ## The business case for specialized lenses
+
+    Specialty lenses also change the economics of the optical side. Euromonitor International tracks the premium segment. Specialty myopia-control ophthalmic lenses capture 19% higher unit revenue than baseline lenses. That gap makes the category relevant for practice margins, but it also raises the bar for how the service is explained. Parents who understand why a lens is recommended, how follow-up works, and what to expect over time are more likely to stay with the practice for future visits and replacements.
+
+    The retention side of the business case depends on the workflow, not on the lens alone. A recommendation made in a rushed handoff between exam room and dispensary is easy to forget. A recommendation backed by a clear explanation, written material, and a scheduled follow-up is easier for families to act on.
+
+    ## Building the clinical workflow step by step
+
+    A simple, repeatable workflow keeps the clinical decision with the optometrist and gives the rest of the team clear roles:
+
+    1. **Pre-visit intake.** Ask parents about family history of nearsightedness, screen habits, and outdoor time so the doctor starts the exam with context.
+    2. **Exam and clinical decision.** The optometrist assesses the child and decides whether a myopia management option is appropriate. Treatment choices always stay with the clinician.
+    3. **Chairside explanation.** The doctor explains the findings in plain language and introduces any recommended option, including what it can and cannot be expected to do.
+    4. **Dispensary handoff.** The optician receives a short note with the recommendation so the conversation continues without repeating the exam.
+    5. **Follow-up scheduling.** Book the next visit before the family leaves, and send a reminder closer to the date.
+
+    <!-- macy:image image-2 -->
+
+    Each step should have an owner. In a small practice one person may hold several roles, but writing the steps down keeps the experience consistent across days and staff changes.
+
+    Review the workflow with the team after the first few weeks. Ask where families hesitated, which explanations needed repeating, and where the handoff between exam room and dispensary slowed down. Small adjustments to scripts, materials, and scheduling usually matter more than adding new steps, and they keep the service manageable for a busy independent practice.
+
+    ## Parent education that builds trust
+
+    Parents decide, so education is the core of the service. Good parent education is clear, honest, and repeatable:
+
+    - **Use plain language.** Explain nearsightedness and the purpose of follow-up visits without jargon.
+    - **Set realistic expectations.** Describe what the recommended option is designed to do and avoid promising specific outcomes.
+    - **Give something to take home.** A short printed or digital guide helps parents remember the conversation and share it at home.
+    - **Keep messages consistent.** Doctors, opticians, and front-desk staff should describe the service the same way.
+    - **Invite questions.** Leave time for parents to ask, and note common questions so the team can improve its materials.
+
+    ## Frequently asked questions from practitioners and parents
+
+    **Does a practice need new equipment to start?** Many practices begin by organizing intake, education, and follow-up around the equipment they already use, then decide on investments once demand is clear.
+
+    **Who should explain lens options to parents?** The optometrist makes the clinical recommendation; the optician then continues the conversation about lens types, fitting, and care.
+
+    ## Next steps and readiness checklist
+
+    Before promoting the service, check that the basics are in place:
+
+    - Intake questions for pediatric visits are written and in use.
+    - The clinical decision and the explanation to parents have a clear owner.
+    - The dispensary receives a written handoff for each recommendation.
+    - Parents leave with take-home material and a booked follow-up.
+    - The team reviews common parent questions and updates the materials.
+
+    Rising pediatric demand is an opening for independent practices, but the families who stay are the ones who understood what was recommended and why. A clear workflow and honest parent education turn that demand into lasting patient relationships.
+  faq:
+    - question: "Does a practice need new equipment to start a pediatric myopia control service?"
+      answer: "Many practices begin by organizing intake, parent education, and follow-up around the equipment they already use, then decide on investments once demand is clear."
+    - question: "Who should explain lens options to parents?"
+      answer: "The optometrist makes the clinical recommendation; the optician then continues the conversation about lens types, fitting, and care."
+  cta:
+    headline: "Check your practice readiness"
+    body: "Download the educational practice readiness guide, an open checklist your team can adapt to its own pediatric workflow."
+    button_text: "Download the guide"
+  claims:
+    - text: "Annual pediatric comprehensive eye exams grew 14% year-over-year across independent practices."
+      kind: fact
+      source_id: "22222222-2222-4222-8222-222222222201"
+    - text: "Specialty myopia-control ophthalmic lenses capture 19% higher unit revenue than baseline lenses."
+      kind: fact
+      source_id: "22222222-2222-4222-8222-222222222202"
+    - text: "Retention depends on how clearly the recommendation and follow-up are explained to parents."
+      kind: analysis
+    - text: "Assign an owner to each step of the pediatric workflow and book follow-up before the family leaves."
+      kind: recommendation
+  image_slots:
+    - id: hero
+      purpose: hero
+      prompt: "Editorial photo, natural light, no text: optometrist talking with a parent and child in a bright independent eye clinic"
+      alt_text: "Optometrist talks with a parent and child in an eye clinic"
+      aspect_ratio: "16:9"
+    - id: image-1
+      purpose: inline
+      prompt: "Editorial photo, natural light, no text: child reading an eye chart during a pediatric eye exam"
+      alt_text: "Child reads an eye chart during a pediatric eye exam"
+      aspect_ratio: "16:9"
+    - id: image-2
+      purpose: inline
+      prompt: "Editorial photo, natural light, no text: optician at a dispensary counter reviewing a handoff note before fitting children's glasses"
+      alt_text: "Optician reviews a handoff note at the dispensary counter"
+      aspect_ratio: "16:9"

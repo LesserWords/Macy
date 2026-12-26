@@ -2,9 +2,7 @@
 
 ## 1. Atomic MultiFernet Key Rotation Across Integrations and Webhooks (Delivery KR: D1)
 
-- [ ] 1.1 Write failing test in `tests/test_integrations.py` and `tests/test_webhooks.py` verifying that `macy rotate-key` / `services.rotate_encryption_keys()` re-encrypts both `workspace_integrations.secrets` and `webhook_subscriptions.secret` atomically in a single transaction, rolls back both tables on failure, and keeps rotated webhook deliveries verifiable under the new key alone — verify: `uv run pytest tests/test_integrations.py tests/test_webhooks.py -k rotate` fails before implementation
-- [ ] 1.2 Add transaction-aware `webhook_subscriptions` rotation in `engine/webhooks.py` / `engine/db.py`, add `commit: bool = True` support in `engine/integrations/config.py`, implement `services.rotate_encryption_keys()` in `engine/services.py`, and wire `engine/cli.py:_handle_rotate_key` to `services.rotate_encryption_keys()` — verify: `uv run pytest tests/test_integrations.py tests/test_webhooks.py tests/test_cli.py -k rotate` and `uv run lint-imports` exit 0
-- [ ] 1.3 Update key-rotation commands in `docs/runbook.md` and `docs/guides/environment-and-credentials.md` (`rotate-key --current-keys "<new>,<old>" --new-key "<new>"` across integrations and webhooks) — verify D1: documented flags match `macy rotate-key --help`, `uv run pytest tests/test_integrations.py tests/test_webhooks.py tests/test_cli.py -k rotate --no-cov && uv run lint-imports` exits 0
+> Moved to the change `2026-12-23-key-rotation-coverage`, which holds the requirements, the tests and the runbook steps.
 
 ## 2. Strict Retention Role Connection and Password Enforcement (Delivery KR: D2)
 

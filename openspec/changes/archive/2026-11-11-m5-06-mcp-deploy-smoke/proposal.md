@@ -1,6 +1,6 @@
 # Proposal: M5-06 — MCP Deployment Integration, Smoke, Offline/Live E2E & Operator Docs
 
-**Plan Item:** M5-06 ([docs/plans/M5.md](../../../docs/plans/M5.md)) · **Features:** F20, F21 · **ADRs:** ADR-012, ADR-018, ADR-019, ADR-023, ADR-027
+**Plan Item:** M5-06 ([docs/plans/M5.md](../../../../docs/plans/M5.md)) · **Features:** F20, F21 · **ADRs:** ADR-012, ADR-018, ADR-019, ADR-023, ADR-027
 
 ## Why
 

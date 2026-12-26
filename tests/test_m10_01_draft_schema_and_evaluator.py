@@ -168,11 +168,22 @@ def test_execute_import_external_draft_passes_offline_to_evaluate() -> None:
     brief_id = uuid.uuid4()
     with (
         patch.object(services, "require_member"),
-        patch.object(db, "get_brief_writing_context", return_value={"run_id": str(uuid.uuid4())}),
+        patch.object(
+            db,
+            "get_brief_writing_context",
+            return_value={
+                "run_id": str(uuid.uuid4()),
+                "opportunity_id": uuid.uuid4(),
+                "brief_payload": {"format": "blog"},
+            },
+        ),
         patch.object(db, "get_latest_draft_for_brief", return_value=None),
         patch.object(db, "create_next_draft_revision", return_value=draft_row),
         patch("engine.production.writer.validate_draft_claim_provenance", return_value=[]),
+        patch("engine.production.writer.emit_draft_created"),
         patch.object(services, "_execute_evaluate_draft", _fake_eval),
+        patch.object(services, "_execute_preflight_mcp_spend"),
+        patch("engine.llm._resolve_llm_adapter"),
     ):
         services._execute_import_external_draft(
             MagicMock(),

@@ -131,7 +131,7 @@ def _invite_join_and_approve(
     admin.get_by_placeholder("Email").fill("admin@example.com")
     admin.get_by_placeholder("Password").fill(admin_pw)
     admin.get_by_role("button", name="Sign in").click()
-    admin.get_by_role("navigation").get_by_role("button", name="Workspace Settings").click()
+    admin.get_by_role("navigation").get_by_role("button", name="Settings").click()
     # M17-01: Settings is a deck of tiles; a form shows only after its tile opens, one at a time.
     invite_email = admin.get_by_label("Email to invite")
     expect(invite_email).to_have_count(0)
@@ -150,15 +150,25 @@ def _invite_join_and_approve(
     editor = browser.new_context(locale="pt-BR").new_page()
     editor.goto(invite_url)
     expect(editor.get_by_role("heading", name=re.compile("Team Marketing E2E"))).to_be_visible()
-    editor.get_by_label(re.compile("^(Password|Senha)$")).fill(editor_pw)
-    editor.get_by_role("button", name=re.compile("Join workspace|Entrar no espaço")).click()
+    password = editor.get_by_label(re.compile("^(Password|Senha)$"))
+    join = editor.get_by_role("button", name=re.compile("Join workspace|Entrar no espaço"))
+    password.fill("elevenchars")
+    join.click()
+    expect(editor.get_by_role("alert")).to_contain_text("Ela deve ter de 12 a 256 caracteres")
+    expect(password).to_be_focused()
+    password.fill(editor_pw)
+    join.click()
 
     # 3. Editor approves the waiting idea in Content Ideas.
     nav = editor.get_by_role("navigation")
-    expect(nav).to_be_visible()
-    nav.get_by_role("button", name=re.compile("Content Ideas|Ideias de Conteúdo")).click()
+    # #271: joining hashes the password (PBKDF2), which takes seconds on a loaded machine.
+    expect(nav).to_be_visible(timeout=30_000)
+    nav.get_by_role("button", name=re.compile("^(Ideas|Ideias)")).click()
     expect(editor.get_by_text("Actionable checklist").first).to_be_visible()
-    editor.get_by_role("button", name=re.compile("^(Approve|Aprovar)$")).first.click()
+    # The card hides at once; wait for the decision itself before the browser closes.
+    with editor.expect_response(re.compile(r"/api/v1/ideas/[^/]+/decide$")) as decided:
+        editor.get_by_role("button", name=re.compile("^(Approve|Aprovar)$")).first.click()
+    assert decided.value.ok
     expect(editor.get_by_text(re.compile("No new ideas|Nenhuma"))).to_be_visible()
 
 

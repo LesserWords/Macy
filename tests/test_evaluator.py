@@ -28,15 +28,16 @@ from engine.production import writer
 from tests.test_writer import _seed_workspace_and_brief
 
 
-class _RecordingEvalLLM:
+class _RecordingEvalLLM(FakeLLM):
     """Captures exact system prompt and user input passed by quality.evaluate."""
 
-    class Settings:
-        model_name = "recording-eval-v1"
-        models_by_stage = {"evaluate": "openai/gpt-eval-test"}
-
     def __init__(self, reports: list[dict[str, Any]] | None = None) -> None:
-        self.settings = self.Settings()
+        super().__init__(
+            FakeLLM.Settings(
+                model_name="recording-eval-v1",
+                models_by_stage={"evaluate": "openai/gpt-eval-test"},
+            )
+        )
         self.calls: list[str] = []
         self._reports = list(reports or [])
 
@@ -82,6 +83,18 @@ def _extract_input_json(captured_prompt: str) -> dict[str, Any]:
     parsed = json.loads(raw_json)
     assert isinstance(parsed, dict)
     return parsed
+
+
+def test_evaluate_prompt_says_which_evidence_macy_checked() -> None:
+    """#347: ingested evidence is `not_fetched`, so the prompt must not call all of it verified."""
+    from engine.quality.evaluate import get_evaluate_prompt_and_version
+
+    prompt = get_evaluate_prompt_and_version()[0]
+    evidence_lines = [line for line in prompt.splitlines() if "`evidence_documents`" in line]
+    assert not any("erified" in line.replace("unverified", "") for line in evidence_lines)
+    rule = "Do not lower the score or the verdict only because a source is `not_fetched`"
+    assert rule in prompt
+    assert "All other rules still apply" in prompt
 
 
 def test_evaluate_prompt_loading_rubric_and_writer_isolation() -> None:
@@ -188,6 +201,7 @@ def test_evaluate_prompt_loading_rubric_and_writer_isolation() -> None:
     assert "SECRET_BRIEF_WRITER_LEAK" not in captured
 
     parsed_input = _extract_input_json(captured)
+    assert parsed_input["evidence_documents"][0]["fetch_status"] == "ok"
     assert "reasoning" not in parsed_input["draft"]
     assert "thinking" not in parsed_input["draft"]
     assert "writer_prompt" not in parsed_input["draft"]
@@ -450,16 +464,23 @@ def test_evaluate_normalization_pack_fallbacks_and_edge_cases() -> None:
     )
     assert fake_reject.verdict == "REJECT"
 
-    fallback_report = quality.evaluate(
-        minimal_draft,
-        brief={"format": "unknown-format", "primary_keyword": "gestao de estoque otica"},
-        evidence=[{"id": doc_id, "title": "Guia", "url": "https://ex.com", "facts": []}],
-        industry_pack="nonexistent-industry",
-        rubric=[{"criterion": "factual_accuracy", "weight": 100, "critical": True}],
-        model="custom/eval-model",
-        llm_adapter=_RecordingEvalLLM(),
-    )
-    assert fallback_report.verdict == "PASS"
+    def _evaluate(format_slug: str, **kwargs: Any) -> QualityReport:
+        return quality.evaluate(
+            minimal_draft,
+            brief={"format": format_slug, "primary_keyword": "gestao de estoque otica"},
+            evidence=[{"id": doc_id, "title": "Guia", "url": "https://ex.com", "facts": []}],
+            industry_pack="nonexistent-industry",
+            rubric=[{"criterion": "factual_accuracy", "weight": 100, "critical": True}],
+            model="custom/eval-model",
+            llm_adapter=_RecordingEvalLLM(),
+            **kwargs,
+        )
+
+    # An unknown format is refused, not evaluated without its word bounds (#301).
+    with pytest.raises(ValueError, match="unknown-format"):
+        _evaluate("unknown-format")
+    short = quality.checks.DeterministicRunOptions(min_words=1, max_words=2500)
+    assert _evaluate("blog", options=short).verdict == "PASS"
 
     rubric = load_rubric(format_slug="blog")
     det_short = quality.checks.run(

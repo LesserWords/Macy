@@ -26,6 +26,10 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | M17 Post-Rollout: Reading-First UX & Optional Railway Check *(In progress — `M17-01` and `M17-02` done; `M17-03` drills recorded, hallway test pending)* | Post-M16 | 3 | [M17.md](M17.md) | 5 screen-by-screen UX passes from the open `web/DESIGN.md` system (`A1`–`A5`, zero serious `axe-core` violations, `ADR-044`), optional `railway.toml` PaaS check (`0` Pocket/`[core]` bloat), and 5-minute non-tech handoff sign-off (`ADR-036`, `ADR-038`, `ADR-039`) |
 | BM Claim-judge benchmark | Unscheduled | 6 | [BM.md](BM.md) | Delivered key results D1–D7 met and outcome computed from W1–W9 |
 
+**Scoping documents** (proposals, not scheduled): [SCOPE-shared-settings.md](SCOPE-shared-settings.md) — shared settings across workspaces in Studio; waits for the owner's answers. [SCOPE-content-remix.md](SCOPE-content-remix.md) — one approved article into other content types; waits for the owner's answers. [SCOPE-manual-entry-import.md](SCOPE-manual-entry-import.md) — manual entry and bulk import at any pipeline stage; waits for the owner's answers.
+
+**UX review (2026-12, #279):** [JOURNEYS.md](ux-review-2026-12/JOURNEYS.md) — critical journeys; [REPORT.md](ux-review-2026-12/REPORT.md) — ranked Studio findings with evidence; waits for the owner's ranking.
+
 ## Workflow for every PR
 
 1. **Pick** the next PR whose dependencies are merged.
@@ -44,8 +48,9 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
    → verify: the links resolve, and the PR template's docs box is ticked.
 8. **Open the PR** with the template ([../templates/pr-plan.md](../templates/pr-plan.md)), the per-step evidence, and required checks green.
    → verify: GitHub shows all required checks passing.
-9. **Merge** (squash), then `openspec archive`.
+9. **Merge** with a merge commit (`gh pr merge --merge`, ADR-019), then `openspec archive`.
    → verify: the spec is updated; from M2 on, the staging deploy is green.
+   → verify: `uv run pytest tests/test_h1_07_docs_and_ci_sync.py -k archived_changes` passes. Archive moves a change one folder deeper: fix relative links (`../../../` becomes `../../../../`).
 
 ## Universal checks (required on every PR; enforced by CI where marked)
 
@@ -60,6 +65,7 @@ The MVP is split into **40 core PRs across 6 milestones** (plus `BM-1`–`BM-6` 
 | Regression evals when `prompts/` or `packs/` changed | CI `eval` (path filter; costs money, capped) |
 | Red commit precedes green: new tests fail at the `test(red):` commit (`ADR-043`) | CI `red-evidence` |
 | Threat model / abuse cases filled; `/security-review` ran (auth, invites, tokens, OAuth, sessions, roles, capabilities) | Review (template section) |
+| Agent-authored PR: `macy-code-reviewer` verdict in the PR body; every `block`/`high` finding fixed or answered | Review (template section) |
 | PR ≤ ~400 changed lines (excluding tests and fixtures) | Review |
 | Feature, ADR and runbook docs updated (~80% ASD-STE100 + Mermaid diagrams + top `> **Reference:**` links per `docs/templates/guide.md`) | Review (template checkbox) + `check_oss_hygiene.py` |
 | Zero bloat on `macy[core]` (`--stateless`) and `compose.pocket.yaml` (Solo Pocket) | CI `test` + `compose-config` |

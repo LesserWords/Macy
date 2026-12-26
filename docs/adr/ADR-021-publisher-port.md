@@ -15,7 +15,7 @@ The CMS isn't chosen yet. Publishing must work now, and adding a CMS later must 
 
 ## Decision
 A.
-- **Request:** `PublishRequest` = approved `ContentDraft` + `locale` + `destination` + `mode` (`draft` \| `scheduled` \| `live`) + `scheduled_at?`.
+- **Request:** `PublishRequest` = approved `ContentDraft` + `locale` + `destination` + `mode` (`draft` \| `live`) + `scheduled_at?`.
 - **Response:** `PublishedContent` = destination + `external_id` + `url?` + status + `published_at?` + `raw?`.
 - **Contract suite:**
   - publishing the same `draft_id` twice is idempotent (unique `(workspace_id, draft_id, destination)`);

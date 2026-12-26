@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PASSWORD_LENGTH } from "../lib/password";
 
 export interface InviteInfo {
   workspace_name: string;
@@ -10,15 +11,21 @@ export interface InviteInfo {
 export interface JoinProps {
   invite: InviteInfo | null;
   error: string | null;
+  passwordRefused?: boolean;
   google: boolean;
   token: string;
   signedInEmail: string | null;
+  onRetype?: () => void;
   onAccept: (password?: string) => void;
 }
 
-export function Join({ invite, error, google, token, signedInEmail, onAccept }: JoinProps) {
+export function Join({ invite, error, passwordRefused = false, google, token, signedInEmail, onRetype, onAccept }: JoinProps) {
   const { t } = useTranslation();
   const [password, setPassword] = useState("");
+  const passwordField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (passwordRefused) passwordField.current?.focus();
+  }, [passwordRefused]);
   const asInvitee = invite !== null && signedInEmail?.toLowerCase() === invite.email.toLowerCase();
 
   return (
@@ -32,7 +39,7 @@ export function Join({ invite, error, google, token, signedInEmail, onAccept }: 
         </>
       )}
       {error && (
-        <p role="alert" className="text-sm text-rose-600">
+        <p id="join-error" role="alert" className="text-sm text-rose-600">
           {error}
         </p>
       )}
@@ -57,17 +64,25 @@ export function Join({ invite, error, google, token, signedInEmail, onAccept }: 
               <label className="block text-sm font-medium text-slate-700">
                 {t("auth.password")}
                 <input
+                  ref={passwordField}
                   type="password"
                   required
+                  aria-invalid={passwordRefused}
+                  aria-describedby={error ? "join-error join-password-hint" : "join-password-hint"}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (passwordRefused) onRetype?.();
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm aria-invalid:border-rose-600"
                 />
               </label>
-              <p className="text-xs text-slate-500">{t("join.passwordHint")}</p>
+              <p id="join-password-hint" className="text-xs text-slate-500">
+                {t("join.passwordHint", PASSWORD_LENGTH)}
+              </p>
             </>
           )}
-          <button type="submit" className="w-full rounded-lg bg-slate-900 py-2 text-sm font-medium text-white">
+          <button type="submit" className="btn btn-primary w-full justify-center">
             {t("join.accept")}
           </button>
         </form>

@@ -311,7 +311,7 @@ def test_import_sitemap_permissions_and_validation(monkeypatch: pytest.MonkeyPat
 
     # 2. Non-owner role raises PermissionError
     monkeypatch.setattr(services, "require_member", lambda *_, **__: "viewer")
-    with pytest.raises(PermissionError, match="must have owner role to import sitemaps"):
+    with pytest.raises(PermissionError, match="must have the admin role to import sitemaps"):
         services.import_sitemap(
             workspace_id=ws_id,
             sitemap_url=SAMPLE_SITEMAP,
@@ -407,15 +407,15 @@ def test_expand_sitemapindex_warning(monkeypatch: pytest.MonkeyPatch) -> None:
     def _fail(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
         raise RuntimeError("Sub-sitemap network failure")
 
-    monkeypatch.setattr(sitemap, "fetch_sitemap_articles", _fail)
-    res = sitemap._expand_sitemapindex(
-        ["https://example.com/sub.xml"],
-        timeout=5.0,
-        is_production=False,
-        fetch_titles=False,
-        max_depth=1,
-    )
-    assert res == []
+    monkeypatch.setattr(sitemap, "_collect_entries", _fail)
+    with pytest.raises(RuntimeError, match="None of the child sitemaps"):
+        sitemap._expand_sitemapindex(
+            ["https://example.com/sub.xml"],
+            timeout=5.0,
+            is_production=False,
+            max_depth=1,
+            budget={"host": "example.com", "children_left": 50, "deadline": float("inf")},
+        )
 
 
 def test_resolve_article_title_http(monkeypatch: pytest.MonkeyPatch) -> None:

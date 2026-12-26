@@ -12,14 +12,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from engine import capabilities, config, observability, services
+import psycopg
+
+from engine import bootstrap, capabilities, config, observability, services
 from engine.contracts import CrawlConfig
 from engine.integrations.config import (
+    KeyRotation,
+    _resolve_keys,
     rotate_workspace_integration_keys,
-    set_workspace_integration,
 )
+from engine.integrations.credential_move import encrypt_credentials
 from engine.integrations.registry import list_plugins
 from engine.mcp import server as mcp_server
+from engine.mcp.mock_store import is_mock_mode_requested
 
 
 def list_plugins_command() -> list[dict[str, str]]:
@@ -40,6 +45,24 @@ def _resolve_workspace_owner_id(ws: dict[str, Any]) -> uuid.UUID:
         msg = "Workspace has no owner"
         raise ValueError(msg)
     return uuid.UUID(str(user_id))
+
+
+def _brief_repair(err: services.UnknownBriefFormatError) -> str:
+    write = "`macy write --workspace <workspace> --brief-id"
+    if err.new_brief_id:
+        return f". Write a new draft from the new brief: {write} {err.new_brief_id}`."
+    keeps = " This draft keeps its old brief." if err.draft else ""
+    return (
+        ". Make a new brief: `macy brief --workspace <workspace> "
+        f"--topic-id {err.opportunity_id} --force --format-slug <slug>`. "
+        f"Then write a new draft from it: {write} <new brief id>`.{keeps}"
+    )
+
+
+def _print_brief_error(err: Exception) -> None:
+    """Print the error; for a brief with an unknown format, add the CLI repair (#329)."""
+    repair = _brief_repair(err) if isinstance(err, services.UnknownBriefFormatError) else ""
+    print(f"Error: {err}{repair}", file=sys.stderr)
 
 
 def _resolve_workspace_and_owner(identifier: str | None) -> tuple[uuid.UUID, uuid.UUID]:
@@ -87,18 +110,52 @@ def _handle_capabilities_toggle(args: argparse.Namespace, *, enable: bool) -> in
 
 
 def _handle_integrations_set(args: argparse.Namespace) -> int:
-    settings = json.loads(args.settings) if args.settings else None
-    secrets = json.loads(args.secrets) if args.secrets else None
-    set_workspace_integration(
-        conn=None,
-        workspace_id=uuid.UUID(args.workspace_id),
-        port=args.port,
-        plugin=args.plugin,
-        settings=settings,
-        secrets=secrets,
-        updated_by=uuid.UUID(args.user_id),
-    )
+    try:  # #209: every port gets the REST role and URL checks
+        settings = json.loads(args.settings) if args.settings else None
+        secrets = json.loads(args.secrets) if args.secrets else None
+        services.save_integration(
+            workspace_id=uuid.UUID(args.workspace_id),
+            user_id=uuid.UUID(args.user_id),
+            port=args.port,
+            plugin=args.plugin,
+            settings=settings,
+            secrets=secrets,
+        )
+    except Exception as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
     print(f"Configured port '{args.port}' with plugin '{args.plugin}'")
+    return 0
+
+
+def _run_integrations_inherit(args: argparse.Namespace) -> str:
+    ws_id, owner_id = _resolve_workspace_and_owner(args.workspace)
+    user_id = uuid.UUID(args.user_id) if args.user_id else owner_id
+    if args.clear:
+        removed = services.clear_integration_parent(
+            workspace_id=ws_id, user_id=user_id, port=args.port
+        )
+        return f"Stopped inheriting: {', '.join(removed) or 'nothing'}"
+    parent = services.resolve_workspace(workspace_identifier=args.parent)
+    result = services.set_integration_parent(
+        workspace_id=ws_id,
+        user_id=user_id,
+        parent_workspace_id=uuid.UUID(str(parent["workspace_id"])),
+        port=args.port,
+        replace_own=args.replace_own,
+    )
+    return (
+        f"Inheriting from '{args.parent}': {', '.join(result['ports']) or 'nothing'}\n"
+        f"Own apps still used: {', '.join(result['kept_own']) or 'none'}"
+    )
+
+
+def _handle_integrations_inherit(args: argparse.Namespace) -> int:
+    try:
+        print(_run_integrations_inherit(args))
+    except (ValueError, PermissionError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -126,17 +183,131 @@ def _handle_integrations_preset_apply(args: argparse.Namespace) -> int:
     return 0
 
 
-def _handle_rotate_key(args: argparse.Namespace) -> int:
-    current_keys = [k.strip() for k in args.current_keys.split(",") if k.strip()]
+def _print_copies(item: dict[str, Any]) -> None:
+    for role in ("removed", "kept"):
+        copy = item[role]
+        print(
+            f"  {role}: {copy['id']}, {copy['title']!r}, {copy['characters']} characters, "
+            f"{copy['fetch_status']}, date {copy['date_status']}"
+        )
+
+
+def _handle_dedupe_documents(args: argparse.Namespace) -> int:
     ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
-    count = rotate_workspace_integration_keys(
-        conn=None,
-        current_keys=current_keys,
-        new_key=args.new_key,
-        workspace_id=ws_id,
-    )
-    print(f"Rotated {count} integration secret(s)")
+    report = services.merge_duplicate_documents(workspace_id=ws_id, apply=args.apply)
+    for item in report["merged"]:
+        print(f"Merge: workspace {item['workspace_id']}, {item['address']}")
+        _print_copies(item)
+    for item in report["readdressed"]:
+        print(f"New address: workspace {item['workspace_id']}, document {item['document_id']}")
+    for item in report["skipped"]:
+        print(
+            f"Skipped: workspace {item['workspace_id']}, document {item['document_id']}: "
+            f"{item['reason']}"
+        )
+        _print_copies(item)
+    totals = ", ".join(f"{len(report[k])} {k}" for k in ("merged", "readdressed", "skipped"))
+    print(f"Done: {totals}." if args.apply else f"Dry run, nothing changed: {totals}.")
     return 0
+
+
+def _handle_correct_ingested_documents(args: argparse.Namespace) -> int:
+    ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
+    report = services.correct_ingested_documents(workspace_id=ws_id, apply=args.apply)
+    for item in report["corrected"]:
+        print(
+            f"Correct: workspace {item['workspace_id']}, document {item['document_id']}, "
+            f"{item['url']}, {item['title']!r}: date {item['published_at'].date()} "
+            f"{'removed' if item['date_removed'] else 'kept'}"
+            f"{', fetched before the ingest' if item['fetched_before'] else ''}"
+        )
+    total = f"{len(report['corrected'])} corrected"
+    print(f"Done: {total}." if args.apply else f"Dry run, nothing changed: {total}.")
+    return 0
+
+
+def _rotation_error(err: BaseException) -> str:
+    """Name the type only: the text of an error can hold a key or a stored value."""
+    if isinstance(err, psycopg.errors.LockNotAvailable):
+        return "Another change holds a stored secret. Nothing changed. Run the command again."
+    database = isinstance(err, psycopg.Error)
+    check = "the database and DATABASE_URL" if database else "the keys and the workspace id"
+    return (
+        f"the rotation did not complete ({type(err).__name__}). "
+        f"Check {check}, then run the command again."
+    )
+
+
+def _handle_rotate_key(args: argparse.Namespace) -> int:
+    configured = os.environ.get("APP_ENCRYPTION_KEY")
+    keys = list(dict.fromkeys(_resolve_keys(None))) if configured else []
+    if len(keys) < 2:
+        print("Error: configure two keys first: the new key, then the old key.", file=sys.stderr)
+        return 1
+    try:
+        result = rotate_workspace_integration_keys(
+            conn=None,
+            current_keys=keys,
+            new_key=keys[0],
+            workspace_id=uuid.UUID(args.workspace_id) if args.workspace_id else None,
+        )
+    except (Exception, KeyboardInterrupt) as err:
+        print(f"Error: {_rotation_error(err)}", file=sys.stderr)
+        return 130 if isinstance(err, KeyboardInterrupt) else 1
+    return _print_rotation(result, all_workspaces=not args.workspace_id)
+
+
+def _print_rotation(result: KeyRotation, *, all_workspaces: bool) -> int:
+    print(f"Rotated {result.rotated} integration secret(s)")
+    print(f"Rotated {result.webhooks_rotated} webhook secret(s)")
+    opened = result.rotated + result.webhooks_rotated
+    if opened and not result.earlier:
+        print(
+            "Error: Each value that a key opens already opens with the first key. "
+            "If the first key is the new key, these values need no rotation. "
+            "If not, put the new key first and run the command again.",
+            file=sys.stderr,
+        )
+    if result.skipped or result.webhooks_skipped:
+        _print_skipped(result)
+        return 1
+    if opened and not result.earlier:
+        return 1
+    if opened and all_workspaces:
+        print(
+            "All stored values now open with the first key of the list. "
+            "Check that the first key is the new key. Remove only the keys after it."
+        )
+    return 0
+
+
+def _print_skipped(result: KeyRotation) -> None:
+    for skipped_ws, skipped_port in result.skipped:
+        print(f"Skipped: workspace {skipped_ws}, port {skipped_port}", file=sys.stderr)
+    for subscription_id in result.webhooks_skipped:
+        print(f"Skipped: webhook {subscription_id}", file=sys.stderr)
+    print(
+        f"Skipped {len(result.skipped)} integration secret(s) and "
+        f"{len(result.webhooks_skipped)} webhook secret(s): "
+        "no current key decrypts them. Keep the old key.",
+        file=sys.stderr,
+    )
+
+
+def _handle_encrypt_credentials(args: argparse.Namespace) -> int:
+    has_key = bool(os.environ.get("APP_ENCRYPTION_KEY", "").strip())
+    if not has_key:
+        print("Error: APP_ENCRYPTION_KEY is not set. The move needs it.", file=sys.stderr)
+        if not args.check:
+            return 1
+    rows = encrypt_credentials(check=args.check)
+    failed = [row for row in rows if row["error"]]
+    for row in rows:
+        state = f"FAILED ({row['error']})" if row["error"] else ", ".join(row["fields"])
+        print(f"{row['workspace_id']} {row['port']} {row['plugin']}: {state}")
+    verb = "to encrypt" if args.check else "encrypted"
+    print(f"{len(rows) - len(failed)} app(s) {verb}, {len(failed)} failed")
+    return 1 if failed or not has_key or (args.check and rows) else 0
 
 
 def _handle_create_workspace(args: argparse.Namespace) -> int:
@@ -209,12 +380,7 @@ def _handle_invite_list(args: argparse.Namespace) -> int:
             print(json.dumps(rows, default=str))
         else:
             for item in rows:
-                state = (
-                    "accepted"
-                    if item.get("accepted_at")
-                    else ("revoked" if item.get("revoked_at") else "pending")
-                )
-                print(f"{item['id']}  {item['email']:<28} {item['role']:<8} {state}")
+                print(f"{item['id']}  {item['email']:<28} {item['role']:<8} pending")
         return 0
     except (ValueError, PermissionError) as err:
         print(f"Error: {err}", file=sys.stderr)
@@ -241,17 +407,21 @@ def _handle_init(args: argparse.Namespace) -> int:
     slug = args.slug or ("pocket-ws" if args.non_interactive else input("Workspace slug: "))
     name = args.name or ("Pocket Workspace" if args.non_interactive else input("Workspace name: "))
     caps = [c.strip() for c in str(args.capabilities).split(",") if c.strip()]
-    result = services.bootstrap_onboarding(
-        conn=None,
-        email=email,
-        password=args.password,
-        workspace_slug=slug,
-        workspace_name=name,
-        industry_pack=args.pack,
-        timezone=args.timezone,
-        enabled_capabilities=caps,
-        preset_name=args.preset,
-    )
+    try:
+        result = services.bootstrap_onboarding(
+            conn=None,
+            email=email,
+            password=args.password,
+            workspace_slug=slug,
+            workspace_name=name,
+            industry_pack=args.pack,
+            timezone=args.timezone,
+            enabled_capabilities=caps,
+            preset_name=args.preset,
+        )
+    except (ValueError, PermissionError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
     if args.site_url:
         result["autoseed"] = services.autoseed_from_url(
             workspace_id=result["workspace"]["workspace_id"],
@@ -472,6 +642,15 @@ def _is_stateless_mode(args: argparse.Namespace) -> bool:
     ).strip().lower() in {"1", "true", "yes"}
 
 
+def _needs_instance_key(args: argparse.Namespace) -> bool:
+    """Say if the command can use a value that is stored under the instance key."""
+    if hasattr(args, "mock") and is_mock_mode_requested(args.mock):
+        return False
+    if hasattr(args, "stateless") and _is_stateless_mode(args):
+        return False
+    return bool(getattr(args, "needs_key", True))
+
+
 def _handle_import_draft(args: argparse.Namespace) -> int:
     try:
         if _is_stateless_mode(args):
@@ -511,7 +690,7 @@ def _handle_import_draft(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 
@@ -595,6 +774,7 @@ def _handle_brief(args: argparse.Namespace) -> int:
             workspace_id=ws_id,
             opportunity_id=uuid.UUID(str(args.topic_id)),
             user_id=owner_id,
+            force_regenerate=bool(getattr(args, "force", False)),
             offline=bool(getattr(args, "offline", False)),
             format_slug=str(getattr(args, "format_slug", "blog") or "blog"),
             funnel_stage=getattr(args, "funnel_stage", None),
@@ -631,7 +811,7 @@ def _handle_write(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 
@@ -656,7 +836,7 @@ def _handle_evaluate(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 
@@ -683,6 +863,27 @@ def _handle_decide_draft(args: argparse.Namespace) -> int:
         return 1
 
 
+def _handle_image_asset(args: argparse.Namespace) -> int:
+    try:
+        ws_id, owner_id = _resolve_workspace_and_owner(args.workspace)
+        res = services.update_image_slot(
+            workspace_id=ws_id,
+            draft_id=uuid.UUID(str(args.draft_id)),
+            user_id=owner_id,
+            slot_id=str(args.slot_id),
+            asset_url=str(args.asset_url),
+        )
+        _print_cli_result(
+            {"draft_id": res["id"], "slot_id": args.slot_id, "status": res["status"]},
+            as_json=bool(getattr(args, "json", False)),
+            summary=f"Set asset for slot {args.slot_id} on draft {args.draft_id}: {res['status']}",
+        )
+        return 0
+    except Exception as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+
+
 def _handle_publish(args: argparse.Namespace) -> int:
     try:
         ws_id, owner_id = _resolve_workspace_and_owner(args.workspace)
@@ -692,12 +893,20 @@ def _handle_publish(args: argparse.Namespace) -> int:
             user_id=owner_id,
             destination=getattr(args, "channel", None),
         )
+        failed = res.get("status") == "failed"
+        if failed:
+            print(f"Error: {res.get('error')}", file=sys.stderr)
+        summary = f"Published draft {args.draft_id}: {res.get('status')}"
+        if (res.get("status"), res.get("mode")) == ("published", "draft"):
+            summary = (
+                f"Sent draft {args.draft_id} to {res['destination']} as a draft: it is not live"
+            )
         _print_cli_result(
             res,
             as_json=bool(getattr(args, "json", False)),
-            summary=f"Published draft {args.draft_id}: {res.get('status')}",
+            summary=summary,
         )
-        return 0
+        return int(failed)
     except Exception as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1
@@ -735,7 +944,8 @@ def _handle_purge(args: argparse.Namespace) -> int:
             f"{counts['llm_payloads_deleted']} llm_payloads deleted, "
             f"{counts['documents_text_purged']} documents text purged, "
             f"{counts['webhook_deliveries_deleted']} webhook_deliveries deleted, "
-            f"{counts['events_deleted']} events deleted"
+            f"{counts['events_deleted']} events deleted, "
+            f"{counts['ai_proposals_deleted']} ai_proposals deleted"
         )
         return 0
     except Exception as err:
@@ -749,7 +959,8 @@ def _handle_anonymise_user(args: argparse.Namespace) -> int:
         print(
             f"Anonymised user {res['user_id']} -> {res['anonymised_email']} "
             f"({res['memberships_removed']} membership(s) removed, "
-            f"{res['events_scrubbed']} event(s) scrubbed)"
+            f"{res['events_scrubbed']} event(s) scrubbed, "
+            f"{res['ai_proposals_scrubbed']} proposal note(s) cleared)"
         )
         return 0
     except Exception as err:
@@ -802,19 +1013,19 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     plugins_parser = subparsers.add_parser("plugins")
     plugins_subparsers = plugins_parser.add_subparsers(dest="plugins_action")
     plugins_list_parser = plugins_subparsers.add_parser("list")
-    plugins_list_parser.set_defaults(func=_handle_plugins_list)
+    plugins_list_parser.set_defaults(func=_handle_plugins_list, needs_key=False)
 
     # capabilities list|enable|disable
     cap_parser = subparsers.add_parser("capabilities", help="Inspect and toggle capability plugins")
     cap_sub = cap_parser.add_subparsers(dest="capabilities_action")
     cap_list = cap_sub.add_parser("list")
     cap_list.add_argument("--workspace", default=None)
-    cap_list.set_defaults(func=_handle_capabilities_list)
+    cap_list.set_defaults(func=_handle_capabilities_list, needs_key=False)
     for action_name, flag in (("enable", True), ("disable", False)):
         sub = cap_sub.add_parser(action_name)
         sub.add_argument("slug", help="Capability plugin slug")
         sub.add_argument("--workspace", required=True, help="Workspace slug or UUID")
-        sub.add_argument("--user-id", default=None, help="Owner user UUID")
+        sub.add_argument("--user-id", default=None, help="Acting admin user UUID")
         sub.set_defaults(func=lambda a, en=flag: _handle_capabilities_toggle(a, enable=en))
 
     # integrations set
@@ -829,11 +1040,25 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     set_parser.add_argument("--user-id", required=True)
     set_parser.set_defaults(func=_handle_integrations_set)
 
+    inherit_parser = integrations_subparsers.add_parser(
+        "inherit", help="Use another workspace's apps when this one has no key (ADR-046)"
+    )
+    inherit_parser.add_argument("--workspace", required=True, help="Workspace slug or UUID")
+    inherit_source = inherit_parser.add_mutually_exclusive_group(required=True)
+    inherit_source.add_argument("--from", dest="parent", help="Parent workspace slug or UUID")
+    inherit_source.add_argument("--clear", action="store_true", help="Stop inheriting")
+    inherit_parser.add_argument("--port", default=None, help="One port only (default: all)")
+    inherit_parser.add_argument(
+        "--replace-own", action="store_true", help="Delete this workspace's own apps for the ports"
+    )
+    inherit_parser.add_argument("--user-id", default=None, help="Acting user UUID (default: owner)")
+    inherit_parser.set_defaults(func=_handle_integrations_inherit)
+
     preset_parser = integrations_subparsers.add_parser("preset")
     preset_subparsers = preset_parser.add_subparsers(dest="preset_action")
     preset_list_parser = preset_subparsers.add_parser("list")
     preset_list_parser.add_argument("--json", dest="json_output", action="store_true")
-    preset_list_parser.set_defaults(func=_handle_integrations_preset_list)
+    preset_list_parser.set_defaults(func=_handle_integrations_preset_list, needs_key=False)
 
     preset_apply_parser = preset_subparsers.add_parser("apply")
     preset_apply_parser.add_argument("preset_name")
@@ -843,11 +1068,26 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     preset_apply_parser.set_defaults(func=_handle_integrations_preset_apply)
 
     # rotate-key
-    rotate_parser = subparsers.add_parser("rotate-key")
-    rotate_parser.add_argument("--current-keys", required=True)
-    rotate_parser.add_argument("--new-key", required=True)
+    rotate_parser = subparsers.add_parser(
+        "rotate-key", help="Encrypt stored secrets with the first key of APP_ENCRYPTION_KEY"
+    )
     rotate_parser.add_argument("--workspace-id", default=None)
     rotate_parser.set_defaults(func=_handle_rotate_key)
+
+    dedupe_parser = subparsers.add_parser("dedupe-documents")
+    dedupe_parser.add_argument("--workspace-id", default=None)
+    dedupe_parser.add_argument("--apply", action="store_true", help="Change the database")
+    dedupe_parser.set_defaults(func=_handle_dedupe_documents)
+
+    correct_parser = subparsers.add_parser("correct-ingested-documents")
+    correct_parser.add_argument("--workspace-id", default=None)
+    correct_parser.add_argument("--apply", action="store_true", help="Change the database")
+    correct_parser.set_defaults(func=_handle_correct_ingested_documents)
+
+    # encrypt-credentials
+    encrypt_parser = subparsers.add_parser("encrypt-credentials")
+    encrypt_parser.add_argument("--check", action="store_true")
+    encrypt_parser.set_defaults(func=_handle_encrypt_credentials)
 
     # create-workspace
     create_ws_parser = subparsers.add_parser("create-workspace")
@@ -868,7 +1108,9 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     # init (one-command guided Pocket setup)
     init_parser = subparsers.add_parser("init", help="Initialize first workspace, owner, and stack")
     init_parser.add_argument("--email", default=None)
-    init_parser.add_argument("--password", default=None)
+    init_parser.add_argument(
+        "--password", default=None, help="Password of the owner: 12 to 256 characters"
+    )
     init_parser.add_argument("--slug", default=None)
     init_parser.add_argument("--name", default=None)
     init_parser.add_argument("--pack", default=None)
@@ -1018,7 +1260,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         action="store_true",
         help="Run verification with fake adapters",
     )
-    verify_sources_parser.set_defaults(func=_handle_verify_sources)
+    verify_sources_parser.set_defaults(func=_handle_verify_sources, needs_key=False)
 
     # webhooks-deliver
     webhooks_deliver_parser = subparsers.add_parser("webhooks-deliver")
@@ -1197,7 +1439,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         default=False,
         help="Run zero-database stateless audit/crawl (Path B)",
     )
-    audit_parser.set_defaults(func=_handle_audit)
+    audit_parser.set_defaults(func=_handle_audit, needs_key=False)
 
     # purge
     purge_parser = subparsers.add_parser("purge")
@@ -1220,7 +1462,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
 
     # test-sentry
     test_sentry_parser = subparsers.add_parser("test-sentry")
-    test_sentry_parser.set_defaults(func=_handle_test_sentry)
+    test_sentry_parser.set_defaults(func=_handle_test_sentry, needs_key=False)
 
     # mcp
     mcp_parser = subparsers.add_parser("mcp", help="Run the Macy Model Context Protocol server")
@@ -1291,6 +1533,12 @@ def _register_editorial_stage_parsers(subparsers: Any) -> None:
         default=None,
         help="Research depth override (shallow|standard|deep)",
     )
+    br_p.add_argument(
+        "--force",
+        action="store_true",
+        default=False,
+        help="Write a new brief version even when the stored brief fits",
+    )
     br_p.add_argument("--offline", action="store_true", default=False)
     br_p.add_argument("--json", action="store_true", default=False)
     br_p.set_defaults(func=_handle_brief)
@@ -1326,6 +1574,14 @@ def _register_editorial_stage_parsers(subparsers: Any) -> None:
     dd_p.add_argument("--json", action="store_true", default=False)
     dd_p.set_defaults(func=_handle_decide_draft)
 
+    ia_p = subparsers.add_parser("image-asset", help="Set the delivered image URL of a draft slot")
+    ia_p.add_argument("--workspace", required=True, help="Workspace slug or UUID")
+    ia_p.add_argument("--draft-id", required=True, help="Draft UUID")
+    ia_p.add_argument("--slot-id", required=True, help="Image slot ID, e.g. hero")
+    ia_p.add_argument("--asset-url", required=True, help="Public https URL of the image")
+    ia_p.add_argument("--json", action="store_true", default=False)
+    ia_p.set_defaults(func=_handle_image_asset)
+
     pb_p = subparsers.add_parser("publish", help="Publish an approved draft via the Publisher port")
     pb_p.add_argument("--workspace", required=True, help="Workspace slug or UUID")
     pb_p.add_argument("--draft-id", required=True, help="Approved draft UUID")
@@ -1347,10 +1603,26 @@ def main(args: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    parsed_args = parser.parse_args(cmd_args)
+    parsed_args, unknown = parser.parse_known_args(cmd_args)
     handler = getattr(parsed_args, "func", None)
+    rotates_key = handler is _handle_rotate_key
+    if unknown:  # the text can hold a key
+        parser.error(
+            "rotate-key takes only --workspace-id. It reads the keys from APP_ENCRYPTION_KEY."
+            if rotates_key
+            else f"unrecognized arguments: {' '.join(unknown)}"
+        )
     if handler is not None:
-        observability.ensure_sentry_initialized()
+        try:
+            if _needs_instance_key(parsed_args):  # only Studio creates the key (#341)
+                bootstrap.ensure_pocket_secrets(create=False)
+        except RuntimeError as err:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+        if not rotates_key:  # this command holds keys: no error report
+            observability.ensure_sentry_initialized()
+            # The name only: reports leave out the arguments, because they can hold a secret.
+            observability.set_observability_tags(command=parsed_args.subcommand)
         return handler(parsed_args)  # type: ignore[no-any-return]
 
     parser.print_help()

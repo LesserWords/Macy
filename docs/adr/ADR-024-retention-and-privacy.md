@@ -24,6 +24,7 @@ A.
 | `documents.extracted_text` | 365 days; then set to NULL, with title, URL, date and hash kept |
 | Delivered or dead `webhook_deliveries` | 30 days |
 | `events` | 24 months |
+| `ai_proposals` | 90 days; `anonymise-user` also clears the notes the user wrote |
 
 - **User deletion:** the user's email and name are anonymised; `actor_user_id` is kept as an opaque id.
 - **Copyright:** extracted text is internal evidence only. Articles contain original analysis, with at most one short quoted sentence per source, attributed.

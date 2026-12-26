@@ -23,6 +23,7 @@
              ├─< workspace_integrations (1 per port, secrets encrypted)
              ├─< webhook_subscriptions ─< webhook_deliveries >─ events
              ├─< sources (+ shared pack sources with workspace_id NULL)
+             ├─< workspace_source_overrides (on/off choice for a shared source)
              ├─< site_audits ─< audit_pages
              ├─< gsc_url_inspection_cache
              ├─< url_monitors
@@ -32,7 +33,7 @@
                                   │         └─< opportunities ─< briefs ─< drafts ─┬─ quality_reports (1:1)
                                   │                                                └─< publications
                                   └─< usage_ledger ─ llm_payloads (1:1, purgeable)
- keyword_cache (global, no customer data)
+ keyword_cache (shared by all workspaces; `provider` is the plugin name, plus `@<hash of base_url>` for a custom endpoint)
 ```
 
 ## 3. DDL
@@ -50,7 +51,7 @@ CREATE TABLE workspaces (
   name          text NOT NULL,
   industry_pack text NOT NULL,                       -- e.g. 'general' (git pack id)
   timezone      text NOT NULL DEFAULT 'America/Sao_Paulo',
-  config        jsonb NOT NULL DEFAULT '{}'::jsonb,  -- M7-01 capability switchboard & settings
+  config        jsonb NOT NULL DEFAULT '{}'::jsonb,  -- M7-01 capability switchboard, settings, and `color` (#rrggbb)
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
@@ -128,8 +129,20 @@ CREATE TABLE sources (
   last_fetched_at timestamptz,
   added_by       uuid REFERENCES users(id),
   created_at     timestamptz NOT NULL DEFAULT now(),
-  CHECK (fetch_mode <> 'feed' OR feed_url IS NOT NULL),
-  UNIQUE NULLS NOT DISTINCT (workspace_id, domain)
+  CHECK (fetch_mode <> 'feed' OR feed_url IS NOT NULL)
+);
+CREATE UNIQUE INDEX sources_workspace_domain_key ON sources (workspace_id, domain) WHERE workspace_id IS NOT NULL;
+CREATE UNIQUE INDEX sources_pack_domain_key ON sources (industry_pack, domain) WHERE workspace_id IS NULL;
+
+-- A workspace's own on/off choice for a shared source (ADR-022). It wins over sources.enabled.
+-- Plain FK on source_id: a shared source has no workspace, so a composite FK cannot match.
+CREATE TABLE workspace_source_overrides (
+  workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  source_id      uuid NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  enabled        boolean NOT NULL,
+  updated_by     uuid NOT NULL REFERENCES users(id),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, source_id)
 );
 
 CREATE TABLE workspace_integrations (
@@ -175,7 +188,7 @@ CREATE TABLE runs (
   window_end    timestamptz NOT NULL CHECK (window_end > window_start),
   run_cap_usd   numeric(10,2) NOT NULL,                -- snapshot of campaign cap at start
   cost_usd      numeric(12,6) NOT NULL DEFAULT 0,      -- maintained from usage_ledger
-  code_version  text NOT NULL,                         -- git sha of image
+  code_version  text NOT NULL,                         -- git sha of image; 'm5-07' marks an ad-hoc run
   pack_version  text NOT NULL,                         -- git sha / hash of packs + prompts
   blocked_reason text,                                 -- e.g. 'integration_missing:keyword_provider', 'cap_reached'
   error         jsonb,
@@ -198,7 +211,7 @@ CREATE TABLE documents (                                -- one fetched web page 
   lang           text,                                  -- detected (lingua), BCP-47 primary tag
   published_at   timestamptz,
   date_status    text NOT NULL CHECK (date_status IN ('verified','inferred','unverified')),
-  fetch_status   text NOT NULL CHECK (fetch_status IN ('ok','http_error','blocked','extraction_failed','paywalled')),
+  fetch_status   text NOT NULL CHECK (fetch_status IN ('ok','http_error','blocked','extraction_failed','paywalled','not_fetched')),
   http_status    smallint,
   extracted_text text,                                  -- purgeable (retention, §5)
   text_purged_at timestamptz,
@@ -315,12 +328,12 @@ CREATE TABLE publications (
   id           uuid NOT NULL DEFAULT uuidv7(),
   draft_id     uuid NOT NULL,
   destination  text NOT NULL,                           -- plugin name + target, e.g. 'http_webhook'
-  mode         text NOT NULL CHECK (mode IN ('draft','scheduled','live')),
+  mode         text NOT NULL CHECK (mode IN ('draft','scheduled','live')), -- 'draft' when the post is not live yet; 'scheduled' is not written
   status       text NOT NULL CHECK (status IN ('pending','published','failed')),
   external_id  text,
   url          text,
-  scheduled_at timestamptz,
-  published_at timestamptz,
+  scheduled_at timestamptz,                             -- go-live time of a 'scheduled' answer; empty once live
+  published_at timestamptz,                             -- the send time when the post is not live
   response     jsonb,                                   -- PublishedContent.raw
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (id), UNIQUE (workspace_id, id),
@@ -328,7 +341,7 @@ CREATE TABLE publications (
   FOREIGN KEY (workspace_id, draft_id) REFERENCES drafts (workspace_id, id)
 );
 
-CREATE TABLE keyword_cache (                            -- global: market data, no customer data
+CREATE TABLE keyword_cache (                            -- shared by all workspaces; provider = plugin name (+ @hash for a custom base_url)
   provider     text NOT NULL,
   locale       text NOT NULL,
   market       text NOT NULL,
@@ -396,6 +409,23 @@ CREATE TABLE llm_payloads (                             -- debug bodies, purged 
   usage_id  uuid PRIMARY KEY REFERENCES usage_ledger(id) ON DELETE CASCADE,
   request   jsonb NOT NULL,
   response  jsonb NOT NULL
+);
+```
+
+`ai_proposals` (M18-06 S15, ADR-047): an edit an open chat sent over MCP, pending until an editor accepts or discards it. A `kind = 'image_prompt'` row (S8c, #211) holds a new prompt for `slot_id` in `body_md`, and `base_body_sha256` is the hash of the slot prompt the chat read; it is accepted through `update_image_slot`.
+
+```sql
+CREATE TABLE ai_proposals (
+  workspace_id uuid NOT NULL, id uuid NOT NULL DEFAULT uuidv7(), draft_id uuid NOT NULL,
+  base_revision bigint NOT NULL, base_body_sha256 text NOT NULL,   -- what the chat read
+  body_md text NOT NULL, title text, meta_description text, note text,
+  kind text NOT NULL DEFAULT 'draft_edit', slot_id text,          -- image_prompt rows name a slot
+  CHECK (kind IN ('draft_edit', 'image_prompt') AND (kind = 'image_prompt') = (slot_id IS NOT NULL)),
+  status text NOT NULL DEFAULT 'pending',                          -- pending | accepted | discarded
+  proposed_by uuid NOT NULL REFERENCES users(id), decided_by uuid REFERENCES users(id),
+  decided_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, id),
+  FOREIGN KEY (workspace_id, draft_id) REFERENCES drafts (workspace_id, id) ON DELETE CASCADE
 );
 ```
 
@@ -483,7 +513,7 @@ CREATE INDEX keyword_rankings_ws_kw_idx ON keyword_rankings (workspace_id, domai
 |---|---|---|
 | `runs` | queued→running; running→blocked\|completed\|failed\|cancelled; blocked→running\|cancelled | `runs_one_active` index; the budget guard moves the run to `blocked` with `cap_reached` |
 | `research_records` | new→extracted→verified; new\|extracted→failed; extracted→stale\|duplicate | Freshness window per format |
-| `opportunities` | scored→approved\|rejected (gate 1); scored→expired (next run) | Approver = `campaigns.created_by` and must be an owner; at most `articles_per_week` approved per run (checked in the same transaction) |
+| `opportunities` | scored→approved\|rejected (gate 1); scored→expired (next run) | Approver = `campaigns.created_by`, or any admin or editor when `team-collab` is on; at most `articles_per_week` approved per run (checked in the same transaction) |
 | `drafts` | draft→evaluating→pass\|revision\|reject; pass→approved\|declined (gate 2); approved→published | Revision creates a new row (`revision+1`); a row at revision 2 can't move to `revision` |
 | `publications` | pending→published\|failed; failed→pending (retry) | Unique (draft, destination) |
 | `webhook_deliveries` | pending→delivered\|retrying; retrying→delivered\|retrying\|dead | Backoff 1 min → 24 h; `dead` after 24 h |
@@ -498,6 +528,7 @@ Every transition writes an `events` row in the same transaction.
 | `documents.extracted_text` | 365 days | Set to NULL, `text_purged_at` stamped; title, URL, dates and hash stay |
 | `webhook_deliveries` (delivered/dead) | 30 days | Deleted |
 | `events` | 24 months | Deleted by the retention role |
+| `ai_proposals` | 90 days | Deleted by the retention role; `anonymise-user` sets the `note` of the user's proposals to NULL |
 | `keyword_cache` | 30 days fresh | Refetched on next use |
 | `gsc_url_inspection_cache` | 12 hours fresh | Refetched on next URL inspection |
 | Users | While a member | On deletion request: email and name anonymised; `actor_user_id` kept as an opaque id (LGPD Art. 18) |

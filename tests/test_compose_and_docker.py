@@ -22,6 +22,7 @@ def test_compose_files_exist_and_define_services() -> None:
         INFRA / "compose.yaml",
         INFRA / "compose.override.yaml",
         INFRA / "compose.e2e.yaml",
+        INFRA / "compose.test-db.yaml",
         INFRA / "compose.prod.yaml",
     ]
     for file_path in compose_files:
@@ -137,6 +138,17 @@ def test_squawk_and_compose_config_configured() -> None:
     ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "compose-config:" in ci_yml, "ci.yml must have compose-config job"
     assert "squawk:" in ci_yml or "squawk" in ci_yml, "ci.yml must run squawk"
+
+
+def test_ci_concurrency_never_cancels_push_runs() -> None:
+    """Superseded PR runs cancel; each push run has its own group, so dev/main runs finish."""
+    import yaml
+
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    assert ci["concurrency"] == {
+        "group": "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+        "cancel-in-progress": True,
+    }
 
 
 def test_compose_prod_mcp_isolation_and_healthcheck() -> None:

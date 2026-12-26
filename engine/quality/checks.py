@@ -11,12 +11,19 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from engine.contracts import (
+    IMAGE_MARKER_RE,
+    IMAGE_SLOT_ID_RE,
+    MARKED_IMAGE_PURPOSES,
+    NOT_FETCHED,
+    UNCHECKED_SOURCES_CRITERION,
     BrandProfile,
     CampaignConfig,
     ContentDraft,
     EditorialBrief,
     Finding,
+    ImageSlotLimits,
     QualityReport,
+    image_briefs_enabled,
 )
 from engine.research import detect_language
 from engine.seo import normalize_keyword
@@ -35,6 +42,9 @@ FLESCH_PASS_MIN: float = 60.0
 FLESCH_MINOR_MIN: float = 40.0
 FLESCH_BASE_EN: float = 206.835
 FLESCH_BASE_PT_MARTINS: float = 248.835
+
+MAX_ALT_TEXT_LENGTH: int = 125
+IMAGE_ASPECT_RATIOS: tuple[str, ...] = ("16:9", "4:3", "3:2", "1:1", "9:16")
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>()\"']+")
@@ -148,6 +158,15 @@ def _collect_cited_docs(
     return list(cited.items())
 
 
+def _collect_fetched_docs(
+    draft: ContentDraft,
+    docs_by_id: dict[str, dict[str, Any]],
+) -> list[tuple[str, dict[str, Any]]]:
+    """Cited documents that Macy says it fetched; the others get a warning only (#296)."""
+    cited = _collect_cited_docs(draft, docs_by_id)
+    return [(i, d) for i, d in cited if d.get("fetch_status") != NOT_FETCHED]
+
+
 def _coerce_utc_datetime(raw: Any) -> datetime | None:
     if raw is None:
         return None
@@ -244,7 +263,7 @@ def check_sources_fresh(
     max_allowed = ref_now + timedelta(hours=24)
 
     failures: list[str] = []
-    cited_docs = _collect_cited_docs(draft, docs_by_id)
+    cited_docs = _collect_fetched_docs(draft, docs_by_id)
     for doc_id, doc in cited_docs:
         failure = _evaluate_doc_freshness(
             doc_id,
@@ -287,7 +306,7 @@ def check_cited_urls_fetched_ok(
         )
 
     failures: list[str] = []
-    cited_docs = _collect_cited_docs(draft, docs_by_id)
+    cited_docs = _collect_fetched_docs(draft, docs_by_id)
     for doc_id, doc in cited_docs:
         status = str(doc.get("fetch_status") or "").strip().lower()
         if status != "ok":
@@ -306,6 +325,33 @@ def check_cited_urls_fetched_ok(
         ),
         metadata={"checked_count": len(cited_docs), "failures": failures},
     )
+
+
+def check_sources_checked_by_macy(
+    draft: ContentDraft,
+    evidence_documents: Sequence[dict[str, Any]] | Mapping[str, dict[str, Any]] | None = None,
+) -> DeterministicCheckResult:
+    """Warn about each cited source that Macy did not fetch and did not date (#296)."""
+    cited = _collect_cited_docs(draft, _index_evidence_documents(evidence_documents) or {})
+    names = [
+        f"{doc.get('url') or doc.get('canonical_url') or doc_id} ({_given_date(doc)})"
+        for doc_id, doc in cited
+        if doc.get("fetch_status") == NOT_FETCHED
+    ]
+    return DeterministicCheckResult(
+        check=UNCHECKED_SOURCES_CRITERION,
+        passed=not names,
+        severity="minor",
+        responsible_module="research",
+        detail="; ".join(f"source not checked by Macy: {name}" for name in names)
+        or "Macy fetched every cited source.",
+    )
+
+
+def _given_date(doc: dict[str, Any]) -> str:
+    """The date the caller gave, which no check reads."""
+    published = _coerce_utc_datetime(doc.get("published_at"))
+    return f"given date {published.date().isoformat()}" if published else "no date"
 
 
 def _extract_first_h1(body_md: str) -> str:
@@ -695,6 +741,10 @@ def _extract_prohibited_patterns(
 
 
 def _draft_text_surfaces(draft: ContentDraft) -> list[tuple[str, str]]:
+    """Return the published text surfaces of a draft.
+
+    Image alt text is included. Image prompts are not: they are not published.
+    """
     faq_text = " ".join(
         f"{item.get('question', '')} {item.get('answer', '')}" for item in draft.faq
     )
@@ -706,6 +756,7 @@ def _draft_text_surfaces(draft: ContentDraft) -> list[tuple[str, str]]:
         ("faq", faq_text),
         ("cta", " ".join(str(v) for v in draft.cta.values())),
         ("claims", " ".join(c.text for c in draft.claims)),
+        *((f"image_alt:{slot.id}", slot.alt_text) for slot in draft.image_slots),
     ]
 
 
@@ -910,6 +961,104 @@ def check_word_count(
     )
 
 
+def _image_result(check: str, problems: list[str], ok: str) -> DeterministicCheckResult:
+    return DeterministicCheckResult(
+        check=check,
+        passed=not problems,
+        severity="minor",
+        responsible_module="write",
+        detail=ok if not problems else "; ".join(problems),
+        metadata={"problems": problems},
+    )
+
+
+def check_image_alt_text(draft: ContentDraft) -> DeterministicCheckResult:
+    """Verify each image slot has alt text of 1-125 characters that is not its prompt."""
+    bad = [
+        slot.id
+        for slot in draft.image_slots
+        if not slot.alt_text.strip()
+        or len(slot.alt_text.strip()) > MAX_ALT_TEXT_LENGTH
+        or slot.alt_text.strip() == slot.prompt.strip()
+    ]
+    problems = (
+        [
+            f"Alt text missing, over {MAX_ALT_TEXT_LENGTH} characters or equal to the prompt: "
+            f"{', '.join(bad)}"
+        ]
+        if bad
+        else []
+    )
+    return _image_result("image_alt_text", problems, "Every image slot has usable alt text.")
+
+
+def check_image_slot_count(
+    draft: ContentDraft, limits: ImageSlotLimits | None
+) -> DeterministicCheckResult:
+    """Verify the slot count is within the format pack limits and there is one hero."""
+    count = len(draft.image_slots)
+    heroes = sum(1 for slot in draft.image_slots if slot.purpose == "hero")
+    problems: list[str] = []
+    if limits is not None and not limits.min <= count <= limits.max:
+        problems.append(f"{count} image slots, expected {limits.min}-{limits.max}")
+    if heroes > 1 or (limits is not None and limits.require_hero and heroes != 1):
+        problems.append(f"{heroes} hero slots, expected 1")
+    return _image_result("image_slot_count", problems, f"{count} image slots within limits.")
+
+
+def check_image_anchor(draft: ContentDraft) -> DeterministicCheckResult:
+    """Verify slot IDs are unique and inline/diagram slots and markers match 1:1."""
+    ids = [slot.id for slot in draft.image_slots]
+    markers = IMAGE_MARKER_RE.findall(draft.body_md)
+    bad_ids = sorted({i for i in ids if not IMAGE_SLOT_ID_RE.match(i)})
+    marked = {slot.id for slot in draft.image_slots if slot.purpose in MARKED_IMAGE_PURPOSES}
+    checks_found = (
+        ("Slot IDs not lowercase letters, digits and hyphens (1-32)", bad_ids),
+        ("Duplicate slot IDs", sorted({i for i in ids if ids.count(i) > 1})),
+        ("Slots without exactly one marker", sorted(i for i in marked if markers.count(i) != 1)),
+        ("Markers without an inline or diagram slot", sorted(set(markers) - marked)),
+    )
+    problems = [f"{label}: {', '.join(found)}" for label, found in checks_found if found]
+    return _image_result("image_anchor", problems, "Image markers and slots match 1:1.")
+
+
+def check_image_aspect_ratio(draft: ContentDraft) -> DeterministicCheckResult:
+    """Verify each slot uses one of the supported aspect ratios."""
+    bad = [
+        f"{slot.id} ({slot.aspect_ratio})"
+        for slot in draft.image_slots
+        if slot.aspect_ratio not in IMAGE_ASPECT_RATIOS
+    ]
+    problems = (
+        [f"Aspect ratio not in {', '.join(IMAGE_ASPECT_RATIOS)}: {', '.join(bad)}"] if bad else []
+    )
+    return _image_result("image_aspect_ratio", problems, "Every image slot has a supported ratio.")
+
+
+def _run_image_checks(
+    draft: ContentDraft,
+    brief: EditorialBrief | Mapping[str, Any] | None,
+    limits: ImageSlotLimits | None,
+    campaign_config: CampaignConfig | Mapping[str, Any] | None = None,
+) -> list[DeterministicCheckResult]:
+    # The campaign switched image briefs off: older briefs may still hold ideas, but the
+    # writer strips slots, so a count finding would ask for a fix nobody can make.
+    if not image_briefs_enabled(campaign_config):
+        return []
+    # No slots and no brief image ideas means image briefs were off: nothing to check.
+    raw_ideas = (
+        brief.image_ideas if isinstance(brief, EditorialBrief) else (brief or {}).get("image_ideas")
+    )
+    if not draft.image_slots and not raw_ideas:
+        return []
+    return [
+        check_image_alt_text(draft),
+        check_image_slot_count(draft, limits),
+        check_image_anchor(draft),
+        check_image_aspect_ratio(draft),
+    ]
+
+
 class DeterministicRunOptions(BaseModel):
     """Optional threshold and clock overrides for deterministic checks."""
 
@@ -923,6 +1072,7 @@ class DeterministicRunOptions(BaseModel):
     min_words: int | None = None
     max_words: int | None = None
     check_extended_seo: bool = False
+    image_slots: ImageSlotLimits | None = None
 
 
 class DeterministicReport(BaseModel):
@@ -1121,6 +1271,10 @@ def run(  # noqa: PLR0913
         )
     if opts.check_extended_seo:
         ordered_results.extend(_run_extended_seo_checks(draft_model, resolved_kw, locale=locale))
+    ordered_results.extend(_run_image_checks(draft_model, brief, opts.image_slots, campaign_config))
+    unchecked = check_sources_checked_by_macy(draft_model, evidence_documents)
+    if not unchecked.passed:
+        ordered_results.append(unchecked)
 
     findings: list[Finding] = []
     for res in ordered_results:

@@ -1,6 +1,6 @@
 # Proposal: M5-07 — Editorial Compliance Pipeline, `.md`/PDF Import (`python-frontmatter` + `pymupdf4llm`) & Format Sizing
 
-**Plan Item:** M5-07 ([docs/plans/M5.md](../../../docs/plans/M5.md)) · **Features:** F07, F12, F13, F14, F15 · **ADRs:** ADR-002, ADR-009, ADR-014, ADR-025, ADR-026
+**Plan Item:** M5-07 ([docs/plans/M5.md](../../../../docs/plans/M5.md)) · **Features:** F07, F12, F13, F14, F15 · **ADRs:** ADR-002, ADR-009, ADR-014, ADR-025, ADR-026
 
 ## Why
 

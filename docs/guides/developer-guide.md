@@ -53,6 +53,7 @@ Key architectural rules:
 | `infra/compose.pocket.yaml` | Single-app Pocket stack: `db` + `macy` (Studio on `:8000`, `POCKET_MODE=true`, `AUTO_MIGRATE=true`, `EMBEDDED_WORKER=true`, persistent `macy_data` `/data`, zero `.env`), plus optional `--profile mcp` and `--profile local-llm` (`ollama`) |
 | `infra/compose.override.yaml` | Local dev overlay: exposes `5432`, `8000`, and `127.0.0.1:8765` (for `--profile mcp`), sets `APP_ENV=development`, bind-mounts `engine/` |
 | `infra/compose.e2e.yaml` | CI/local offline E2E: sets `APP_ENV=test`, exposes test DB/MCP (`55432`/`8765`), adds `webhook-receiver` (`:9000`) and `fake-oidc` (`:8080`) |
+| `infra/compose.test-db.yaml` | Only for `scripts/test-db.sh`: turns off the disk syncs of the throwaway test database |
 | `infra/compose.prod.yaml` | Staging/prod overlay: adds `caddy` (`80`/`443`; `/mcp*` → `mcp:8765`, everything else → `studio:8000`) + `backup` (`pg_dump` → `/offsite`), requires `.env` secrets (`${VAR:?}`), zero raw host ports on DB/UI/MCP |
 
 ### Sign-In (`engine/api/routes_auth.py`, `engine/passwords.py`, `ADR-040`)
@@ -80,11 +81,11 @@ Invoke via `docker compose exec studio macy <command>` (Pocket: `exec macy macy 
 | `create-workspace` | `<slug> --name <name> [--pack general] [--timezone America/Sao_Paulo]` | Validates slug/pack/IANA timezone and provisions a `workspaces` row. |
 | `add-owner` | `<workspace> <email>` | Creates/fetches user by email, assigns `owner` membership, emits `membership.created`. *(Workspace slug must already exist via `create-workspace`.)* |
 | `seed-brand` | `<workspace> [--fixture <path>]` | Seeds `BrandProfile` from YAML (defaults to `fixtures/seed_example.yaml`; see [Brand Fixtures Guide](brand-fixtures-guide.md)). Requires an existing workspace owner. |
-| `seed-sources` | `[--pack <slug>]` | Loads shared sources (`workspace_id IS NULL`) from `packs/industries/<pack>/sources.yaml` (default: `general`). |
+| `seed-sources` | `[--pack <slug>]` | Loads shared sources (`workspace_id IS NULL`) from `packs/industries/<pack>/sources.yaml` (default: `general`). Resets the shared rows of that pack to the pack values; the on/off choice of each workspace stays. It does not change a shared row whose domain is not in the pack file ([runbook](../runbook.md#reset-shared-sources)). |
 | `verify-sources` | `[--pack <slug>] [--days 30] [--offline]` | Probes all pack sources over the lookback window and prints `records_found`, `dated_pct`, and status (`ok` / `disabled` / `no_records` / `error`). |
-| `import-sitemap` | `<url> [--workspace <slug-or-id>] [--fetch-titles]` | Idempotently imports existing blog URLs from a sitemap XML/index (or local file) into `publications` (`mode='live'`) so reports flag already-covered topics. |
-| `import-draft` | `--file <path.md\|.pdf> [--workspace <slug-or-id>] [--format blog\|blog-short\|blog-long] [--brief-id <uuid>] [--topic <str>] [--primary-keyword <str>] [--deterministic-only] [--stateless] [--json]` | Parses Markdown/frontmatter or PDF into a `ContentDraft` and runs compliance evaluation (`--stateless` runs zero-DB Path B check + JSON-LD generation). |
-| `adapt-draft` | `--file <path.md\|.pdf> [--markdown <text>] [--workspace <slug-or-id>] [--brand-fixture <path>] [--industry-pack <slug>] [--format blog\|blog-short\|blog-long] [--max-similarity 0.65] [--deterministic-only] [--offline] [--stateless] [--output <out.md>] [--json]` | Adapts a draft by value to a target brand/persona with `check_adaptation_uniqueness` (`max_similarity <= 0.65`), staging at Gate 2 in DB mode or running zero-DB in `--stateless` mode (`ADR-034`). |
+| `import-sitemap` | `<url> [--workspace <slug-or-id>] [--fetch-titles]` | Idempotently imports existing blog URLs from a sitemap XML/index (or a local file, outside production only) into `publications` (`mode='live'`) so reports flag already-covered topics. Studio: **Settings › Published posts** (admin). |
+| `import-draft` | `--file <path.md\|.pdf> [--workspace <slug-or-id>] [--format blog\|blog-short\|blog-long] [--brief-id <uuid>] [--topic <str>] [--primary-keyword <str>] [--deterministic-only] [--stateless] [--json]` | Parses Markdown/frontmatter or PDF into a `ContentDraft` and runs compliance evaluation (`--stateless` runs zero-DB Path B check + JSON-LD generation). Studio: **Drafts › Import draft** (`POST /api/v1/drafts/import`). |
+| `adapt-draft` | `--file <path.md\|.pdf> [--markdown <text>] [--workspace <slug-or-id>] [--brand-fixture <path>] [--industry-pack <slug>] [--format blog\|blog-short\|blog-long] [--max-similarity 0.65] [--deterministic-only] [--offline] [--stateless] [--output <out.md>] [--json]` | Adapts a draft by value to a target brand/persona with `check_adaptation_uniqueness` (`max_similarity <= 0.65`), staging at Gate 2 in DB mode or running zero-DB in `--stateless` mode (`ADR-034`). `--stateless` needs `--offline`: a priced LLM needs a workspace for spend caps (`ADR-016`). Studio: **Import draft** with **Adapt** (`adapt: true`). DB mode refuses at the campaign monthly cap before the rewrite. |
 | `audit` | `<url> [--crawl] [--max-pages <n>] [--plan free\|paid] [--stateless] [--json]` | Runs a 7-category single-URL SEO+GEO audit or a bounded BFS site crawl (`free` `20`, `paid` `50`, hard cap `200`; `--stateless` runs with zero DB). |
 
 ### Pipeline Runs, Scheduling & Webhooks
@@ -94,7 +95,7 @@ Invoke via `docker compose exec studio macy <command>` (Pocket: `exec macy macy 
 | `run-week` | `[<workspace> \| --workspace <slug-or-id>] [--campaign <name-or-id>] [--user-id <uuid>] [--offline] [--window-days 7] [--themes <5..30>] [--depth shallow\|standard\|deep]` | Triggers a run, executes bounded discovery + scoring synchronously, and compiles the weekly report (defaulting `--themes`/`--depth` to campaign settings; per-run overrides snapshot without mutating saved settings). In live/production mode (`offline=False` or `APP_ENV=staging\|production`), missing `llm`/`news_search` integrations block cleanly (`blocked_reason='integration_missing'`). |
 | `run-now` | `<workspace> [--campaign <name-or-id>] [--user-id <uuid>] [--offline]` | Queues a manual run (`run_now`) for the background worker loop (`python -m engine --worker` / `KEEP_ALIVE=true`). Passing `--offline` executes the queued run immediately with fake adapters. |
 | `run-stage` | `<run-or-record-uuid> [--stage <stage>] [--offline]` | Re-runs failed items for a `research_record` UUID or resumes/re-runs a `blocked`/`failed` run stage (`research`, `score`) cleanly with configured live adapters (pass `--offline` to force fakes). |
-| `brief` | `--workspace <slug-or-id> --topic-id <uuid> [--format-slug blog] [--funnel-stage tofu\|mofu\|bofu] [--depth shallow\|standard\|deep] [--offline] [--json]` | Generates or loads the editorial brief for an approved topic (`--depth` overrides the research depth for this brief without changing the campaign default). |
+| `brief` | `--workspace <slug-or-id> --topic-id <uuid> [--format-slug blog] [--funnel-stage tofu\|mofu\|bofu] [--depth shallow\|standard\|deep] [--force] [--offline] [--json]` | Generates or loads the editorial brief for an approved topic (`--depth` overrides the research depth for this brief without changing the campaign default; `--force` writes a new version even when the stored brief fits). |
 | `crontab` | `[--workspace <slug-or-id>]` | Generates a Supercronic crontab emitting `CRON_TZ=<workspace-tz> <schedule_cron> macy run-week --workspace ...` plus daily `02:00 UTC` `macy purge`. |
 | `webhooks-deliver` | `[--batch-size 10]` | Dispatches due `pending` / retrying `webhook_deliveries` rows using Standard Webhooks HMAC-SHA256 signing and `safe_http`. |
 
@@ -102,11 +103,12 @@ Invoke via `docker compose exec studio macy <command>` (Pocket: `exec macy macy 
 
 | Command | Arguments & Flags | Description |
 |---|---|---|
-| `plugins list` | — | Lists all discovered entry-point plugins across the 7 ports. |
+| `plugins list` | — | Lists all discovered entry-point plugins across the 8 ports (including the optional `llm_local`). |
 | `capabilities` | `{list,enable,disable} <slug> [--workspace-id \| --workspace] [--user-id]` | Lists or toggles workspace capability plugins (`core-compliance`, `seo-audit`, `editorial-pipeline`, `route-monitors`). |
-| `integrations set` | `--workspace-id <uuid> --port <port> --plugin <name> --user-id <uuid> [--settings '<json>'] [--secrets '<json>']` | Configures a workspace integration programmatically and encrypts secrets via Fernet. |
+| `integrations set` | `--workspace-id <uuid> --port <port> --plugin <name> --user-id <uuid> [--settings '<json>'] [--secrets '<json>']` | Configures a workspace integration programmatically and encrypts secrets via Fernet. Every port goes through `services.save_integration`, like the REST route: only an admin may set it, and URLs get the same checks (#209). `--port llm_local` also needs `ollama` or `openai_compat` and a local base URL (`ADR-047`). |
 | `integrations preset` | `{list,apply} [<preset_name>] [--workspace-id <uuid>] [--user-id <uuid>] [--json]` | Lists or atomically applies `pocket_free`, `local_ollama`, or `pro_cloud` stack presets. |
-| `rotate-key` | `--current-keys <k1,k2> --new-key <k_new> [--workspace-id <uuid>]` | Re-encrypts `workspace_integrations.secrets` and `webhook_subscriptions.secret` with `new_key` using `MultiFernet`. |
+| `rotate-key` | `[--workspace-id <uuid>]` | Re-encrypts `workspace_integrations.secrets` and `webhook_subscriptions.secret` using `MultiFernet`. It takes the keys from the configured list (`APP_ENCRYPTION_KEY`, or `.macy_secrets.json` in Pocket mode) and encrypts with the first one; that list must have the new key and the old key. Exits with an error when values are stored and none needed an earlier key, and names each secret (workspace and port, or webhook id) that no current key opens. |
+| `encrypt-credentials` | `[--check]` | Moves plugin credentials from `workspace_integrations.settings` to the encrypted `secrets`. Prints workspace, port, plugin and field names, never a value. `--check` only lists. Exit code 1 when a row fails, or when `--check` finds one. In Pocket mode it reads the stored key and never creates one. If `rotate-key` runs at the same time, both need the same key list. |
 | `test-sentry` | — | Sends and flushes a synthetic test exception via `SENTRY_DSN` to verify Sentry connectivity and scrubbing (`F20 AC5`). |
 | `mcp` | `[--transport stdio\|streamable-http] [--host 127.0.0.1] [--port 8765] [--mock] [--allow-owner-fallback] [--stateless] [--check]` | Starts the Macy MCP server (see [MCP Guide](../MCP.md)). `--stateless` runs zero-DB Path B `stdio` mode. `--mock` and `--allow-owner-fallback` are forbidden in `staging`/`production`/`prod`. `--check` validates config without starting a listener. |
 
@@ -114,8 +116,10 @@ Invoke via `docker compose exec studio macy <command>` (Pocket: `exec macy macy 
 
 | Command | Arguments & Flags | Description |
 |---|---|---|
-| `purge` | `[--now <iso-utc>] [--workspace-id <uuid>]` | Enforces retention under the least-privilege `retention` role (`RETENTION_DATABASE_URL` / `DATABASE_URL`): deletes `llm_payloads` > 90d, nulls `documents.extracted_text` > 365d, deletes `delivered`/`dead` `webhook_deliveries` > 30d, deletes `events` > 24mo. |
-| `anonymise-user` | `<email>` | LGPD user deletion: replaces email with `deleted-<user_id>@anonymised.invalid`, clears `name`, deletes `memberships`, and scrubs PII keys from `events.payload` while keeping opaque `actor_user_id`. |
+| `correct-ingested-documents` | `[--workspace-id <uuid>] [--apply]` | One-time correction: marks documents that an ingest before #296 wrote last as `not_fetched` and `unverified`, and removes a date that is only the ingest time. Lists the documents; `--apply` changes them. See the [runbook](../runbook.md). |
+| `dedupe-documents` | `[--workspace-id <uuid>] [--apply]` | One-time clean-up: merges documents that an older ingest stored under a non-canonical address. Lists the copies; `--apply` merges them and deletes the others. See the [runbook](../runbook.md). |
+| `purge` | `[--now <iso-utc>] [--workspace-id <uuid>]` | Enforces retention under the least-privilege `retention` role (`RETENTION_DATABASE_URL` / `DATABASE_URL`): deletes `llm_payloads` > 90d, nulls `documents.extracted_text` > 365d, deletes `delivered`/`dead` `webhook_deliveries` > 30d, deletes `events` > 24mo, deletes `ai_proposals` > 90d. |
+| `anonymise-user` | `<email>` | LGPD user deletion: replaces email with `deleted-<user_id>@anonymised.invalid`, clears `name`, deletes `memberships`, scrubs PII keys from `events.payload` while keeping opaque `actor_user_id`, and clears the `note` of the user's `ai_proposals`. |
 
 ---
 
@@ -128,6 +132,19 @@ Run all CI quality gates locally before opening a PR:
 sh scripts/check.sh
 ```
 
+The script exits `2` before its first check in these cases:
+
+- **`GIT_DIR` or `GIT_WORK_TREE` is set:** unset the variable and run it again.
+- **`web/dist` is missing or older than the web sources:** run `npm --prefix web ci && npm --prefix web run build` (`scripts/check_web_build.sh`).
+
+When the full run failed only in named tests, fix them and run the short way back:
+
+```sh
+sh scripts/check.sh --after-tests tests/test_x.py::test_y
+```
+
+It runs every step, but pytest runs only the named tests. The rules are in the [runbook](milestone-delivery-runbook.md#62-verification-and-troubleshooting-ci-failures).
+
 `scripts/check.sh` enforces:
 1. **Lint & Format:** `uv run ruff check .` and `uv run ruff format --check .` (includes McCabe `C901 ≤ 10`, Pylint complexity/branch/arg limits, Bandit `S` rules).
 2. **Strict Typing:** `uv run mypy` (`strict = true` across `engine`, `evals`, `scripts`, `spikes`, `tests`).
@@ -136,9 +153,9 @@ sh scripts/check.sh
 5. **Architecture Boundaries:** `uv run lint-imports` (no cycles in `engine`; `engine.cli` cannot import `engine.db`).
 6. **Duplication:** `npx --yes jscpd@4.0.5 .`.
 7. **Migration Safety:** `npx --yes squawk-cli --no-error-on-unmatched-pattern db/migrations/*.sql`.
-8. **Unit, Contract & Offline E2E Tests:** `uv run pytest` against `TEST_DATABASE_URL` (`H2-01`; default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
+8. **Unit, Contract & Offline E2E Tests:** `uv run pytest -n auto --dist worksteal` against `TEST_DATABASE_URL` (`H2-01`; default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
 9. **Diff Coverage:** `uv run diff-cover coverage.xml --fail-under=100` against `origin/dev` / `origin/main`.
-10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`.
+10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`. Set `OPENSPEC_TELEMETRY=0` when you run `openspec` by hand.
 
 ### Security-Stub Guard (`H2-03`)
 
@@ -173,10 +190,12 @@ To add a service:
 
 > **Reference:** `scripts/check_traceability.py` · [H2 plan](../plans/H2.md#h2-05) · [ADR-038](../adr/ADR-038-remote-mcp-oauth21-and-user-tokens.md) · [ADR-039](../adr/ADR-039-turnkey-team-deployment.md)
 
-`check.sh` and CI `check` run `uv run python scripts/check_traceability.py`. It checks two links:
+`check.sh` and CI `check` run `uv run python scripts/check_traceability.py`. It runs four checks:
 
-1. **Scenario → test:** in an OpenSpec change with one or more ticked tasks, each `#### Scenario` needs a line `- **Tests:** `tests/<file>.py::<test>``. Each named test must exist.
+1. **Scenario → test:** in an OpenSpec change with one or more ticked tasks, each `#### Scenario` needs a line `- **Tests:** `tests/<file>.py::<test>``. A web test is `` `web/src/<file>.test.tsx::<test title>` ``; a web file without a title does not count, but it must exist. Each named test must exist.
 2. **ADR claim → config:** a ```` ```macy-claims ```` YAML block in an ADR must match Compose. Keys: `containers.<tier>` (services without `profiles`) and `remote_mcp_default.<tier>`. Tiers: `pocket`, `team`. An unknown key or tier fails.
+3. **MODIFIED header → main spec:** each `### Requirement:` under `## MODIFIED Requirements` in an open change must exist in `openspec/specs/<capability>/spec.md`. The failure names the change and the header. Archived changes are skipped.
+4. **Markdown link → file:** each relative link in a tracked `.md` file must point to an existing file. The failure names the file and the line. URLs, anchors, absolute paths and code are skipped.
 
 When you change a tier's services or default capabilities, update the claims block in the ADR in the same PR.
 
@@ -184,12 +203,12 @@ When you change a tier's services or default capabilities, update the claims blo
 
 > **Reference:** [ADR-043](../adr/ADR-043-red-commit-evidence.md) · [PR template](../../.github/pull_request_template.md) · [Milestone exit review](../plans/README.md#milestone-exit-review)
 
-1. Commit the failing tests first, with the subject `test(red): <what> (#<issue>)`. Add a typed stub if the tests import new code. Use `SKIP=mypy` only when the stub cannot be typed.
+1. Commit the failing tests first, with the subject `test(red): <what> (#<issue>)`. Add a typed stub that returns a wrong but valid value if the tests import new code. A Python stub that raises is no red evidence. On the web side only a `TypeError`, `ReferenceError`, `SyntaxError`, load error or TypeScript error is rejected, so return a wrong value there too. Use `SKIP=mypy` only when the stub cannot be typed.
 2. Commit the code that makes them pass in a separate commit. Do not squash the two commits before you push.
-3. CI job `red-evidence` checks out each `test(red):` commit and runs the test files it changed. The job passes only when pytest reports failed tests (exit `1`). An import or collection error does not count.
-4. A refactor with no behavior change adds the trailer `Red-Evidence: not-applicable (<reason>)` to one commit.
+3. CI job `red-evidence` checks out each `test(red):` commit and runs the test files it changed. The job passes only when pytest reports failed tests (exit `1`). An import or collection error does not count. A test that fails on a raising stub or a missing module, name, table or route fails the job. Changed web tests run with `tsc --noEmit` and then Vitest; a TypeScript error, a load error, a `TypeError`, a `ReferenceError` or a `SyntaxError` fails the job (#244). The check reuses `web/node_modules`, or runs `npm ci` when it is missing.
+4. A refactor with no behavior change adds the trailer `Red-Evidence: not-applicable (<reason>)` to one commit. A test-only synchronization or flake fix adds the same trailer. It changes tests only, makes no product change, and cannot fail on demand in a `test(red):` commit.
 
-Run the check locally before you push:
+The `pre-push` hook runs this check on every `git push` (install it once per clone with `uv run pre-commit install`). Red tests that use the database need `TEST_DATABASE_URL`. You can also run the check by hand:
 
 ```sh
 uv run python scripts/red_evidence.py --base origin/dev
@@ -205,12 +224,15 @@ When the PR touches auth, invites, tokens, OAuth, sessions, roles, or capabiliti
 
 - **Fast offline suite (requires a migrated `macy_test` database, `H2-01`):**
   ```sh
-  docker compose up -d db
-  docker compose exec db createdb -U owner macy_test
-  POSTGRES_DB=macy_test docker compose run --rm --no-deps migrate up
-  export TEST_DATABASE_URL="postgres://app:app_secret@localhost:5432/macy_test?sslmode=disable"
-  uv run pytest
+  out="$(sh scripts/test-db.sh --port 45432)" && eval "$out" && uv run pytest -n auto --dist worksteal
+  sh scripts/test-db.sh --port 45432 down
   ```
+  1. Pick a free port from `1` to `65535`. The script refuses `5432`, the port of the dev database (`macy-db-1`).
+  2. The script starts the Compose project `macy-test-<port>`, creates `macy_test`, and runs the migrations.
+  3. It prints `export TEST_DATABASE_URL=...` with `127.0.0.1`. On some Windows hosts each `localhost` connection waits about 60 s.
+  4. The first line stops if the script fails, so `pytest` never runs against an old URL.
+  5. With `-n`, each worker gets a fresh copy of `macy_test` (`macy_gw0_test`, …). Set `PYTEST_XDIST_AUTO_NUM_WORKERS` to use fewer workers. Start one run at a time for each server, with no other client on `macy_test`.
+  6. Run `down` to remove the project and its volume. Your dev stack stays as it is.
   <details>
   <summary>How the test database guard works</summary>
 
@@ -244,7 +266,7 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
   uv run playwright install chromium
   STAGING_APP_URL=http://localhost:8000 REQUIRE_LIVE_SERVER=true uv run pytest tests/test_live_e2e_j0_j4.py -m live_e2e --tracing retain-on-failure --screenshot only-on-failure
   ```
-- **LLM Regression Evals (Cases 01–07 in `evals/cases/`, costs OpenRouter credits when `OPENROUTER_API_KEY` is set):**
+- **LLM Regression Evals (Cases 01–07 in `evals/cases/`, costs OpenRouter credits when `OPENROUTER_API_KEY` is set):** The live scoring, brief and writer evals also need `TEST_DATABASE_URL`. Their scoring and brief calls are recorded in `usage_ledger` on the `live-eval` test workspace (`ADR-016`). The writer, evaluate and rewrite calls are not recorded yet (follow-up to #171).
   ```sh
   uv run pytest evals/test_regression.py -m eval
   ```
@@ -255,7 +277,7 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
 
 ### Adding a New Integration Plugin (`ADR-005`, `ADR-008`, `ADR-028`)
 1. Implement the matching `Protocol` in [engine/integrations/ports.py](../../engine/integrations/ports.py) (`LLMPort`, `FeedSourcePort`, `NewsSearchPort`, `ExtractorPort`, `KeywordProviderPort`, `PublisherPort`, `AnalyticsSourcePort`, `BrowserAuditPort`, `PageSpeedPort`, or `RankTrackerPort`).
-2. Define a nested `class Settings(BaseModel)` with `model_config = ConfigDict(extra="forbid")`. Mark sensitive credentials as `SecretStr` so Studio renders password inputs and Macy encrypts them automatically.
+2. Define a nested `class Settings(BaseModel)` with `model_config = ConfigDict(extra="forbid")`. Mark sensitive credentials as `SecretStr` so Studio renders password inputs and Macy encrypts them automatically. Macy does not save an app whose plugin has a credential-like field name (`api_key`, `token`, `auth` and others) or the format `password` with another text type. If a field with such a name holds no credential, list it in the class attribute `plain_settings`. Macy does not save a secret with a line break or another control character. If a secret has lines, such as a JSON file, list it in the class attribute `multiline_secrets`. List a key that the plugin sends in a request header in `header_secrets`: Macy then drops the spaces around it and refuses a character that HTTP refuses. Do not take a credential in a dictionary such as `headers`, or as a user name or a password in an address. Macy replaces the text of a validator with "refused by the plugin", because it can repeat the value. For another exception, the text is "the plugin stopped with `<type>`", and the log names the file and the line. If the text holds no value that was sent, raise `SettingRule` (`engine/integrations/credentials.py`), and Macy shows it. When you change an existing field to `SecretStr`, tell the operator to run `macy encrypt-credentials`.
 3. Implement `healthcheck(self) -> None` (called by **Test** in Studio **Connected Apps**) and declare `SUPPORTED_LOCALES: tuple[str, ...]` (raising `UnsupportedLocale` if a requested locale cannot be served).
 4. Register entry-point plugins under their `[project.entry-points."macy.<port>"]` group in [pyproject.toml](../../pyproject.toml) (e.g., `gsc = "engine.integrations.gsc:GSCAnalyticsSource"` under `macy.analytics_source`). *(Breaking change in `M9` / [ADR-033](../adr/ADR-033-macy-package-cli-and-tooling-identity.md): legacy pre-M9 plugin group names are no longer loaded.)*
 5. Optional heavy extras in [pyproject.toml](../../pyproject.toml) (`uv sync --extra agent` for `scripts/compliance_agent.py`, `uv sync --extra audit-browser` for Playwright + `axe-core`) keep the default 4 GB VPS runtime lean.
@@ -264,7 +286,7 @@ OWNER_, RETENTION_, MIGRATION_DATABASE_URL"]
 ### Editing Config Packs & Prompts
 - **Industry packs (`packs/industries/<slug>/`):** Loaded by `engine.config.load_industry_pack()` across the 3-layer overlay search path (`MACY_CONTEXT_DIR` → Pocket `/data/context` → built-in `packs/`). Built-in OSS packs include `general/` (default) and `b2b-saas/` (`profile.yaml`, `sources.yaml`, `audience.md`, `challenges.md`, `exclusions.md`, `terminology.md`). Place custom or proprietary packs and brand fixtures in git-ignored `./context/` without modifying tracked files.
 - **Format packs (`packs/formats/<slug>/`):** Loaded by `engine.config.load_format_pack()`. Includes `blog/` (`800–2500` words), `blog-short/` (`400–800`), and `blog-long/` (`1800–3500`), each defining `format.yaml` and `rubric.yaml`.
-- **Prompts (`prompts/*.md`):** `extract_research.md`, `score.md`, `brief.md`, `write_blog.md`, `rewrite_draft.md`, `evaluate.md`. Each prompt is SHA-256 hashed at load time so `usage_ledger` and `opportunities`/`briefs`/`drafts` track `prompt_version`.
+- **Prompts (`prompts/*.md`):** `extract_research.md`, `score.md`, `brief.md`, `write_blog.md`, `rewrite_draft.md`, `evaluate.md`, `review.md`. Each prompt is SHA-256 hashed at load time so `usage_ledger` and `opportunities`/`briefs`/`drafts` track `prompt_version`.
 - Whenever modifying `packs/` or `prompts/`, run the regression suite (`pytest -m eval`) and inspect `evals/cases/case_01.yaml`–`case_07.yaml`.
 
 ### Updating Studio Translations (`F19`, `ADR-036`)

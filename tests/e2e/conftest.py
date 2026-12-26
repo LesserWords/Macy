@@ -5,8 +5,13 @@ from __future__ import annotations
 from collections.abc import Generator
 
 import pytest
+from playwright.sync_api import expect
 
 from tests.e2e.editorial_helpers import create_isolated_modes_db
+
+# The default 5 s is short for a loaded machine: an import runs a check, reloads the lists, then
+# opens the draft (#344). A passing check still returns at once.
+expect.set_options(timeout=20_000)
 
 
 @pytest.fixture

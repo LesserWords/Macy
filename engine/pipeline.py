@@ -15,7 +15,7 @@ import psycopg
 from engine import budget, db, events, observability, research
 from engine.integrations.config import plugin_config
 from engine.integrations.ports import ExtractorPort, FeedSourcePort, LLMPort, NewsSearchPort
-from engine.integrations.registry import IntegrationMissing
+from engine.integrations.registry import IntegrationMisconfigured, IntegrationMissing
 from engine.integrations.rss import RSSFeedSource
 from engine.integrations.trafilatura_extractor import TrafilaturaExtractor
 
@@ -131,14 +131,15 @@ def _finish_run(  # noqa: PLR0913
     else:
         payload["finished_at"] = now_dt.isoformat()
 
-    db.update_run_status(
+    if not db.update_run_status(
         conn,
         workspace_id=ws_id,
         run_id=run_id,
         expected_status="running",
         new_status=status,
         **kwargs,
-    )
+    ):
+        return  # the run left `running` (e.g. blocked at the run cap): it did not finish
     events.emit(
         conn,
         workspace_id=ws_id,
@@ -165,7 +166,7 @@ def _instantiate_plugin(
     *,
     conn: psycopg.Connection[Any],
     workspace_id: uuid.UUID,
-    run_id: uuid.UUID,
+    run_id: uuid.UUID | None,
 ) -> Any:
     params = inspect.signature(plugin_cls.__init__).parameters
     context_kwargs = {"conn": conn, "workspace_id": workspace_id, "run_id": run_id}
@@ -177,7 +178,7 @@ def _resolve_port_adapter(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
-    run_id: uuid.UUID,
+    run_id: uuid.UUID | None,
     port: str,
     explicit: Any | None,
     offline: bool | None,
@@ -317,6 +318,42 @@ def _resolve_optional_keyword_provider(
     )
 
 
+def _research_and_score(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    ws_id: uuid.UUID,
+    run_id: uuid.UUID,
+    run_row: dict[str, Any],
+    *,
+    adapters: tuple[FeedSourcePort, NewsSearchPort, ExtractorPort, LLMPort],
+    offline: bool | None,
+    from_stage: str,
+) -> None:
+    from engine.strategy import score
+
+    f_adapter, ns_adapter, ext_adapter, l_adapter = adapters
+    if from_stage != "score":
+        research.collect(
+            conn,
+            run_row,
+            feed_adapter=f_adapter,
+            news_search_adapter=ns_adapter,
+            extractor_adapter=ext_adapter,
+            llm_adapter=l_adapter,
+        )
+    db.update_run_status(
+        conn,
+        workspace_id=ws_id,
+        run_id=run_id,
+        expected_status="running",
+        new_status="running",
+        stage="score",
+    )
+    kw_adapter = _resolve_optional_keyword_provider(
+        conn, ws_id=ws_id, run_id=run_id, offline=offline
+    )
+    score.score_run(conn, run_row, llm_adapter=l_adapter, keyword_provider=kw_adapter)
+
+
 def execute_run(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     run_id: uuid.UUID,
@@ -327,8 +364,12 @@ def execute_run(  # noqa: PLR0913
     news_search_adapter: NewsSearchPort | None = None,
     extractor_adapter: ExtractorPort | None = None,
     llm_adapter: LLMPort | None = None,
+    from_stage: str = "research",
 ) -> dict[str, Any]:
-    """Execute stages for a run with Postgres state machine and budget guards."""
+    """Execute stages for a run with Postgres state machine and budget guards.
+
+    `from_stage="score"` re-scores the run's research without collecting it again.
+    """
     with conn.cursor() as cur:
         query = "SELECT workspace_id, id FROM runs WHERE id = %s"
         params: list[Any] = [run_id]
@@ -381,34 +422,31 @@ def execute_run(  # noqa: PLR0913
         )
     except IntegrationMissing as exc:
         return _mark_integration_missing(conn, ws_id, run_id, run_row, exc)
+    except IntegrationMisconfigured as exc:
+        _finish_run(
+            conn,
+            ws_id,
+            run_id,
+            run_row["campaign_id"],
+            status="failed",
+            error={"message": str(exc)},
+        )
+        return db.get_run(conn, workspace_id=ws_id, run_id=run_id) or run_row
 
     # 3. Execute Research and Scoring Stages
     try:
-        research.collect(
+        _research_and_score(
             conn,
+            ws_id,
+            run_id,
             run_row,
-            feed_adapter=f_adapter,
-            news_search_adapter=ns_adapter,
-            extractor_adapter=ext_adapter,
-            llm_adapter=l_adapter,
+            adapters=(f_adapter, ns_adapter, ext_adapter, l_adapter),
+            offline=offline,
+            from_stage=from_stage,
         )
-
-        from engine.strategy import score
-
-        db.update_run_status(
-            conn,
-            workspace_id=ws_id,
-            run_id=run_id,
-            expected_status="running",
-            new_status="running",
-            stage="score",
-        )
-        kw_adapter = _resolve_optional_keyword_provider(
-            conn, ws_id=ws_id, run_id=run_id, offline=offline
-        )
-        score.score_run(conn, run_row, llm_adapter=l_adapter, keyword_provider=kw_adapter)
-
         _finish_run(conn, ws_id, run_id, run_row["campaign_id"], status="completed")
+    except budget.BudgetCapReached:
+        pass  # check_run_budget already moved the run to blocked(cap_reached)
     except Exception as exc:
         observability.capture_exception(
             exc,

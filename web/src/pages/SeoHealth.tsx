@@ -35,8 +35,8 @@ interface SeoHealthProps {
   crawl: SiteReport | null;
   busy: boolean;
   error: string | null;
-  onAudit: (url: string) => void;
-  onCrawl: (url: string) => void;
+  onAudit: (url: string, options: { check_external: boolean }) => void;
+  onCrawl: (url: string, options: { max_pages: number }) => void;
 }
 
 function GradeCard({ grade, score }: { grade: string; score: number }) {
@@ -89,6 +89,8 @@ export function SeoHealth({ report, crawl, busy, error, onAudit, onCrawl }: SeoH
   const { t } = useTranslation();
   const [url, setUrl] = useState("");
   const [site, setSite] = useState(false);
+  const [checkExternal, setCheckExternal] = useState(false);
+  const [maxPages, setMaxPages] = useState(20);
 
   return (
     <div className="space-y-5">
@@ -109,7 +111,8 @@ export function SeoHealth({ report, crawl, busy, error, onAudit, onCrawl }: SeoH
           className="flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            (site ? onCrawl : onAudit)(url);
+            if (site) onCrawl(url, { max_pages: maxPages });
+            else onAudit(url, { check_external: checkExternal });
           }}
         >
           <label className="min-w-60 flex-1 text-label text-on-surface">
@@ -126,6 +129,27 @@ export function SeoHealth({ report, crawl, busy, error, onAudit, onCrawl }: SeoH
           <button type="submit" disabled={busy} className="btn btn-primary self-end py-2">
             {busy ? t("seo.checking") : site ? t("seo.checkSite") : t("seo.check")}
           </button>
+          <details className="w-full text-sm text-on-surface">
+            <summary className="cursor-pointer text-on-surface-muted">{t("seo.advanced")}</summary>
+            {site ? (
+              <label className="mt-2 flex items-center gap-2">
+                {t("seo.maxPages")}
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={maxPages}
+                  onChange={(e) => setMaxPages(Math.min(20, Math.max(1, Number(e.target.value) || 1)))}
+                  className="w-20 rounded-sm border border-rule bg-surface px-2 py-1"
+                />
+              </label>
+            ) : (
+              <label className="mt-2 flex items-center gap-2">
+                <input type="checkbox" checked={checkExternal} onChange={(e) => setCheckExternal(e.target.checked)} />
+                {t("seo.checkExternal")}
+              </label>
+            )}
+          </details>
         </form>
       </div>
       {error && (

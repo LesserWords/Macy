@@ -102,6 +102,7 @@ def test_mock_mode_initializes_demo_store(
     )
     slugs = [w["slug"] for w in workspaces]
     assert slugs == ["acme-demo"]
+    assert workspaces[0].get("color", "<missing>") is None
 
     status = bundle.store.get_workspace_status(
         workspace_id=bundle.store.get_workspace_id_by_slug("acme-demo"),

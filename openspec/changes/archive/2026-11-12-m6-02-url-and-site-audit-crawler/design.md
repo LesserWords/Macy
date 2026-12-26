@@ -1,6 +1,6 @@
 # Design: M6-02 — Non-WordPress URL & Bounded Site Audit Crawler
 
-**ADR:** [ADR-028](../../../docs/adr/ADR-028-seo-audit-and-plan-toggles.md) · **Plan Item:** M6-02
+**ADR:** [ADR-028](../../../../docs/adr/ADR-028-seo-audit-and-plan-toggles.md) · **Plan Item:** M6-02
 
 ## Architecture & Modular Toggles
 

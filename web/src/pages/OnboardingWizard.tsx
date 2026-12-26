@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PASSWORD_LENGTH, passwordFits } from "../lib/password";
 
 export interface WizardCapability {
   slug: string;
@@ -21,6 +22,7 @@ export interface SetupAnswers {
   enabled_capabilities: string[];
   preset_name: string;
   llm_base_url: string;
+  free_local: boolean;
   api_key: string;
   site_url: string;
 }
@@ -39,6 +41,15 @@ const slugify = (name: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+const isLoopback = (url: string) => {
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host === "[::1]" || /^127\./.test(host);
+  } catch {
+    return false;
+  }
+};
+
 const input = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-slate-700";
 
@@ -47,10 +58,13 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [refused, setRefused] = useState(false);
+  const passwordField = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [caps, setCaps] = useState(() => capabilities.filter((c) => c.default_enabled || c.always_enabled).map((c) => c.slug));
   const [preset, setPreset] = useState(presets[0]?.name ?? "pocket_free");
   const [baseUrl, setBaseUrl] = useState("");
+  const [freeLocal, setFreeLocal] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [site, setSite] = useState("");
   const chosen = presets.find((p) => p.name === preset);
@@ -60,6 +74,10 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
       className="mx-auto mt-16 max-w-md space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs"
       onSubmit={(e) => {
         e.preventDefault();
+        if (step === 1 && !passwordFits(password)) {
+          setRefused(true);
+          return passwordField.current?.focus();
+        }
         if (step < 3) return setStep(step + 1);
         onFinish({
           email,
@@ -69,6 +87,7 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
           enabled_capabilities: capabilities.map((c) => c.slug).filter((s) => caps.includes(s)),
           preset_name: preset,
           llm_base_url: baseUrl,
+          free_local: preset === "local_ollama" && !isLoopback(baseUrl) && freeLocal,
           api_key: apiKey,
           site_url: site,
         });
@@ -91,13 +110,28 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
           <label className={label}>
             {t("auth.password")}
             <input
+              ref={passwordField}
               type="password"
+              autoComplete="new-password"
               required
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={input}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setRefused(false);
+              }}
+              aria-invalid={refused}
+              aria-describedby={refused ? "wizard-password-refused" : "wizard-password-hint"}
+              className={`${input} aria-invalid:border-rose-600`}
             />
           </label>
+          <p id="wizard-password-hint" className="text-xs text-slate-500">
+            {t("auth.passwordRule", PASSWORD_LENGTH)}
+          </p>
+          {refused && (
+            <p id="wizard-password-refused" role="alert" className="text-sm text-rose-600">
+              {t("auth.passwordRefused", PASSWORD_LENGTH)}
+            </p>
+          )}
           <label className={label}>
             {t("wizard.workspace")}
             <input required value={name} onChange={(e) => setName(e.target.value)} className={input} />
@@ -134,15 +168,27 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
           </label>
           {chosen && <p className="text-xs text-slate-500">{t(`presetNames.${chosen.name}.description`, { defaultValue: chosen.description })}</p>}
           {preset === "local_ollama" && (
-            <label className={label}>
-              {t("wizard.baseUrl")}
-              <input
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="http://localhost:11434/v1"
-                className={input}
-              />
-            </label>
+            <>
+              <label className={label}>
+                {t("wizard.baseUrl")}
+                <input
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="http://localhost:11434/v1"
+                  aria-describedby="wizard-base-url-hint"
+                  className={input}
+                />
+              </label>
+              <p id="wizard-base-url-hint" className="text-xs text-slate-500">
+                {t("wizard.baseUrlHint")}
+              </p>
+              {!isLoopback(baseUrl) && (
+                <label className="flex items-start gap-2 text-sm text-slate-700">
+                  <input type="checkbox" checked={freeLocal} onChange={(e) => setFreeLocal(e.target.checked)} className="mt-1" />
+                  {t("wizard.freeLocal")}
+                </label>
+              )}
+            </>
           )}
           <label className={label}>
             {t("wizard.apiKey")}
@@ -177,7 +223,7 @@ export function OnboardingWizard({ capabilities, presets, busy, error, onFinish 
         <button
           type="submit"
           disabled={busy}
-          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+          className="btn btn-primary"
         >
           {step < 3 ? t("wizard.next") : t("wizard.finish")}
         </button>

@@ -11,6 +11,7 @@ import pytest
 
 from engine.contracts import ContentDraft, DraftClaim
 from engine.integrations.fakes import FakeLLM
+from engine.llm import UnmeteredLLMCall
 from engine.production import rewrite
 
 
@@ -65,7 +66,7 @@ def test_rewrite_modes_preserve_provenance_and_reject_unknown_mode() -> None:
         assert any(c.kind == "fact" and str(c.source_id) == str(source_id) for c in out.claims)
 
     # Also accepts raw dict draft and explicit LLMPort
-    spy = MagicMock()
+    spy = MagicMock(spec=FakeLLM)
     fake = FakeLLM()
     spy.complete = MagicMock(side_effect=fake.complete)
     out_dict = rewrite.rewrite_draft(
@@ -80,20 +81,9 @@ def test_rewrite_modes_preserve_provenance_and_reject_unknown_mode() -> None:
     with pytest.raises(ValueError, match="Unsupported rewrite mode"):
         rewrite.rewrite_draft(draft, mode="translate")
 
-    # Persisted conn path forwards plugin=None to llm.structured_call
-    fake_conn = MagicMock()
-    with pytest.MonkeyPatch.context() as mp:
-        captured: dict[str, object] = {}
-
-        def _fake_structured_call(**kwargs: object) -> ContentDraft:
-            captured.update(kwargs)
-            return draft
-
-        mp.setattr("engine.llm.structured_call", _fake_structured_call)
-        res_conn = rewrite.rewrite_draft(draft, mode="seo_optimize", conn=fake_conn)
-        assert res_conn == draft
-        assert captured["plugin"] is None
-        assert captured["conn"] is fake_conn
+    # A connection without a workspace cannot cap or record a priced call (ADR-016, #194)
+    with pytest.raises(UnmeteredLLMCall):
+        rewrite.rewrite_draft(draft, mode="seo_optimize", conn=MagicMock())
 
 
 def test_rewrite_module_is_decoupled_from_quality_checks() -> None:

@@ -1,6 +1,6 @@
 # Design: M7-04 — Path A: First-Boot 3-Step Setup Wizard & Website URL Auto-Seed Onboarding
 
-**ADR:** [ADR-031](../../../docs/adr/ADR-031-zero-key-adapters-and-guided-onboarding.md) · **Plan Item:** M7-04
+**ADR:** [ADR-031](../../../../docs/adr/ADR-031-zero-key-adapters-and-guided-onboarding.md) · **Plan Item:** M7-04
 
 ## Onboarding State Flow
 

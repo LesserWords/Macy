@@ -9,15 +9,16 @@ import urllib.parse
 import uuid
 from collections.abc import Sequence
 from datetime import date
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import psycopg
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SecretStr
 
 from engine import db, events, safe_http
 from engine.integrations.config import _resolve_keys, decrypt_secrets
+from engine.integrations.credentials import validate_settings
 from engine.integrations.registry import IntegrationMissing
 
 TOKEN_URI = "https://oauth2.googleapis.com/token"  # noqa: S105
@@ -28,6 +29,14 @@ URL_INSPECT_ENDPOINT = "https://searchconsole.googleapis.com/v1/urlInspection/in
 
 class GSCAuthError(RuntimeError):
     """Raised when GSC service-account JWT exchange or OAuth2 refresh fails."""
+
+
+class GSCQueryError(RuntimeError):
+    """Raised by a strict Search Analytics query that Google answered with an error status."""
+
+
+def _plain(secret: SecretStr | None) -> str:
+    return secret.get_secret_value() if secret is not None else ""
 
 
 def _b64url(raw: bytes) -> str:
@@ -63,15 +72,17 @@ def _sign_service_account_jwt(sa_info: dict[str, Any], token_uri: str) -> str:
 class GSCAnalyticsSource:
     """Google Search Console integration supporting hybrid Service Account + OAuth2 auth."""
 
+    multiline_secrets = ("service_account_json",)
+
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")
 
         site_url: str = "https://example.com/"
         auth_mode: Literal["service_account", "oauth2"] = "service_account"
-        service_account_json: str | None = None
+        service_account_json: SecretStr | None = None
         client_id: str | None = None
-        client_secret: str | None = None
-        refresh_token: str | None = None
+        client_secret: SecretStr | None = None
+        refresh_token: SecretStr | None = None
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or self.Settings()
@@ -93,9 +104,9 @@ class GSCAnalyticsSource:
         raw_secrets = row.get("secrets")
         if raw_secrets is not None:
             merged.update(decrypt_secrets(raw_secrets, _resolve_keys(encryption_key)))
-        return cls(cls.Settings.model_validate(merged))
+        return cls(cast("GSCAnalyticsSource.Settings", validate_settings(cls.Settings, merged)))
 
-    def _is_configured(self) -> bool:
+    def is_configured(self) -> bool:
         if self.settings.auth_mode == "service_account":
             return bool(self.settings.service_account_json)
         return bool(
@@ -128,7 +139,7 @@ class GSCAnalyticsSource:
             return self._access_token
 
         if self.settings.auth_mode == "service_account":
-            sa_info = json.loads(self.settings.service_account_json or "{}")
+            sa_info = json.loads(_plain(self.settings.service_account_json) or "{}")
             token_uri = str(sa_info.get("token_uri") or TOKEN_URI)
             assertion = _sign_service_account_jwt(sa_info, token_uri)
             form_data = {
@@ -139,8 +150,8 @@ class GSCAnalyticsSource:
             token_uri = TOKEN_URI
             form_data = {
                 "client_id": self.settings.client_id or "",
-                "client_secret": self.settings.client_secret or "",
-                "refresh_token": self.settings.refresh_token or "",
+                "client_secret": _plain(self.settings.client_secret),
+                "refresh_token": _plain(self.settings.refresh_token),
                 "grant_type": "refresh_token",
             }
 
@@ -166,7 +177,7 @@ class GSCAnalyticsSource:
 
     def healthcheck(self) -> None:
         """Verify GSC connectivity when credentials exist; no-op on default unconfigured fake."""
-        if not self._is_configured():
+        if not self.is_configured():
             return
         token = self._acquire_access_token()
         resp = safe_http.safe_request(
@@ -187,6 +198,8 @@ class GSCAnalyticsSource:
         dimensions: Sequence[str] | None = None,
         row_limit: int = 250,
         page_filter: str | None = None,
+        filters: Sequence[dict[str, str]] | None = None,
+        strict: bool = False,
         conn: psycopg.Connection[Any] | None = None,
         workspace_id: uuid.UUID | None = None,
     ) -> list[dict[str, Any]]:
@@ -199,10 +212,12 @@ class GSCAnalyticsSource:
             "dimensions": list(dimensions or ["page"]),
             "rowLimit": row_limit,
         }
-        if page_filter:
-            body["dimensionFilterGroups"] = [
-                {"filters": [{"dimension": "page", "expression": page_filter}]}
-            ]
+        all_filters = [
+            *([{"dimension": "page", "expression": page_filter}] if page_filter else []),
+            *(filters or []),
+        ]
+        if all_filters:
+            body["dimensionFilterGroups"] = [{"filters": all_filters}]
         resp = safe_http.safe_request(
             "POST",
             f"{GSC_API_BASE}/sites/{encoded_site}/searchAnalytics/query",
@@ -210,6 +225,9 @@ class GSCAnalyticsSource:
             json_data=body,
             timeout=10.0,
         )
+        if strict and resp.status_code != 200:
+            msg = f"GSC Search Analytics returned HTTP {resp.status_code}"
+            raise GSCQueryError(msg)
         data = resp.json() if resp.status_code == 200 else {}
         return list(data.get("rows", [])) if isinstance(data, dict) else []
 
@@ -231,7 +249,7 @@ class GSCAnalyticsSource:
             "ctr": 0.0,
             "position": 0.0,
         }
-        if not self._is_configured():
+        if not self.is_configured():
             return base
         try:
             rows = self.query_search_analytics(

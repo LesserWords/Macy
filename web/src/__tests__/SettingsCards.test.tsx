@@ -39,7 +39,7 @@ describe("Workspace Settings cards", () => {
       vi.fn(async (path: string) => new Response(JSON.stringify(reply(path)), { status: 200 })),
     );
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Workspace Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Campaign 2 articles a week/ }));
     await screen.findByText("Every Monday at 09:00");
     expect(screen.getAllByRole("heading", { name: "Campaign" })).toHaveLength(1);

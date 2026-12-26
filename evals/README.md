@@ -3,6 +3,7 @@
 Two kinds of evaluation live here:
 
 - `evals/test_regression.py` and `evals/cases/`: the original pipeline regression suite (`pytest -m eval`).
+- `evals/test_image_prompt.py` and `evals/cases/image_prompt.yaml`: six cases for `prompts/image_prompt.md`. Run the live test with `uv run pytest -m eval -k image_prompt`. It needs `OPENROUTER_API_KEY` and costs money.
 - `evals/claim_benchmark/` and `evals/public_suite/`: the claim-judge benchmark behind [ADR-026](../docs/adr/ADR-026-claim-judge-decision-models.md) and [the BM plan](../docs/plans/BM.md).
 
 ## Claim-judge datasets

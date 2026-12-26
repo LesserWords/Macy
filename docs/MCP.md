@@ -19,8 +19,8 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
   - `stdio` resolves caller identity from explicit tool args (`actor_email` / `actor_user_id`), `MACY_USER_EMAIL`, or `MACY_ACTOR_USER_ID`. `MACY_TEST_USER_EMAIL` is forbidden in `staging`/`production`/`prod` (`FakeIdentityForbiddenError`), and `--allow-owner-fallback` is disabled by default and rejected in non-local environments.
 - **No Silent Mock Fallback:** `--mock` / `MACY_MCP_STANDALONE=1` boots an isolated in-memory `acme-demo` store (`owner@example.com`) exclusively for local development and is rejected with `MOCK_FORBIDDEN` in `staging`/`production`/`prod`. Normal DB mode fails closed if PostgreSQL is unreachable.
 - **Human-in-the-Loop Approvals & Staging Guard:**
-  - **Gate 1 (`macy_decide_topic`):** Only `owner` matching `campaign.created_by` may approve/reject `'scored'` topics, enforcing weekly `articles_per_week` caps.
-  - **Gate 2 (`macy_decide_draft`) & Publish (`macy_publish_draft`):** Require campaign-creator `owner`; when `APP_ENV=staging`, publishing always forces `mode="draft"`.
+  - **Gate 1 (`macy_decide_topic`):** The campaign creator, or any `admin` or `editor` when `team-collab` is on, may approve/reject `'scored'` topics, enforcing weekly `articles_per_week` caps.
+  - **Gate 2 (`macy_decide_draft`) & Publish (`macy_publish_draft`):** Same rule as Gate 1; when `APP_ENV=staging`, publishing always forces `mode="draft"`. Studio's Publish dialog offers the same draft or live choice (`F16` AC7).
 - **Zero `evals/` Runtime Dependency:** Claim grounding in `macy_verify_claims` executes inside runtime `engine/quality/claims.py`; `evals/` stays excluded from `infra/Dockerfile`.
 - **No Raw HTTP Port Exposure in Prod:** In `infra/compose.prod.yaml`, `mcp:8765` binds only on the internal Docker network behind Caddy (`/mcp*` HTTPS reverse proxy).
 
@@ -32,11 +32,14 @@ Macy enforces identical domain, tenancy, spend, and approval invariants across S
 |---|---|---|
 | Discovery Tools | `macy_list_workspaces`, `macy_get_workspace_status` | List accessible workspaces; inspect budget caps, sources, integrations, and Gate 1/2 queues |
 | Research & Gate 1 Tools | `macy_ingest_research_documents`, `macy_research_topic`, `macy_score_topics`, `macy_list_topics_awaiting_approval`, `macy_decide_topic` | Ingest SSRF-validated external docs (Agent-Driven Mode), gather configurable `5–30` source-backed research pools (`max_themes`, `research_depth=shallow\|standard\|deep`), list scored candidates (`limit <= 30`), and approve/reject Gate 1 topics |
-| Drafting, Import & Quality Tools | `macy_get_editorial_brief`, `macy_generate_draft`, `macy_import_draft`, `macy_adapt_draft`, `macy_verify_claims`, `macy_evaluate_draft` | Retrieve/create SEO briefs (with optional `research_depth` override & lazy hydration), draft articles with FK-linked `draft_claims`, import external `.md` drafts (Agent-Driven Mode), adapt drafts across personas by value (`adapt_brand`), verify claims, evaluate deterministic checks + rubric |
+| Drafting, Import & Quality Tools | `macy_get_editorial_brief`, `macy_generate_draft`, `macy_import_draft`, `macy_adapt_draft`, `macy_verify_claims`, `macy_evaluate_draft` | Retrieve/create SEO briefs (with optional `research_depth` override & lazy hydration; `force_regenerate` writes a new version; off with `editorial-pipeline` it fails with `CapabilityDisabled`; Studio's brief regenerate and revise have no MCP tool), draft articles with FK-linked `draft_claims`, import external `.md` drafts (Agent-Driven Mode), adapt drafts across personas by value (`adapt_brand`), verify claims, evaluate deterministic checks + rubric |
+| Open-chat AI round trip | `macy_propose_draft_edit` | Store an edit your chat made as a proposal (`workspace_id`, `draft_id`, `base_revision`, `base_body_sha256`, `body_md`, optional `title`, `meta_description`, `note`; `kind=image_prompt` with `slot_id` sends a new prompt for that image slot as `body_md`, with the slot prompt hash as `base_body_sha256`). It never changes the draft, creates a revision or decides a gate. Draft Studio lists it with a diff; an editor accepts it once, or discards it. A proposal made on an older text is marked **Based on an older version** and needs a confirmation to accept. A draft that has a newer revision is refused (#221) (`M18-06`, `ADR-047`) |
 | Gate 2 & Publish Tools | `macy_list_drafts_awaiting_approval`, `macy_decide_draft`, `macy_publish_draft` | Review evaluated drafts, record creator decision (`approved`/`declined`), and publish via `PublisherPort` |
+| Image Asset Tool | `macy_set_image_asset` | `editor` or higher delivers an `https` image URL for one draft slot; the draft status and Gate 2 state stay as they are (`ADR-048`) |
 | SEO & GEO Audit Tools | `macy_audit_url`, `macy_crawl_site` | Audit a single public URL across 7 weighted SEO/GEO categories (`A+..F`) or run a bounded BFS site crawl (`free` `20`, `paid` `50`, hard cap `200`) |
 | Resources (`application/json`) | `macy://workspaces/{workspace_id}/brand`, `macy://workspaces/{workspace_id}/weekly-report`, `macy://drafts/{draft_id}/claims` | Tenant-scoped brand rules, latest weekly report, and full draft + claims + quality bundle |
 | Prompt | `macy_editorial_review` | Structured Gate 2 editorial review checklist referencing brand, claims, and weekly resources |
+| Prompt | `macy_ai_action` | The Send to AI prompt of a draft action (`workspace_id`, `draft_id`, `kind`, optional `instructions`, `passage` as JSON, `findings` as JSON, `slot_id` for `image_prompt`), the same text as the Studio preview, with the values to pass to `macy_propose_draft_edit`. Any member may render it; it changes nothing |
 
 ### Tool Access by Role (`H1-02`, `ADR-037`)
 
@@ -44,8 +47,8 @@ Every tool calls one service. The service checks the caller role against one pol
 
 | Role | Allowed tools |
 |---|---|
-| `viewer` | Discovery tools, `macy_list_topics_awaiting_approval`, `macy_list_drafts_awaiting_approval`, all resources, and the prompt |
-| `editor` | All `viewer` tools, plus research, scoring, ingest, Gate 1/2 decisions, brief, draft, import, adapt, claim checks, evaluation, publish, and audit tools |
+| `viewer` | Discovery tools, `macy_list_topics_awaiting_approval`, `macy_list_drafts_awaiting_approval`, all resources, and the prompts |
+| `editor` | All `viewer` tools, plus research, scoring, ingest, Gate 1/2 decisions, brief, draft, import, adapt, claim checks, evaluation, publish, audit tools, and `macy_propose_draft_edit` |
 | `admin` | All `editor` tools. Brand, source, integration, and team changes stay in the Studio UI or CLI |
 
 ---
@@ -282,9 +285,18 @@ sequenceDiagram
 Macy supports **Agent-Driven Mode** (an external AI agent conducts search/writing and uses Macy as the Editorial Compliance & Gate 2 Pipeline):
 
 1. **Interactive Clients (Antigravity, Claude Code, Cursor):**
-   - Call `macy_ingest_research_documents(workspace_id, topic, documents)` to register SSRF-validated external sources (`documents` + `research_records`).
-   - Call `macy_import_draft(workspace_id, body_md=..., format_slug="blog-short"|"blog"|"blog-long", deterministic_only=True)` (or `file_path` on `stdio` transport; `streamable-http` requires `body_md`).
-   - If `verdict == "REVISION"`, inspect `findings` (e.g. `word_count`, `prohibited_phrases`, `primary_keyword_placement`), revise the Markdown, and call `macy_import_draft` with the returned `brief_id` (`revision 1..2`).
+   - Call `macy_ingest_research_documents(workspace_id, topic, documents)` to register SSRF-validated external sources (`documents` + `research_records`). A document that the workspace already stores does not change; `reused_document_ids` lists it, and `reused_documents` gives its `fetch_status` and `date_status`. An address has at most 2,500 bytes; the error gives the position of a longer address in `documents`, and nothing is stored.
+   - Read `entry_warnings`. Each item has the position of the entry in your call (`index`, from 0) and a `reason`:
+     - `same_address`: an earlier entry has the same address, so the text of this entry was not stored.
+     - `record_kept`: the run already has a record for the address, so the text of this entry was not stored.
+     - `not_scorable`: scoring leaves this record out, because Macy could not fetch the stored document, its date is not verified, or the record failed.
+     - A new ingested document has `fetch_status = not_fetched` and `date_status = unverified`. A missing date stays empty. A draft that cites it gets a warning at Gate 2.
+   - An entry without a warning can still give no idea: scoring also skips a story that matches a rejected idea or a published article, and stops at the theme limit of the campaign.
+   - Pass the returned `run_id` to `macy_score_topics` and `macy_list_topics_awaiting_approval`. Without it:
+     - `macy_score_topics` uses a queued or running run, or else the newest run of any kind. If that run is failed or blocked, it refuses: re-run that run. Scoring a failed or blocked run by `run_id` completes it, and it cannot be re-run afterwards.
+     - `macy_list_topics_awaiting_approval` lists the open ideas of the newest weekly run that has any. It lists the ideas of an ingest or import only when no weekly run has open ideas.
+   - Call `macy_import_draft(workspace_id, body_md=..., format_slug="blog-short"|"blog"|"blog-long", deterministic_only=True)` (or `file_path` on `stdio` transport; `streamable-http` requires `body_md`). `macy_adapt_draft` reads the addresses from the `source_urls` front matter of the draft and stores them as documents; its result names each one that was already stored in `reused_document_ids` and `reused_documents`. A stored status counts in the `cited_urls_fetched` and `source_freshness` checks, except `not_fetched`: such a source skips both and gives the warning `sources_checked_by_macy`.
+   - If `verdict == "REVISION"`, inspect `findings` (e.g. `word_count`, `prohibited_phrases`, `primary_keyword_placement`; an LLM finding may carry `quote`, the exact passage it is about, `ADR-048`), revise the Markdown, and call `macy_import_draft` with the returned `brief_id` (`revision 1..2`).
    - Call `macy_evaluate_draft(workspace_id, draft_id, deterministic_only=...)` and halt at Gate 2 (`macy_decide_draft`) for owner approval.
 
 2. **Headless Strands Agents Runner (`scripts/compliance_agent.py`):**
@@ -316,7 +328,7 @@ macy mcp --transport stdio --stateless --check
 macy mcp --transport stdio --stateless
 ```
 
-Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft`, `macy_import_draft`, and `macy_adapt_draft` backed by `StatelessStoreAdapter`. Capability-disabled workspace tools automatically return `-32004 CAPABILITY_DISABLED`. The services check the same flag (`ADR-042`), so the Studio API and CLI refuse the same calls.
+Stateless mode exposes `macy_audit_url`, `macy_crawl_site`, `macy_evaluate_draft`, `macy_import_draft`, and `macy_adapt_draft` backed by `StatelessStoreAdapter`. Stateless `macy_adapt_draft` needs `offline: true`: a priced LLM needs a workspace for spend caps (`ADR-016`). Capability-disabled workspace tools automatically return `-32004 CAPABILITY_DISABLED`. The services check the same flag (`ADR-042`), so the Studio API and CLI refuse the same calls.
 
 ---
 

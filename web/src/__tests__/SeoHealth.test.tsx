@@ -26,7 +26,25 @@ describe("SeoHealth", () => {
     render(<SeoHealth report={null} crawl={null} busy={false} error={null} onAudit={onAudit} onCrawl={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Page address"), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Check page" }));
-    expect(onAudit).toHaveBeenCalledWith("https://example.com");
+    expect(onAudit).toHaveBeenCalledWith("https://example.com", { check_external: false });
+  });
+
+  it("sends the Advanced options: external links for a page, max pages for a site (M18-06 S16)", () => {
+    const onAudit = vi.fn();
+    const onCrawl = vi.fn();
+    render(<SeoHealth report={null} crawl={null} busy={false} error={null} onAudit={onAudit} onCrawl={onCrawl} />);
+    fireEvent.change(screen.getByLabelText("Page address"), { target: { value: "https://example.com" } });
+    fireEvent.click(screen.getByText("Advanced"));
+    fireEvent.click(screen.getByLabelText("Also check links to other sites"));
+    fireEvent.click(screen.getByRole("button", { name: "Check page" }));
+    expect(onAudit).toHaveBeenCalledWith("https://example.com", { check_external: true });
+
+    fireEvent.click(screen.getByLabelText("Whole site (up to 20 pages)"));
+    const max = screen.getByLabelText("Max pages");
+    expect(max).toHaveAttribute("max", "20");
+    fireEvent.change(max, { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check site" }));
+    expect(onCrawl).toHaveBeenCalledWith("https://example.com", { max_pages: 5 });
   });
 
   it("shows the grade and the top 3 fixes, errors first", () => {

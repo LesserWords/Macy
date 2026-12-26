@@ -25,7 +25,7 @@ from engine.strategy.brief import (
     _extract_brief_seed_terms,
     _format_evidence_doc,
     _gather_evidence_documents,
-    _safe_load_format_pack,
+    _load_format_pack,
     _safe_load_industry_pack,
     _search_source_for_evidence,
     get_brief_prompt_and_version,
@@ -761,7 +761,8 @@ def test_brief_helper_edge_cases_and_seed_extraction(
     assert _safe_load_industry_pack("nonexistent-industry-xyz") == {
         "slug": "nonexistent-industry-xyz"
     }
-    assert _safe_load_format_pack("nonexistent-format-xyz")["slug"] == "nonexistent-format-xyz"
+    with pytest.raises(ValueError, match="nonexistent-format-xyz"):
+        _load_format_pack("nonexistent-format-xyz")
 
     # synthesize_brief_with_prompt without evidence_documents + without industry_pack
     synth = synthesize_brief_with_prompt(

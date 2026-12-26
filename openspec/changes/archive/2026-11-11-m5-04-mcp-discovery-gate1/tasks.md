@@ -1,6 +1,6 @@
 # Tasks: M5-04 — MCP Workspace Discovery, Research, Scoring & Gate 1 Tools
 
-**PR:** `M5-04` (branch `m5-04-mcp-discovery-gate1`, `<= ~400` non-test LOC per `ADR-019`) · **Plan:** [docs/plans/M5.md](../../../docs/plans/M5.md)
+**PR:** `M5-04` (branch `m5-04-mcp-discovery-gate1`, `<= ~400` non-test LOC per `ADR-019`) · **Plan:** [docs/plans/M5.md](../../../../docs/plans/M5.md)
 
 ## 1. Service Read/Trigger Wrappers & Failing Tests
 

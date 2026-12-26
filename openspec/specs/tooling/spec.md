@@ -109,3 +109,144 @@ The `macy` CLI SHALL expose `--themes <5..30>` and `--depth <shallow|standard|de
 #### Scenario: CLI accepts valid theme count and depth overrides and rejects out-of-range inputs
 - **WHEN** an operator executes `macy run-week --themes 25 --depth shallow` and later `macy brief <topic_id> --depth deep` (with or without `--stateless`)
 - **THEN** discovery runs with a `25`-theme snippet-only pool and briefing uses `deep` hydration + evidence sweep without altering campaign defaults, whereas `--themes 4` or `--themes 31` exits with code `2`
+
+### Requirement: CI checks the web SPA
+CI SHALL install, type-check, and test `web/` on every push and pull request (`ADR-036`, `F19`).
+
+#### Scenario: Type error in the SPA
+- **WHEN** a change adds a TypeScript error under `web/src`
+- **THEN** the `web` CI job fails
+- **Tests:** `tests/test_h1_07_docs_and_ci_sync.py::test_ci_runs_web_typecheck_and_tests`
+
+#### Scenario: Docs drift from the Team stack
+- **WHEN** `infra/compose.team.yaml` gains or loses a service and ADR-039 is not updated
+- **THEN** `test_adr_039_team_tier_counts_the_team_compose_services` fails
+- **Tests:** `tests/test_h1_07_docs_and_ci_sync.py::test_adr_039_team_tier_counts_the_team_compose_services`
+
+### Requirement: Test suite uses only an explicit test database
+The test suite SHALL resolve every database URL from the single `TEST_DATABASE_URL` setting (with optional per-role overrides), SHALL refuse to run when a resolved database name does not end in `_test`, and SHALL NOT contain a hardcoded developer database address (`ADR-018`, `F20`).
+
+#### Scenario: Non-test database is refused
+- **WHEN** `TEST_DATABASE_URL` or a role override names a database that does not end in `_test`
+- **THEN** the pytest session stops before collection with a message naming the database
+- **Tests:** `tests/test_h2_01_test_db_isolation.py::test_resolver_refuses_databases_not_named_test`, `tests/test_h2_01_test_db_isolation.py::test_session_stops_before_collection_on_a_non_test_database`
+
+#### Scenario: Unset setting never reaches a real database
+- **WHEN** `TEST_DATABASE_URL` is unset
+- **THEN** every database URL points to an unreachable test address and database fixtures fail with a setup message
+- **Tests:** `tests/test_h2_01_test_db_isolation.py::test_unset_setting_points_every_url_at_an_unreachable_test_address`
+
+#### Scenario: No hardcoded developer database
+- **WHEN** a test file contains the default developer database address
+- **THEN** the isolation test fails
+- **Tests:** `tests/test_h2_01_test_db_isolation.py::test_no_test_file_hardcodes_the_developer_database`
+
+### Requirement: Auth-check stubs in tests need a reasoned allowlist entry
+The test suite SHALL fail when a test patches a guarded auth function (`require_member`, `_execute_require_member`, `require_role`, `_authorize`, `authenticate_local_user`, `verify_user_mcp_token`, `verify_oauth_access_token`, `load_oauth_authorization_code`, `load_oauth_refresh_token`) without an `ALLOWLIST` entry that gives a reason, and SHALL fail on stale entries (`ADR-018`, `F01`).
+
+#### Scenario: New stub without entry
+- **WHEN** a test patches `_authorize` and has no `ALLOWLIST` entry
+- **THEN** `test_every_security_stub_is_allowlisted` fails and names the test
+- **Tests:** `tests/test_h2_03_security_stub_guard.py::test_every_security_stub_is_allowlisted`
+
+#### Scenario: Stale entry
+- **WHEN** an `ALLOWLIST` entry names a test that no longer stubs a guarded function
+- **THEN** `test_allowlist_entries_are_live_and_reasoned` fails
+- **Tests:** `tests/test_h2_03_security_stub_guard.py::test_allowlist_entries_are_live_and_reasoned`
+
+#### Scenario: Every stub form is found
+- **WHEN** a stub uses a decorator, `patch.object`, a multi-line `monkeypatch.setattr`, or a dotted target string
+- **THEN** the finder reports the enclosing test function
+- **Tests:** `tests/test_h2_03_security_stub_guard.py::test_finder_catches_every_stub_form`
+
+### Requirement: Scenarios in started changes name existing tests
+`scripts/check_traceability.py` SHALL fail when a `#### Scenario` in an OpenSpec change with one or more ticked tasks has no `- **Tests:**` line, or names a `tests/<file>.py::<test>` ID that does not exist (`ADR-020`).
+
+#### Scenario: Scenario without a Tests line
+- **WHEN** a started change has a scenario with no `Tests:` line or a missing test ID
+- **THEN** the check reports the spec file and scenario title and fails
+- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_check_finds_missing_tests`, `tests/test_h2_05_traceability.py::test_repo_scenarios_name_existing_tests`
+
+### Requirement: ADR claims match Compose and engine config
+`scripts/check_traceability.py` SHALL compare each ADR `macy-claims` block with the tier Compose file: `containers` (services without profiles) and `remote_mcp_default`. It SHALL fail on a mismatch, an unknown key or tier, or a `true` default that no engine code reads (`ADR-038`, `ADR-039`).
+
+#### Scenario: Claim does not match Compose
+- **WHEN** an ADR claims a container list or `remote-mcp` default that Compose does not give
+- **THEN** the check fails and names the ADR and claim
+- **Tests:** `tests/test_h2_05_traceability.py::test_claim_check_compares_compose`, `tests/test_h2_05_traceability.py::test_repo_adrs_carry_claims_that_match_compose`
+
+#### Scenario: Default capabilities setting is live
+- **WHEN** `MACY_DEFAULT_CAPABILITIES` is set and a workspace has no stored capabilities
+- **THEN** the registry uses the setting, and the check fails if no engine code reads it
+- **Tests:** `tests/test_h2_05_traceability.py::test_default_capabilities_follow_the_stack_setting`, `tests/test_h2_05_traceability.py::test_claim_check_needs_the_engine_to_read_the_default`
+
+#### Scenario: Check runs on every PR
+- **WHEN** `scripts/check.sh` or the CI `check` job runs
+- **THEN** it calls `scripts/check_traceability.py`
+- **Tests:** `tests/test_h2_05_traceability.py::test_check_runs_in_check_sh_and_ci`
+
+### Requirement: Red-commit evidence is verified before merge
+A PR that adds or changes a `test_*.py` file SHALL hold a `test(red):` commit whose added or changed test files fail (pytest exit `1`) at that commit, and CI job `red-evidence` SHALL fail otherwise, unless a commit carries the trailer `Red-Evidence: not-applicable (<reason>)` (`ADR-043`, `F20`).
+
+#### Scenario: Red commit with failing new tests
+- **WHEN** the PR holds a `test(red):` commit whose new tests fail at that commit
+- **THEN** the `red-evidence` check passes
+- **Tests:** `tests/test_h2_06_templates.py::test_red_commit_with_failing_new_tests_passes`
+
+#### Scenario: No red commit
+- **WHEN** the PR changes test files and holds no `test(red):` commit and no exemption trailer
+- **THEN** the `red-evidence` check fails
+- **Tests:** `tests/test_h2_06_templates.py::test_missing_red_commit_fails`
+
+#### Scenario: Red commit whose tests pass
+- **WHEN** the only `test(red):` commit holds tests that pass at that commit
+- **THEN** the `red-evidence` check fails
+- **Tests:** `tests/test_h2_06_templates.py::test_red_commit_whose_tests_pass_fails`
+
+#### Scenario: No test changes
+- **WHEN** the PR changes no test file
+- **THEN** the `red-evidence` check passes without a red commit
+- **Tests:** `tests/test_h2_06_templates.py::test_pr_without_test_changes_needs_no_red_commit`
+
+### Requirement: Trust-boundary PRs carry a threat model and milestones end with a review
+The PR templates SHALL hold a "Threat model / abuse cases" section that asks for `/security-review`, and every milestone exit gate in `H1`, `H2`, and `M15`–`M17` SHALL hold an architecture and security exit review item (`ADR-019`, `F20`).
+
+#### Scenario: Template section present
+- **WHEN** a PR template lacks the "Threat model / abuse cases" section or the `/security-review` step
+- **THEN** the template test fails
+- **Tests:** `tests/test_h2_06_templates.py::test_pr_templates_have_threat_model_section`
+
+#### Scenario: Exit gate without review
+- **WHEN** a milestone exit gate lacks the "Architecture + security exit review" item
+- **THEN** the exit-review test fails
+- **Tests:** `tests/test_h2_06_templates.py::test_every_exit_gate_has_architecture_and_security_review`
+
+### Requirement: Red evidence fails on assertions only
+The system SHALL reject a `test(red):` commit whose tests fail on `NotImplementedError`, `ImportError`, `AttributeError`, `NameError`, an undefined table or column, or a missing route name, and SHALL name each such test and its exception type (`ADR-043`). A failed assertion or `pytest.raises` without a raise SHALL count as red evidence.
+
+#### Scenario: Red test fails on a stub
+- **WHEN** the tests of a `test(red):` commit fail on `NotImplementedError`, a missing module or a missing attribute
+- **THEN** `red_evidence.py` exits non-zero and names the test and the exception type
+- **Slice:** S1
+- **Tests:** `tests/test_h2_06_templates.py::test_red_commit_failing_on_a_stub_or_missing_object_fails`
+
+#### Scenario: Red test fails on an assertion
+- **WHEN** the tests of a `test(red):` commit fail on `assert` or on `pytest.raises` "DID NOT RAISE"
+- **THEN** `red_evidence.py` accepts the commit
+- **Slice:** S1
+- **Tests:** `tests/test_h2_06_templates.py::test_red_commit_failing_on_an_assertion_passes`
+
+### Requirement: Traceability is checked per ticked slice
+The system SHALL check a scenario that has a `- **Slice:** S<n>` line only when slice `S<n>` is ticked in the change's `tasks.md`, and SHALL name that slice in each failure. A scenario without a `Slice` line SHALL be checked once any box of its change is ticked. A `Slice` line that names no slice of `tasks.md` SHALL fail.
+
+#### Scenario: Unbuilt slice names a missing test
+- **WHEN** S1 is ticked, S2 is not, and only an S2 scenario names a missing test
+- **THEN** `check_traceability.py` passes; when an S1 scenario names a missing test, it fails and names slice S1
+- **Slice:** S2
+- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_check_skips_scenarios_of_unticked_slices`, `tests/test_h2_05_traceability.py::test_a_slice_listed_twice_counts_as_ticked_when_any_line_is`
+
+#### Scenario: Unknown slice fails
+- **WHEN** a scenario has a `- **Slice:** S9` line and `tasks.md` has no S9 box
+- **THEN** `check_traceability.py` fails and names the unknown slice S9
+- **Slice:** S2
+- **Tests:** `tests/test_h2_05_traceability.py::test_scenario_with_an_unknown_slice_fails`

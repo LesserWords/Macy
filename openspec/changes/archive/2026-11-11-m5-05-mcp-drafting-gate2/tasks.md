@@ -1,6 +1,6 @@
 # Tasks: M5-05 — MCP Briefing, Drafting, Runtime Claim Check, Gate 2 Review, Spend Guards & Resources
 
-**PR:** `M5-05` (branch `m5-05-mcp-drafting-gate2`, `<= ~400` non-test LOC per `ADR-019`) · **Plan:** [docs/plans/M5.md](../../../docs/plans/M5.md)
+**PR:** `M5-05` (branch `m5-05-mcp-drafting-gate2`, `<= ~400` non-test LOC per `ADR-019`) · **Plan:** [docs/plans/M5.md](../../../../docs/plans/M5.md)
 
 ## 1. Runtime Claim Verification & Spend Preflight Service
 

@@ -1,6 +1,6 @@
 # Design — `M13-01` Workspace RBAC & Opt-In `team-collab` Capability
 
-> **Reference:** [ADR-029](../../../docs/adr/ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../../../docs/plans/M13.md)
+> **Reference:** [ADR-029](../../../../docs/adr/ADR-029-capability-plugins-and-switchboard.md) · [ADR-037](../../../../docs/adr/ADR-037-team-rbac-and-magic-invites.md) · [M13 Plan](../../../../docs/plans/M13.md)
 
 ## Architecture & Zero-Bloat Modularity
 

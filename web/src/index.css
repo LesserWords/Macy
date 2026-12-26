@@ -43,6 +43,12 @@
 }
 
 @layer base {
+  /* Tailwind v4 resets buttons to the default arrow (M18-03 G4). */
+  button:not(:disabled),
+  [role="button"],
+  summary {
+    cursor: pointer;
+  }
   html {
     background: var(--color-neutral);
     color: var(--color-on-surface);
@@ -294,6 +300,15 @@
   }
   .cite-missing sup {
     color: var(--color-strike);
+  }
+  .cite-finding {
+    text-decoration: underline wavy 1px var(--color-query);
+  }
+  .cite-finding > sup a {
+    color: var(--color-query);
+  }
+  .anchor-active {
+    background: var(--color-query-soft);
   }
 }
 

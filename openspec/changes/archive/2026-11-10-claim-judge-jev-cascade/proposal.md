@@ -1,6 +1,6 @@
 # Proposal: Jev-Verified Claim Judge, with Key Results
 
-**Plan Item:** BM-1 to BM-6 ([docs/plans/BM.md](../../../docs/plans/BM.md)) · **Features:** F14 · **ADRs:** ADR-002, ADR-005, ADR-007, ADR-016, ADR-026
+**Plan Item:** BM-1 to BM-6 ([docs/plans/BM.md](../../../../docs/plans/BM.md)) · **Features:** F14 · **ADRs:** ADR-002, ADR-005, ADR-007, ADR-016, ADR-026
 
 ## Why
 

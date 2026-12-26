@@ -1,6 +1,6 @@
 # Design: M7-01 — Capability Plugin Registry, Composable Extras & Path B Zero-Docker Stateless CLI/MCP
 
-**ADR:** [ADR-029](../../../docs/adr/ADR-029-capability-plugins-and-switchboard.md) · **Plan Item:** M7-01
+**ADR:** [ADR-029](../../../../docs/adr/ADR-029-capability-plugins-and-switchboard.md) · **Plan Item:** M7-01
 
 ## Architecture & Module Boundaries
 

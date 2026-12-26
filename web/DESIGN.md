@@ -18,6 +18,14 @@ colors:
   query-soft: "#FBEEDD"
   strike: "#B8322B"
   strike-soft: "#FBE6E4"
+  workspace-indigo: "#3b4cb8"
+  workspace-teal: "#0f766e"
+  workspace-forest: "#2f6b2f"
+  workspace-ochre: "#8a6100"
+  workspace-rust: "#b4471f"
+  workspace-crimson: "#a8204a"
+  workspace-violet: "#6d3fc0"
+  workspace-slate: "#475569"
 typography:
   display:
     fontFamily: Source Serif 4 Variable
@@ -147,6 +155,7 @@ Notion analysis on getdesign.md, rebuilt with open fonts and an original palette
 - **Sourced (#136B42):** verified, approved, published.
 - **Query (#A3560C):** needs attention or a decision.
 - **Strike (#B8322B):** skipped, failed, no source.
+- **Workspace marks (`workspace-indigo` through `workspace-slate`):** identify the open workspace in the top bar; never behind text, always beside the name.
 
 Each proof mark has a `-soft` tint for chip backgrounds. Status is never colour alone: chips carry a word, spines carry an icon on hover.
 
@@ -159,7 +168,7 @@ Each proof mark has a `-soft` tint for chip backgrounds. Status is never colour 
 
 ## Layout
 
-- Top bar: workspace, destinations as compact tabs with live counts, language. No sidebar, so lanes get the width.
+- Top bar: for members of two or more workspaces, a workspace strip with tabs sits above the screen tabs; destinations as compact tabs with live counts, language. No sidebar, so lanes get the width.
 - Desk: five lanes in one row (Ideas, Writing, Your review, Ready, Published). Lanes scroll sideways with snap on narrow screens.
 - Detail views open as a reading sheet (max 72ch) with a slim fact panel beside it.
 - Left aligned. 8px rhythm: `tight` (8px) card gap, `snug` (12px) lane gap, `gutter` to `section` (20–32px) page padding.
@@ -202,6 +211,7 @@ Tokens (CSS custom properties in `src/index.css`; the 0.4 CLI does not export mo
 - **Lane:** sunk well, title and serif count on top, cards stacked.
 - **Chip:** pill with a proof-mark colour and a word.
 - **Settings tile:** a card that shows one summary line; opening it reveals the form.
+- **Workspace tab:** a button in the workspace strip with a ringed colour mark and name; the open tab adds a white surface, dark ring, bold text, and 4px left colour spine.
 
 ## Do's and Don'ts
 

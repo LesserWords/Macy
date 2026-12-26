@@ -1,13 +1,18 @@
 {
   "nav": {
+    "opening": "Opening {{name}}…",
+    "openFailed": "Could not open {{name}}.",
+    "partFailed": "Some of {{name}} did not load.",
+    "retry": "Try again",
     "home": "Home",
-    "ideas": "Content Ideas",
-    "drafts": "Draft Studio",
-    "seoHealth": "Site & SEO Health",
+    "ideas": "Ideas",
+    "drafts": "Drafts",
+    "seoHealth": "SEO",
     "connectAi": "Connect AI",
-    "settings": "Workspace Settings",
+    "settings": "Settings",
     "workspace": "Workspace",
-    "runs": "Runs"
+    "runs": "Runs",
+    "language": "Language"
   },
   "home": {
     "welcome": "Your desk",
@@ -44,12 +49,40 @@
       "urgency": "Urgency"
     },
     "keyword": "Keyword: {{keyword}}",
-    "stage": "Stage: {{stage}}"
+    "stage": "Stage: {{stage}}",
+    "goToRuns": "Go to Runs",
+    "options": "Brief options and note",
+    "brief": {
+      "research_depth": "Research depth",
+      "format_slug": "Format",
+      "funnel_stage": "Funnel stage",
+      "default": "Automatic",
+      "values": {
+        "shallow": "Shallow",
+        "standard": "Standard",
+        "deep": "Deep",
+        "blog-short": "Short post",
+        "blog": "Post",
+        "blog-long": "Long post",
+        "tofu": "Top of funnel",
+        "mofu": "Middle of funnel",
+        "bofu": "Bottom of funnel"
+      }
+    },
+    "note": "Note",
+    "approveWithOptions": "Approve with options",
+    "skipWithNote": "Skip with note",
+    "rejectRest": "Skip the rest ({{count}})",
+    "rejectRestConfirm": "Skip the {{count}} ideas of this run that still wait for a decision? You cannot undo this.",
+    "rejectRestConfirm_one": "Skip {{count}} idea of this run that still waits for a decision? You cannot undo this.",
+    "readOnly": "Only the person who created the campaign decides ideas. With Team collaboration on, admins and editors decide too."
   },
   "auth": {
     "signInTitle": "Sign in to Macy Studio",
     "email": "Email",
     "password": "Password",
+    "passwordRule": "Use {{min}} to {{max}} characters. A few words together work well.",
+    "passwordRefused": "This password was not accepted. It must have {{min}} to {{max}} characters, and not only spaces.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "google": "Continue with Google",
@@ -59,7 +92,146 @@
       "invite_failed": "This invite link did not work with that Google account. Use the invited email, or ask for a new link."
     }
   },
+  "importDraft": {
+    "open": "Import draft",
+    "viewer": "Viewers cannot import drafts.",
+    "body": "Draft in Markdown",
+    "format": "Format",
+    "adapt": "Adapt to this workspace's brand",
+    "adaptCost": "Adapting rewrites the draft: it uses your AI app and counts toward the monthly limit.",
+    "gate": "The draft gets a quality check and waits for your approval like any other draft.",
+    "submit": "Import"
+  },
+  "brief": {
+    "title": "Brief",
+    "version": "Version {{version}} of {{total}}",
+    "fields": {
+      "topic": "Topic",
+      "angle": "Angle",
+      "target_audience": "Audience",
+      "primary_keyword": "Main keyword",
+      "cta_goal": "Call to action",
+      "outline": "Outline",
+      "research_depth": "Research depth"
+    },
+    "keywords": {
+      "title": "Keywords",
+      "keyword": "Keyword",
+      "source": "Source",
+      "value": "Data",
+      "sources": {
+        "gsc": "Search Console",
+        "autocomplete": "Autocomplete",
+        "dataforseo": "DataForSEO",
+        "unknown": "Unknown"
+      },
+      "impressions": "{{value}} impressions (28 days)",
+      "estimate": "{{value}} estimate",
+      "volume": "{{value}} search volume"
+    },
+    "format": "Format",
+    "chooseFormat": "Choose a format",
+    "formatUnknown": "The format “{{format}}” of this brief is not installed. Choose a format and regenerate the brief.",
+    "depth": "Research depth",
+    "regenerate": "Regenerate",
+    "notes": "Notes for the revision",
+    "needNotes": "Write the notes first.",
+    "revise": "Revise",
+    "write": "Write draft",
+    "previewTitle": "Cost preview",
+    "estimate": {
+      "estimated_one": "Estimated cost: about {{cost}} (from {{count}} earlier call).",
+      "estimated_other": "Estimated cost: about {{cost}} (from {{count}} earlier calls).",
+      "unknown": "Estimated cost: no earlier calls to estimate from.",
+      "not_tracked": "Estimated cost: the cost is not tracked for your AI app."
+    },
+    "searchNotIncluded": "Search costs are not included in this estimate.",
+    "writeScope": "The estimate covers writing only, from the brief text; the writer adds brand and evidence context, so the real cost can be higher. Writing adds one draft version. The quality check is a separate step.",
+    "budgetLeft": "{{amount}} left this month.",
+    "confirmUnknown": "Send without an estimate",
+    "createVersion": "Create new version",
+    "writeNow": "Write now",
+    "cancel": "Cancel",
+    "readOnly": "Viewers cannot change the brief.",
+    "loading": "Loading the brief…",
+    "loadFailed": "The brief could not be loaded. Refresh the page and try again."
+  },
+  "proposals": {
+    "title_one": "AI proposal from your chat",
+    "title_other": "{{count}} AI proposals from your chat",
+    "hint": "Your chat app sent these edits. Nothing changes until you accept one; the draft then needs a new check.",
+    "stale": "Based on an older version",
+    "accept": "Accept",
+    "acceptStale": "Accept anyway",
+    "discard": "Discard",
+    "slotPrompt": "Image prompt: {{id}}"
+  },
+  "ai": {
+    "open": "Send to AI",
+    "target": "Where should the AI run?",
+    "targets": {
+      "chat": "Open chat: copy the prompt, paste the answer back",
+      "integrated": "Integrated AI app: runs inside Macy",
+      "local": "Local AI app: runs on your own computer or network"
+    },
+    "action": "What should the AI do?",
+    "kinds": {
+      "apply_findings": "Apply the findings",
+      "change_request": "Make a change I describe",
+      "improve": "Improve the draft",
+      "simplify": "Simplify the language",
+      "seo_optimize": "Improve for search",
+      "adapt_brand": "Adapt to the brand",
+      "image_prompt": "Write the image prompt"
+    },
+    "findingsUsed_one": "{{count}} finding goes with the prompt.",
+    "findingsUsed_other": "{{count}} findings go with the prompt.",
+    "needInstructions": "Describe the change first.",
+    "passage": "Passage",
+    "wholeDraft": "Whole draft",
+    "passageGone": "This passage is no longer in the text. Choose it again.",
+    "noFindings": "This draft has no findings to apply.",
+    "instructions": "Your instructions (optional)",
+    "instructionsChange": "What should change?",
+    "unsaved": "You have unsaved edits. Save them first so the AI reads your version.",
+    "preview": "Preview prompt",
+    "prompt": "Prompt",
+    "chatFree": "In your own chat app this costs nothing in Macy.",
+    "estimate": {
+      "estimated_one": "If run inside Macy: about {{cost}} (from {{count}} earlier call).",
+      "estimated_other": "If run inside Macy: about {{cost}} (from {{count}} earlier calls).",
+      "unknown": "If run inside Macy: no earlier calls to estimate from.",
+      "not_tracked": "If run inside Macy: the cost is not tracked for your AI app."
+    },
+    "budgetLeft": "{{amount}} left this month.",
+    "notAvailable": "Not set up",
+    "confirmUnknown": "Send without an estimate",
+    "runNote": "Macy sends the prompt to your AI app now. You see the changes before anything is saved.",
+    "run": "Run now",
+    "localFree": "Local AI costs US$ 0 in Macy.",
+    "runNoteLocal": "Macy sends the prompt to your local AI app now. You see the changes before anything is saved.",
+    "copy": "Copy prompt",
+    "copied": "Copied",
+    "copyManual": "The prompt is selected. Press Ctrl+C to copy it.",
+    "pasteBack": "Paste the AI's answer",
+    "pasteHint": "Paste the whole answer: JSON with body_md, or plain Markdown for the body.",
+    "showChanges": "Show changes",
+    "changes": "Changes",
+    "added": "Added:",
+    "removed": "Removed:",
+    "removedClaims": "Sourced claims the answer removes",
+    "noChanges": "The answer matches the saved draft.",
+    "stale": "The draft changed after the preview. Preview the prompt again so the AI reads the saved text.",
+    "acceptNote": "Accepting saves the changes as an edit. The draft goes back to draft and needs a new check; you still decide at review.",
+    "accept": "Accept changes",
+    "discard": "Discard",
+    "forSlot": "For image slot: {{id}}",
+    "pasteHintSlot": "Paste the JSON answer or just the new prompt.",
+    "pasteBroken": "This answer is not valid JSON with body_md. Paste the whole answer again, or only the Markdown text.",
+    "pasteBrokenSlot": "This answer is not valid JSON with prompt. Paste it again, or only the new prompt."
+  },
   "studio": {
+    "destinations": {"markdown_export": "Markdown file", "http_webhook": "Webhook"},
     "queueTitle": "Drafts to review",
     "queueEmpty": "No drafts are waiting. New drafts show here after the quality check.",
     "back": "Back to drafts",
@@ -69,38 +241,65 @@
       "body_md": "Article body"
     },
     "save": "Save changes",
-    "checkAgain": "Check again",
+    "working": "Working… wait before you edit.",
+    "notEditable": "This draft can no longer be edited.",
+    "showMore": "Show more",
+    "loadingMore": "Loading more drafts…",
+    "moreFailed": "More drafts did not load. Try again.",
+    "quickCheck": "Quick check (free)",
+    "quickCheckOnly": "Quick check only — no AI review",
+    "fullCheck": "Full check",
     "needsCheck": "Your edit needs a new quality check before approval.",
     "tabs": {
+      "findings": "Findings",
       "facts": "Fact Check",
-      "quality": "Quality Checklist"
+      "quality": "Quality Checklist",
+      "brief": "Brief",
+      "images": "Images"
     },
     "verifiedSource": "Verified source",
     "noSource": "No source",
     "checks": {
-      "language_match": "Language matches the campaign"
+      "language_match": "Language matches the campaign",
+      "sources_checked_by_macy": "Cited sources checked by Macy"
     },
+    "checkPassed": "Passed",
+    "checkOpen": "Needs attention",
     "criteria": {
       "clarity_and_structure": "Clear structure",
       "factual_accuracy": "Facts match the sources",
       "audience_relevance": "Fits the audience",
       "brand_voice_alignment": "Sounds like your brand",
       "editorial_review": "Editorial review",
-      "overall_quality": "Overall quality"
+      "overall_quality": "Overall quality",
+      "invented_experience": "Invented experience",
+      "unsupported_claim": "Claim with no source",
+      "generic_section": "Generic section",
+      "serp_gap": "Topic other pages cover",
+      "voice_drift": "Off brand voice",
+      "structure_repeat": "Same structure as a recent draft",
+      "sources_checked_by_macy": "Sources Macy did not check"
     },
     "askAiFix": "Ask AI to Fix",
-    "fixRewrites": "AI writes a new version from the brief. It does not keep your manual edits.",
-    "fixLimit": "This draft used its 2 AI rewrites. Edit it by hand instead.",
     "publishReady": "This draft is approved and ready to publish.",
     "publishNotReady": "Approve the draft and connect a publisher first.",
     "publish": "Publish",
     "publishConfirm": "Publish \"{{title}}\" now?",
     "publishYes": "Yes, publish",
+    "publishAs": "Publish as",
+    "publishModes": { "default": "Publisher default", "draft": "Draft (not public)", "live": "Live (public)" },
     "cancel": "Cancel",
+    "notes": "Notes",
+    "notesCount": "Notes ({{count}})",
+    "closeNotes": "Close notes",
     "errors": {
       "BUDGET_CAP_EXCEEDED": "You reached your spending limit.",
       "PERMISSION_DENIED": "Your role cannot do this.",
-      "NOT_FOUND": "This draft is no longer available."
+      "NOT_FOUND": "This draft is no longer available.",
+      "BRIEF_FORMAT_UNKNOWN": "The format of this draft's brief is not installed. Open the Brief tab, choose a format and click Regenerate. Then click Write draft: this draft keeps its old brief.",
+      "BRIEF_FORMAT_REPAIRED": "The format of this draft's brief is not installed. Open the Brief tab and click Write draft to write a new draft from the new brief.",
+      "DRAFT_CHANGED_SAVED": "Someone saved this draft after the AI read it.",
+      "DRAFT_CHANGED": "Someone saved this draft after the AI read it. Run the action again so the AI reads the saved text."
     },
     "approve": "Approve",
     "status": {
@@ -111,6 +310,7 @@
       "reject": "Did not pass",
       "approved": "Approved",
       "declined": "Declined",
+      "sent_draft": "Sent as draft",
       "published": "Published"
     },
     "edit": "Edit text",
@@ -119,9 +319,39 @@
     "facts": "Facts sourced",
     "factsOf": "{{sourced}} of {{total}}",
     "approveNext": "Approve & next ({{count}})",
+    "approveQuickTitle": "Approve without AI review?",
+    "approveQuickBody": "This draft passed only the free quick check. No AI reviewed it, and approving it publishes it when a publisher is connected.",
+    "approveQuickYes": "Approve anyway",
+    "humanInput": "What only you can add",
     "askAiFixAll": "Ask AI to fix all",
+    "changePassage": "Change this passage",
+    "changeSelection": "Change selected text",
     "sourceN": "Source {{n}}",
-    "readTime": "{{count}} min read"
+    "readTime": "{{count}} min read",
+    "goToIdeas": "Go to Ideas",
+    "decline": "Decline",
+    "declineTitle": "Decline this draft?",
+    "declineNote": "Note (optional)",
+    "declineYes": "Decline draft",
+    "declineNoteLabel": "Decline note",
+    "reverify": "Re-verify claims",
+    "reverifyAsk": "Re-verify {{count}} claims? Recent re-checks averaged {{cost}} per draft.",
+    "reverifyAskUnknown": "Re-verify {{count}} claims? Cost unknown.",
+    "reverifyAskUntracked": "Re-verify {{count}} claims? Cost not tracked.",
+    "reverifyYes": "Re-verify now",
+    "verdicts": { "supported": "Supported", "refuted": "Contradicted", "unverifiable": "Can't verify" },
+    "cost": "Cost",
+    "costValue": "Run {{run}}, including {{draft}} of re-checks on this draft",
+    "costHint": "The run cost covers every article the run wrote. Re-checks of this draft are part of it.",
+    "publishedOn": "Published (live) on {{date}}",
+    "sentAsDraftOn": "Sent as draft to {{destination}} on {{date}}",
+    "readOnly": "Viewers can read drafts but not change them.",
+    "decideReadOnly": "Only the admin who created the campaign approves, declines and publishes drafts. With Team collaboration on, admins and editors can too.",
+    "writtenUnsaved": "The draft was written. Open it from Drafts; unsaved changes kept it from opening here.",
+    "writtenNotOpened": "The draft was written but did not open: {{error}}",
+    "unsaved": "Save or discard your changes first.",
+    "discard": "Discard changes",
+    "leaveUnsaved": "This draft has unsaved changes. Leave and lose them?"
   },
   "seo": {
     "title": "Site & SEO Health",
@@ -148,9 +378,16 @@
     "brokenLinks": "Broken internal links: {{count}}",
     "duplicateTitles": "Repeated page titles: {{count}}",
     "orphanPages": "Pages with no links to them: {{count}}",
-    "pages": "Pages checked"
+    "pages": "Pages checked",
+    "advanced": "Advanced",
+    "checkExternal": "Also check links to other sites",
+    "maxPages": "Max pages"
   },
   "connect": {
+    "tokensLoadFailed": "The token list did not reload.",
+    "revokeFailed": "Could not revoke the token: {{error}}",
+    "otherOrigin": "Studio runs at {{studio}}, but this address points to {{mcp}}. Check MCP_PUBLIC_URL or DOMAIN.",
+    "loopback": "Cloud AI services (claude.ai, ChatGPT) cannot reach localhost. Use a public HTTPS address, or the local command in an app on this computer.",
     "title": "Connect AI",
     "close": "Close",
     "urlHelp": "Paste this address into a custom connector in Claude or ChatGPT. You approve the connection in Studio.",
@@ -166,7 +403,7 @@
       },
       "topics": {
         "title": "Review topics awaiting approval",
-        "text": "List scored topics awaiting Gate 1 approval in workspace '{{workspace}}'."
+        "text": "List scored topics waiting for your approval in workspace '{{workspace}}'."
       },
       "draft": {
         "title": "Evaluate a draft",
@@ -189,6 +426,8 @@
     }
   },
   "settings": {
+    "saving": "Saving…",
+    "teamLoadFailed": "The features and team of {{name}} did not load.",
     "capabilities": "Capabilities",
     "capabilitiesHelp": "Turn features on or off for this workspace. Changes apply at once.",
     "team": "Team",
@@ -212,11 +451,12 @@
       "seo-audit": "SEO & GEO Audit",
       "editorial-pipeline": "Editorial Pipeline",
       "route-monitors": "Route Monitors & GSC",
-      "team-collab": "Team Collaboration & RBAC",
+      "team-collab": "Team collaboration & roles",
       "remote-mcp": "Remote MCP & AI Connectors"
     },
     "campaign": {
       "title": "Campaign",
+      "loadFailed": "The campaign of {{name}} did not load.",
       "days": "Publishing days",
       "time": "Time",
       "every": "Every {{days}} at {{time}}",
@@ -227,14 +467,33 @@
       "strategy": "Strategy",
       "keepStrategy": "Keep current strategy",
       "save": "Save campaign",
+      "unsaved": "Unsaved changes",
       "presets": {
         "growth_seo": "Growth / SEO",
         "thought_leadership": "Thought Leadership",
         "product_led": "Product-Led"
-      }
+      },
+      "needDay": "Pick at least one day.",
+      "nothingToSave": "Nothing to save.",
+      "locale": "Content language",
+      "market": "Market",
+      "research": "Research",
+      "themes": "Candidate themes per run",
+      "depth": "Research depth",
+      "depths": { "shallow": "Shallow", "standard": "Standard", "deep": "Deep" },
+      "autoWiden": "Widen the lookback window when few themes are found",
+      "imageBriefs": "Suggest images in briefs",
+      "estimate": "Estimated monthly cost: {{amount}} (rough guide at fixed rates)",
+      "costNotTracked": "Cost not tracked: your AI app does not report the real cost of each call, so the monthly cap may not count it.",
+      "overCap": "Above your monthly cap of {{cap}}. Runs stop when the cap is reached.",
+      "advanced": "Advanced",
+      "maxPerSource": "Max items per source",
+      "cta": "CTA intensity {{stage}}",
+      "intensity": { "low": "Low", "medium": "Medium", "high": "High" }
     },
     "brand": {
       "title": "Brand Voice",
+      "loadFailed": "The brand voice of {{name}} did not load.",
       "voice": "Voice",
       "positioning": "Positioning",
       "addChip": "Add a banned word",
@@ -243,15 +502,24 @@
       "advanced": "Advanced",
       "exportYaml": "Export YAML",
       "importYaml": "Import YAML",
-      "yaml": "Brand YAML"
+      "yaml": "Brand YAML",
+      "name": "Brand name",
+      "persona": "Target reader",
+      "domain": "Website domain",
+      "claims": "Claims never to make (one per line)",
+      "ctaRules": "Call-to-action rules (one per line)"
     },
     "sources": {
+      "reloading": "Reloading the sources…",
       "title": "Trusted Sources",
+      "loadFailed": "The trusted sources of {{name}} did not load.",
       "help": "News and company sources suggest topics. Data and management sources add facts and figures to briefs.",
       "list": "Trusted sources",
       "use": "Use {{name}}",
       "edit": "Edit {{name}}",
       "editShort": "Edit",
+      "shared": "Shared",
+      "sharedReason": "Shared sources come with your industry pack. You can switch them on or off for this workspace, but you cannot edit them.",
       "name": "Source name",
       "url": "Address",
       "fetchMode": "How Macy reads it",
@@ -275,18 +543,61 @@
       },
       "locales": "Languages (comma-separated)",
       "save": "Save source",
-      "cancel": "Cancel edit"
+      "cancel": "Cancel edit",
+      "nameRequired": "Enter a name.",
+      "urlRequired": "Enter an address that starts with http:// or https://.",
+      "requiredHint": "Fields with * are required.",
+      "checkAll": "Check all",
+      "checking": "Checking…",
+      "checkResults": "Check results",
+      "checkStatus": {
+        "ok_one": "{{count}} dated item found",
+        "ok_other": "{{count}} dated items found",
+        "no_records": "nothing recent found",
+        "disabled": "switched off, not checked",
+        "error": "failed: {{error}}"
+      }
     },
     "features": "Features and team",
     "featuresOn": "{{count}} features on",
     "campaignSummary": "{{count}} articles a week",
     "sourcesSummary": "{{count}} sources",
-    "appsSummary": "{{count}} apps connected",
+    "savedNotReloaded": "Your change was saved, but {{name}} did not reload.",
+    "appsSummary": "{{ok}} of {{count}} verified",
+    "postsSummary_one": "{{count}} published post",
+    "postsSummary": "{{count}} published posts",
     "hooksSummary": "{{count}} notification endpoints",
     "brandSet": "Brand voice set",
-    "brandUnset": "No brand voice yet"
+    "brandUnset": "No brand voice yet",
+    "turnedOn": "Turned on: {{name}}",
+    "turnedOff": "Turned off: {{name}}",
+    "color": {
+      "title": "Workspace colour",
+      "help": "Pick a colour for this workspace. It shows in the top bar of members who have two or more workspaces.",
+      "choose": "Workspace colour",
+      "default": "Default",
+      "custom": "Custom colour (#rrggbb)",
+      "customShort": "Custom",
+      "failed": "Could not save the colour. Try again.",
+      "invalid": "Use # and six hex digits, for example #0f766e.",
+      "save": "Save colour",
+      "saved": "Colour saved",
+      "names": {
+        "indigo": "Indigo",
+        "teal": "Teal",
+        "forest": "Forest",
+        "ochre": "Ochre",
+        "rust": "Rust",
+        "crimson": "Crimson",
+        "violet": "Violet",
+        "slate": "Slate"
+      }
+    }
   },
   "runs": {
+    "refreshFailed": "The list did not refresh.",
+    "blocked": {"cap_reached": "The cost limit of the run was reached.", "integration_missing": "An app this run needs is not connected."},
+    "loadFailed": "The runs of {{name}} did not load.",
     "title": "Runs",
     "runNow": "Run now",
     "starting": "Starting…",
@@ -308,10 +619,29 @@
       "completed": "Completed",
       "failed": "Failed",
       "cancelled": "Cancelled"
+    },
+    "options": "Run options",
+    "themes": "Ideas to find",
+    "depth": "Research depth",
+    "windowDays": "Days to look back",
+    "campaignDefault": "Campaign default",
+    "runWithOptions": "Run with options",
+    "actions": "Actions",
+    "rerun": "Re-run {{stage}}",
+    "stages": {
+      "research": "research",
+      "score": "scoring"
     }
   },
   "apps": {
+    "listField": {
+      "add": "Add {{field}}",
+      "addShort": "Add",
+      "remove": "Remove {{field}}",
+      "removeShort": "Remove"
+    },
     "title": "Connected Apps",
+    "loadFailed": "The connected apps of {{name}} did not load.",
     "preset": "Quick setup",
     "applyPreset": "Apply preset",
     "list": "Connected apps",
@@ -320,21 +650,93 @@
     "untested": "Not tested",
     "test": "Test {{app}}",
     "testShort": "Test",
+    "testAll": "Test all",
+    "verified": "{{ok}} of {{count}} verified",
+    "lastTest": "Last test {{when}}",
     "port": "Service type",
     "plugin": "App",
     "save": "Save app",
     "secretSaved": "Saved (leave empty to keep)",
     "ports": {
       "llm": "AI writing model",
+      "llm_local": "Local AI (your own computer or network)",
       "news_search": "News search",
       "keyword_provider": "Keyword data",
       "feed_source": "Feeds",
       "extractor": "Article reader",
       "publisher": "Publishing",
       "analytics_source": "Analytics"
-    }
+    },
+    "fields": {
+      "api_key": "API key",
+      "api_login": "API login",
+      "api_password": "API password",
+      "auth_mode": "Sign-in method",
+      "auth_token": "Access token",
+      "base_url": "Service address (URL)",
+      "client_id": "Client ID",
+      "client_secret": "Client secret",
+      "count": "Results per search",
+      "data_policy": "Data use by AI providers",
+      "default_cpc": "Default cost per click",
+      "default_items_count": "Default item count",
+      "default_mode": "Publishing mode",
+      "default_model": "Default model",
+      "default_response": "Default response",
+      "default_results_count": "Default result count",
+      "default_volume": "Default search volume",
+      "endpoint_url": "Endpoint URL",
+      "export_dir": "Export folder",
+      "include_links": "Keep links",
+      "max_results": "Maximum results",
+      "model_name": "Model name",
+      "platform_name": "Platform name",
+      "refresh_token": "Refresh token",
+      "respect_robots_txt": "Respect robots.txt",
+      "service_account_json": "Service account (JSON)",
+      "signing_secret": "Signing secret",
+      "site_url": "Site URL",
+      "providers": "Providers",
+      "dataforseo_login": "DataForSEO login",
+      "dataforseo_password": "DataForSEO password",
+      "timeout_seconds": "Time limit (seconds)",
+      "ttl_seconds": "Cache time (seconds)",
+      "free_local": "Free on a private (LAN) address — a LAN proxy to a paid API is then not counted",
+      "unit_cost_usd": "Cost per request (US$)",
+      "user_agent": "Browser identity (user agent)",
+      "views_multiplier": "Views multiplier"
+    },
+    "options": {
+      "allow": "Allow",
+      "deny": "Do not allow",
+      "draft": "Draft",
+      "live": "Published",
+      "oauth2": "OAuth (Google sign-in)",
+      "scheduled": "Scheduled",
+      "service_account": "Service account"
+    },
+    "inheritFrom": "Use apps from",
+    "inherit": "Use these apps",
+    "replaceOwn": "Replace this workspace's own keys",
+    "inheritHint": "Keys stay in the other workspace. A key change there applies here too. Publishing and analytics stay separate. To override one app, save your own key below.",
+    "inheritedFrom": "Inherited from {{name}}",
+    "stopInheriting": "Stop inheriting {{app}}",
+    "stopShort": "Stop",
+    "replaceConfirm": "Delete this workspace's own keys for: {{apps}}? They cannot be recovered."
+  },
+  "posts": {
+    "loadFailed": "The published posts of {{name}} did not load.",
+    "title": "Published posts",
+    "help": "Macy skips ideas about posts you already published. Import your blog's sitemap to list them.",
+    "sitemap": "Sitemap address",
+    "fetchTitles": "Read each page title (slower)",
+    "import": "Import sitemap",
+    "result": "{{count}} posts read: {{inserted}} new, {{updated}} updated, {{skipped}} kept as already published by Macy.",
+    "list": "Published posts",
+    "empty": "No published posts yet."
   },
   "hooks": {
+    "loadFailed": "The webhooks of {{name}} did not load.",
     "title": "Webhooks",
     "url": "Address that receives events",
     "add": "Add webhook",
@@ -368,7 +770,8 @@
     "title": "Join {{workspace}}",
     "details": "Invite for {{email}} as {{role}}.",
     "accept": "Join workspace",
-    "passwordHint": "New to Macy? Choose a password. Already have an account? Type your password."
+    "passwordHint": "New to Macy? Choose a password with {{min}} to {{max}} characters. Already have an account? Type your current password.",
+    "passwordUnconfirmed": "We could not confirm this password. Check it, or sign in first and open the link again."
   },
   "wizard": {
     "title": "Set up Macy",
@@ -378,6 +781,8 @@
     "features": "Features",
     "preset": "Quick setup",
     "baseUrl": "Local AI address",
+    "baseUrlHint": "A Docker or LAN address (such as host.docker.internal) runs free only if you tick “Free on a private (LAN) address” below, or an admin ticks it later in Connected apps. localhost is always free.",
+    "freeLocal": "Free on a private (LAN) address — a LAN proxy to a paid API is then not counted",
     "apiKey": "AI API key (optional)",
     "apiKeyHint": "Leave empty to start without paid AI. You can add it later in Connected apps.",
     "site": "Your website (optional)",
@@ -388,6 +793,12 @@
     "seedFailed": "Setup is done, but Macy could not read your website: {{error}}. Fill in your brand in Settings."
   },
   "desk": {
+    "ideasLoadFailed": "The ideas of {{name}} did not load.",
+    "draftsLoadFailed": "The drafts of {{name}} did not load.",
+    "publishFailed": "Publishing failed: {{error}}",
+    "publishFailedPlain": "Publishing failed.",
+    "draftFailed": "The draft did not open: {{error}}",
+    "runFailed": "The run did not start: {{error}}",
     "summary": "Waiting for you: {{ideas}} ideas and {{drafts}} drafts.",
     "more": "Show {{count}} more",
     "lanes": {
@@ -403,6 +814,21 @@
       "review": "All caught up.",
       "ready": "Nothing to publish yet.",
       "published": "Nothing out yet."
+    },
+    "ready": {
+      "loading": "Loading…",
+      "title": "Before your first run",
+      "sources": "Add trusted sources",
+      "sourcesDone": "{{count}} trusted sources",
+      "brand": "Set your brand voice",
+      "brandDone": "Brand voice set",
+      "posts": "Import your published posts",
+      "postsDone_one": "{{count}} published post",
+      "postsDone": "{{count}} published posts",
+      "done": "Done",
+      "todo": "Not done",
+      "runCap": "Limit: US$ {{cap}} per run",
+      "setCap": "Set the cost limit per run"
     },
     "firstRun": {
       "title": "Start your first run",
@@ -420,7 +846,47 @@
     },
     "pro_cloud": {
       "label": "Pro Cloud",
-      "description": "Cloud APIs: OpenRouter, Brave Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
+      "description": "Cloud APIs: OpenRouter, TinyFish Search, DataForSEO, RSS feeds, the article reader, and HTTP webhook publishing."
     }
+  },
+  "anchors": {
+    "showInText": "Show in text",
+    "notFound": "Not found in the text",
+    "openFinding": "Open finding {{label}}",
+    "severity": {
+      "critical": "Critical",
+      "major": "Major",
+      "minor": "Minor"
+    }
+  },
+  "images": {
+    "badId": "This slot has an invalid ID, so it cannot be changed here.",
+    "copyFailed": "Could not copy. Select the prompt and copy it by hand.",
+    "slotLabel": "Image slot: {{id}}",
+    "purpose": {
+      "hero": "Hero image",
+      "inline": "Inline image",
+      "diagram": "Diagram",
+      "social": "Social image"
+    },
+    "aspect": "Aspect ratio {{ratio}}",
+    "altText": "Alt text",
+    "prompt": "Prompt",
+    "copyPrompt": "Copy prompt",
+    "copied": "Prompt copied",
+    "assetLabel": "Asset delivered (https address)",
+    "assetSave": "Save asset",
+    "assetDelivered": "Asset delivered",
+    "assetPending": "Asset pending",
+    "httpsOnly": "Use an https address.",
+    "editText": "Edit alt text and prompt",
+    "saveText": "Save text",
+    "cancel": "Cancel",
+    "statusLocked": "Images cannot be changed in this status.",
+    "textLocked": "Alt text and prompt cannot be changed after approval.",
+    "summary_one": "{{count}} image slot",
+    "summary_other": "{{count}} image slots",
+    "deliveredOf": "{{delivered}} of {{count}} delivered",
+    "inText": "In the text"
   }
 }

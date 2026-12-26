@@ -1,6 +1,6 @@
 # Design — `M13-03` 4-Tier Modular Deployment Matrix
 
-> **Reference:** [ADR-030](../../../docs/adr/ADR-030-pocket-single-container-and-local-auth.md) · [ADR-039](../../../docs/adr/ADR-039-turnkey-team-deployment.md) · [M13 Plan](../../../docs/plans/M13.md)
+> **Reference:** [ADR-030](../../../../docs/adr/ADR-030-pocket-single-container-and-local-auth.md) · [ADR-039](../../../../docs/adr/ADR-039-turnkey-team-deployment.md) · [M13 Plan](../../../../docs/plans/M13.md)
 
 ## Deployment Topology Comparison
 

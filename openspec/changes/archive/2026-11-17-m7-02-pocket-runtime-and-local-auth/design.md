@@ -1,6 +1,6 @@
 # Design: M7-02 — Path A: Macy Pocket Single-Container Runtime, Embedded Worker & Local Auth
 
-**ADR:** [ADR-030](../../../docs/adr/ADR-030-pocket-single-container-and-local-auth.md) · **Plan Item:** M7-02
+**ADR:** [ADR-030](../../../../docs/adr/ADR-030-pocket-single-container-and-local-auth.md) · **Plan Item:** M7-02
 
 ## Architecture & Boot Flow
 

@@ -13,7 +13,7 @@ from typing import Any
 from engine import safe_http, sitemap
 from engine.audit import audit_url
 from engine.audit.ai_checks import fetch_robots_and_llms, is_url_allowed_by_robots
-from engine.audit.links import check_external_links
+from engine.audit.links import canonicalize_href, check_external_links
 from engine.audit.scoring import score_to_grade
 from engine.contracts import CrawlConfig, PageAuditReport, SiteAuditReport
 from engine.crawl.multipage import analyze_multipage_issues
@@ -24,7 +24,10 @@ USER_AGENT = "MacyAuditBot/1.0 (+https://lesserwords.github.io/Macy)"
 
 def normalize_crawl_url(raw_url: str, *, canonical_host: str | None = None) -> str | None:
     """Normalize HTTP(S) URL by stripping fragments, utm_* params, and optional www. prefix."""
-    parsed = urllib.parse.urlparse(raw_url.strip())
+    try:
+        parsed = urllib.parse.urlparse(raw_url.strip())
+    except ValueError:  # its text repeats the user part of the address
+        return None
     scheme = parsed.scheme.lower()
     if scheme not in {"http", "https"} or not parsed.netloc:
         return None
@@ -59,7 +62,7 @@ def _discover_sitemap_urls(
             fetch_titles=False,
         )
     except Exception as exc:  # noqa: BLE001
-        logger.debug("Sitemap discovery skipped for %s: %s", target, exc)
+        logger.debug("Sitemap discovery skipped for %s: %s", safe_http.origin_only(target), exc)
         return []
 
     discovered: list[str] = []
@@ -94,10 +97,19 @@ def _fetch_page_with_redirects(
             chain = {"url": url, "hops": hops} if len(hops) >= 2 else None
             return current, resp, ttfb_ms, chain
         next_url = normalize_crawl_url(
-            urllib.parse.urljoin(current, loc), canonical_host=canonical_host
+            canonicalize_href(current, loc) or "", canonical_host=canonical_host
         )
         if not next_url or next_url in hops:
-            return current, resp, ttfb_ms, {"url": url, "hops": [*hops, loc], "loop": True}
+            return (
+                current,
+                resp,
+                ttfb_ms,
+                {
+                    "url": url,
+                    "hops": [*hops, safe_http.without_credentials(loc)],
+                    "loop": True,
+                },
+            )
         hops.append(next_url)
         current = next_url
     return current, resp, ttfb_ms, {"url": url, "hops": hops}
@@ -222,12 +234,12 @@ def crawl_site(
 ) -> SiteAuditReport:
     """Run bounded BFS crawl adhering to robots.txt, safe_http SSRF guard, and plan caps."""
     cfg = config or CrawlConfig()
-    parsed_start = urllib.parse.urlparse(start_url)
-    canonical_host = parsed_start.netloc.lower().removeprefix("www.")
-    seed = normalize_crawl_url(start_url, canonical_host=canonical_host)
-    if seed is None:
-        msg = f"Invalid crawl start URL: {start_url}"
+    start = normalize_crawl_url(start_url)
+    if start is None:
+        msg = "Invalid crawl start URL: use http or https and a host name"
         raise ValueError(msg)
+    canonical_host = urllib.parse.urlparse(start).netloc.removeprefix("www.")
+    seed = normalize_crawl_url(start, canonical_host=canonical_host) or start
 
     seed_parsed = urllib.parse.urlparse(seed)
     origin = f"{seed_parsed.scheme}://{seed_parsed.netloc}"

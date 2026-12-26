@@ -13,6 +13,7 @@ services:
       ENVIRONMENT: dev
       APP_ENV: development
       MACY_TEST_USER_EMAIL: admin@example.com
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}  # set in git-ignored infra/.env; see docs/guides/environment-and-credentials.md
 
   worker:
     volumes:
@@ -21,6 +22,7 @@ services:
       ENVIRONMENT: dev
       APP_ENV: development
       MACY_TEST_USER_EMAIL: admin@example.com
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}  # set in git-ignored infra/.env; see docs/guides/environment-and-credentials.md
 
   mcp:
     ports:
@@ -31,3 +33,4 @@ services:
       ENVIRONMENT: dev
       APP_ENV: development
       MACY_TEST_USER_EMAIL: admin@example.com
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}  # set in git-ignored infra/.env; see docs/guides/environment-and-credentials.md

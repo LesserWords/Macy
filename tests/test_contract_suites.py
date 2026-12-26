@@ -6,6 +6,7 @@ import secrets
 import threading
 import uuid
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,8 @@ from standardwebhooks import Webhook
 from engine import safe_http
 from engine.contracts import ContentDraft, DraftClaim, PublishedContent, PublishRequest
 from engine.integrations.brave import BraveNewsSearch
+from engine.integrations.keyword_chain import ChainKeywordProvider
+from engine.integrations.openai_compat import UniversalOpenAILLM
 from engine.integrations.ports import (
     AnalyticsSourcePort,
     ExtractorPort,
@@ -36,7 +39,11 @@ DISCOVERED = discover_plugins()
 @pytest.mark.vcr
 @pytest.mark.parametrize("name,cls", DISCOVERED.get("llm", {}).items())
 def test_llm_contract_suite(name: str, cls: type) -> None:
-    adapter = cls()
+    adapter = (  # ADR-016: the public default host of openai_compat needs a price
+        UniversalOpenAILLM(settings=UniversalOpenAILLM.Settings(unit_cost_usd=Decimal("0.01")))
+        if cls is UniversalOpenAILLM
+        else cls()
+    )
     assert isinstance(adapter, LLMPort)
     assert hasattr(cls, "Settings")
     adapter.healthcheck()
@@ -142,6 +149,7 @@ def test_news_search_contract_suite(
     cls: type,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("TINYFISH_API_KEY", "test-tinyfish-key")
     monkeypatch.setattr(
         "engine.safe_http.resolve_and_validate_host",
         lambda host: ["93.184.216.34"],
@@ -207,7 +215,8 @@ def test_brave_domain_and_open_search_contract_suite(
 
 
 @pytest.mark.parametrize("name,cls", DISCOVERED.get("extractor", {}).items())
-def test_extractor_contract_suite(name: str, cls: type) -> None:
+def test_extractor_contract_suite(name: str, cls: type, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TINYFISH_API_KEY", "test-tinyfish-key")
     adapter = cls()
     assert isinstance(adapter, ExtractorPort)
     assert hasattr(cls, "Settings")
@@ -232,7 +241,12 @@ def test_keyword_provider_contract_suite(
         "engine.safe_http.resolve_and_validate_host",
         lambda host: ["93.184.216.34"],
     )
-    adapter = cls()
+    # The chain only composes the other plugins, which have their own cassettes.
+    adapter = (
+        ChainKeywordProvider(ChainKeywordProvider.Settings(providers=["gsc"]))
+        if name == "chain"
+        else cls()
+    )
     assert isinstance(adapter, KeywordProviderPort)
     assert hasattr(cls, "Settings")
     adapter.healthcheck()
@@ -318,7 +332,7 @@ def verify_publisher_contract(
     assert first.destination == destination
     assert first.external_id
     assert first.url
-    assert first.status in ("published", "scheduled", "draft")
+    assert first.status in ("published", "draft")  # scheduled goes live later (#366)
     assert first.status != "live"
 
     assert second.external_id == first.external_id
@@ -417,6 +431,15 @@ def test_non_idempotent_fake_publisher_fails_contract() -> None:
                 published_at=datetime.now(UTC),
                 raw={"mode": "live", "is_live": True},
             )
+
+    class _ScheduledDraftFakePublisher(_LiveInDraftFakePublisher):
+        def publish(self, request: PublishRequest) -> PublishedContent:
+            answer = super().publish(request)
+            raw = {"mode": "draft", "is_live": False}
+            return answer.model_copy(update={"status": "scheduled", "raw": raw})
+
+    with pytest.raises(AssertionError):
+        verify_publisher_contract(_ScheduledDraftFakePublisher())
 
     with pytest.raises(AssertionError):
         verify_publisher_contract(_NonIdempotentFakePublisher())

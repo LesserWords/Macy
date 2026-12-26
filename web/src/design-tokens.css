@@ -14,6 +14,14 @@
   --color-query-soft: #fbeedd;
   --color-strike: #b8322b;
   --color-strike-soft: #fbe6e4;
+  --color-workspace-indigo: #3b4cb8;
+  --color-workspace-teal: #0f766e;
+  --color-workspace-forest: #2f6b2f;
+  --color-workspace-ochre: #8a6100;
+  --color-workspace-rust: #b4471f;
+  --color-workspace-crimson: #a8204a;
+  --color-workspace-violet: #6d3fc0;
+  --color-workspace-slate: #475569;
   --font-display: "Source Serif 4 Variable";
   --font-headline: "Source Serif 4 Variable";
   --font-card-title: "Source Serif 4 Variable";

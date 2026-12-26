@@ -2,7 +2,7 @@
 
 <One or two short active-voice sentences stating what the reader accomplishes with this guide.>
 
-> **Reference:** [ADR-NNN](../adr/ADR-001-orchestration.md) · [Feature FNN](../features/F01-access-and-workspaces.md) · [Plan MN](../plans/README.md) · [Related Guide](user-guide.md)
+> **Reference:** [ADR-NNN](../adr/ADR-001-orchestration.md) · [Feature FNN](../features/F01-access-and-workspaces.md) · [Plan MN](../plans/README.md) · [Related Guide](../guides/user-guide.md)
 
 ---
 

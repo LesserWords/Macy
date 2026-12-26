@@ -1,0 +1,8 @@
+# CI stack-smoke overlay for compose.pocket.yaml (#340): free loopback ports, so no host port can clash.
+services:
+  macy:
+    ports: !override
+      - "127.0.0.1::8000"
+  mcp:
+    ports: !override
+      - "127.0.0.1::8765"

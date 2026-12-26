@@ -1,0 +1,5 @@
+# CI stack-smoke overlay for compose.team.yaml (#340): a free loopback port, so no host port can clash.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1::443"

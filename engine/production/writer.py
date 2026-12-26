@@ -8,28 +8,63 @@ import unicodedata
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
-import frontmatter
 import psycopg
+from frontmatter.default_handlers import YAMLHandler
 from pydantic import ValidationError
 
-from engine import db, events, llm
-from engine.contracts import BrandProfile, ContentDraft, EditorialBrief, Finding
+from engine import config, db, events, llm
+from engine.contracts import (
+    CITABLE_FETCH_STATUSES,
+    IMAGE_MARKER_RE,
+    MAX_DRAFT_CHARS,
+    BrandProfile,
+    ContentDraft,
+    EditorialBrief,
+    Finding,
+    ImageSlot,
+    image_briefs_enabled,
+)
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
+from engine.plain_yaml import UNSAVABLE_RE, PlainYAMLError, load_plain_yaml
 from engine.strategy.brief import (
     _coerce_mapping,
-    _safe_load_format_pack,
+    _load_format_pack,
     _safe_load_industry_pack,
+    image_plan,
 )
 
 PROMPT_FILE = Path(__file__).resolve().parent.parent.parent / "prompts" / "write_blog.md"
 WRITE_VERSION_PREFIX = "write_blog.md"
 MAX_DRAFT_REVISION = 2
 MAX_IMPORT_BYTES = 10 * 1024 * 1024
+MAX_FRONT_MATTER_FIELDS = {"title": 300, "slug": 300, "meta_description": 500}
+MAX_SOURCE_URLS = 200
 MAX_IMPORT_PDF_PAGES = 50
+_OTHER_FORMAT_RE = re.compile(r"\{\s*(?:\"|$)|\+{3,}\s*$", re.MULTILINE)
+_EMPTY_LINE_RE = re.compile(r"\n[ \t]*\n(?=\S)")
+_EMPTY_LINE = (
+    "The text between the first two `---` lines has an empty line. "
+    "Remove it, add the closing `---` line, "
+    "or remove the first line if it is not metadata."
+)
+_NO_END = (
+    "The first line starts with `---`, but no complete block follows. "
+    "Add the closing `---` line, or remove the first line."
+)
+_NOT_A_MAP = (
+    "The text between the first two `---` lines is not `name: value` lines. "
+    "Correct it, or remove the lines."
+)
+_OTHER_FORMAT = (
+    "The draft starts with JSON or TOML lines. Write them as `name: value` lines between "
+    "two `---` lines, or remove them."
+)
+_LONG_DRAFT = f"The draft is longer than {MAX_DRAFT_CHARS} characters."
 
 
 class InvalidDraftProvenanceError(ValueError):
@@ -49,6 +84,7 @@ class _WritePromptInputSpec:
     locale: str
     revision: int
     findings: Sequence[Finding | dict[str, Any] | str] | None
+    image_plan: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -115,19 +151,19 @@ def build_write_system_prompt(
 
 def _normalize_finding_entry(item: Finding | dict[str, Any] | str) -> dict[str, str]:
     if isinstance(item, Finding):
-        return {
-            "criterion": item.criterion,
-            "severity": item.severity,
-            "detail": item.detail,
-            "responsible_module": item.responsible_module,
-        }
+        item = item.model_dump()
     if isinstance(item, dict):
-        return {
+        entry = {
             "criterion": str(item.get("criterion") or "editorial_review"),
             "severity": str(item.get("severity") or "major"),
             "detail": str(item.get("detail") or ""),
             "responsible_module": str(item.get("responsible_module") or "write"),
         }
+        # The passage the finding is about (M18-06, ADR-048), so the revision fixes that text.
+        quote = str(item.get("quote") or "").strip()[:500]
+        if quote:
+            entry["quote"] = quote
+        return entry
     return {
         "criterion": "editorial_review",
         "severity": "major",
@@ -144,7 +180,41 @@ def _prepare_write_user_input(spec: _WritePromptInputSpec) -> dict[str, Any]:
         "brief": spec.brief.model_dump(mode="json"),
         "evidence_documents": spec.evidence_documents,
         "findings": normalized_findings,
-    }
+    } | ({"image_plan": spec.image_plan} if spec.image_plan else {})
+
+
+def _apply_image_switch(
+    draft: ContentDraft, *, enabled: bool, keep: list[ImageSlot] | None = None
+) -> ContentDraft:
+    if enabled:
+        # A revision keeps the previous revision's slots (ids, prompts, asset_url) as they were.
+        # A model never sets asset_url: only update_image_slot does (ADR-048 §6).
+        slots = keep or [s.model_copy(update={"asset_url": None}) for s in draft.image_slots]
+        return draft.model_copy(update={"image_slots": slots})
+    body = IMAGE_MARKER_RE.sub("", draft.body_md)
+    return draft.model_copy(update={"image_slots": [], "body_md": re.sub(r"\n{3,}", "\n\n", body)})
+
+
+def load_stored_format_pack(
+    format_slug: str | None, *, opportunity_id: uuid.UUID
+) -> dict[str, Any]:
+    """Load the format of a stored brief as a dict; an unknown one raises with its idea."""
+    pack = config.require_stored_format_pack(format_slug, opportunity_id=opportunity_id)
+    return pack.model_dump(mode="json")
+
+
+def _previous_image_slots(latest_draft: dict[str, Any] | None) -> list[ImageSlot]:
+    payload = (latest_draft or {}).get("payload") or {}
+    return [ImageSlot.model_validate(s) for s in payload.get("image_slots") or []]
+
+
+def _revision_image_plan(
+    format_pack: dict[str, Any], enabled: bool, keep: list[ImageSlot]
+) -> dict[str, Any] | None:
+    plan = image_plan(format_pack, enabled=enabled)
+    if plan and keep:
+        return plan | {"keep_slots": [s.model_dump(mode="json") for s in keep]}
+    return plan
 
 
 def _parse_claim_source_uuid(raw_source: Any) -> uuid.UUID | None:
@@ -238,6 +308,10 @@ def write_draft_with_prompt(  # noqa: PLR0913
     format_pack: dict[str, Any] | None = None,
     llm_adapter: LLMPort | None = None,
     model: str | None = None,
+    image_briefs: bool = True,
+    conn: psycopg.Connection[Any] | None = None,
+    workspace_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
 ) -> ContentDraft:
     """Pure article drafting helper evaluated against prompts/write_blog.md and ContentDraft."""
     validated_brief = (
@@ -248,7 +322,7 @@ def write_draft_with_prompt(  # noqa: PLR0913
         if isinstance(brand_profile, BrandProfile)
         else BrandProfile.model_validate(brand_profile)
     )
-    resolved_format = format_pack or _safe_load_format_pack(validated_brief.format or "blog")
+    resolved_format = format_pack or _load_format_pack(validated_brief.format or "blog")
     base_prompt, prompt_ver = get_write_prompt_and_version()
     system_prompt = build_write_system_prompt(
         base_prompt=base_prompt,
@@ -264,15 +338,22 @@ def write_draft_with_prompt(  # noqa: PLR0913
             locale=locale,
             revision=revision,
             findings=findings,
+            image_plan=image_plan(resolved_format, enabled=image_briefs),
         )
     )
 
-    draft_model = _call_write_llm(
-        prompt=system_prompt,
-        input=input_payload,
-        plugin=llm_adapter,
-        prompt_version=prompt_ver,
-        model=model,
+    draft_model = _apply_image_switch(
+        _call_write_llm(
+            prompt=system_prompt,
+            input=input_payload,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            conn=conn,
+            plugin=llm.metered_adapter(conn, workspace_id, llm_adapter, run_id),
+            prompt_version=prompt_ver,
+            model=model,
+        ),
+        enabled=image_briefs,
     )
 
     if evidence_documents:
@@ -320,7 +401,10 @@ def _resolve_brief_evidence_docs(
     docs: list[dict[str, Any]] = []
     for doc_uuid in candidate_ids:
         doc_row = db.get_document(conn, workspace_id=ws_id, document_id=doc_uuid)
-        if doc_row is not None and str(doc_row.get("fetch_status") or "ok").strip().lower() == "ok":
+        if (
+            doc_row is not None
+            and str(doc_row.get("fetch_status") or "ok") in CITABLE_FETCH_STATUSES
+        ):
             docs.append(_format_doc_row_for_writer(doc_row))
     return docs
 
@@ -362,7 +446,11 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
     industry_pack = _safe_load_industry_pack(
         brief_ctx.get("industry_pack"), brief_ctx.get("workspace_config")
     )
-    format_pack = _safe_load_format_pack(brief_model.format or "blog")
+    format_pack = load_stored_format_pack(
+        brief_model.format, opportunity_id=uuid.UUID(str(brief_ctx["opportunity_id"]))
+    )
+    image_briefs = image_briefs_enabled(brief_ctx.get("campaign_config"))
+    keep_slots = _previous_image_slots(latest_draft)
     base_prompt, prompt_ver = get_write_prompt_and_version()
     system_prompt = build_write_system_prompt(
         base_prompt=base_prompt,
@@ -378,19 +466,24 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
             locale=locale,
             revision=next_revision,
             findings=spec.findings,
+            image_plan=_revision_image_plan(format_pack, image_briefs, keep_slots),
         )
     )
 
     resolved_llm = spec.llm_adapter or (FakeLLM() if spec.offline else None)
-    draft_model = _call_write_llm(
-        prompt=system_prompt,
-        input=input_payload,
-        workspace_id=spec.workspace_id,
-        run_id=uuid.UUID(str(brief_ctx["run_id"])),
-        conn=conn,
-        plugin=resolved_llm,
-        prompt_version=prompt_ver,
-        model=spec.model,
+    draft_model = _apply_image_switch(
+        _call_write_llm(
+            prompt=system_prompt,
+            input=input_payload,
+            workspace_id=spec.workspace_id,
+            run_id=uuid.UUID(str(brief_ctx["run_id"])),
+            conn=conn,
+            plugin=resolved_llm,
+            prompt_version=prompt_ver,
+            model=spec.model,
+        ),
+        enabled=image_briefs,
+        keep=keep_slots,
     )
 
     claim_rows = validate_draft_claim_provenance(
@@ -408,25 +501,47 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
         revision=next_revision,
     )
 
-    events.emit(
+    emit_draft_created(
         conn,
         workspace_id=spec.workspace_id,
+        draft_row=draft_row,
+        brief_ctx=brief_ctx,
+        draft=draft_model,
+        claims_count=len(claim_rows),
+        actor_user_id=spec.actor_user_id,
+    )
+    return draft_row
+
+
+def emit_draft_created(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_row: dict[str, Any],
+    brief_ctx: dict[str, Any],
+    draft: ContentDraft,
+    claims_count: int,
+    actor_user_id: uuid.UUID | None,
+) -> None:
+    """Emit draft.created for a stored draft revision, written or imported (#298)."""
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
         event_type="draft.created",
         entity_type="draft",
         entity_id=uuid.UUID(str(draft_row["id"])),
         payload={
             "draft_id": str(draft_row["id"]),
-            "brief_id": str(spec.brief_id),
+            "brief_id": str(brief_ctx["id"]),
             "opportunity_id": str(brief_ctx["opportunity_id"]),
             "run_id": str(brief_ctx["run_id"]),
             "revision": int(draft_row["revision"]),
-            "claims_count": len(claim_rows),
-            "title": draft_model.title,
-            "slug": draft_model.slug,
+            "claims_count": claims_count,
+            "title": draft.title,
+            "slug": draft.slug,
         },
-        actor_user_id=spec.actor_user_id,
+        actor_user_id=actor_user_id,
     )
-    return draft_row
 
 
 def write(  # noqa: PLR0913
@@ -523,7 +638,75 @@ def extract_file_to_markdown(file_path: Path | str) -> str:
         if page_count > MAX_IMPORT_PDF_PAGES:
             msg = f"PDF exceeds maximum allowed 50 pages ({page_count} pages)."
             raise ValueError(msg)
+        # The layout step takes about 30 s for a text of this length.
+        if sum(len(page.get_text()) for page in doc) > MAX_DRAFT_CHARS:
+            raise ValueError(_LONG_DRAFT)
         return str(pymupdf4llm.to_markdown(doc))
+
+
+def _strip_hidden_start(text: str) -> str:
+    """Leave out white space and characters without a shape, such as a byte-order mark."""
+    for start, char in enumerate(text):
+        if not char.isspace() and unicodedata.category(char) not in {"Cc", "Cf"}:
+            return text[start:]
+    return ""
+
+
+def split_front_matter(markdown_text: str) -> tuple[dict[str, Any], str]:
+    """Split Markdown into its YAML front matter, if any, and its body."""
+    if len(markdown_text) > MAX_DRAFT_CHARS:
+        raise ValueError(_LONG_DRAFT)
+    if UNSAVABLE_RE.search(markdown_text):
+        msg = "The draft has a character that Macy cannot save."
+        raise ValueError(msg)
+    text = re.sub(r"\r\n?", "\n", _strip_hidden_start(markdown_text)).strip()
+    # Metadata can hold internal notes, so what Macy cannot read must not reach the article.
+    if _OTHER_FORMAT_RE.match(text):
+        raise PlainYAMLError(_OTHER_FORMAT)
+    parts = YAMLHandler.FM_BOUNDARY.split(text, 2)
+    if parts[0] or len(parts) < 3:
+        if text.startswith("---"):
+            raise PlainYAMLError(_NO_END)
+        return {}, text
+    _, block, body = parts
+    if not block.strip():
+        return {}, body.strip()
+    if _EMPTY_LINE_RE.search(block.strip()):  # the closing rule can be a rule of the body
+        raise PlainYAMLError(_EMPTY_LINE)
+    meta = load_plain_yaml(block, name="Front matter")
+    if not isinstance(meta, dict):
+        raise PlainYAMLError(_NOT_A_MAP)
+    return meta, body.strip()
+
+
+def front_matter_source_urls(meta: dict[str, Any]) -> dict[str, str]:
+    """Return the `source_urls` entries that are text, by document ID."""
+    raw_map = meta.get("source_urls")
+    if not isinstance(raw_map, dict):
+        return {}
+    if len(raw_map) > MAX_SOURCE_URLS:
+        msg = f"Front matter field 'source_urls' has more than {MAX_SOURCE_URLS} entries."
+        raise PlainYAMLError(msg)
+    return {
+        key: value.strip()
+        for key, value in raw_map.items()
+        if isinstance(key, str) and isinstance(value, str) and value.strip()
+    }
+
+
+def _front_matter_text(meta: dict[str, Any], name: str) -> str:
+    value = meta.get(name)
+    if value is None:
+        return ""
+    limit = MAX_FRONT_MATTER_FIELDS[name]
+    if isinstance(value, bool) or not isinstance(value, (str, int, float, date)):
+        msg = f"Front matter field '{name}' must be plain text. Put it in quotes."
+        raise PlainYAMLError(msg)
+    text = str(value).strip()
+    if len(text) > limit:
+        msg = f"Front matter field '{name}' is longer than {limit} characters."
+        raise PlainYAMLError(msg)
+    return text
 
 
 def parse_markdown_draft(
@@ -532,15 +715,15 @@ def parse_markdown_draft(
     default_title: str | None = None,
 ) -> ContentDraft:
     """Parse Markdown with optional YAML frontmatter into a validated ContentDraft (M5-07)."""
-    post = frontmatter.loads(markdown_text)
-    meta = dict(post.metadata or {})
-    body_md = post.content.strip()
+    meta, body_md = split_front_matter(markdown_text)
+    front_matter_source_urls(meta)  # the same limit for each import
 
-    raw_title = str(meta.get("title") or "").strip()
+    raw_title = _front_matter_text(meta, "title")
     title = raw_title or _extract_h1_title(body_md) or default_title or "Imported Draft"
-    raw_slug = str(meta.get("slug") or "").strip()
-    slug = raw_slug or _slugify_text(title)
-    raw_meta_desc = str(meta.get("meta_description") or "").strip()
+    title = title[: MAX_FRONT_MATTER_FIELDS["title"]].strip()  # a heading can be longer
+    raw_slug = _front_matter_text(meta, "slug")
+    slug = raw_slug or _slugify_text(title)[: MAX_FRONT_MATTER_FIELDS["slug"]].strip("-")
+    raw_meta_desc = _front_matter_text(meta, "meta_description")
     meta_description = raw_meta_desc or _default_meta_description(body_md, title)
 
     cta = (
@@ -551,14 +734,19 @@ def parse_markdown_draft(
     claims = meta["claims"] if isinstance(meta.get("claims"), list) else []
     faq = meta["faq"] if isinstance(meta.get("faq"), list) else []
 
-    return ContentDraft.model_validate(
-        {
-            "title": title,
-            "slug": slug,
-            "meta_description": meta_description,
-            "body_md": body_md,
-            "faq": faq,
-            "cta": cta,
-            "claims": claims,
-        }
-    )
+    try:
+        return ContentDraft.model_validate(
+            {
+                "title": title,
+                "slug": slug,
+                "meta_description": meta_description,
+                "body_md": body_md,
+                "faq": faq,
+                "cta": cta,
+                "claims": claims,
+            }
+        )
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        field = ".".join(map(str, error["loc"]))
+        raise PlainYAMLError(f"Front matter field '{field}': {error['msg']}") from None

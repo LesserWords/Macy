@@ -7,6 +7,8 @@ dependencies = [
     "cryptography>=44.0",
     "defusedxml>=0.7.1",
     "feedparser>=6.0.14",
+    "httpcore2>=2.16.0,<3",  # LLM transport pinned to checked addresses (#151)
+    "httpx2>=2.16.0,<3",
     "instructor>=1.17.0",
     "lingua-language-detector>=2.2.0",
     "mcp>=1.2.0",
@@ -16,7 +18,7 @@ dependencies = [
     "pymupdf4llm>=0.0.17",
     "python-frontmatter>=1.1.0",
     "pyyaml>=6.0",
-    "sentry-sdk>=2.73.0",
+    "sentry-sdk>=3.1.0",
     "standardwebhooks>=1.1.0",
     "trafilatura>=2.3.1",
 ]
@@ -32,6 +34,8 @@ core = [
 ]
 editorial = [
     "feedparser>=6.0.14",
+    "httpcore2>=2.16.0,<3",  # LLM transport pinned to checked addresses (#151)
+    "httpx2>=2.16.0,<3",
     "instructor>=1.17.0",
     "lingua-language-detector>=2.2.0",
     "openai>=3.3.0",
@@ -39,7 +43,7 @@ editorial = [
     "trafilatura>=2.3.1",
 ]
 ui = [
-    "fastapi>=0.115",
+    "fastapi>=0.168.1",
     "httpx>=0.28",
     "joserfc>=1.0",
     "uvicorn[standard]>=0.32",
@@ -56,11 +60,12 @@ dev = [
   "complexipy>=8.3.0",
   "dbos>=3.4.0",
   "diff-cover>=11.0.0",
-  "fastapi>=0.115",
+  "fastapi>=0.168.1",
   "httpx>=0.28",
   "hypothesis>=6.170.14",
   "import-linter>=2.15",
   "joserfc>=1.0",
+  "markdown-it-py>=4.2",
   "mypy>=1.13",
   "pre-commit>=4.0",
   "pyarrow>=26.0",  # evals/public_suite parquet loader
@@ -69,6 +74,7 @@ dev = [
   "pytest-playwright>=0.10.0",
   "pytest-recording>=0.14.1",
   "pytest-rerunfailures>=16.7",
+  "pytest-xdist>=3.8",
   "ruff>=0.8",
   "types-defusedxml>=0.7.0.20260504",
   "types-pyyaml>=6.0.12.20261103",
@@ -89,6 +95,10 @@ openrouter = "engine.integrations.openrouter:OpenRouterLLM"
 openai_compat = "engine.integrations.openai_compat:UniversalOpenAILLM"
 ollama = "engine.integrations.openai_compat:OllamaLLM"
 
+[project.entry-points."macy.llm_local"]
+openai_compat = "engine.integrations.openai_compat:UniversalOpenAILLM"
+ollama = "engine.integrations.openai_compat:OllamaLLM"
+
 [project.entry-points."macy.feed_source"]
 fake = "engine.integrations.fakes:FakeFeedSource"
 rss = "engine.integrations.rss:RSSFeedSource"
@@ -97,15 +107,19 @@ rss = "engine.integrations.rss:RSSFeedSource"
 fake = "engine.integrations.fakes:FakeNewsSearch"
 brave = "engine.integrations.brave:BraveNewsSearch"
 gnews_rss = "engine.integrations.gnews_rss:GoogleNewsRSSSearch"
+tinyfish = "engine.integrations.tinyfish:TinyFishNewsSearch"
 
 [project.entry-points."macy.extractor"]
 fake = "engine.integrations.fakes:FakeExtractor"
 trafilatura = "engine.integrations.trafilatura_extractor:TrafilaturaExtractor"
+tinyfish_fetch = "engine.integrations.tinyfish:TinyFishFetchExtractor"
 
 [project.entry-points."macy.keyword_provider"]
 fake = "engine.integrations.fakes:FakeKeywordProvider"
 dataforseo = "engine.integrations.dataforseo:DataForSEOKeywordProvider"
 autocomplete = "engine.integrations.autocomplete_keywords:AutocompleteKeywordProvider"
+gsc = "engine.integrations.gsc_keywords:GSCKeywordProvider"
+chain = "engine.integrations.keyword_chain:ChainKeywordProvider"
 
 [project.entry-points."macy.publisher"]
 fake = "engine.integrations.fakes:FakePublisher"
@@ -145,7 +159,8 @@ exclude = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["docs", "openspec", ".claude"]
+extend-exclude = ["docs", "openspec", ".claude", ".agents"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "C901", "PLR0912", "PLR0913", "PLR0915", "S", "SIM"]
@@ -236,6 +251,8 @@ markers = [
     "eval: live LLM evaluation suite (costs money, run on prompt/pack changes)",
     "live_e2e: live E2E journey suite against staging or local live server (ADR-018)",
 ]
+# Dump every thread's stack to real stderr when one test runs past 120 s (a hang or runaway).
+faulthandler_timeout = 120
 addopts = "-q -m 'not eval and not live_e2e' --cov=engine --cov-branch --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=json:artifacts/coverage.json --cov-fail-under=90"
 
 [tool.coverage.run]

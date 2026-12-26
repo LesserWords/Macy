@@ -1,18 +1,5 @@
 # admin-ui Delta Specification
 
-## MODIFIED Requirements
-
-### Requirement: Translation catalog completeness gate
-The system SHALL wrap all user-facing labels and fallback literals in `app.py` with `_()` and verify via automated CI checks that all UI message strings are completely translated in `pt_BR` and `en_US` `.po`/`.mo` catalogs with zero fuzzy entries.
-
-#### Scenario: Untranslated string fails CI gate
-- **WHEN** a message catalog contains untranslated or fuzzy strings
-- **THEN** the translation check script exits with a non-zero status
-
-#### Scenario: Previously hardcoded UI fallback literals render localized in both languages
-- **WHEN** an editor opens Sources, Weekly Report, Draft Review, or Dashboard in `pt-BR` and `en-US`
-- **THEN** strings `"Add New Source"`, `"Opportunity"`, `"No evidence recorded."`, and `"Draft"` resolve through gettext and `scripts/check_translations.py` exits 0
-
 ## ADDED Requirements
 
 ### Requirement: Development-mode offline brief and draft execution fallback

@@ -372,3 +372,48 @@ def test_opportunity_confidence_and_funnel_stage_fallbacks() -> None:
         urgency=sub,
     )
     assert opp_invalid.confidence_level == "medium"
+
+
+def test_finding_quote_is_optional_and_additive() -> None:
+    """M18-06 S2 (ADR-048): `Finding.quote` is optional; `schema_version` stays 1."""
+    from engine.contracts import Finding, QualityReport, ReviewReport
+
+    old = Finding.model_validate(
+        {
+            "criterion": "voice_drift",
+            "severity": "minor",
+            "detail": "x",
+            "responsible_module": "write",
+        }
+    )
+    assert "quote" in old.model_dump()
+    quoted = Finding(
+        criterion="invented_experience",
+        severity="critical",
+        detail='"Our customers love it" - no evidence',
+        responsible_module="write",
+        quote="Our customers love it",
+    )
+    assert quoted.model_dump(mode="json").get("quote") == "Our customers love it"
+    assert QualityReport(verdict="PASS", findings=[quoted]).schema_version == 1
+    assert ReviewReport(verdict="PASS", findings=[quoted]).schema_version == 1
+
+
+def test_publish_request_rejects_scheduled_mode() -> None:
+    from engine.contracts import ContentDraft, PublishRequest
+
+    draft = ContentDraft(
+        title="Title",
+        meta_description="Meta",
+        slug="title",
+        body_md="# Body",
+        cta={"copy": "Explore", "url": "https://example.com"},
+    )
+    with pytest.raises(ValidationError, match="Unsupported publish mode 'scheduled'"):
+        PublishRequest(
+            draft_id=uuid.uuid4(),
+            draft=draft,
+            locale="en-US",
+            destination="markdown_export",
+            mode="scheduled",
+        )

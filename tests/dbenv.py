@@ -34,4 +34,13 @@ def resolve_test_db_env(environ: Mapping[str, str]) -> dict[str, str]:
         url = environ.get(override) or _with_user(parts, user, password)
         env[key] = _require_test_db(override, url)
     env["MIGRATION_DATABASE_URL"] = env["OWNER_DATABASE_URL"]
+    worker = environ.get("PYTEST_XDIST_WORKER", "")
+    if worker and app_url != UNSET_URL:
+        env = {key: worker_url(url, worker) for key, url in env.items()}
     return env
+
+
+def worker_url(url: str, worker: str) -> str:
+    """Return the same URL on the worker's own copy: `macy_test` becomes `macy_gw0_test` (#335)."""
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(path=f"{parts.path.removesuffix('_test')}_{worker}_test"))

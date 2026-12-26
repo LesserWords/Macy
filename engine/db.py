@@ -94,43 +94,77 @@ def get_workspace_config(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
+    for_update: bool = False,
 ) -> dict[str, Any] | None:
-    """Retrieve JSON config dictionary for a workspace."""
+    """Retrieve JSON config dictionary for a workspace; `for_update` locks the row."""
+    lock = "FOR NO KEY UPDATE" if for_update else ""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """
-            SELECT COALESCE(config, '{}'::jsonb) AS config
+            f"""
+            SELECT COALESCE(config, '{{}}'::jsonb) AS config
             FROM workspaces
             WHERE id = %(workspace_id)s
-            """,
+            {lock}
+            """,  # noqa: S608
             {"workspace_id": workspace_id},
         )
         row = cur.fetchone()
         return dict(row["config"]) if row is not None else None
 
 
-def update_workspace_config(
+def set_workspace_config_key(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID,
-    config: dict[str, Any],
-) -> dict[str, Any]:
-    """Persist JSON config dictionary for a workspace."""
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            """
-            UPDATE workspaces
-            SET config = %(config)s
+    key: str,
+    value: Any,
+) -> None:
+    """Write one top-level config key and leave the others as they are."""
+    row = conn.execute(
+        """
+        UPDATE workspaces
+        SET config = COALESCE(config, '{}'::jsonb)
+            || jsonb_build_object(%(key)s::text, %(value)s::jsonb)
+        WHERE id = %(workspace_id)s
+        RETURNING id
+        """,
+        {"workspace_id": workspace_id, "key": key, "value": Jsonb(value)},
+    ).fetchone()
+    if row is None:
+        msg = f"Workspace {workspace_id} not found"
+        raise ValueError(msg)
+
+
+def set_workspace_color(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    color: str | None,
+) -> str | None:
+    """Write or remove only `config.color`; return the colour this write replaced.
+
+    Only that key, so a parallel config write is not undone. The row lock makes a second save
+    wait, then read the first one's colour.
+    """
+    row = conn.execute(
+        """
+        WITH prev AS (
+            SELECT id, config->>'color' AS color FROM workspaces
             WHERE id = %(workspace_id)s
-            RETURNING COALESCE(config, '{}'::jsonb) AS config
-            """,
-            {"workspace_id": workspace_id, "config": Jsonb(config)},
+            FOR NO KEY UPDATE
         )
-        row = cur.fetchone()
-        if row is None:
-            msg = f"Workspace {workspace_id} not found"
-            raise ValueError(msg)
-        return dict(row["config"])
+        UPDATE workspaces w
+        SET config = CASE
+            WHEN %(color)s::text IS NULL THEN COALESCE(w.config, '{}'::jsonb) - 'color'
+            ELSE COALESCE(w.config, '{}'::jsonb) || jsonb_build_object('color', %(color)s::text)
+        END
+        FROM prev
+        WHERE w.id = prev.id
+        RETURNING prev.color
+        """,
+        {"workspace_id": workspace_id, "color": color},
+    ).fetchone()
+    return row[0] if row else None
 
 
 def get_membership(
@@ -416,6 +450,172 @@ def update_workspace_integration_test_status(
         return cur.fetchone()
 
 
+def get_integration_with_parent(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+) -> dict[str, Any]:
+    """Own row, active parent link, and parent row for one port, side by side (ADR-046).
+
+    A link is active only while its creator is still owner or admin of the parent.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT q.workspace_id, q.port,
+                   own.plugin AS own_plugin, own.settings AS own_settings,
+                   own.secrets AS own_secrets, own.key_version AS own_key_version,
+                   own.last_test_ok AS own_last_test_ok,
+                   own.last_tested_at AS own_last_tested_at,
+                   own.updated_by AS own_updated_by, own.updated_at AS own_updated_at,
+                   l.parent_workspace_id, pw.slug AS parent_slug, pw.name AS parent_name,
+                   l.last_test_ok AS link_last_test_ok, l.last_tested_at AS link_last_tested_at,
+                   par.plugin AS parent_plugin, par.settings AS parent_settings,
+                   par.secrets AS parent_secrets, par.key_version AS parent_key_version,
+                   par.updated_by AS parent_updated_by, par.updated_at AS parent_updated_at
+            FROM (SELECT %(workspace_id)s::uuid AS workspace_id, %(port)s::text AS port) q
+            LEFT JOIN workspace_integrations own
+              ON own.workspace_id = q.workspace_id AND own.port = q.port
+            LEFT JOIN workspace_integration_links l
+              ON l.workspace_id = q.workspace_id AND l.port = q.port
+             AND EXISTS (
+                 SELECT 1 FROM memberships m
+                 WHERE m.workspace_id = l.parent_workspace_id AND m.user_id = l.created_by
+                   AND m.role IN ('owner', 'admin')
+             )
+            LEFT JOIN workspaces pw ON pw.id = l.parent_workspace_id
+            LEFT JOIN workspace_integrations par
+              ON par.workspace_id = l.parent_workspace_id AND par.port = q.port
+            """,
+            {"workspace_id": workspace_id, "port": port},
+        )
+        row = cur.fetchone()
+    return dict(row or {})
+
+
+def list_effective_integration_ports(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+) -> list[str]:
+    """Ports with an own app or an active parent link to a parent app (ADR-046)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT port FROM workspace_integrations WHERE workspace_id = %(workspace_id)s
+            UNION
+            SELECT l.port FROM workspace_integration_links l
+            JOIN workspace_integrations par
+              ON par.workspace_id = l.parent_workspace_id AND par.port = l.port
+            WHERE l.workspace_id = %(workspace_id)s
+              AND EXISTS (
+                  SELECT 1 FROM memberships m
+                  WHERE m.workspace_id = l.parent_workspace_id AND m.user_id = l.created_by
+                    AND m.role IN ('owner', 'admin')
+              )
+            ORDER BY port
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return [str(r[0]) for r in cur.fetchall()]
+
+
+def upsert_integration_link(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+    parent_workspace_id: uuid.UUID,
+    created_by: uuid.UUID,
+) -> uuid.UUID | None:
+    """Point one port of a workspace at a parent; return the previous parent (ADR-046)."""
+    row = conn.execute(
+        """
+        WITH prev AS (
+            SELECT parent_workspace_id FROM workspace_integration_links
+            WHERE workspace_id = %(workspace_id)s AND port = %(port)s
+        )
+        INSERT INTO workspace_integration_links (
+            workspace_id, port, parent_workspace_id, created_by
+        )
+        VALUES (%(workspace_id)s, %(port)s, %(parent_workspace_id)s, %(created_by)s)
+        ON CONFLICT (workspace_id, port) DO UPDATE
+        SET parent_workspace_id = EXCLUDED.parent_workspace_id,
+            created_by = EXCLUDED.created_by,
+            created_at = now(),
+            last_test_ok = NULL,
+            last_tested_at = NULL
+        RETURNING (SELECT parent_workspace_id FROM prev)
+        """,
+        {
+            "workspace_id": workspace_id,
+            "port": port,
+            "parent_workspace_id": parent_workspace_id,
+            "created_by": created_by,
+        },
+    ).fetchone()
+    return row[0] if row else None
+
+
+def delete_integration_links(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str | None,
+) -> list[tuple[str, uuid.UUID]]:
+    """Remove the parent link of one port, or of every port; return (port, parent) pairs."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM workspace_integration_links
+            WHERE workspace_id = %(workspace_id)s
+              AND (%(port)s::text IS NULL OR port = %(port)s::text)
+            RETURNING port, parent_workspace_id
+            """,
+            {"workspace_id": workspace_id, "port": port},
+        )
+        return sorted((str(r[0]), r[1]) for r in cur.fetchall())
+
+
+def delete_workspace_integrations(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    ports: list[str],
+) -> None:
+    """Remove own integration rows so linked ports fall back to the parent (ADR-046)."""
+    for port in sorted(ports):  # a key rotation locks the rows in this order too
+        conn.execute(
+            "DELETE FROM workspace_integrations WHERE workspace_id = %s AND port = %s",
+            (workspace_id, port),
+        )
+
+
+def update_integration_link_test_status(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    port: str,
+    last_test_ok: bool,
+    last_tested_at: datetime,
+) -> None:
+    """Record a Test connection result for an inherited app on its link row."""
+    conn.execute(
+        """
+        UPDATE workspace_integration_links
+        SET last_test_ok = %(last_test_ok)s, last_tested_at = %(last_tested_at)s
+        WHERE workspace_id = %(workspace_id)s AND port = %(port)s
+        """,
+        {
+            "workspace_id": workspace_id,
+            "port": port,
+            "last_test_ok": last_test_ok,
+            "last_tested_at": last_tested_at,
+        },
+    )
+
+
 def create_run(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
@@ -624,6 +824,56 @@ def get_run_total_cost(
         return Decimal(str(row[0])) if row and row[0] is not None else Decimal("0.000000")
 
 
+def get_paid_llm_rate(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    stage: str,
+    vendor: str,
+    model: str | None,
+) -> tuple[Decimal, int, int]:
+    """(cost, tokens, calls) of paid LLM rows in 90 days; model None = any (M18-06, ADR-047)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COALESCE(SUM(cost_usd), 0),
+                   COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), 0),
+                   COUNT(*)
+            FROM usage_ledger
+            WHERE workspace_id = %(workspace_id)s
+              AND kind = 'llm' AND stage = %(stage)s AND vendor = %(vendor)s
+              AND (%(model)s::text IS NULL OR model = %(model)s)
+              AND cost_usd > 0
+              AND COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) > 0
+              AND created_at >= now() - interval '90 days'
+            """,
+            {"workspace_id": workspace_id, "stage": stage, "vendor": vendor, "model": model},
+        )
+        row = cur.fetchone()
+    assert row is not None  # noqa: S101 - aggregate always returns a row
+    return Decimal(str(row[0])), int(row[1]), int(row[2])
+
+
+def get_median_output_tokens(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    stage: str,
+) -> int | None:
+    """Median output tokens of earlier LLM rows of `stage` in 90 days; None with no rows."""
+    row = conn.execute(
+        """
+        SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY output_tokens)
+        FROM usage_ledger
+        WHERE workspace_id = %s AND kind = 'llm' AND stage = %s
+          AND COALESCE(output_tokens, 0) > 0
+          AND created_at >= now() - interval '90 days'
+        """,
+        (workspace_id, stage),
+    ).fetchone()
+    return None if row is None or row[0] is None else round(row[0])
+
+
 def get_monthly_spend(
     conn: psycopg.Connection[Any],
     *,
@@ -646,6 +896,46 @@ def get_monthly_spend(
         )
         row = cur.fetchone()
         return Decimal(str(row[0])) if row and row[0] is not None else Decimal("0.000000")
+
+
+def get_entity_usage_cost(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    entity_type: str,
+    entity_id: uuid.UUID,
+) -> Decimal:
+    """Sum usage_ledger cost tagged to one entity (for example re-verifications of a draft)."""
+    row = conn.execute(
+        """
+        SELECT COALESCE(SUM(cost_usd), 0.000000)
+        FROM usage_ledger
+        WHERE workspace_id = %s AND entity_type = %s AND entity_id = %s
+        """,
+        (workspace_id, entity_type, entity_id),
+    ).fetchone()
+    return Decimal(str(row[0])) if row else Decimal("0.000000")
+
+
+def get_average_entity_stage_cost(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    stage: str,
+    entity_type: str,
+    days: int = 90,
+) -> Decimal | None:
+    """Average paid cost of `stage` per entity over the last `days`; None with no paid rows."""
+    row = conn.execute(
+        """
+        SELECT SUM(cost_usd) / NULLIF(COUNT(DISTINCT entity_id), 0)
+        FROM usage_ledger
+        WHERE workspace_id = %s AND stage = %s AND entity_type = %s
+          AND cost_usd > 0 AND created_at >= now() - make_interval(days => %s)
+        """,
+        (workspace_id, stage, entity_type, days),
+    ).fetchone()
+    return Decimal(str(row[0])) if row and row[0] is not None else None
 
 
 def insert_event(  # noqa: PLR0913
@@ -1042,7 +1332,8 @@ def list_user_memberships(
             SELECT m.workspace_id, m.user_id, m.role, m.created_at,
                    w.slug, w.name,
                    w.slug AS workspace_slug, w.name AS workspace_name,
-                   w.industry_pack, w.timezone
+                   w.industry_pack, w.timezone,
+                   w.config->>'color' AS color
             FROM memberships m
             JOIN workspaces w ON w.id = m.workspace_id
             WHERE m.user_id = %(user_id)s
@@ -1285,7 +1576,7 @@ def list_workspace_invites(
     *,
     workspace_id: uuid.UUID,
 ) -> list[dict[str, Any]]:
-    """List invitations for a workspace without exposing token_hash."""
+    """List the open invitations of a workspace without exposing token_hash (#311)."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -1293,6 +1584,7 @@ def list_workspace_invites(
                    expires_at, accepted_at, revoked_at, created_at
             FROM workspace_invites
             WHERE workspace_id = %(workspace_id)s
+              AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
             ORDER BY created_at DESC
             """,
             {"workspace_id": workspace_id},
@@ -2025,7 +2317,7 @@ def update_source(  # noqa: PLR0913
     last_fetch_ok: bool | None = None,
     last_fetched_at: datetime | None = None,
 ) -> dict[str, Any] | None:
-    """Modify an existing workspace or shared source visible to the workspace."""
+    """Modify a source that the workspace owns; a shared source never matches."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -2043,7 +2335,7 @@ def update_source(  # noqa: PLR0913
                 last_fetch_ok = COALESCE(%(last_fetch_ok)s, last_fetch_ok),
                 last_fetched_at = COALESCE(%(last_fetched_at)s, last_fetched_at)
             WHERE id = %(source_id)s
-              AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+              AND workspace_id = %(workspace_id)s
             RETURNING id, workspace_id, industry_pack, name, domain, url,
                       feed_url, fetch_mode, tier, role, locales, topics,
                       enabled, last_fetch_ok, last_fetched_at, added_by, created_at
@@ -2068,26 +2360,98 @@ def update_source(  # noqa: PLR0913
         return cur.fetchone()
 
 
+def set_shared_source_enabled(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    source_id: uuid.UUID,
+    enabled: bool,
+    updated_by: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Switch a shared source of the workspace's pack for that workspace only.
+
+    The shared row does not change. Returns None when the pack of the workspace has no such source.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO workspace_source_overrides (workspace_id, source_id, enabled, updated_by)
+            SELECT w.id, s.id, %(enabled)s, %(updated_by)s
+            FROM sources s
+            JOIN workspaces w ON w.id = %(workspace_id)s AND w.industry_pack = s.industry_pack
+            WHERE s.id = %(source_id)s
+              AND s.workspace_id IS NULL
+            ON CONFLICT (workspace_id, source_id) DO UPDATE
+            SET enabled = EXCLUDED.enabled,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = now()
+            """,
+            {
+                "workspace_id": workspace_id,
+                "source_id": source_id,
+                "enabled": enabled,
+                "updated_by": updated_by,
+            },
+        )
+        if cur.rowcount == 0:
+            return None
+    return get_source(conn, workspace_id=workspace_id, source_id=source_id)
+
+
 def get_source(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID | None,
     source_id: uuid.UUID,
 ) -> dict[str, Any] | None:
-    """Retrieve a source by ID within a workspace or shared pack scope."""
+    """Retrieve a source by ID within a workspace or shared pack scope.
+
+    `enabled` is the workspace's own choice for a shared source, if it made one.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, workspace_id, industry_pack, name, domain, url,
-                   feed_url, fetch_mode, tier, role, locales, topics,
-                   enabled, last_fetch_ok, last_fetched_at, added_by, created_at
-            FROM sources
-            WHERE id = %(source_id)s
-              AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+            SELECT s.id, s.workspace_id, s.industry_pack, s.name, s.domain, s.url,
+                   s.feed_url, s.fetch_mode, s.tier, s.role, s.locales, s.topics,
+                   COALESCE(o.enabled, s.enabled) AS enabled,
+                   s.last_fetch_ok, s.last_fetched_at, s.added_by, s.created_at
+            FROM sources s
+            LEFT JOIN workspace_source_overrides o
+              ON o.workspace_id = %(workspace_id)s AND o.source_id = s.id
+             AND s.workspace_id IS NULL
+            WHERE s.id = %(source_id)s
+              AND (s.workspace_id = %(workspace_id)s OR s.workspace_id IS NULL)
             """,
             {"workspace_id": workspace_id, "source_id": source_id},
         )
         return cur.fetchone()
+
+
+def lock_source(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    source_id: uuid.UUID,
+) -> None:
+    """Lock a source for one workspace until the caller's transaction ends.
+
+    Only a row that the workspace owns is locked. The advisory lock covers a shared source, whose
+    row other workspaces use too: its switches in one workspace wait for each other.
+    """
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended("
+        "'macy.sources:' || %(workspace_id)s::text || ':' || %(source_id)s::text, 0))",
+        {"workspace_id": workspace_id, "source_id": source_id},
+    )
+    conn.execute(
+        """
+        SELECT 1 FROM sources
+        WHERE id = %(source_id)s
+          AND workspace_id = %(workspace_id)s
+        FOR NO KEY UPDATE
+        """,
+        {"workspace_id": workspace_id, "source_id": source_id},
+    )
 
 
 def list_sources(
@@ -2097,23 +2461,30 @@ def list_sources(
     industry_pack: str | None = None,
     include_shared: bool = True,
 ) -> list[dict[str, Any]]:
-    """List workspace sources and optionally shared industry-pack sources."""
+    """List workspace sources and optionally shared industry-pack sources.
+
+    `enabled` is the workspace's own choice for a shared source, if it made one.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, workspace_id, industry_pack, name, domain, url,
-                   feed_url, fetch_mode, tier, role, locales, topics,
-                   enabled, last_fetch_ok, last_fetched_at, added_by, created_at
-            FROM sources
+            SELECT s.id, s.workspace_id, s.industry_pack, s.name, s.domain, s.url,
+                   s.feed_url, s.fetch_mode, s.tier, s.role, s.locales, s.topics,
+                   COALESCE(o.enabled, s.enabled) AS enabled,
+                   s.last_fetch_ok, s.last_fetched_at, s.added_by, s.created_at
+            FROM sources s
+            LEFT JOIN workspace_source_overrides o
+              ON o.workspace_id = %(workspace_id)s AND o.source_id = s.id
+             AND s.workspace_id IS NULL
             WHERE (
-                (%(workspace_id)s::uuid IS NOT NULL AND workspace_id = %(workspace_id)s)
+                (%(workspace_id)s::uuid IS NOT NULL AND s.workspace_id = %(workspace_id)s)
                 OR (
                     %(include_shared)s
-                    AND workspace_id IS NULL
-                    AND (%(industry_pack)s::text IS NULL OR industry_pack = %(industry_pack)s)
+                    AND s.workspace_id IS NULL
+                    AND (%(industry_pack)s::text IS NULL OR s.industry_pack = %(industry_pack)s)
                 )
             )
-            ORDER BY tier ASC, name ASC
+            ORDER BY s.tier ASC, s.name ASC
             """,
             {
                 "workspace_id": workspace_id,
@@ -2152,9 +2523,8 @@ def upsert_pack_source(  # noqa: PLR0913
                 %(feed_url)s, %(fetch_mode)s, %(tier)s, %(role)s,
                 %(locales)s, %(topics)s, %(enabled)s
             )
-            ON CONFLICT (workspace_id, domain) DO UPDATE
-            SET industry_pack = EXCLUDED.industry_pack,
-                name = EXCLUDED.name,
+            ON CONFLICT (industry_pack, domain) WHERE workspace_id IS NULL DO UPDATE
+            SET name = EXCLUDED.name,
                 url = EXCLUDED.url,
                 feed_url = EXCLUDED.feed_url,
                 fetch_mode = EXCLUDED.fetch_mode,
@@ -2188,6 +2558,151 @@ def upsert_pack_source(  # noqa: PLR0913
         return row
 
 
+def list_document_addresses(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    """Each document of a workspace with what a clean-up compares, oldest first, locked."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, url, canonical_url, title, fetch_status, date_status, published_at,
+                   extracted_text, meta, source_id, content_hash, fetched_at
+            FROM documents
+            WHERE workspace_id = %(workspace_id)s
+            ORDER BY fetched_at, id
+            FOR UPDATE
+            """,
+            {"workspace_id": workspace_id},
+        )
+        return cur.fetchall()
+
+
+def list_records_of_document(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, document_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    """Research records of a document; `has_idea` when an idea came from the record."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT rr.id, rr.run_id, rr.status, rr.payload, EXISTS (
+                SELECT 1 FROM opportunities o
+                WHERE o.workspace_id = rr.workspace_id AND o.record_id = rr.id
+            ) AS has_idea
+            FROM research_records rr
+            WHERE rr.workspace_id = %(workspace_id)s AND rr.document_id = %(document_id)s
+            """,
+            {"workspace_id": workspace_id, "document_id": document_id},
+        )
+        return cur.fetchall()
+
+
+def move_research_record(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    record_id: uuid.UUID,
+    document_id: uuid.UUID,
+) -> None:
+    """Point a research record at another document of the workspace."""
+    conn.execute(
+        "UPDATE research_records SET document_id = %(document_id)s "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(record_id)s",
+        {"workspace_id": workspace_id, "record_id": record_id, "document_id": document_id},
+    )
+
+
+def merge_research_record(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    record_id: uuid.UUID,
+    into_id: uuid.UUID,
+) -> None:
+    """Move the ideas and duplicates of a record to another one of its run, then delete it."""
+    params = {"workspace_id": workspace_id, "record_id": record_id, "into_id": into_id}
+    for statement in (
+        "UPDATE opportunities SET record_id = %(into_id)s "
+        "WHERE workspace_id = %(workspace_id)s AND record_id = %(record_id)s",
+        # The record that stays cannot be a duplicate of the one that goes.
+        "UPDATE research_records SET duplicate_of = NULL, status = 'extracted' "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(into_id)s "
+        "AND duplicate_of = %(record_id)s",
+        "UPDATE research_records SET duplicate_of = %(into_id)s "
+        "WHERE workspace_id = %(workspace_id)s AND duplicate_of = %(record_id)s",
+        "DELETE FROM research_records WHERE workspace_id = %(workspace_id)s AND id = %(record_id)s",
+    ):
+        conn.execute(statement, params)
+
+
+def replace_document(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    into_id: uuid.UUID,
+) -> None:
+    """Move the citations of a document to another one, then delete it.
+
+    Move its research records first. Briefs and drafts hold document ids inside their payload.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "document_id": document_id,
+        "into_id": into_id,
+        "old": str(document_id),
+        "new": str(into_id),
+    }
+    for statement in (
+        "UPDATE draft_claims SET document_id = %(into_id)s "
+        "WHERE workspace_id = %(workspace_id)s AND document_id = %(document_id)s",
+        "UPDATE briefs SET payload = replace(payload::text, %(old)s, %(new)s)::jsonb "
+        "WHERE workspace_id = %(workspace_id)s AND strpos(payload::text, %(old)s) > 0",
+        "UPDATE drafts SET payload = replace(payload::text, %(old)s, %(new)s)::jsonb "
+        "WHERE workspace_id = %(workspace_id)s AND strpos(payload::text, %(old)s) > 0",
+        "DELETE FROM documents WHERE workspace_id = %(workspace_id)s AND id = %(document_id)s",
+    ):
+        conn.execute(statement, params)
+
+
+def set_document_address(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    canonical_url: str,
+) -> None:
+    """Change the canonical address of a document."""
+    conn.execute(
+        "UPDATE documents SET canonical_url = %(canonical_url)s "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(document_id)s",
+        {"workspace_id": workspace_id, "document_id": document_id, "canonical_url": canonical_url},
+    )
+
+
+def set_document_marks(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    fetch_status: str,
+    date_status: str,
+    published_at: datetime | None,
+) -> None:
+    """Change what a document says about its fetch and its date; the fetch time stays."""
+    conn.execute(
+        "UPDATE documents SET fetch_status = %(fetch_status)s, date_status = %(date_status)s, "
+        "published_at = %(published_at)s "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(document_id)s",
+        {
+            "workspace_id": workspace_id,
+            "document_id": document_id,
+            "fetch_status": fetch_status,
+            "date_status": date_status,
+            "published_at": published_at,
+        },
+    )
+
+
 def upsert_document(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,
@@ -2204,8 +2719,12 @@ def upsert_document(  # noqa: PLR0913
     http_status: int | None = None,
     extracted_text: str | None = None,
     meta: dict[str, Any] | None = None,
+    keep_existing: bool = False,
 ) -> dict[str, Any]:
-    """Upsert a document once per (workspace_id, canonical_url)."""
+    """Upsert a document once per (workspace_id, canonical_url).
+
+    With keep_existing, a stored document is returned unchanged with kept_existing=True (#295).
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -2233,6 +2752,7 @@ def upsert_document(  # noqa: PLR0913
                 extracted_text = COALESCE(EXCLUDED.extracted_text, documents.extracted_text),
                 meta = EXCLUDED.meta,
                 fetched_at = now()
+            WHERE NOT %(keep_existing)s
             RETURNING workspace_id, id, source_id, url, canonical_url, content_hash,
                       title, lang, published_at, date_status, fetch_status,
                       http_status, extracted_text, text_purged_at, meta, fetched_at
@@ -2251,11 +2771,18 @@ def upsert_document(  # noqa: PLR0913
                 "http_status": http_status,
                 "extracted_text": extracted_text,
                 "meta": Jsonb(meta or {}),
+                "keep_existing": keep_existing,
             },
         )
         row = cur.fetchone()
+        if row is None and keep_existing:
+            kept = get_document_by_canonical_url(
+                conn, workspace_id=workspace_id, canonical_url=canonical_url
+            )
+            if kept is not None:
+                return {**kept, "kept_existing": True}
         if row is None:
-            msg = f"Failed to upsert document {canonical_url}"
+            msg = f"Failed to upsert document in workspace {workspace_id}"
             raise RuntimeError(msg)
         return row
 
@@ -2312,8 +2839,12 @@ def upsert_research_record(  # noqa: PLR0913
     schema_version: int,
     payload: dict[str, Any],
     duplicate_of: uuid.UUID | None = None,
+    keep_existing: bool = False,
 ) -> dict[str, Any]:
-    """Upsert a research_record for (run_id, document_id) within a workspace."""
+    """Upsert a research_record for (run_id, document_id) within a workspace.
+
+    With keep_existing, a stored record is returned unchanged with kept_existing=True (#295).
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -2330,7 +2861,7 @@ def upsert_research_record(  # noqa: PLR0913
                 status = EXCLUDED.status,
                 schema_version = EXCLUDED.schema_version,
                 payload = EXCLUDED.payload
-            WHERE research_records.workspace_id = %(workspace_id)s
+            WHERE research_records.workspace_id = %(workspace_id)s AND NOT %(keep_existing)s
             RETURNING workspace_id, id, run_id, document_id, duplicate_of,
                       status, schema_version, payload, created_at
             """,
@@ -2342,9 +2873,22 @@ def upsert_research_record(  # noqa: PLR0913
                 "status": status,
                 "schema_version": schema_version,
                 "payload": Jsonb(payload),
+                "keep_existing": keep_existing,
             },
         )
         row = cur.fetchone()
+        if row is None and keep_existing:
+            cur.execute(
+                """
+                SELECT workspace_id, id, run_id, document_id, duplicate_of,
+                       status, schema_version, payload, created_at, TRUE AS kept_existing
+                FROM research_records
+                WHERE workspace_id = %(workspace_id)s AND run_id = %(run_id)s
+                  AND document_id = %(document_id)s
+                """,
+                {"workspace_id": workspace_id, "run_id": run_id, "document_id": document_id},
+            )
+            row = cur.fetchone()
         if row is None:
             msg = f"Failed to upsert research record for document {document_id}"
             raise RuntimeError(msg)
@@ -2565,6 +3109,7 @@ def upsert_opportunity(  # noqa: PLR0913
                 decided_at = EXCLUDED.decided_at,
                 decision_note = EXCLUDED.decision_note
             WHERE opportunities.workspace_id = %(workspace_id)s
+              AND opportunities.status = 'scored'
             RETURNING workspace_id, id, run_id, record_id, scores, total,
                       rank, funnel_stage, confidence, angle, status,
                       decided_by, decided_at, decision_note, created_at
@@ -2586,6 +3131,18 @@ def upsert_opportunity(  # noqa: PLR0913
             },
         )
         row = cur.fetchone()
+        if row is None:  # a decided idea keeps its Gate 1 decision (ADR-013)
+            cur.execute(
+                """
+                SELECT workspace_id, id, run_id, record_id, scores, total,
+                       rank, funnel_stage, confidence, angle, status,
+                       decided_by, decided_at, decision_note, created_at
+                FROM opportunities
+                WHERE workspace_id = %s AND run_id = %s AND record_id = %s
+                """,
+                (workspace_id, run_id, record_id),
+            )
+            row = cur.fetchone()
         if row is None:
             msg = f"Failed to upsert opportunity for record {record_id}"
             raise RuntimeError(msg)
@@ -2847,7 +3404,11 @@ def insert_webhook_deliveries_for_event(
     event_id: uuid.UUID,
     event_type: str,
 ) -> int:
-    """Schedule pending webhook delivery records for matching enabled subscriptions (F06 AC1)."""
+    """Schedule pending webhook delivery records for matching enabled subscriptions (F06 AC1).
+
+    The key-share lock waits for a delete of a subscription and then skips it (#318). A save
+    of a subscription does not block it.
+    """
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -2865,6 +3426,7 @@ def insert_webhook_deliveries_for_event(
             WHERE s.workspace_id = %(workspace_id)s
               AND s.enabled = true
               AND %(event_type)s = ANY(s.event_types)
+            FOR KEY SHARE OF s
             ON CONFLICT (subscription_id, event_id) DO NOTHING
             """,
             {"workspace_id": workspace_id, "event_id": event_id, "event_type": event_type},
@@ -2915,15 +3477,18 @@ def get_webhook_subscription(
     *,
     workspace_id: uuid.UUID,
     subscription_id: uuid.UUID,
+    for_update: bool = False,
 ) -> dict[str, Any] | None:
-    """Retrieve a single webhook subscription by workspace and id."""
+    """Retrieve a single webhook subscription by workspace and id; `for_update` locks it."""
+    lock = "FOR NO KEY UPDATE" if for_update else ""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """
+            f"""
             SELECT id, workspace_id, url, event_types, secret, enabled, created_by, created_at
             FROM webhook_subscriptions
             WHERE workspace_id = %(workspace_id)s AND id = %(subscription_id)s
-            """,
+            {lock}
+            """,  # noqa: S608
             {"workspace_id": workspace_id, "subscription_id": subscription_id},
         )
         row = cur.fetchone()
@@ -2979,6 +3544,29 @@ def list_webhook_subscriptions(
             {"workspace_id": workspace_id},
         )
         return [dict(r) for r in cur.fetchall()]
+
+
+def lock_webhook_subscription_for_delete(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    subscription_id: uuid.UUID,
+) -> None:
+    """Locks to take, in the caller's transaction, before a subscription is deleted (#318).
+
+    One delete of a workspace at a time: the event of a delete locks the other subscriptions,
+    so two deletes would wait for each other. The row lock stops new deliveries for this one.
+    """
+    conn.execute(
+        "SELECT pg_advisory_xact_lock("
+        "hashtextextended('macy.webhooks:' || %(workspace_id)s::text, 0))",
+        {"workspace_id": workspace_id},
+    )
+    conn.execute(
+        "SELECT id FROM webhook_subscriptions "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(subscription_id)s FOR UPDATE",
+        {"workspace_id": workspace_id, "subscription_id": subscription_id},
+    )
 
 
 def delete_webhook_subscription(
@@ -3239,6 +3827,7 @@ def create_publication(  # noqa: PLR0913
             SET title = EXCLUDED.title,
                 published_at = COALESCE(EXCLUDED.published_at, publications.published_at),
                 response = COALESCE(EXCLUDED.response, publications.response)
+            WHERE publications.destination = EXCLUDED.destination
             RETURNING id, workspace_id, draft_id, destination, mode, status,
                       external_id, url, title, published_at, error, response, created_at,
                       (xmax = 0) AS is_new
@@ -3257,10 +3846,8 @@ def create_publication(  # noqa: PLR0913
             },
         )
         row = cur.fetchone()
-        if row is None:  # pragma: no cover
-            msg = "Failed to insert publication"
-            raise RuntimeError(msg)
-        return dict(row)
+        # None: a row from another destination (a real publisher) owns this URL; keep it.
+        return {"is_new": False, "skipped": True} if row is None else dict(row)
 
 
 def upsert_draft_publication(  # noqa: PLR0913
@@ -3275,30 +3862,52 @@ def upsert_draft_publication(  # noqa: PLR0913
     external_id: str | None = None,
     url: str | None = None,
     published_at: datetime | None = None,
+    scheduled_at: datetime | None = None,
     error: str | None = None,
     response: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Upsert a draft publication idempotently by (workspace_id, draft_id, destination) (F16)."""
+    """Upsert a draft publication idempotently by (workspace_id, draft_id, destination) (F16).
+
+    A row imported from a sitemap for the same URL gives way to the real publication.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
+        if url is not None:
+            cur.execute(
+                """
+                DELETE FROM publications
+                WHERE workspace_id = %(workspace_id)s AND url = %(url)s
+                  AND destination = 'sitemap' AND draft_id IS NULL
+                """,
+                {"workspace_id": workspace_id, "url": url},
+            )
         cur.execute(
             """
             INSERT INTO publications (
                 workspace_id, draft_id, destination, mode, status,
-                external_id, url, title, published_at, error, response
+                external_id, url, title, published_at, scheduled_at, error, response
             )
             VALUES (
                 %(workspace_id)s, %(draft_id)s, %(destination)s, %(mode)s, %(status)s,
-                %(external_id)s, %(url)s, %(title)s, %(published_at)s, %(error)s, %(response)s
+                %(external_id)s, %(url)s, %(title)s, %(published_at)s, %(scheduled_at)s,
+                %(error)s, %(response)s
             )
             ON CONFLICT (workspace_id, draft_id, destination) DO UPDATE
-            SET mode = EXCLUDED.mode,
-                status = EXCLUDED.status,
+            -- A failed retry keeps what already succeeded and records only its error.
+            SET (mode, status, title, url, scheduled_at, response) = (
+                  SELECT CASE WHEN keep THEN publications.mode ELSE EXCLUDED.mode END,
+                         CASE WHEN keep THEN publications.status ELSE EXCLUDED.status END,
+                         CASE WHEN keep THEN publications.title ELSE EXCLUDED.title END,
+                         CASE WHEN keep THEN publications.url ELSE EXCLUDED.url END,
+                         CASE WHEN keep THEN publications.scheduled_at
+                              ELSE EXCLUDED.scheduled_at END,
+                         CASE WHEN keep THEN publications.response
+                              ELSE COALESCE(EXCLUDED.response, publications.response) END
+                  FROM (SELECT publications.status = 'published'
+                               AND EXCLUDED.status = 'failed' AS keep) k
+                ),
                 external_id = COALESCE(EXCLUDED.external_id, publications.external_id),
-                url = COALESCE(EXCLUDED.url, publications.url),
-                title = EXCLUDED.title,
                 published_at = COALESCE(EXCLUDED.published_at, publications.published_at),
-                error = EXCLUDED.error,
-                response = COALESCE(EXCLUDED.response, publications.response)
+                error = EXCLUDED.error
             WHERE publications.workspace_id = %(workspace_id)s
             RETURNING id, workspace_id, draft_id, destination, mode, status,
                       external_id, url, title, published_at, error, response, created_at,
@@ -3314,6 +3923,7 @@ def upsert_draft_publication(  # noqa: PLR0913
                 "url": url,
                 "title": title,
                 "published_at": published_at,
+                "scheduled_at": scheduled_at,
                 "error": error,
                 "response": Jsonb(response) if response is not None else None,
             },
@@ -3432,7 +4042,10 @@ def list_publications(
         cur.execute(
             """
             SELECT id, workspace_id, draft_id, destination, mode, status,
-                   external_id, url, title, published_at, error, response, created_at
+                   external_id, url, title, published_at, error, response, created_at,
+                   count(*) OVER () AS total,
+                   count(*) FILTER (WHERE status = 'published' AND mode IS DISTINCT FROM 'draft')
+                     OVER () AS live
             FROM publications
             WHERE workspace_id = %(workspace_id)s
             ORDER BY published_at DESC NULLS LAST, created_at DESC
@@ -4111,6 +4724,7 @@ def get_draft_evaluation_context(
                    b.brand_profile_id, b.payload AS brief_payload,
                    bp.version AS brand_version, bp.payload AS brand_payload,
                    o.run_id, o.funnel_stage, o.status AS opportunity_status,
+                   (o.scores ? 'external') AS idea_from_import,
                    r.document_id AS primary_document_id,
                    run.campaign_id,
                    c.locale AS campaign_locale, c.market AS campaign_market,
@@ -4252,6 +4866,136 @@ def get_quality_report(
         return dict(row) if row is not None else None
 
 
+def list_recent_drafts(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    exclude_opportunity_id: uuid.UUID | None = None,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Latest draft of each other opportunity in a workspace, newest first (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, opportunity_id, payload, created_at FROM (
+                SELECT DISTINCT ON (b.opportunity_id)
+                       d.id, b.opportunity_id, d.payload, d.created_at
+                FROM drafts d
+                JOIN briefs b ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
+                WHERE d.workspace_id = %(workspace_id)s
+                  AND (%(exclude)s::uuid IS NULL OR b.opportunity_id <> %(exclude)s)
+                ORDER BY b.opportunity_id, d.created_at DESC
+            ) latest
+            ORDER BY created_at DESC
+            LIMIT %(limit)s
+            """,
+            {"workspace_id": workspace_id, "exclude": exclude_opportunity_id, "limit": limit},
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def find_recent_serp_digest(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    keyword: str,
+    since: datetime,
+) -> dict[str, Any] | None:
+    """Newest cached SERP digest for a keyword in a workspace, if created after `since`."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT serp_digest FROM review_reports
+            WHERE workspace_id = %(workspace_id)s
+              AND serp_digest->>'keyword' = %(keyword)s
+              AND created_at > %(since)s
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            {"workspace_id": workspace_id, "keyword": keyword, "since": since},
+        )
+        row = cur.fetchone()
+        return dict(row["serp_digest"]) if row is not None else None
+
+
+def upsert_review_report(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    verdict: str,
+    findings: list[dict[str, Any]],
+    human_input_notes: list[str],
+    sameness: dict[str, Any],
+    serp_digest: dict[str, Any] | None,
+    reviewer_model: str,
+    prompt_version: str,
+) -> dict[str, Any]:
+    """Persist the 1:1 editorial review report for a draft revision (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO review_reports (
+                workspace_id, draft_id, verdict, findings, human_input_notes,
+                sameness, serp_digest, reviewer_model, prompt_version
+            )
+            VALUES (
+                %(workspace_id)s, %(draft_id)s, %(verdict)s, %(findings)s, %(notes)s,
+                %(sameness)s, %(serp)s, %(model)s, %(prompt_version)s
+            )
+            ON CONFLICT (draft_id) DO UPDATE
+            SET verdict = EXCLUDED.verdict,
+                findings = EXCLUDED.findings,
+                human_input_notes = EXCLUDED.human_input_notes,
+                sameness = EXCLUDED.sameness,
+                serp_digest = EXCLUDED.serp_digest,
+                reviewer_model = EXCLUDED.reviewer_model,
+                prompt_version = EXCLUDED.prompt_version
+            WHERE review_reports.workspace_id = %(workspace_id)s
+            RETURNING workspace_id, draft_id, verdict, findings, human_input_notes,
+                      sameness, serp_digest, reviewer_model, prompt_version, created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "verdict": verdict,
+                "findings": Jsonb(findings),
+                "notes": Jsonb(human_input_notes),
+                "sameness": Jsonb(sameness),
+                "serp": Jsonb(serp_digest) if serp_digest is not None else None,
+                "model": reviewer_model,
+                "prompt_version": prompt_version,
+            },
+        )
+        row = cur.fetchone()
+    conn.commit()
+    if row is None:  # pragma: no cover
+        msg = f"Failed to upsert review_report for draft {draft_id}"
+        raise RuntimeError(msg)
+    return dict(row)
+
+
+def get_review_report(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Retrieve the editorial review report for a draft within a workspace (M18-02)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT workspace_id, draft_id, verdict, findings, human_input_notes,
+                   sameness, serp_digest, reviewer_model, prompt_version, created_at
+            FROM review_reports
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
+            """,
+            {"workspace_id": workspace_id, "draft_id": draft_id},
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
 def list_quality_reports(
     conn: psycopg.Connection[Any],
     *,
@@ -4358,17 +5102,23 @@ def update_draft_payload(
     *,
     workspace_id: uuid.UUID,
     draft_id: uuid.UUID,
-    payload: dict[str, Any],
+    changes: dict[str, Any],
+    expected_body_md: str | None = None,
 ) -> dict[str, Any] | None:
-    """Save an edited payload on the latest editable revision and reset status to 'draft'."""
+    """Merge `changes` into the payload of the latest editable revision; status returns to 'draft'.
+
+    The merge runs in SQL (`payload || changes`), so a concurrent slot update is not overwritten.
+    With `expected_body_md`, the row is saved only while its body is still that text.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
             UPDATE drafts AS d
-            SET payload = %(payload)s, status = 'draft'
+            SET payload = d.payload || %(changes)s, status = 'draft'
             WHERE d.workspace_id = %(workspace_id)s
               AND d.id = %(draft_id)s
               AND d.status = ANY(%(editable)s)
+              AND (%(expected_body)s::text IS NULL OR d.payload->>'body_md' = %(expected_body)s)
               AND d.revision = (
                   SELECT max(revision) FROM drafts
                   WHERE workspace_id = d.workspace_id AND brief_id = d.brief_id
@@ -4380,8 +5130,72 @@ def update_draft_payload(
             {
                 "workspace_id": workspace_id,
                 "draft_id": draft_id,
-                "payload": Jsonb(payload),
+                "changes": Jsonb(changes),
                 "editable": list(EDITABLE_DRAFT_STATUSES),
+                "expected_body": expected_body_md,
+            },
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
+def update_image_slot_payload(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    slot_id: str,
+    changes: dict[str, Any],
+    expected_status: str,
+    allowed_statuses: tuple[str, ...],
+    reset_status: bool,
+) -> dict[str, Any] | None:
+    """Merge `changes` into one image slot in SQL on the latest revision, guarded by status.
+
+    `jsonb_set` writes only that array element, so a concurrent body edit is not overwritten.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE drafts AS d
+            SET payload = jsonb_set(
+                    d.payload,
+                    ARRAY['image_slots', (s.pos - 1)::text],
+                    (d.payload -> 'image_slots' -> (s.pos::int - 1)) || %(changes)s
+                ),
+                status = CASE WHEN %(reset)s THEN 'draft' ELSE d.status END
+            FROM (
+                SELECT e.pos
+                FROM drafts AS x
+                CROSS JOIN LATERAL jsonb_array_elements(x.payload -> 'image_slots')
+                    WITH ORDINALITY AS e(slot, pos)
+                WHERE x.workspace_id = %(workspace_id)s
+                  AND x.id = %(draft_id)s
+                  AND e.slot ->> 'id' = %(slot_id)s
+                ORDER BY e.pos
+                LIMIT 1
+            ) AS s
+            WHERE d.workspace_id = %(workspace_id)s
+              AND d.id = %(draft_id)s
+              AND d.status = %(expected)s
+              AND d.status = ANY(%(allowed)s)
+              AND d.payload -> 'image_slots' -> (s.pos::int - 1) ->> 'id' = %(slot_id)s
+              AND d.revision = (
+                  SELECT max(revision) FROM drafts
+                  WHERE workspace_id = d.workspace_id AND brief_id = d.brief_id
+              )
+            RETURNING d.workspace_id, d.id, d.brief_id, d.revision, d.status,
+                      d.prompt_version, d.schema_version, d.payload,
+                      d.decision_note, d.decided_by, d.decided_at, d.created_at
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "slot_id": slot_id,
+                "changes": Jsonb(changes),
+                "expected": expected_status,
+                "allowed": list(allowed_statuses),
+                "reset": reset_status,
             },
         )
         row = cur.fetchone()
@@ -4411,6 +5225,27 @@ def mark_draft_published(
         )
         row = cur.fetchone()
         return dict(row) if row is not None else None
+
+
+def count_ideas_awaiting_review(conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID) -> int:
+    """Count ideas whose latest draft (same order as `list_draft_queue`) awaits review."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT count(*) FROM (
+              SELECT DISTINCT ON (b.opportunity_id) d.status
+              FROM drafts d
+              JOIN briefs b
+                ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
+              WHERE d.workspace_id = %(workspace_id)s
+              ORDER BY b.opportunity_id, b.version DESC, d.revision DESC, d.created_at DESC
+            ) latest
+            WHERE latest.status = 'pass'
+            """,
+            {"workspace_id": workspace_id},
+        )
+        row = cur.fetchone()
+    return int(row[0]) if row else 0
 
 
 def list_drafts_for_review(
@@ -4451,6 +5286,90 @@ def list_drafts_for_review(
                      d.revision DESC
             """,
             {"workspace_id": workspace_id, "statuses": list(statuses)},
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def list_draft_queue(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    limit: int,
+    per_status: int,
+) -> list[dict[str, Any]]:
+    """Return the Studio list rows: one draft per idea, in list order.
+
+    An idea's draft is the highest brief version, then highest revision, then newest. Drafts
+    that need action come first, waiting drafts before the rest of them, newest first, with the
+    id as the last key. ``card_status`` is the status that Studio shows (``sent_draft`` for a
+    draft-mode publication; a live publication wins over a draft-mode one) and ``status_count``
+    counts all drafts of it.
+
+    Only these rows come back: the first ``limit``, the first ``per_status`` of each status, and
+    each waiting draft with no ``draft.awaiting_approval`` event yet (``unannounced``).
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            WITH latest AS (
+              SELECT DISTINCT ON (b.opportunity_id)
+                     d.id, d.brief_id, d.revision, d.status, d.created_at, d.decided_at,
+                     b.opportunity_id
+              FROM drafts d
+              JOIN briefs b
+                ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
+              WHERE d.workspace_id = %(workspace_id)s
+              ORDER BY b.opportunity_id, b.version DESC, d.revision DESC, d.created_at DESC
+            ),
+            shown AS (
+              SELECT l.*,
+                     pp.mode AS publication_mode, pp.destination AS publication_destination,
+                     CASE WHEN l.status = 'published' AND pp.mode = 'draft'
+                          THEN 'sent_draft' ELSE l.status END AS card_status,
+                     l.status = 'pass' AND NOT EXISTS (
+                       SELECT 1
+                       FROM events e
+                       WHERE e.workspace_id = %(workspace_id)s
+                         AND e.entity_type = 'draft' AND e.entity_id = l.id
+                         AND e.type = 'draft.awaiting_approval'
+                     ) AS unannounced,
+                     row_number() OVER (
+                       ORDER BY (l.status IN
+                                  ('draft', 'evaluating', 'revision', 'reject', 'pass')) DESC,
+                                (l.status = 'pass') DESC,
+                                COALESCE(l.decided_at, l.created_at) DESC,
+                                l.revision DESC, l.id
+                     ) AS position
+              FROM latest l
+              LEFT JOIN LATERAL (
+                SELECT p.mode, p.destination
+                FROM publications p
+                WHERE p.workspace_id = %(workspace_id)s AND p.draft_id = l.id
+                  AND p.status = 'published'
+                ORDER BY (p.mode IS DISTINCT FROM 'draft') DESC, p.published_at DESC NULLS LAST
+                LIMIT 1
+              ) pp ON true
+            ),
+            ranked AS (
+              SELECT shown.*,
+                     row_number() OVER (PARTITION BY card_status ORDER BY position)
+                       AS status_position,
+                     count(*) OVER (PARTITION BY card_status) AS status_count
+              FROM shown
+            )
+            SELECT r.*, d.payload->>'title' AS title, o.run_id,
+                   qr.verdict AS quality_verdict, qr.score AS quality_score
+            FROM ranked r
+            JOIN drafts d
+              ON d.workspace_id = %(workspace_id)s AND d.id = r.id
+            JOIN opportunities o
+              ON o.workspace_id = %(workspace_id)s AND o.id = r.opportunity_id
+            LEFT JOIN quality_reports qr
+              ON qr.workspace_id = %(workspace_id)s AND qr.draft_id = r.id
+            WHERE r.position <= %(limit)s OR r.status_position <= %(per_status)s OR r.unannounced
+            ORDER BY r.position
+            """,
+            {"workspace_id": workspace_id, "limit": limit, "per_status": per_status},
         )
         return [dict(r) for r in cur.fetchall()]
 
@@ -4557,6 +5476,138 @@ def get_current_db_role(conn: psycopg.Connection[Any]) -> str:
         return str(row[0]) if row is not None else ""
 
 
+def insert_ai_proposal(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    proposed_by: uuid.UUID,
+    base_revision: int,
+    base_body_sha256: str,
+    body_md: str,
+    title: str | None,
+    meta_description: str | None,
+    note: str | None,
+    kind: str = "draft_edit",
+    slot_id: str | None = None,
+) -> dict[str, Any]:
+    """Store a pending open-chat proposal for a draft of the workspace (M18-06 S15, S8c)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            INSERT INTO ai_proposals (workspace_id, draft_id, proposed_by, base_revision,
+                                      base_body_sha256, body_md, title, meta_description, note,
+                                      kind, slot_id)
+            VALUES (%(workspace_id)s, %(draft_id)s, %(proposed_by)s, %(base_revision)s,
+                    %(base_body_sha256)s, %(body_md)s, %(title)s, %(meta_description)s, %(note)s,
+                    %(kind)s, %(slot_id)s)
+            RETURNING *
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "proposed_by": proposed_by,
+                "base_revision": base_revision,
+                "base_body_sha256": base_body_sha256,
+                "body_md": body_md,
+                "title": title,
+                "meta_description": meta_description,
+                "note": note,
+                "kind": kind,
+                "slot_id": slot_id,
+            },
+        )
+        row = cur.fetchone()
+        if row is None:  # pragma: no cover
+            msg = "ai_proposals insert returned no row"
+            raise RuntimeError(msg)
+        return dict(row)
+
+
+def list_pending_ai_proposals(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """Pending proposals of one draft, oldest first."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT * FROM ai_proposals
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
+              AND status = 'pending'
+            ORDER BY created_at, id
+            """,
+            {"workspace_id": workspace_id, "draft_id": draft_id},
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def get_ai_proposal_for_update(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Lock one proposal of this workspace and draft; any other pair finds nothing."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT * FROM ai_proposals
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
+              AND id = %(proposal_id)s
+            FOR UPDATE
+            """,
+            {"workspace_id": workspace_id, "draft_id": draft_id, "proposal_id": proposal_id},
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
+def lock_draft(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> None:
+    """Row-lock a draft until the transaction ends, so a save cannot slip in between."""
+    conn.execute(
+        "SELECT 1 FROM drafts WHERE workspace_id = %(workspace_id)s AND id = %(draft_id)s"
+        " FOR NO KEY UPDATE",  # #207: blocks saves, not proposal INSERTs (FK KEY SHARE)
+        {"workspace_id": workspace_id, "draft_id": draft_id},
+    )
+
+
+def decide_ai_proposal(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    status: str,
+    decided_by: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Move a pending proposal to accepted or discarded; None when it was already decided."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            UPDATE ai_proposals
+            SET status = %(status)s, decided_by = %(decided_by)s, decided_at = now()
+            WHERE workspace_id = %(workspace_id)s AND draft_id = %(draft_id)s
+              AND id = %(proposal_id)s AND status = 'pending'
+            RETURNING *
+            """,
+            {
+                "workspace_id": workspace_id,
+                "draft_id": draft_id,
+                "proposal_id": proposal_id,
+                "status": status,
+                "decided_by": decided_by,
+            },
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+
 def purge_expired_data(
     conn: psycopg.Connection[Any],
     *,
@@ -4570,6 +5621,7 @@ def purge_expired_data(
       - `documents.extracted_text`: set to NULL and `text_purged_at` stamped after 365 days
       - `webhook_deliveries` (`delivered` / `dead`): deleted after 30 days
       - `events`: deleted after 24 months (730 days)
+      - `ai_proposals`: deleted after 90 days (the proposed text is a copy of AI output)
     """
     cutoff_llm = now - timedelta(days=90)
     cutoff_docs = now - timedelta(days=365)
@@ -4577,6 +5629,16 @@ def purge_expired_data(
     cutoff_events = now - timedelta(days=730)
 
     with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM ai_proposals
+            WHERE (%(workspace_id)s::uuid IS NULL OR workspace_id = %(workspace_id)s)
+              AND created_at < %(cutoff_llm)s
+            """,
+            {"workspace_id": workspace_id, "cutoff_llm": cutoff_llm},
+        )
+        proposals_deleted = cur.rowcount
+
         cur.execute(
             """
             DELETE FROM llm_payloads p
@@ -4641,6 +5703,7 @@ def purge_expired_data(
         "documents_text_purged": docs_purged,
         "webhook_deliveries_deleted": deliveries_deleted,
         "events_deleted": events_deleted,
+        "ai_proposals_deleted": proposals_deleted,
     }
 
 
@@ -4677,6 +5740,17 @@ def anonymise_user_record(
             raise ValueError(msg)
 
         cur.execute(
+            """
+            UPDATE ai_proposals SET note = NULL
+            -- Erasure spans every workspace; the always-true predicate names workspace_id
+            -- for the tenant-scope lint (tests/test_tenant_scoping.py).
+            WHERE proposed_by = %(user_id)s AND note IS NOT NULL AND workspace_id IS NOT NULL
+            """,
+            {"user_id": user_id},
+        )
+        proposals_scrubbed = cur.rowcount
+
+        cur.execute(
             "SELECT anonymise_user_events(%(user_id)s) AS scrubbed",
             {"user_id": user_id},
         )
@@ -4688,6 +5762,7 @@ def anonymise_user_record(
         "anonymised_email": str(updated_user["email"]),
         "memberships_removed": memberships_removed,
         "events_scrubbed": events_scrubbed,
+        "ai_proposals_scrubbed": proposals_scrubbed,
     }
 
 

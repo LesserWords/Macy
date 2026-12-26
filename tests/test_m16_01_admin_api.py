@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -52,6 +53,10 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
                 "run_cap_usd": 1,
             },
         ),
+        ("PUT", "/api/v1/admin/workspace-color"): (
+            "/api/v1/admin/workspace-color",
+            {"workspace_id": ws_id, "color": "#0f766e"},
+        ),
         ("PUT", "/api/v1/admin/brand"): (
             "/api/v1/admin/brand",
             {"workspace_id": ws_id, "profile": {"voice": "x", "positioning": "y"}},
@@ -69,6 +74,10 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
                 "locales": ["en-US"],
             },
         ),
+        ("POST", "/api/v1/admin/sources/verify"): (
+            "/api/v1/admin/sources/verify",
+            {"workspace_id": ws_id},
+        ),
         ("PUT", "/api/v1/admin/sources/{source_id}/enabled"): (
             f"/api/v1/admin/sources/{uuid.uuid4()}/enabled",
             {"workspace_id": ws_id, "enabled": False},
@@ -85,6 +94,14 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
             "/api/v1/admin/integrations/llm/test",
             {"workspace_id": ws_id},
         ),
+        ("POST", "/api/v1/admin/integrations/inherit"): (
+            "/api/v1/admin/integrations/inherit",
+            {"workspace_id": ws_id, "parent_workspace_id": str(uuid.uuid4())},
+        ),
+        ("POST", "/api/v1/admin/integrations/inherit/clear"): (
+            "/api/v1/admin/integrations/inherit/clear",
+            {"workspace_id": ws_id},
+        ),
         ("POST", "/api/v1/admin/webhooks"): (
             "/api/v1/admin/webhooks",
             {"workspace_id": ws_id, "url": "https://hooks.example.com/", "event_types": ["x"]},
@@ -96,6 +113,10 @@ def _admin_routes(ws_id: str, target: str) -> dict[tuple[str, str], tuple[str, d
         ("POST", "/api/v1/admin/webhooks/{subscription_id}/deliveries/{event_id}/resend"): (
             f"/api/v1/admin/webhooks/{uuid.uuid4()}/deliveries/{uuid.uuid4()}/resend",
             {"workspace_id": ws_id},
+        ),
+        ("POST", "/api/v1/admin/publications/import-sitemap"): (
+            "/api/v1/admin/publications/import-sitemap",
+            {"workspace_id": ws_id, "url": "https://blog.example.com/sitemap.xml"},
         ),
         ("POST", "/api/v1/admin/brand/yaml"): (
             "/api/v1/admin/brand/yaml",
@@ -223,3 +244,43 @@ def test_admin_manages_team_and_invites(
         members = client.get(f"/api/v1/members{q}").json()["items"]
         roles = {m["email"]: m["role"] for m in members}
         assert roles == {team["admin_email"]: "admin", team["viewer_email"]: "editor"}
+
+
+def test_invite_list_holds_only_open_invites(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = str(team["workspace_id"])
+    q = f"?workspace_id={ws}"
+    with _client(monkeypatch) as client:
+        hdrs = _login(client, team["admin_email"])
+
+        tag = uuid.uuid4().hex[:8]
+
+        def invite(name: str) -> dict[str, Any]:
+            res = client.post(
+                "/api/v1/admin/invites",
+                json={"workspace_id": ws, "email": f"{name}-{tag}@example.com", "role": "viewer"},
+                headers=hdrs,
+            )
+            assert res.status_code == 201
+            return dict(res.json()["invite"])
+
+        opened = invite("open")
+        accepted = invite("accepted")
+        revoked = invite("revoked")
+        expired = invite("expired")
+
+        services.accept_workspace_invite(token=accepted["token"], email=accepted["email"])
+        assert (
+            client.delete(f"/api/v1/admin/invites/{revoked['id']}{q}", headers=hdrs).status_code
+            == 200
+        )
+        db_conn.execute(
+            "UPDATE workspace_invites SET expires_at = %(past)s WHERE id = %(id)s",
+            {"past": datetime.now(UTC) - timedelta(hours=1), "id": expired["id"]},
+        )
+        db_conn.commit()
+
+        items = client.get(f"/api/v1/admin/invites{q}").json()["items"]
+
+    assert [i["email"] for i in items] == [opened["email"]]

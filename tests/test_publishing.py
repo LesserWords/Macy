@@ -8,6 +8,7 @@ import re
 import secrets
 import threading
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -16,10 +17,11 @@ from typing import Any
 import psycopg
 import pytest
 from cryptography.fernet import Fernet
+from psycopg.types.json import Jsonb
 from pydantic import SecretStr, ValidationError
 from standardwebhooks import Webhook
 
-from engine import db, safe_http, services
+from engine import cli, db, safe_http, services
 from engine.contracts import (
     ContentDraft,
     DraftClaim,
@@ -39,6 +41,7 @@ class _TestPublishServer(HTTPServer):
     def __init__(self, server_address: tuple[str, int], secret: str) -> None:
         self.secret = secret
         self.mode = "good"
+        self.answer: dict[str, Any] = {}  # fields that replace those of the good answer
         self.received: list[dict[str, Any]] = []
         super().__init__(server_address, _TestPublishHandler)
 
@@ -104,6 +107,8 @@ class _TestPublishHandler(BaseHTTPRequestHandler):
                 "idempotency_key": headers.get("idempotency-key"),
             },
         }
+        payload.update(server.answer)
+        payload["raw"]["is_live"] = (verified["mode"], payload["status"]) == ("live", "published")
         self._send_bytes(200, json.dumps(payload).encode("utf-8"))
 
     def _send_bytes(self, code: int, body: bytes) -> None:
@@ -488,6 +493,41 @@ def test_staging_forces_mode_draft_ac3(
     assert "draft: true" in exported.read_text(encoding="utf-8")
 
 
+def test_stored_scheduled_default_mode_publishes_as_draft_331(
+    db_conn: psycopg.Connection[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#331: a `scheduled` default saved before its removal publishes as draft, never live."""
+    monkeypatch.delenv("APP_ENV", raising=False)
+    bed = _seed_pass_draft_bed(db_conn, "stored-scheduled")
+    services.save_integration(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        user_id=bed["creator_id"],
+        port="publisher",
+        plugin="markdown_export",
+        settings={"export_dir": str(tmp_path)},
+    )
+    db_conn.execute(
+        "UPDATE workspace_integrations SET settings = settings || %s "
+        "WHERE workspace_id = %s AND plugin = 'markdown_export'",
+        (Jsonb({"default_mode": "scheduled"}), bed["workspace_id"]),
+    )
+    ids = {"workspace_id": bed["workspace_id"], "draft_id": bed["draft"]["id"]}
+    services.decide_draft(db_conn, **ids, decision="approved", user_id=bed["creator_id"])
+    res = services.publish_draft(db_conn, **ids, user_id=bed["creator_id"])
+    assert res["mode"] == "draft"
+    assert "draft: true" in Path(res["response"]["path"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("plugin", [HttpWebhookPublisher, MarkdownExportPublisher])
+def test_publisher_settings_map_scheduled_to_draft_331(
+    plugin: type[HttpWebhookPublisher] | type[MarkdownExportPublisher],
+) -> None:
+    assert plugin.Settings.model_validate({"default_mode": "scheduled"}).default_mode == "draft"
+
+
 def test_failed_http_webhook_stores_error_and_allows_retry_ac4(
     db_conn: psycopg.Connection[Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -563,6 +603,291 @@ def test_failed_http_webhook_stores_error_and_allows_retry_ac4(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+GO_LIVE = "2099-01-04T09:00:00Z"
+SCHEDULED = {"status": "scheduled", "published_at": GO_LIVE}
+
+
+@pytest.fixture
+def live_webhook(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[_TestPublishServer, dict[str, Any]]]:
+    """A webhook publisher that publishes live by default, and the call arguments of a draft."""
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", TEST_ENC_KEY)
+    monkeypatch.setattr(safe_http, "is_ip_allowed", lambda _ip: True)
+    bed = _seed_pass_draft_bed(db_conn, "live-wh")
+    ids = {"workspace_id": bed["workspace_id"], "user_id": bed["creator_id"]}
+    srv, url, secret = _start_publish_server()
+    services.save_integration(
+        db_conn,
+        **ids,
+        port="publisher",
+        plugin="http_webhook",
+        settings={"endpoint_url": url, "default_mode": "live"},
+        secrets={"signing_secret": secret},
+        encryption_key=TEST_ENC_KEY,
+    )
+    yield srv, {**ids, "draft_id": bed["draft"]["id"]}
+    srv.shutdown()
+    srv.server_close()
+
+
+def _scheduled_at(conn: psycopg.Connection[Any], ids: dict[str, Any]) -> datetime | None:
+    row = conn.execute(
+        "SELECT scheduled_at FROM publications WHERE workspace_id = %s AND draft_id = %s",
+        (ids["workspace_id"], ids["draft_id"]),
+    ).fetchone()
+    assert row is not None
+    value: datetime | None = row[0]
+    return value
+
+
+def _payloads(
+    conn: psycopg.Connection[Any], ids: dict[str, Any], event_type: str, *keys: str
+) -> list[tuple[Any, ...]]:
+    rows = db.list_events(conn, workspace_id=ids["workspace_id"], event_type=event_type)
+    assert {r["actor_user_id"] for r in rows} <= {ids["user_id"]}
+    return [tuple(r["payload"].get(key) for key in keys) for r in rows]
+
+
+CHANGE = ("publication.mode_changed", "from_mode", "to_mode", "requested_mode", "status")
+
+
+@pytest.mark.parametrize(
+    "answer", [{"status": "draft", "published_at": None}, SCHEDULED], ids=["draft", "scheduled"]
+)
+def test_answer_that_is_not_live_is_stored_as_draft_354(
+    db_conn: psycopg.Connection[Any],
+    live_webhook: tuple[_TestPublishServer, dict[str, Any]],
+    answer: dict[str, Any],
+) -> None:
+    """#354: the post exists but is not live, so it is recorded and does not read as live."""
+    srv, ids = live_webhook
+    srv.answer = answer
+    before = datetime.now(UTC)
+    try:
+        services.decide_draft(db_conn, **ids, decision="approved")
+    except psycopg.errors.CheckViolation as exc:
+        pytest.fail(f"the answer was not stored: {exc.diag.constraint_name}")
+
+    bundle = services.get_draft_review_bundle(db_conn, **ids)
+    (row,) = bundle["publications"]
+    assert (row["status"], row["mode"]) == ("published", "draft")
+    assert row["url"] == "https://cms.example.com/posts/gestao-estoque-oticas"
+    assert row["external_id"] == f"cms-{ids['draft_id']}"
+    assert before <= row["published_at"] <= datetime.now(UTC)
+    assert bundle["draft"]["status"] == "published"
+    # The event keeps that a person approved it as live, and what the destination answered.
+    assert _payloads(db_conn, ids, "article.published", "mode", "requested_mode", "status") == [
+        ("draft", "live", answer["status"])
+    ]
+
+
+def test_scheduled_post_goes_live_later_354(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """The planned time is kept until the post is live; then the date is the live publish."""
+    srv, ids = live_webhook
+    srv.answer = SCHEDULED
+    services.decide_draft(db_conn, **ids, decision="approved")
+    assert _scheduled_at(db_conn, ids) == datetime(2099, 1, 4, 9, 0, tzinfo=UTC)
+
+    db_conn.execute(
+        "UPDATE publications SET published_at = now() - interval '3 days' WHERE draft_id = %s",
+        (ids["draft_id"],),
+    )
+    srv.answer = {"published_at": None}
+    before = datetime.now(UTC)
+    live = services.publish_draft(db_conn, **ids, mode="live")
+
+    assert (live["status"], live["mode"], live["is_new"]) == ("published", "live", False)
+    assert before <= live["published_at"] <= datetime.now(UTC)
+    assert _scheduled_at(db_conn, ids) is None
+    assert _payloads(db_conn, ids, *CHANGE) == [("draft", "live", "live", "published")]
+
+    # A live row keeps its date when it is published again without one.
+    again = services.publish_draft(db_conn, **ids, mode="live")
+    assert again["published_at"] == live["published_at"]
+
+
+def test_live_publish_answered_scheduled_keeps_the_decision_354(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """Each live decision leaves a trace, also when the stored mode stays draft."""
+    srv, ids = live_webhook
+    services.decide_draft(db_conn, **ids, decision="approved")
+    srv.answer = SCHEDULED
+
+    services.publish_draft(db_conn, **ids, mode="live")
+    first = ("live", "draft", "live", "scheduled")
+    assert _payloads(db_conn, ids, *CHANGE) == [first]
+
+    services.publish_draft(db_conn, **ids, mode="live")
+    changes = _payloads(db_conn, ids, *CHANGE)
+    assert sorted(changes) == sorted([first, ("draft", "draft", "live", "scheduled")])
+
+    # A failed retry keeps the planned time; sending it as a draft is no new decision.
+    srv.mode = "500"
+    assert services.publish_draft(db_conn, **ids, mode="live")["status"] == "failed"
+    assert _scheduled_at(db_conn, ids) == datetime(2099, 1, 4, 9, 0, tzinfo=UTC)
+    srv.mode, srv.answer = "good", {"status": "draft", "published_at": None}
+    services.publish_draft(db_conn, **ids, mode="draft")
+    assert len(_payloads(db_conn, ids, *CHANGE)) == 2
+    assert _scheduled_at(db_conn, ids) is None
+
+
+def test_republish_answer_decides_the_stored_address(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """An answer without an address keeps the link; one that can hide a credential clears it."""
+    srv, ids = live_webhook
+    good, secret = "https://blog.example.com/lenses", "https://feed-user:PASS/TOKEN@h.example.com/a"
+    srv.answer = {"url": good}
+    services.decide_draft(db_conn, **ids, decision="approved")
+
+    for answer, stored in ((None, good), (secret, None), (None, None), (good, good)):
+        srv.answer = {"url": answer}
+        row = services.publish_draft(db_conn, **ids, mode="live")
+        assert (row["status"], row["mode"], row["url"]) == ("published", "live", stored)
+
+
+SCHEDULED_REFUSED = (
+    "The destination scheduled this post to go live, but Macy asked for a draft. "
+    "Cancel the schedule there (post {id}). "
+    'Change the flow so that it answers "draft" to a draft request, then publish again.'
+)
+
+
+def test_scheduled_answer_to_a_draft_request_is_refused_366(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """#366: such a post would go live later without a live decision in Macy."""
+    srv, ids = live_webhook
+    services.save_integration(
+        db_conn,
+        workspace_id=ids["workspace_id"],
+        user_id=ids["user_id"],
+        port="publisher",
+        plugin="http_webhook",
+        settings={
+            "endpoint_url": f"http://127.0.0.1:{srv.server_port}/publish",
+            "default_mode": "draft",
+        },
+        secrets={},
+        encryption_key=TEST_ENC_KEY,
+    )
+    srv.answer = SCHEDULED
+    services.decide_draft(db_conn, **ids, decision="approved")
+
+    bundle = services.get_draft_review_bundle(db_conn, **ids)
+    (row,) = bundle["publications"]
+    assert (row["status"], row["mode"], row["error"]) == (
+        "failed",
+        "draft",
+        SCHEDULED_REFUSED.format(id=f"cms-{ids['draft_id']}"),
+    )
+    assert _scheduled_at(db_conn, ids) is None
+    assert bundle["draft"]["status"] == "approved"
+    assert _payloads(db_conn, ids, "article.published", "mode") == []
+
+    # A person decides to go live: the same answer is accepted.
+    assert services.publish_draft(db_conn, **ids, mode="live")["status"] == "published"
+
+
+def test_scheduled_answer_to_a_draft_request_keeps_the_live_post_366(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """The refusal is the answer of this call; the stored live publication keeps its post."""
+    srv, ids = live_webhook
+    services.decide_draft(db_conn, **ids, decision="approved")
+    kept = ("status", "mode", "url", "external_id", "published_at")
+    (live,) = services.get_draft_review_bundle(db_conn, **ids)["publications"]
+    srv.answer = SCHEDULED
+
+    refused = services.publish_draft(db_conn, **ids, mode="draft")
+
+    assert refused["status"] == "failed"
+    assert refused["error"] == SCHEDULED_REFUSED.format(id=f"cms-{ids['draft_id']}")
+    (row,) = services.get_draft_review_bundle(db_conn, **ids)["publications"]
+    assert (row["status"], row["mode"]) == ("published", "live")
+    assert [row[key] for key in kept] == [live[key] for key in kept]
+    assert _payloads(db_conn, ids, *CHANGE) == []
+
+
+def test_scheduled_answer_keeps_the_date_of_an_earlier_live_decision_366(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """A post that a person scheduled live keeps its date when a later draft publish is refused."""
+    srv, ids = live_webhook
+    srv.answer = SCHEDULED
+    services.decide_draft(db_conn, **ids, decision="approved")
+    planned = _scheduled_at(db_conn, ids)
+    assert planned is not None
+
+    refused = services.publish_draft(db_conn, **ids, mode="draft")
+
+    assert refused["error"] == SCHEDULED_REFUSED.format(id=f"cms-{ids['draft_id']}")
+    assert _scheduled_at(db_conn, ids) == planned
+
+
+def test_scheduled_answer_on_staging_is_refused_366(
+    db_conn: psycopg.Connection[Any],
+    live_webhook: tuple[_TestPublishServer, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Staging asks for a draft whatever the person chose, so no post may be scheduled there."""
+    srv, ids = live_webhook
+    monkeypatch.setenv("APP_ENV", "staging")
+    srv.answer = {**SCHEDULED, "external_id": "p" * 2000}
+    services.decide_draft(db_conn, **ids, decision="approved")
+
+    refused = services.publish_draft(db_conn, **ids, mode="live")
+
+    assert (refused["status"], refused["mode"]) == ("failed", "draft")
+    assert refused["error"] == SCHEDULED_REFUSED.format(id="p" * 100)  # the repair is not cut off
+
+
+@pytest.mark.parametrize(
+    ("row", "line"),
+    [
+        (
+            {"status": "published", "mode": "draft", "destination": "http_webhook"},
+            "Sent draft {id} to http_webhook as a draft: it is not live",
+        ),
+        ({"status": "published", "mode": "live"}, "Published draft {id}: published"),
+    ],
+    ids=["draft", "live"],
+)
+def test_cli_publish_says_when_the_post_is_not_live_354(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    row: dict[str, str],
+    line: str,
+) -> None:
+    draft_id = uuid.uuid4()
+    monkeypatch.setattr(cli, "_resolve_workspace_and_owner", lambda _ws: (uuid.uuid4(),) * 2)
+    monkeypatch.setattr(services, "publish_draft", lambda **_kwargs: row)
+
+    assert cli.main(["publish", "--workspace", "acme", "--draft-id", str(draft_id)]) == 0
+
+    assert capsys.readouterr().out.strip() == line.format(id=draft_id)
+
+
+def test_cli_publish_failure_gives_the_reason_and_exit_code_1_366(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    row = {"status": "failed", "mode": "draft", "error": "Cancel the schedule there"}
+    monkeypatch.setattr(cli, "_resolve_workspace_and_owner", lambda _ws: (uuid.uuid4(),) * 2)
+    monkeypatch.setattr(services, "publish_draft", lambda **_kwargs: row)
+
+    command = ["publish", "--workspace", "acme", "--draft-id", str(uuid.uuid4())]
+    assert cli.main(command) == 1
+    assert "Cancel the schedule there" in capsys.readouterr().err
+
+    assert cli.main([*command, "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "failed"
 
 
 def test_publish_draft_permissions_and_guards(db_conn: psycopg.Connection[Any]) -> None:
@@ -716,3 +1041,51 @@ def test_publish_draft_edge_cases_and_outcome_guards(
             external_id="x-4",
             status="unknown-status",
         )
+
+
+def test_publish_carries_image_slots_to_markdown_export(
+    db_conn: psycopg.Connection[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M18-06 S8a: a real publish writes delivered images, placeholders and JSON-LD image."""
+    monkeypatch.setattr(safe_http, "resolve_and_validate_host", lambda _host: ["93.184.216.34"])
+    bed = _seed_pass_draft_bed(db_conn, "img-md")
+    slots = [
+        {
+            "id": "hero",
+            "purpose": "hero",
+            "prompt": "P hero",
+            "alt_text": "Hero alt",
+            "asset_url": "https://cdn.example.com/h.webp",
+        },
+        {"id": "chart", "purpose": "inline", "prompt": "P chart", "alt_text": "Chart alt"},
+    ]
+    body = "# Titulo\n\n<!-- macy:image chart -->\n\nTexto.\n"
+    db_conn.execute(
+        "UPDATE drafts SET payload = payload || %s WHERE id = %s",
+        (Jsonb({"image_slots": slots, "body_md": body}), bed["draft"]["id"]),
+    )
+    services.save_integration(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        user_id=bed["creator_id"],
+        port="publisher",
+        plugin="markdown_export",
+        settings={"export_dir": str(tmp_path)},
+    )
+    services.decide_draft(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        draft_id=bed["draft"]["id"],
+        decision="approved",
+        user_id=bed["creator_id"],
+    )
+    text = (tmp_path / "markdown_export" / "gestao-estoque-oticas.md").read_text(encoding="utf-8")
+    assert "![Hero alt](https://cdn.example.com/h.webp)" in text
+    assert "<!-- macy:image chart inline: P chart -->" in text
+    assert "image: https://cdn.example.com/h.webp" in text
+    workspace = db.get_workspace(db_conn, workspace_id=bed["workspace_id"])
+    assert workspace is not None
+    assert f"name: {workspace['name']}" in text
+    assert "Publisher" not in text.replace(workspace["name"], "")

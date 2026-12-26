@@ -112,3 +112,96 @@ def test_first_boot_wizard_needs_a_password(monkeypatch: pytest.MonkeyPatch) -> 
         assert local_site.status_code == 200, local_site.text
         assert local_site.json()["seed_error"]
         assert client.get("/api/v1/auth/setup").json()["needed"] is False
+
+
+def _setup_llm_settings(
+    monkeypatch: pytest.MonkeyPatch, extra: dict[str, object], preset: str = "local_ollama"
+) -> dict[str, object]:
+    """Run first-boot setup with a preset (default `local_ollama`); return the llm settings."""
+    from engine.api.app import create_api_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    body = {
+        "email": "a@b.example",
+        "password": PASSWORD,
+        "workspace_name": "A",
+        "workspace_slug": "a-ws",
+        "preset_name": preset,
+        **extra,
+    }
+    with TestClient(create_api_app()) as client:
+        done = client.post("/api/v1/auth/setup", json=body)
+    assert done.status_code == 200, done.text
+    with db.get_connection() as conn:
+        rows = db.list_workspace_integrations(
+            conn, workspace_id=uuid.UUID(done.json()["workspace_id"])
+        )
+    return dict(next(r for r in rows if r["port"] == "llm")["settings"])
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+@pytest.mark.parametrize(
+    ("extra", "base_url", "free_local"),
+    [
+        (
+            {"llm_base_url": "http://ollama.example:11434/v1", "free_local": True},
+            "http://ollama.example:11434/v1",
+            True,
+        ),
+        (
+            {"llm_base_url": "http://ollama.example:11434/v1"},
+            "http://ollama.example:11434/v1",
+            False,
+        ),
+        ({"free_local": True}, "http://localhost:11434/v1", True),
+    ],
+    ids=["set", "off-by-default", "without-address"],
+)
+def test_setup_stores_free_local_only_when_sent(
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, object],
+    base_url: str,
+    free_local: bool,
+) -> None:
+    """#170: the wizard's free_local answer lands in the llm settings, and only then.
+
+    Setup stores every non-secret field, so an address left empty keeps the default.
+    """
+    settings = _setup_llm_settings(monkeypatch, extra)
+    assert settings["base_url"] == base_url
+    assert settings["free_local"] is free_local
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+def test_setup_ignores_free_local_without_a_local_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#170, #197: a preset whose LLM does not take `free_local` (`pro_cloud`) ignores it."""
+    settings = _setup_llm_settings(monkeypatch, {"free_local": True}, "pro_cloud")
+    assert "free_local" not in settings
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+def test_setup_keeps_free_local_for_any_preset_with_a_local_llm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#197: the gate keys on the preset's LLM plugin, not on the name `local_ollama`."""
+    from engine.integrations import presets
+
+    compat = {
+        "name": "lan_compat",
+        "label": "LAN OpenAI-compatible",
+        "description": "Test preset",
+        "ports": {"llm": "openai_compat"},
+    }
+    monkeypatch.setitem(presets.INTEGRATION_PRESETS, "lan_compat", compat)
+    extra = {"llm_base_url": "http://192.168.1.20:8080/v1", "free_local": True}
+    settings = _setup_llm_settings(monkeypatch, extra, "lan_compat")
+    assert settings["free_local"] is True
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+def test_setup_reads_the_preset_name_as_presets_do(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#197: a padded, mixed-case name finds its preset, as `presets.get_preset` reads it."""
+    settings = _setup_llm_settings(monkeypatch, {"free_local": True}, " Local_Ollama ")
+    assert settings["free_local"] is True

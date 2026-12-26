@@ -1,6 +1,6 @@
 # ADR-027: Model Context Protocol (MCP) Server — Dual Transport, Services Boundary, and Fail-Closed Auth
 
-**Status:** Proposed · **Date:** 2026-11-11 · **Deciders:** Product owner
+**Status:** Accepted · **Date:** 2026-11-11 · **Deciders:** Product owner
 **Related:** features F01, F02, F04, F07, F09–F17, F20, F21; ADR-002, ADR-006, ADR-009, ADR-010, ADR-012, ADR-013, ADR-014, ADR-016, ADR-018, ADR-019, ADR-020, ADR-023, ADR-026
 
 ## Context

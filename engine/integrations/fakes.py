@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -114,6 +115,48 @@ def _build_localized_brief_copy(
     )
 
 
+def _fake_image_ideas(plan: dict[str, Any], sections: list[str]) -> list[dict[str, Any]]:
+    count = max(1, min(int(plan.get("max") or 1), int(plan.get("min") or 0) + 1))
+    names = [str(s) for s in sections if str(s).strip()] or ["Introduction"]
+    return [
+        {
+            "section": names[i % len(names)],
+            "purpose": "hero" if i == 0 else "inline",
+            "idea": f"Photo for: {names[i % len(names)]}",
+        }
+        for i in range(count)
+    ]
+
+
+def _add_fake_image_slots(draft: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    plan = payload.get("image_plan")
+    # A rewrite or revision keeps the current slots and puts their markers back.
+    keep = plan.get("keep_slots") if isinstance(plan, dict) else None
+    slots = list((payload.get("draft") or {}).get("image_slots") or keep or [])
+    if not slots and isinstance(plan, dict):
+        brief = payload.get("brief") or {}
+        ideas = brief.get("image_ideas") or _fake_image_ideas(plan, brief.get("outline") or [])
+        slots = [
+            {
+                "id": "hero" if idea["purpose"] == "hero" else f"image-{n}",
+                "purpose": idea["purpose"],
+                "prompt": f"Editorial photo, natural light, no text: {idea['idea']}",
+                "alt_text": str(idea["section"])[:125],
+                "aspect_ratio": "16:9",
+            }
+            for n, idea in enumerate(ideas[: int(plan.get("max") or len(ideas))])
+        ]
+    if not slots:
+        return draft
+    paragraphs = draft["body_md"].split("\n\n")
+    headings = [i for i, p in enumerate(paragraphs) if p.startswith("## ")] or [len(paragraphs) - 1]
+    marked = [slot["id"] for slot in slots if slot["purpose"] in ("inline", "diagram")]
+    for k, slot_id in reversed(list(enumerate(marked))):
+        at = headings[k % len(headings)] + 1
+        paragraphs.insert(at, f"<!-- macy:image {slot_id} -->")
+    return draft | {"body_md": "\n\n".join(paragraphs), "image_slots": slots}
+
+
 def _build_fake_editorial_brief(prompt: str) -> dict[str, Any]:
     payload = _extract_json_input(prompt)
     is_pt = str(payload.get("locale") or "pt-BR").lower().startswith("pt")
@@ -150,7 +193,11 @@ def _build_fake_editorial_brief(prompt: str) -> dict[str, Any]:
             payload.get("evidence_documents") or [], is_pt=is_pt
         ),
         "cta_goal": cta_goal,
-    }
+    } | (
+        {"image_ideas": _fake_image_ideas(payload["image_plan"], outline)}
+        if isinstance(payload.get("image_plan"), dict)
+        else {}
+    )
 
 
 def _build_fake_extracted_research(prompt: str) -> dict[str, Any]:
@@ -472,7 +519,7 @@ def _build_fake_adapted_draft(payload: dict[str, Any]) -> dict[str, Any]:
 def _build_fake_content_draft(prompt: str) -> dict[str, Any]:
     payload = _extract_json_input(prompt)
     if payload.get("rewrite_mode") == "adapt_brand":
-        return _build_fake_adapted_draft(payload)
+        return _add_fake_image_slots(_build_fake_adapted_draft(payload), payload)
     is_pt = str(payload.get("locale") or "pt-BR").lower().startswith("pt")
     brief_dict = payload.get("brief") or {}
     evidence_docs = payload.get("evidence_documents") or []
@@ -527,7 +574,7 @@ def _build_fake_content_draft(prompt: str) -> dict[str, Any]:
     finding_notes = _extract_finding_notes(findings)
     body_md = _build_fake_draft_body_md(title, brief_dict, claims, finding_notes, is_pt=is_pt)
 
-    return {
+    draft = {
         "title": title,
         "meta_description": meta[:158],
         "slug": _slugify_kebab(primary_kw or title),
@@ -536,6 +583,7 @@ def _build_fake_content_draft(prompt: str) -> dict[str, Any]:
         "cta": cta,
         "claims": claims,
     }
+    return _add_fake_image_slots(draft, payload)
 
 
 def _extract_doc_corpus_chunks(doc: dict[str, Any]) -> list[str]:
@@ -717,6 +765,16 @@ def _build_fake_quality_report(prompt: str) -> dict[str, Any]:
     }
 
 
+_FAKE_BUILDERS: dict[str, Callable[[str], dict[str, Any]]] = {
+    "Opportunity": lambda _prompt: _build_fake_opportunity(),
+    "EditorialBrief": _build_fake_editorial_brief,
+    "ContentDraft": _build_fake_content_draft,
+    "DraftTextAnswer": _build_fake_content_draft,
+    "QualityReport": _build_fake_quality_report,
+    "ReviewReport": lambda _prompt: {"verdict": "PASS", "findings": [], "human_input_notes": []},
+}
+
+
 class FakeLLM:
     """Fake LLM adapter returning predetermined structured responses."""
 
@@ -741,31 +799,10 @@ class FakeLLM:
         if schema_name == "LLMExtractedResearch":
             return _build_fake_extracted_research(prompt)
         has_custom_response = self.settings.default_response != {"result": "fake_llm_completion"}
-        if schema_name == "Opportunity":
-            return (
-                dict(self.settings.default_response)
-                if has_custom_response
-                else _build_fake_opportunity()
-            )
-        if schema_name == "EditorialBrief":
-            return (
-                dict(self.settings.default_response)
-                if has_custom_response
-                else _build_fake_editorial_brief(prompt)
-            )
-        if schema_name == "ContentDraft":
-            return (
-                dict(self.settings.default_response)
-                if has_custom_response
-                else _build_fake_content_draft(prompt)
-            )
-        if schema_name == "QualityReport":
-            return (
-                dict(self.settings.default_response)
-                if has_custom_response
-                else _build_fake_quality_report(prompt)
-            )
-        return dict(self.settings.default_response)
+        builder = _FAKE_BUILDERS.get(schema_name)
+        if builder is None or has_custom_response:
+            return dict(self.settings.default_response)
+        return builder(prompt)
 
 
 class FakeFeedSource:
@@ -922,6 +959,7 @@ class FakeKeywordProvider:
                 difficulty=28.5,
                 cpc_usd=self.settings.default_cpc,
                 intent="informational",
+                source="fake",
             )
             for term in terms
         ]
@@ -951,12 +989,10 @@ class FakePublisher:
             return existing
 
         is_live = request.mode == "live"
-        status = "scheduled" if request.mode == "scheduled" else "published"
         result = PublishedContent(
             destination=request.destination,
             external_id=f"fake-{request.draft_id}",
             url=f"https://{request.destination}.example.com/{request.draft.slug}",
-            status=status,
             published_at=datetime.now(UTC),
             raw={
                 "platform": self.settings.platform_name,

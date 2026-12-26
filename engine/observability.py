@@ -16,12 +16,18 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import sentry_sdk
+from sentry_sdk.integrations.argv import ArgvIntegration
 from sentry_sdk.types import Event, Hint
 
 from engine import __version__
 from engine.safe_http import safe_request
 
 logger = logging.getLogger(__name__)
+
+# These clients log each request at INFO with its whole address, and the MCP package sets the
+# root logger to INFO. Every process imports this module.
+for _name in ("httpx", "httpx2"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 _DSN_USERINFO_RE = re.compile(r"((?:postgres(?:ql)?|https?|redis|amqps?)://[^:/\s@]+:)([^@\s]+)(@)")
 _BEARER_TOKEN_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-~+/]+=*")
@@ -31,6 +37,8 @@ _SENSITIVE_QUERY_RE = re.compile(
 _SECRET_PREFIX_RE = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{8,}|whsec_[A-Za-z0-9+/=_-]{6,}|BSA[A-Za-z0-9_-]{8,})"
 )
+
+_FERNET_KEY_RE = re.compile(r"[A-Za-z0-9_-]{43}(?:=|%3D)")
 
 NON_SENSITIVE_EXCLUSIONS = frozenset(
     {
@@ -45,6 +53,11 @@ NON_SENSITIVE_EXCLUSIONS = frozenset(
 
 SENSITIVE_PATTERNS = frozenset(
     {
+        "service_account",
+        "token",
+        "dsn",
+        "bearer",
+        "jwt",
         "api_key",
         "apikey",
         "secret",
@@ -53,8 +66,14 @@ SENSITIVE_PATTERNS = frozenset(
         "cookie",
         "credential",
         "private_key",
+        "service_account_json",
+        "encryption_key",
     }
 )
+
+
+# Whole names: "new_key" is also a part of "new_keyword".
+SENSITIVE_NAMES = frozenset({"current_keys", "new_key"})
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -62,9 +81,7 @@ def _is_sensitive_key(key: str) -> bool:
     clean = key.lower().replace("-", "_")
     if clean in NON_SENSITIVE_EXCLUSIONS:
         return False
-    if any(pat in clean for pat in SENSITIVE_PATTERNS):
-        return True
-    return "token" in clean
+    return clean in SENSITIVE_NAMES or any(pat in clean for pat in SENSITIVE_PATTERNS)
 
 
 def _scrub_string(value: str) -> str:
@@ -72,7 +89,8 @@ def _scrub_string(value: str) -> str:
     scrubbed = _DSN_USERINFO_RE.sub(r"\1[REDACTED]\3", value)
     scrubbed = _BEARER_TOKEN_RE.sub("Bearer [REDACTED]", scrubbed)
     scrubbed = _SENSITIVE_QUERY_RE.sub(r"\1[REDACTED]", scrubbed)
-    return _SECRET_PREFIX_RE.sub("[REDACTED]", scrubbed)
+    scrubbed = _SECRET_PREFIX_RE.sub("[REDACTED]", scrubbed)
+    return _FERNET_KEY_RE.sub("[REDACTED]", scrubbed)
 
 
 def scrub_text(value: str) -> str:
@@ -80,16 +98,21 @@ def scrub_text(value: str) -> str:
     return _scrub_string(value)
 
 
+def _scrub_field(name: str, value: Any) -> Any:
+    if isinstance(value, dict):
+        return _scrub_value(value)
+    if isinstance(value, list):
+        return [_scrub_field(name, item) for item in value]
+    return "[REDACTED]" if _is_sensitive_key(name) else _scrub_value(value)
+
+
 def _scrub_value(value: Any) -> Any:
     """Recursively redact values associated with sensitive keys and inline credentials."""
     if isinstance(value, dict):
         return {
-            k: (
-                _scrub_value(v)
-                if isinstance(v, (dict, list))
-                else ("[REDACTED]" if _is_sensitive_key(str(k)) else _scrub_value(v))
-            )
+            k: _scrub_field(str(k), v)
             for k, v in value.items()
+            if k != "vars"  # stack-frame locals are never reported
         }
     if isinstance(value, list):
         return [_scrub_value(item) for item in value]
@@ -105,6 +128,12 @@ def scrub_sensitive_data(
     """Scrub sensitive credentials, tokens, and headers before sending to Sentry."""
     del hint
     return _scrub_value(event)  # type: ignore[no-any-return]
+
+
+def _drop_http_breadcrumb(crumb: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] | None:
+    """Drop the trail of outgoing requests: it repeats each URL with its path and query."""
+    del hint
+    return None if crumb.get("category") == "httplib" else crumb
 
 
 def init_sentry(
@@ -129,6 +158,10 @@ def init_sentry(
         environment=target_env,
         release=release,
         before_send=scrub_sensitive_data,
+        before_breadcrumb=_drop_http_breadcrumb,
+        # Reports hold no frame variables, request bodies or command line.
+        disabled_integrations=[ArgvIntegration()],
+        data_collection={"stack_frame_variables": False, "http_bodies": []},
     )
     logger.info("Sentry initialized (environment: %s)", target_env)
     return True
@@ -150,14 +183,17 @@ def set_observability_tags(
     workspace_id: str | None = None,
     run_id: str | None = None,
     mcp_tool: str | None = None,
+    command: str | None = None,
 ) -> None:
-    """Tag active Sentry scope with workspace, run, and MCP tool identifiers."""
+    """Tag active Sentry scope with workspace, run, MCP tool and CLI command identifiers."""
     if workspace_id:
         sentry_sdk.set_tag("workspace_id", workspace_id)
     if run_id:
         sentry_sdk.set_tag("run_id", run_id)
     if mcp_tool:
         sentry_sdk.set_tag("mcp_tool", mcp_tool)
+    if command:
+        sentry_sdk.set_tag("command", command)
 
 
 def capture_exception(

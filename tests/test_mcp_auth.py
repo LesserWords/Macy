@@ -255,6 +255,15 @@ def test_services_list_accessible_workspaces_and_caps(db_conn: psycopg.Connectio
 
     camp_row = by_slug[ws_with_camp["slug"]]
     assert camp_row["role"] == "owner"
+    assert camp_row["color"] is None
+    services.set_workspace_color(
+        db_conn,
+        workspace_id=ws_with_camp["workspace_id"],
+        user_id=ws_with_camp["owner_id"],
+        color="#0f766e",
+    )
+    listed = services.list_accessible_workspaces(db_conn, user_id=ws_with_camp["owner_id"])
+    assert {row["slug"]: row["color"] for row in listed}[ws_with_camp["slug"]] == "#0f766e"
     assert camp_row["locale"] == "pt-BR"
     assert camp_row["market"] == "BR"
     assert camp_row["monthly_cap_usd"] == Decimal("120.00")

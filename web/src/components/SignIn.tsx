@@ -63,7 +63,7 @@ export function SignIn({ google, search, error, onLogin }: SignInProps) {
         />
         <button
           type="submit"
-          className="w-full rounded-lg bg-slate-900 py-2 text-sm font-medium text-white"
+          className="btn btn-primary w-full justify-center"
         >
           {t("auth.signIn")}
         </button>

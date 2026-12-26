@@ -148,10 +148,11 @@ class RSSFeedSource:
                 "Accept": ACCEPT_FEED_HEADER,
             },
         )
+        default_source = urlsplit(url).hostname or "rss"
         if resp.status_code >= 400:
-            msg = f"Feed request failed with HTTP {resp.status_code} for {url}"
+            # Host only: the URL can hold a key, and this text reaches logs and run events.
+            msg = f"Feed request failed with HTTP {resp.status_code} for {default_source}"
             raise ValueError(msg)
 
-        default_source = urlsplit(url).hostname or "rss"
         _title, records = parse_rss_records(resp.text, default_source=default_source, since=since)
         return records

@@ -39,10 +39,24 @@ def require_csrf(request: Request) -> None:
     """Verify X-CSRF-Token header matches macy_csrf cookie in constant time."""
     cookie_tok = request.cookies.get(CSRF_COOKIE_NAME, "")
     header_tok = request.headers.get("X-CSRF-Token", "")
-    if not cookie_tok or not header_tok or not hmac.compare_digest(cookie_tok, header_tok):
+    # Bytes: compare_digest raises on text with characters outside ASCII.
+    if not cookie_tok or not hmac.compare_digest(cookie_tok.encode(), header_tok.encode()):
         raise PlainAPIError(
             status_code=403,
             code="CSRF_INVALID",
             user_message="Your session security token is missing or expired.",
             recovery_hint="Refresh the page and try submitting again.",
         )
+
+
+# Publication fields a route returns. The publisher's raw response and error stay on the server.
+PUBLICATION_FIELDS = (
+    "id",
+    "draft_id",
+    "destination",
+    "mode",
+    "status",
+    "url",
+    "title",
+    "published_at",
+)

@@ -15,6 +15,7 @@ import psycopg
 import pytest
 
 from engine import budget, db, safe_http, services
+from engine.integrations.fakes import FakeLLM
 from engine.mcp.errors import MCPErrorCode, format_exception_error
 from engine.mcp.mock_store import DEMO_RUN_ID, DEMO_WS_ID, MockStore
 from engine.safe_http import SafeResponse
@@ -232,7 +233,7 @@ def test_runtime_claims_without_evals_or_httpx2(
     assert det_refuted.numbers_ok is False
     assert det_refuted.preliminary_verdict == "refuted"
 
-    class _EscalationLLM:
+    class _EscalationLLM(FakeLLM):
         def healthcheck(self) -> None:
             return None
 

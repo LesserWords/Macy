@@ -101,7 +101,7 @@ def test_import_linter_forbids_cli_direct_db_access() -> None:
     import shutil
 
     cli_path = Path("engine/cli.py")
-    orig_content = cli_path.read_text(encoding="utf-8")
+    orig_content = cli_path.read_bytes()  # bytes: write_text makes CRLF on Windows
 
     lint_bin = shutil.which("lint-imports") or "lint-imports"
     try:
@@ -114,7 +114,7 @@ def test_import_linter_forbids_cli_direct_db_access() -> None:
         )
         assert result.returncode != 0, "lint-imports must fail when engine/cli.py imports engine.db"
     finally:
-        cli_path.write_text(orig_content, encoding="utf-8")
+        cli_path.write_bytes(orig_content)
 
 
 def test_add_workspace_owner_service_and_audit(db_conn: psycopg.Connection) -> None:
@@ -589,7 +589,6 @@ def test_save_campaign_unsupported_locale_names_active_plugin(
 ) -> None:
     from decimal import Decimal
 
-    from engine.integrations.config import set_workspace_integration
     from engine.integrations.registry import UnsupportedLocale
 
     slug = f"plug-ws-{uuid.uuid4().hex[:8]}"
@@ -620,12 +619,13 @@ def test_save_campaign_unsupported_locale_names_active_plugin(
     assert exc_info.value.locale == "fr-FR"
 
     # 2. Active workspace plugin restricting supported_locales to pt-BR rejects en-US naming 'fake'
-    set_workspace_integration(
+    db.upsert_workspace_integration(  # no plugin declares this setting, so a save refuses it
         db_conn,
         workspace_id=ws_id,
         port="news_search",
         plugin="fake",
         settings={"supported_locales": ["pt-BR"]},
+        secrets=None,
         updated_by=user_id,
     )
     with pytest.raises(UnsupportedLocale, match="fake") as exc_info2:
@@ -736,22 +736,24 @@ def test_estimate_monthly_cost_literals_and_properties() -> None:
     from hypothesis import given
     from hypothesis import strategies as st
 
-    assert services.estimate_monthly_cost(1) == Decimal("16.00")
-    assert services.estimate_monthly_cost(2) == Decimal("22.00")
-    assert services.estimate_monthly_cost(5) == Decimal("40.00")
-    assert services.estimate_monthly_cost(10) == Decimal("70.00")
-    assert services.estimate_monthly_cost(20) == Decimal("130.00")
+    assert services.estimate_monthly_cost(1, image_briefs=False) == Decimal("16.00")
+    assert services.estimate_monthly_cost(2, image_briefs=False) == Decimal("22.00")
+    assert services.estimate_monthly_cost(5, image_briefs=False) == Decimal("40.00")
+    assert services.estimate_monthly_cost(10, image_briefs=False) == Decimal("70.00")
+    assert services.estimate_monthly_cost(20, image_briefs=False) == Decimal("130.00")
 
     with pytest.raises(ValueError, match="articles_per_week"):
-        services.estimate_monthly_cost(0)
+        services.estimate_monthly_cost(0, image_briefs=False)
     with pytest.raises(ValueError, match="articles_per_week"):
-        services.estimate_monthly_cost(21)
+        services.estimate_monthly_cost(21, image_briefs=False)
     with pytest.raises(ValueError, match="articles_per_week"):
-        services.estimate_monthly_cost(True)
+        services.estimate_monthly_cost(True, image_briefs=False)
 
     @given(st.integers(min_value=1, max_value=19))
     def check_linear_step(v: int) -> None:
-        diff = services.estimate_monthly_cost(v + 1) - services.estimate_monthly_cost(v)
+        diff = services.estimate_monthly_cost(
+            v + 1, image_briefs=False
+        ) - services.estimate_monthly_cost(v, image_briefs=False)
         assert diff == Decimal("6.00")
 
     check_linear_step()
@@ -1691,6 +1693,63 @@ def test_integration_ssrf_guard_and_failure_branches(
     assert row_after["last_test_ok"] is False
 
 
+def test_integration_without_stored_key_needs_key(
+    db_conn: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime
+
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("BRAVE_API_KEY", raising=False)
+
+    slug = f"int-key-{uuid.uuid4().hex[:8]}"
+    ws_id = db.create_workspace(db_conn, slug=slug, name="Needs Key WS", industry_pack="general")
+    res = services.add_workspace_owner(
+        db_conn, workspace_slug=slug, email=f"int-key-{uuid.uuid4().hex[:8]}@example.com"
+    )
+    user_id = res["user"]["user_id"]
+
+    with patch("engine.safe_http.resolve_and_validate_host", return_value=["93.184.216.34"]):
+        services.save_integration(
+            db_conn, workspace_id=ws_id, user_id=user_id, port="news_search", plugin="brave"
+        )
+        services.save_integration(
+            db_conn, workspace_id=ws_id, user_id=user_id, port="feed_source", plugin="rss"
+        )
+        services.save_integration(
+            db_conn, workspace_id=ws_id, user_id=user_id, port="llm", plugin="fake"
+        )
+        with pytest.raises(ValueError, match="Needs key: api_key"):
+            services.test_integration(
+                db_conn, workspace_id=ws_id, user_id=user_id, port="news_search"
+            )
+    row = db.get_workspace_integration(db_conn, workspace_id=ws_id, port="news_search")
+    assert row is not None
+    assert row["last_test_ok"] is False
+
+    # Keyless plugins still pass with nothing stored.
+    ok = services.test_integration(db_conn, workspace_id=ws_id, user_id=user_id, port="llm")
+    assert ok["last_test_ok"] is True
+
+    # Rows marked ok before this fix are listed as failing until a key is saved.
+    for port in ("news_search", "feed_source"):
+        db.update_workspace_integration_test_status(
+            db_conn,
+            workspace_id=ws_id,
+            port=port,
+            last_test_ok=True,
+            last_tested_at=datetime.now(UTC),
+        )
+    listed = {
+        r["port"]: r
+        for r in services.list_integrations(db_conn, workspace_id=ws_id, user_id=user_id)
+    }
+    assert listed["news_search"]["last_test_ok"] is False
+    assert listed["feed_source"]["last_test_ok"] is True
+
+
 def test_integration_defensive_and_edge_branches(
     db_conn: psycopg.Connection,
     monkeypatch: pytest.MonkeyPatch,
@@ -1794,17 +1853,6 @@ def test_integration_defensive_and_edge_branches(
             settings={},
             secrets=None,
             updated_by=user_id,
-        )
-
-    with (
-        patch("engine.db.update_workspace_integration_test_status", return_value=None),
-        pytest.raises(RuntimeError, match="Failed to update test status"),
-    ):
-        services.test_integration(
-            db_conn,
-            workspace_id=ws_id,
-            user_id=user_id,
-            port="feed_source",
         )
 
     # 6. structured_call when llm port is not configured in workspace (IntegrationMissing fallback)

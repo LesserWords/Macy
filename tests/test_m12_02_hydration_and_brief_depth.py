@@ -585,7 +585,7 @@ def test_deep_evidence_extraction_budget_guard_and_prompt_truncation(
 
 def test_estimate_monthly_cost_backward_compat_and_monotonicity() -> None:
     """Default estimate preserves v0.3.0 formula and scales monotonically across depth/breadth."""
-    assert services.estimate_monthly_cost(4) == Decimal("34.00")
+    assert services.estimate_monthly_cost(4, image_briefs=False) == Decimal("34.00")
     low = services.estimate_monthly_cost(4, candidate_themes_count=5, research_depth="shallow")
     mid = services.estimate_monthly_cost(4, candidate_themes_count=10, research_depth="standard")
     high = services.estimate_monthly_cost(4, candidate_themes_count=30, research_depth="deep")

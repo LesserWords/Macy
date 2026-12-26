@@ -228,6 +228,13 @@ def test_e2e_mode2a_mcp_http_seasonal_mofu_pipeline(
             arguments={"workspace_id": ws_id_http, "brief_id": str(brief["id"]), "offline": True},
         )
         draft_id = str(draft["id"])
+        # M18-06 S7: image briefs are on by default, so the blog draft has 2-4 slots and
+        # one marker per inline slot; the image checks are not critical, so PASS still holds.
+        slots = draft["payload"]["image_slots"]
+        assert 2 <= len(slots) <= 4
+        assert [s["purpose"] for s in slots].count("hero") == 1
+        for slot in (s for s in slots if s["purpose"] == "inline"):
+            assert f"<!-- macy:image {slot['id']} -->" in draft["payload"]["body_md"]
         claims_res = _mcp_http_tool(
             mcp_url,
             hdrs,

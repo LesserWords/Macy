@@ -26,6 +26,8 @@
 
 ## Decisions
 
+> D1 (key rotation) is delivered by the change `2026-12-23-key-rotation-coverage`.
+
 ### Decision 1: Service-Layer Atomic Key Rotation via `engine.services.rotate_encryption_keys`
 - **Choice:** Keep DB row fetch/update primitives in `engine/db.py` (for both `workspace_integrations` and `webhook_subscriptions`), reuse `integrations.config.rotate_secrets()` (which calls `MultiFernet.rotate(raw_bytes)` directly on Fernet tokens — valid for JSON-encoded `workspace_integrations.secrets` and raw UTF-8 `whsec_...` `webhook_subscriptions.secret` alike), parameterize `_execute_rotate_keys(..., commit: bool = True)`, expose `webhooks.rotate_subscription_secrets(..., commit: bool = True)`, and wrap both inside one `with managed_conn.transaction():` block in `services.rotate_encryption_keys()`. Update `engine/cli.py:_handle_rotate_key` to invoke `services.rotate_encryption_keys()`.
 - **Why:** Guarantees all-or-nothing commit semantics across both tables without adding a `key_version` migration on `webhook_subscriptions` and naturally honors the `engine.cli -> engine.services` `import-linter` contract.

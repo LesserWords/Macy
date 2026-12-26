@@ -11,45 +11,68 @@ import contextlib
 import functools
 import hashlib
 import inspect
+import json
+import math
 import os
 import re
 import secrets
+import time
 import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, get_args
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 import yaml
-from pydantic import BaseModel, SecretStr
+from cryptography.fernet import InvalidToken
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from engine import budget, capabilities, config, db, events, passwords, safe_http, sitemap, webhooks
 from engine.audit import audit_url as _run_url_audit_core
+from engine.config import UnknownBriefFormatError as UnknownBriefFormatError
 from engine.contracts import (
+    MAX_DRAFT_CHARS,
+    NOT_FETCHED,
     BrandProfile,
     CampaignConfig,
     ContentDraft,
     CrawlConfig,
     DraftClaim,
+    DraftTextAnswer,
+    ImagePromptProposal,
+    ImageSlot,
     PublishedContent,
     PublishError,
     PublishRequest,
+    ResearchDepth,
     ResearchRecord,
     WorkspaceRole,
     normalize_workspace_role,
 )
 from engine.crawl import crawl_site as _run_site_crawl_core
 from engine.integrations.config import (
+    INHERITABLE_PORTS,
     _get_fernet_instance,
     _resolve_keys,
     decrypt_secrets,
+    effective_integration,
     encrypt_secrets,
     mask_secrets,
     plugin_config,
+)
+from engine.integrations.credentials import (
+    checked_secrets,
+    secret_fields,
+    split_credentials,
+    split_row,
+    untyped_credentials,
+    validate_settings,
 )
 from engine.integrations.ports import (
     ExtractorPort,
@@ -62,11 +85,14 @@ from engine.integrations.ports import (
 from engine.integrations.registry import (
     DEFAULT_SUPPORTED_LOCALES,
     PORTS,
+    IntegrationMisconfigured,
     IntegrationMissing,
     UnsupportedLocale,
     discover_plugins,
     get_plugin,
 )
+from engine.observability import _is_sensitive_key
+from engine.plain_yaml import load_plain_yaml
 
 
 def _execute_require_member(
@@ -124,15 +150,21 @@ _ADMIN: tuple[WorkspaceRole, ...] = ("admin",)
 ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
     **dict.fromkeys(
         (
+            "build_ai_action",
             "cost_summary",
             "create_user_mcp_token",
             "current_brand",
+            "estimate_campaign_cost",
             "export_brand_fixture_yaml",
             "get_active_campaign",
             "get_draft",
             "get_draft_review_bundle",
             "get_enabled_capabilities",
             "get_latest_brief",
+            "get_brief_for_idea",
+            "get_draft_brief_ref",
+            "build_brief_ai_action",
+            "preview_write_draft",
             "get_latest_draft",
             "get_run",
             "get_weekly_report_resource",
@@ -141,23 +173,29 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_briefs",
             "list_deliveries",
             "list_draft_claims",
+            "list_draft_queue",
             "list_draft_reviews",
+            "list_ai_proposals",
             "list_drafts",
             "list_integrations",
+            "list_publications",
             "list_runs",
             "list_sources",
             "list_subscriptions",
             "list_topics_for_approval",
             "list_user_mcp_tokens",
             "list_workspace_members",
+            "preview_verify_claims",
             "revoke_user_mcp_token",
         ),
         _READ,
     ),
     **dict.fromkeys(
         (
+            "accept_ai_proposal",
             "adapt_draft_for_workspace",
             "bulk_reject_topics",
+            "discard_ai_proposal",
             "decide_draft",
             "edit_draft",
             "decide_topic",
@@ -171,7 +209,11 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "import_external_draft",
             "ingest_external_research",
             "produce_and_evaluate_draft",
+            "propose_draft_edit",
             "publish_draft",
+            "rerun_stage",
+            "run_ai_action",
+            "run_brief_ai_action",
             "retry_publication",
             "revise_brief",
             "revise_draft",
@@ -180,7 +222,9 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "run_site_crawl",
             "run_url_audit",
             "score_mcp_topics",
+            "update_image_slot",
             "verify_claims",
+            "write_brief_draft",
             "write_draft",
         ),
         _WRITE,
@@ -189,6 +233,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
         (
             "apply_integration_preset",
             "autoseed_from_url",
+            "clear_integration_parent",
             "create_workspace_invite",
             "delete_subscription",
             "import_brand_fixture_yaml",
@@ -203,13 +248,20 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "save_source",
             "save_subscription",
             "set_enabled_capabilities",
+            "set_integration_parent",
             "set_source_enabled",
+            "set_workspace_color",
             "set_workspace_member_role",
             "test_integration",
+            "verify_workspace_sources",
         ),
         _ADMIN,
     ),
 }
+
+
+class SharedSourceReadOnly(PermissionError):  # noqa: N818 - same style as CapabilityDisabled
+    """A workspace tried to edit a shared pack source (F04 AC13)."""
 
 
 class CapabilityDisabled(PermissionError):  # noqa: N818 - name fixed by ADR-042
@@ -354,9 +406,7 @@ def list_user_workspaces(
 
 
 def _select_primary_campaign(campaigns: list[dict[str, Any]]) -> dict[str, Any] | None:
-    if not campaigns:
-        return None
-    return next((c for c in campaigns if c.get("status") == "active"), campaigns[0])
+    return budget.primary_campaign(campaigns)
 
 
 def _is_non_local_environment() -> bool:
@@ -382,6 +432,7 @@ def _execute_list_accessible_workspaces(
                 "name": member["name"],
                 "industry_pack": member["industry_pack"],
                 "timezone": member["timezone"],
+                "color": member.get("color"),
                 "role": member["role"],
                 "campaign_count": len(campaigns),
                 "campaign_id": primary["id"] if primary is not None else None,
@@ -450,6 +501,29 @@ def get_workspace_owner_identity(
         return _execute_get_workspace_owner_identity(managed_conn, workspace_id=workspace_id)
 
 
+# runs.code_version marks ad-hoc runs (import, ingest), stored ones too: do not change it.
+_ADHOC_RUN_VERSION = "m5-07"
+
+
+def _newest_run(runs: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """First run that is not ad hoc, else the first; `runs` is newest first (#297)."""
+    regular = (r for r in runs if r["code_version"] != _ADHOC_RUN_VERSION)
+    return next(regular, runs[0] if runs else None)
+
+
+def run_to_score(runs: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """Run that scoring without a run ID uses; `runs` is newest first.
+
+    Scoring is a paid action, so it never restarts a stopped run that nobody named (#297).
+    """
+    active = (r for r in runs if r["status"] in ("queued", "running"))
+    run = next(active, runs[0] if runs else None)
+    if run is not None and run["status"] in ("failed", "blocked"):
+        msg = f"Run {run['id']} is {run['status']}: re-run it before you score"
+        raise ValueError(msg)
+    return run
+
+
 def _summarize_latest_run(run_row: dict[str, Any] | None) -> dict[str, Any] | None:
     if run_row is None:
         return None
@@ -469,6 +543,7 @@ def _execute_get_workspace_status(
     *,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
+    latest_drafts_only: bool = False,
 ) -> dict[str, Any]:
     ws = _execute_get_workspace_for_member(conn, workspace_id=workspace_id, user_id=user_id)
     campaigns = db.list_campaigns(conn, workspace_id=workspace_id)
@@ -490,9 +565,13 @@ def _execute_get_workspace_status(
         industry_pack=str(ws["industry_pack"]),
         include_shared=True,
     )
-    integrations = db.list_workspace_integrations(conn, workspace_id=workspace_id)
+    configured_ports = db.list_effective_integration_ports(conn, workspace_id=workspace_id)
     awaiting_topics = db.list_opportunities(conn, workspace_id=workspace_id, status="scored")
-    awaiting_drafts = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=("pass",))
+    drafts_awaiting = (
+        db.count_ideas_awaiting_review(conn, workspace_id=workspace_id)
+        if latest_drafts_only
+        else len(db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=("pass",)))
+    )
     runs = db.list_runs(conn, workspace_id=workspace_id)
     return {
         "workspace_id": uuid.UUID(str(ws["workspace_id"])),
@@ -512,11 +591,11 @@ def _execute_get_workspace_status(
         ),
         "active_sources_count": sum(1 for s in sources if s.get("enabled")),
         "total_sources_count": len(sources),
-        "configured_integrations_count": len(integrations),
-        "configured_ports": [str(row["port"]) for row in integrations],
+        "configured_integrations_count": len(configured_ports),
+        "configured_ports": configured_ports,
         "gate1_awaiting_count": len(awaiting_topics),
-        "gate2_awaiting_count": len(awaiting_drafts),
-        "latest_run": _summarize_latest_run(runs[0] if runs else None),
+        "gate2_awaiting_count": drafts_awaiting,
+        "latest_run": _summarize_latest_run(_newest_run(runs)),
     }
 
 
@@ -525,13 +604,19 @@ def get_workspace_status(
     *,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
+    latest_drafts_only: bool = False,
 ) -> dict[str, Any]:
     """Summarize workspace spend, pending approvals, sources, integrations, and latest run."""
     if conn is not None:
-        return _execute_get_workspace_status(conn, workspace_id=workspace_id, user_id=user_id)
+        return _execute_get_workspace_status(
+            conn, workspace_id=workspace_id, user_id=user_id, latest_drafts_only=latest_drafts_only
+        )
     with db.get_connection() as managed_conn:
         return _execute_get_workspace_status(
-            managed_conn, workspace_id=workspace_id, user_id=user_id
+            managed_conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            latest_drafts_only=latest_drafts_only,
         )
 
 
@@ -609,10 +694,11 @@ def _execute_create_workspace(
         msg = f"Workspace with slug '{clean_slug}' already exists"
         raise ValueError(msg) from exc
 
-    db.update_workspace_config(
+    db.set_workspace_config_key(
         conn,
         workspace_id=ws_id,
-        config={"industry_pack_snapshot": loaded_pack.model_dump(mode="json")},
+        key="industry_pack_snapshot",
+        value=loaded_pack.model_dump(mode="json"),
     )
 
     return {
@@ -1887,6 +1973,9 @@ CRON_FIELD_LIMITS: tuple[tuple[str, int, int], ...] = (
 )
 DEFAULT_PER_ARTICLE_MONTHLY_USD = Decimal("6.00")
 DEFAULT_FIXED_RESEARCH_MONTHLY_USD = Decimal("10.00")
+# Image briefs add about 10-15% to a draft's LLM tokens (M18-06 design §9); midpoint.
+# The fake-LLM fixture measured about +17% for the writer; revise after the live eval.
+IMAGE_BRIEFS_PER_ARTICLE_FACTOR = Decimal("1.125")
 
 
 _DEPTH_RESEARCH_MULTIPLIERS: dict[str, Decimal] = {
@@ -1901,15 +1990,16 @@ _DEPTH_PER_ARTICLE_DELTA_USD: dict[str, Decimal] = {
 }
 
 
-def estimate_monthly_cost(
+def estimate_monthly_cost(  # noqa: PLR0913
     articles_per_week: int,
     *,
     per_article_monthly_usd: Decimal = DEFAULT_PER_ARTICLE_MONTHLY_USD,
     fixed_research_monthly_usd: Decimal = DEFAULT_FIXED_RESEARCH_MONTHLY_USD,
     candidate_themes_count: int = 10,
     research_depth: str = "standard",
+    image_briefs: bool = True,
 ) -> Decimal:
-    """Estimate monthly cost in USD across weekly volume, theme pool (5-30), and depth."""
+    """Estimate monthly cost in USD across weekly volume, theme pool (5-30), depth and images."""
     if (
         isinstance(articles_per_week, bool)
         or not isinstance(articles_per_week, int)
@@ -1933,12 +2023,55 @@ def estimate_monthly_cost(
         Decimal("1.00"),
         per_article_monthly_usd + _DEPTH_PER_ARTICLE_DELTA_USD[norm_depth],
     )
+    if image_briefs:
+        effective_per_article *= IMAGE_BRIEFS_PER_ARTICLE_FACTOR
     pool_factor = Decimal(candidate_themes_count) / Decimal(10)
     research_component = (
         fixed_research_monthly_usd * pool_factor * _DEPTH_RESEARCH_MULTIPLIERS[norm_depth]
     )
     total = Decimal(articles_per_week) * effective_per_article + research_component
     return max(Decimal("0.01"), total.quantize(Decimal("0.01")))
+
+
+@_authorized
+def estimate_campaign_cost(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    articles_per_week: int,
+    candidate_themes_count: int = 10,
+    research_depth: str = "standard",
+    image_briefs: bool = True,
+) -> dict[str, Any]:
+    """Rough monthly estimate at fixed rates for the Campaign form; no LLM call (M18-06 S11).
+
+    `cost_tracked` is false unless the `llm` app runs would use reports the real cost of
+    each call (OpenRouter), so the monthly cap may not count the spend (design §8). With no
+    app, runs fall back to OpenRouter like `llm._resolve_llm_adapter`.
+    """
+    estimate = estimate_monthly_cost(
+        articles_per_week,
+        candidate_themes_count=candidate_themes_count,
+        research_depth=research_depth,
+        image_briefs=image_briefs,
+    )
+    if conn is None:
+        with db.get_connection() as managed_conn:
+            tracked = _llm_reports_real_cost(managed_conn, workspace_id)
+    else:
+        tracked = _llm_reports_real_cost(conn, workspace_id)
+    del user_id
+    return {"estimate_usd": str(estimate), "basis": "fixed_rates", "cost_tracked": tracked}
+
+
+def _llm_reports_real_cost(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> bool:
+    """True when the `llm` app runs would use (OpenRouter when none is set) reports real cost."""
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    llm = effective_integration(conn, workspace_id=workspace_id, port="llm")
+    plugin_cls = get_plugin("llm", llm["plugin"]) if llm else OpenRouterLLM
+    return bool(getattr(plugin_cls, "reports_real_cost", False))
 
 
 def _validate_cron_atom(atom: str, field_name: str, min_val: int, max_val: int) -> None:
@@ -2021,11 +2154,12 @@ def _validate_locale_with_plugins(
     locale: str,
     market: str,
 ) -> None:
-    integrations = db.list_workspace_integrations(conn, workspace_id=workspace_id)
-    targets: list[tuple[str, str, dict[str, Any]]] = [
-        (str(row["port"]), str(row["plugin"]), dict(row.get("settings") or {}))
-        for row in integrations
-    ]
+    targets: list[tuple[str, str, dict[str, Any]]] = []
+    for port in db.list_effective_integration_ports(conn, workspace_id=workspace_id):
+        row = cast(
+            "dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port)
+        )
+        targets.append((port, str(row["plugin"]), dict(row["settings"] or {})))
     if not targets:
         targets = [("llm", "openrouter", {})]
 
@@ -2335,17 +2469,19 @@ def _execute_save_brand(
 
 
 def _parse_brand_fixture_yaml(yaml_text: str) -> BrandProfile:
-    try:
-        raw_data = yaml.safe_load(yaml_text)
-    except yaml.YAMLError as exc:
-        msg = f"Invalid brand fixture YAML: {exc}"
-        raise ValueError(msg) from exc
+    raw_data = load_plain_yaml(yaml_text, name="Brand YAML")
     if not isinstance(raw_data, dict):
         msg = "Brand fixture must be a YAML mapping"
         raise ValueError(msg)
-    return BrandProfile.model_validate(raw_data)
+    try:
+        return BrandProfile.model_validate(raw_data)
+    except ValidationError as exc:
+        field = exc.errors()[0]["loc"][0]
+        msg = f"Brand field '{field}' is missing or not valid."
+        raise ValueError(msg) from None
 
 
+@_authorized
 def import_brand_fixture_yaml(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -2436,7 +2572,7 @@ VALID_FEED_ROOT_TAGS = frozenset({"rss", "feed", "rdf", "urlset", "sitemapindex"
 def _validate_source_domain(domain: str | None) -> str:
     clean = (domain or "").strip().lower()
     if not clean or not DOMAIN_RE.match(clean):
-        msg = f"Invalid or missing source domain '{domain}': expected bare lowercase domain"
+        msg = "Invalid or missing source domain: expected bare lowercase domain"
         raise ValueError(msg)
     return clean
 
@@ -2444,7 +2580,7 @@ def _validate_source_domain(domain: str | None) -> str:
 def _validate_source_url(url: str | None) -> str:
     clean = (url or "").strip()
     if not clean or not URL_RE.match(clean):
-        msg = f"Source URL must be a valid http(s) URL (got '{url}')"
+        msg = "Source URL must be a valid http(s) URL"
         raise ValueError(msg)
     return clean
 
@@ -2486,25 +2622,26 @@ def _validate_and_fetch_feed(
     if not should_fetch:
         return clean_feed, None, None
 
+    shown = safe_http.origin_only(clean_feed)
     try:
         resp = safe_http.safe_request("GET", clean_feed)
     except (safe_http.SafeHTTPError, OSError) as exc:
-        msg = f"Feed fetch failed for '{clean_feed}': {exc}"
+        msg = f"Feed fetch failed for '{shown}': {exc}"
         raise ValueError(msg) from exc
 
     if resp.status_code >= 400:
-        msg = f"Feed URL '{clean_feed}' returned HTTP {resp.status_code}"
+        msg = f"Feed URL '{shown}' returned HTTP {resp.status_code}"
         raise ValueError(msg)
 
     try:
         root = ET.fromstring(resp.text.strip())  # noqa: S314
     except ET.ParseError as exc:
-        msg = f"Invalid feed XML at '{clean_feed}': {exc}"
+        msg = f"Invalid feed XML at '{shown}': {exc}"
         raise ValueError(msg) from exc
 
     root_tag = root.tag.split("}")[-1].lower()
     if root_tag not in VALID_FEED_ROOT_TAGS:
-        msg = f"Unrecognized feed root element '<{root_tag}>' at '{clean_feed}'"
+        msg = f"Unrecognized feed root element '<{root_tag}>' at '{shown}'"
         raise ValueError(msg)
 
     return clean_feed, True, datetime.now(UTC)
@@ -2565,15 +2702,44 @@ def _source_snapshot(row: dict[str, Any]) -> dict[str, Any]:
         "workspace_id": str(row["workspace_id"]) if row.get("workspace_id") is not None else None,
         "name": str(row["name"]),
         "domain": str(row["domain"]),
-        "url": str(row["url"]),
-        "feed_url": str(row["feed_url"]) if row.get("feed_url") is not None else None,
+        "url": safe_http.origin_only(str(row["url"])),
+        "feed_url": safe_http.origin_only(str(row["feed_url"]))
+        if row.get("feed_url") is not None
+        else None,
         "fetch_mode": str(row["fetch_mode"]),
         "tier": int(row["tier"]),
         "role": str(row["role"]),
         "locales": list(row["locales"]),
         "topics": list(row["topics"]),
         "enabled": bool(row["enabled"]),
+        # A shared row, but the choice holds for the acting workspace only.
+        **({"scope": "workspace"} if row.get("workspace_id") is None else {}),
     }
+
+
+def _emit_source_event(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    before: dict[str, Any] | None,
+    after: dict[str, Any],
+) -> None:
+    """Audit a source write; the flags show a URL change that masking hides."""
+    old = before or {}
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="source",
+        entity_id=uuid.UUID(str(after["id"])),
+        payload={
+            "before": _source_snapshot(before) if before is not None else None,
+            "after": _source_snapshot(after),
+            "url_changed": old.get("url") != after["url"],
+            "feed_url_changed": old.get("feed_url") != after["feed_url"],
+        },
+        actor_user_id=user_id,
+    )
 
 
 def list_sources(
@@ -2631,7 +2797,7 @@ def save_source(  # noqa: PLR0913
     locales: list[str],
     feed_url: str | None = None,
     topics: list[str] | None = None,
-    enabled: bool = True,
+    enabled: bool | None = None,
     source_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Create or update a source with feed/domain/role/tier validation (F04 AC1-AC4, AC7)."""
@@ -2646,7 +2812,7 @@ def save_source(  # noqa: PLR0913
         "role": role,
         "locales": locales,
         "feed_url": feed_url,
-        "topics": topics or [],
+        "topics": topics,
         "enabled": enabled,
         "source_id": source_id,
     }
@@ -2654,6 +2820,42 @@ def save_source(  # noqa: PLR0913
         return _execute_save_source(conn, payload)
     with db.get_connection() as managed_conn:
         return _execute_save_source(managed_conn, payload)
+
+
+def _get_own_source(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, source_id: uuid.UUID
+) -> dict[str, Any]:
+    """The source to edit; a shared source is refused, because every workspace reads it."""
+    source = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
+    if source is None:
+        msg = f"Source {source_id} not found in workspace {workspace_id}"
+        raise ValueError(msg)
+    if source["workspace_id"] is None:
+        msg = f"Source {source_id} is shared: a workspace can only switch it on or off"
+        raise SharedSourceReadOnly(msg)
+    return source
+
+
+def _lock_source_for_edit(
+    conn: psycopg.Connection[Any],
+    params: dict[str, Any],
+    validated: dict[str, Any],
+    *,
+    enabled_sent: bool,
+) -> dict[str, Any]:
+    """Lock the stored source; an omitted `enabled` or `topics` comes from this locked row."""
+    workspace_id: uuid.UUID = params["workspace_id"]
+    source_id: uuid.UUID = params["source_id"]
+    db.lock_source(conn, workspace_id=workspace_id, source_id=source_id)
+    locked = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
+    if locked is None:
+        msg = f"Source {source_id} not found in workspace {workspace_id}"
+        raise ValueError(msg)
+    if not enabled_sent:
+        validated["enabled"] = bool(locked["enabled"])
+    if params["topics"] is None:
+        validated["topics"] = list(locked["topics"])
+    return locked
 
 
 def _execute_save_source(
@@ -2672,17 +2874,18 @@ def _execute_save_source(
         allowed_roles=("admin",),
         action="saving sources",
     )
-    validated = _validate_source_fields(params)
-
     existing: dict[str, Any] | None = None
     if source_id is not None:
-        existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
-        if existing is None:
-            msg = f"Source {source_id} not found in workspace {workspace_id}"
-            raise ValueError(msg)
+        existing = _get_own_source(conn, workspace_id, source_id)
+    enabled_sent = params["enabled"] is not None
+    if params["enabled"] is None:
+        params["enabled"] = bool(existing["enabled"]) if existing is not None else True
+    validated = _validate_source_fields(params)
 
     try:
         with conn.transaction():
+            if existing is not None:
+                existing = _lock_source_for_edit(conn, params, validated, enabled_sent=enabled_sent)
             if existing is None:
                 saved = db.create_source(
                     conn,
@@ -2703,18 +2906,7 @@ def _execute_save_source(
                     raise RuntimeError(msg)
                 saved = updated
 
-            events.emit(
-                conn,
-                workspace_id=workspace_id,
-                event_type="settings.changed",
-                entity_type="source",
-                entity_id=uuid.UUID(str(saved["id"])),
-                payload={
-                    "before": _source_snapshot(existing) if existing is not None else None,
-                    "after": _source_snapshot(saved),
-                },
-                actor_user_id=user_id,
-            )
+            _emit_source_event(conn, workspace_id, user_id, existing, saved)
     except psycopg.errors.UniqueViolation as exc:
         msg = f"Duplicate source domain '{validated['domain']}' already exists"
         raise ValueError(msg) from exc
@@ -2731,7 +2923,10 @@ def set_source_enabled(
     source_id: uuid.UUID,
     enabled: bool,
 ) -> dict[str, Any]:
-    """Enable or disable a source and record a settings.changed audit event (F04 AC4)."""
+    """Enable or disable a source and record a settings.changed audit event (F04 AC4).
+
+    A shared source changes for this workspace only.
+    """
     if conn is not None:
         return _execute_set_source_enabled(
             conn,
@@ -2765,43 +2960,44 @@ def _execute_set_source_enabled(
         allowed_roles=("admin",),
         action="updating sources",
     )
-    existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
-    if existing is None:
-        msg = f"Source {source_id} not found in workspace {workspace_id}"
-        raise ValueError(msg)
-
     with conn.transaction():
-        updated = db.update_source(
-            conn,
-            workspace_id=workspace_id,
-            source_id=source_id,
-            name=str(existing["name"]),
-            domain=str(existing["domain"]),
-            url=str(existing["url"]),
-            feed_url=existing.get("feed_url"),
-            fetch_mode=str(existing["fetch_mode"]),
-            tier=int(existing["tier"]),
-            role=str(existing["role"]),
-            locales=list(existing["locales"]),
-            topics=list(existing["topics"]),
-            enabled=enabled,
-        )
+        db.lock_source(conn, workspace_id=workspace_id, source_id=source_id)
+        existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
+        if existing is None:
+            msg = f"Source {source_id} not found in workspace {workspace_id}"
+            raise ValueError(msg)
+        if existing["workspace_id"] is None:
+            updated = db.set_shared_source_enabled(
+                conn,
+                workspace_id=workspace_id,
+                source_id=source_id,
+                enabled=enabled,
+                updated_by=user_id,
+            )
+            if updated is None:
+                msg = f"Source {source_id} not found in workspace {workspace_id}"
+                raise ValueError(msg)
+        else:
+            updated = db.update_source(
+                conn,
+                workspace_id=workspace_id,
+                source_id=source_id,
+                name=str(existing["name"]),
+                domain=str(existing["domain"]),
+                url=str(existing["url"]),
+                feed_url=existing.get("feed_url"),
+                fetch_mode=str(existing["fetch_mode"]),
+                tier=int(existing["tier"]),
+                role=str(existing["role"]),
+                locales=list(existing["locales"]),
+                topics=list(existing["topics"]),
+                enabled=enabled,
+            )
         if updated is None:
             msg = f"Failed to update source {source_id}"
             raise RuntimeError(msg)
 
-        events.emit(
-            conn,
-            workspace_id=workspace_id,
-            event_type="settings.changed",
-            entity_type="source",
-            entity_id=source_id,
-            payload={
-                "before": _source_snapshot(existing),
-                "after": _source_snapshot(updated),
-            },
-            actor_user_id=user_id,
-        )
+        _emit_source_event(conn, workspace_id, user_id, existing, updated)
     return updated
 
 
@@ -2859,11 +3055,14 @@ def _fetch_verification_records(  # noqa: PLR0913
     since_dt: datetime,
     since_date: date,
     feed_adapter: FeedSourcePort,
-    search_adapter: NewsSearchPort,
+    search_adapter: NewsSearchPort | None,
 ) -> list[ResearchRecord]:
     if fetch_mode == "feed":
         feed_url = str(src.get("feed_url") or "")
         return feed_adapter.fetch_feed(feed_url, since=since_dt)
+    if search_adapter is None:
+        msg = "No news search app is connected"
+        raise ValueError(msg)
 
     locales = src.get("locales") or ["pt-BR"]
     primary_locale = str(locales[0])
@@ -2900,7 +3099,7 @@ def _verify_single_source(
     since_dt: datetime,
     since_date: date,
     feed_adapter: FeedSourcePort,
-    search_adapter: NewsSearchPort,
+    search_adapter: NewsSearchPort | None,
 ) -> dict[str, Any]:
     name = str(src.get("name") or src.get("domain") or "")
     domain = str(src.get("domain") or "")
@@ -2987,7 +3186,145 @@ def verify_sources(  # noqa: PLR0913
     return results
 
 
-LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate")
+# Check all stops fetching after this long; the rest report a timeout (one request holds a worker).
+CHECK_ALL_SECONDS = 60.0
+
+
+@_authorized
+def verify_workspace_sources(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    days: int = 30,
+) -> list[dict[str, Any]]:
+    """Check that each source the workspace lists returns dated records (Sources › Check all)."""
+    if conn is not None:
+        return _execute_verify_workspace_sources(
+            conn, workspace_id=workspace_id, user_id=user_id, days=days
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_verify_workspace_sources(
+            managed_conn, workspace_id=workspace_id, user_id=user_id, days=days
+        )
+
+
+def _execute_verify_workspace_sources(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    days: int,
+) -> list[dict[str, Any]]:
+    from engine import pipeline
+    from engine.integrations.fakes import FakeFeedSource, FakeNewsSearch
+    from engine.integrations.rss import RSSFeedSource
+
+    live = pipeline._is_live_mode(None)
+
+    def resolve(port: str, fallback: Any) -> Any:
+        return pipeline._resolve_port_adapter(
+            conn,
+            workspace_id=workspace_id,
+            run_id=None,
+            port=port,
+            explicit=None,
+            offline=None,
+            fallback_factory=fallback,
+            required_in_live=False,
+        )
+
+    # Workspace apps only: a live workspace with no search app gets None, never the env key.
+    try:
+        feed_adapter = resolve("feed_source", RSSFeedSource if live else FakeFeedSource)
+    except ValueError:  # a misconfigured app falls back to the plain feed reader
+        feed_adapter = RSSFeedSource() if live else FakeFeedSource()
+    try:
+        search_adapter = resolve("news_search", (lambda: None) if live else FakeNewsSearch)
+    except ValueError:  # a misconfigured app counts as not connected
+        search_adapter = None
+    since_dt = datetime.now(UTC) - timedelta(days=days)
+    sources = _execute_list_sources(
+        conn, workspace_id=workspace_id, user_id=user_id, include_shared=True
+    )
+    if search_adapter is not None and any(_is_search_source(s) for s in sources):
+        # Already at the monthly cap: refuse the whole check (402) before any call (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal(0)
+        )
+    deadline = time.monotonic() + CHECK_ALL_SECONDS
+    rows: list[dict[str, Any]] = []
+    for src in sources:
+        row = _check_one_source(
+            conn,
+            src,
+            workspace_id=workspace_id,
+            expired=time.monotonic() >= deadline,
+            since_dt=since_dt,
+            adapters=(feed_adapter, search_adapter),
+        )
+        rows.append({"source_id": str(src["id"]), **row})
+    return rows
+
+
+def _is_search_source(src: dict[str, Any]) -> bool:
+    return bool(src.get("enabled", True)) and src.get("fetch_mode") != "feed"
+
+
+def _failed_source_row(src: dict[str, Any], message: str) -> dict[str, Any]:
+    return {
+        "name": str(src.get("name") or src.get("domain") or ""),
+        "domain": str(src.get("domain") or ""),
+        "fetch_mode": str(src.get("fetch_mode") or "site_search"),
+        "enabled": True,
+        "records_found": 0,
+        "dated_records_count": 0,
+        "dated_pct": 0.0,
+        "status": "error",
+        "error": message,
+        "notes": src.get("notes"),
+    }
+
+
+def _paid_search_refusal(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, adapter: Any
+) -> str | None:
+    """Why the next paid search call must not run, or None. Checked before every call."""
+    unit = Decimal(str(getattr(getattr(adapter, "settings", None), "unit_cost_usd", 0)))
+    if (
+        unit > 0
+        and _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) is None
+    ):
+        return "Set a monthly budget cap before checking search sources"
+    try:
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=unit
+        )
+    except budget.MonthlyCapReached:
+        return "Monthly budget cap reached"
+    return None
+
+
+def _check_one_source(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    src: dict[str, Any],
+    *,
+    workspace_id: uuid.UUID,
+    expired: bool,
+    since_dt: datetime,
+    adapters: tuple[Any, Any],
+) -> dict[str, Any]:
+    feed_adapter, search_adapter = adapters
+    if expired and src.get("enabled", True):
+        return _failed_source_row(src, "Timed out; check again")
+    if _is_search_source(src) and search_adapter is not None:
+        refusal = _paid_search_refusal(conn, workspace_id, search_adapter)
+        if refusal:
+            return _failed_source_row(src, refusal)
+    return _verify_single_source(src, since_dt, since_dt.date(), feed_adapter, search_adapter)
+
+
+LLM_STAGES: tuple[str, ...] = ("research", "score", "brief", "write", "evaluate", "review")
 
 
 def _unwrap_schema_prop(prop: dict[str, Any]) -> dict[str, Any]:
@@ -3004,13 +3341,13 @@ def _unwrap_schema_prop(prop: dict[str, Any]) -> dict[str, Any]:
 def _classify_field_widget(
     field_name: str,
     unwrapped: dict[str, Any],
+    secrets: set[str],
 ) -> tuple[str, str, bool, list[Any] | None]:
     """Classify JSON schema property into (widget, field_type, is_secret, options)."""
-    fmt = str(unwrapped.get("format") or "")
     prop_type = str(unwrapped.get("type") or "string")
     enum_vals = unwrapped.get("enum")
 
-    if fmt == "password":
+    if field_name in secrets:
         return "password", "string", True, None
     if field_name == "models_by_stage":
         return "stage_models", "object", False, None
@@ -3022,6 +3359,8 @@ def _classify_field_widget(
         return "number", prop_type, False, None
     if prop_type == "object":
         return "json", "object", False, None
+    if prop_type == "array":
+        return "list", "array", False, None
     return "text", prop_type, False, None
 
 
@@ -3031,12 +3370,19 @@ def extract_settings_field_specs(settings_cls: type[BaseModel]) -> list[dict[str
     properties: dict[str, Any] = schema.get("properties", {})
     required_set = set(schema.get("required", []))
     default_instance = settings_cls()
+    secrets = secret_fields(settings_cls)
 
     specs: list[dict[str, Any]] = []
     for field_name, raw_prop in properties.items():
         unwrapped = _unwrap_schema_prop(raw_prop)
-        widget, field_type, is_secret, options = _classify_field_widget(field_name, unwrapped)
-        default_val = None if is_secret else getattr(default_instance, field_name, None)
+        widget, field_type, is_secret, options = _classify_field_widget(
+            field_name, unwrapped, secrets
+        )
+        default_val = (
+            None
+            if is_secret
+            else safe_http.visible_setting(getattr(default_instance, field_name, None))
+        )
         specs.append(
             {
                 "name": field_name,
@@ -3072,21 +3418,43 @@ def list_port_plugins() -> dict[str, list[dict[str, Any]]]:
 _LOCAL_LLM_PLUGINS = frozenset({"ollama", "openai_compat"})
 
 
-def _validate_single_integration_url(key: str, clean: str, *, allow_local: bool) -> None:
-    if allow_local:
-        from engine.integrations.openai_compat import validate_llm_base_url
+_HIDDEN_ADVICE = "enter the full address again, because 'hidden address' only stands for one"
+_USER_PART_ADVICE = (
+    "remove the user name and password from the address, and write another '@' as '%40'"
+)
 
-        try:
-            validate_llm_base_url(clean)
-        except ValueError as exc:
-            msg = f"Unsafe URL in setting '{key}': {exc}"
-            raise ValueError(msg) from exc
-        return
+
+def _address_advice(clean: str, *, allow_local: bool) -> str | None:
+    """Say how to correct an unsafe address; never repeat it, because it can hold a key."""
+    advice = "use a public https address that resolves"
+    if allow_local:
+        advice = "use an http or https address; link-local and metadata hosts are forbidden"
     try:
-        safe_http.validate_safe_url(clean)
-    except safe_http.SafeHTTPError as exc:
-        msg = f"Unsafe URL in setting '{key}': {exc}"
-        raise ValueError(msg) from exc
+        parts = urlsplit(clean)
+    except ValueError:
+        return advice
+    try:
+        _ = parts.port
+    except ValueError:  # no number, as in `user:pa/ss@host`
+        return "the port must be a number from 0 to 65535"
+    if safe_http.visible_setting(clean) != clean:
+        return _USER_PART_ADVICE
+    try:
+        if allow_local:
+            from engine.integrations.openai_compat import validate_llm_base_url
+
+            validate_llm_base_url(clean)
+        else:
+            safe_http.validate_safe_url(clean)
+    except (ValueError, safe_http.SafeHTTPError):
+        return advice
+    return None
+
+
+def _is_url_setting(key: str, value: Any) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    return "url" in key.lower() or value.strip().lower().startswith(("http://", "https://"))
 
 
 def _validate_integration_urls(
@@ -3096,12 +3464,16 @@ def _validate_integration_urls(
 ) -> None:
     """Validate URL-like settings against SSRF rules via safe_http (F05 AC7)."""
     for key, val in settings_dict.items():
-        if not isinstance(val, str) or not val.strip():
-            continue
-        clean = val.strip()
-        is_url_key = key.lower().endswith("url") or "url" in key.lower()
-        if is_url_key or clean.lower().startswith(("http://", "https://")):
-            _validate_single_integration_url(key, clean, allow_local=allow_local)
+        advice = None
+        if '"hidden address"' in json.dumps(val, default=str, skipkeys=True):  # sent back
+            advice = _HIDDEN_ADVICE
+        elif _is_url_setting(key, val):
+            advice = _address_advice(val.strip(), allow_local=allow_local)
+        elif safe_http.visible_setting(val) != val:
+            advice = _USER_PART_ADVICE
+        if advice:
+            msg = f"Unsafe URL in setting '{key}': {advice}"
+            raise ValueError(msg)
 
 
 def _resolve_integration_masked_secrets(
@@ -3124,27 +3496,51 @@ def _format_integration_row(
     masked: dict[str, str],
 ) -> dict[str, Any]:
     """Format a workspace_integrations row with masked secrets and no raw bytea."""
+    row, credentials = split_row(row)
+    masked = {**mask_secrets(credentials), **masked}
     return {
         "workspace_id": row["workspace_id"],
         "port": str(row["port"]),
         "plugin": str(row["plugin"]),
-        "settings": dict(row.get("settings") or {}),
+        "settings": safe_http.visible_setting(dict(row.get("settings") or {})),
         "masked_secrets": masked,
         "key_version": int(row.get("key_version") or 1),
         "last_test_ok": row.get("last_test_ok"),
         "last_tested_at": row.get("last_tested_at"),
         "updated_by": row.get("updated_by"),
         "updated_at": row.get("updated_at"),
+        "inherited_from": row.get("inherited_from"),
     }
+
+
+def _audit_setting(key: str, value: Any) -> Any:
+    """Show an address as scheme, host and port, and mask a sensitive value."""
+    if isinstance(value, str | list | dict) and value and _is_sensitive_key(key):
+        return "hidden"
+    if isinstance(value, dict):
+        return {name: _audit_setting(name, item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_audit_setting(key, item) for item in value]
+    if _is_url_setting(key, value):
+        return safe_http.origin_only(value.strip())
+    return safe_http.visible_setting(value)
 
 
 def _integration_snapshot(row: dict[str, Any], masked: dict[str, str]) -> dict[str, Any]:
+    settings = dict(row.get("settings") or {})
     return {
         "port": str(row["port"]),
         "plugin": str(row["plugin"]),
-        "settings": dict(row.get("settings") or {}),
+        "settings": {key: _audit_setting(key, value) for key, value in settings.items()},
         "masked_secrets": dict(masked),
     }
+
+
+def _changed_settings(before: dict[str, Any] | None, after: dict[str, Any]) -> list[str]:
+    """Names of the settings that differ, so an edited address stays visible when masked."""
+    old = dict((before or {}).get("settings") or {})
+    new = dict(after.get("settings") or {})
+    return sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
 
 
 def list_integrations(
@@ -3179,25 +3575,35 @@ def _execute_list_integrations(
     encryption_key: str | list[str] | None,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
-    rows = db.list_workspace_integrations(conn, workspace_id=workspace_id)
     results: list[dict[str, Any]] = []
-    for row in rows:
-        full_row = db.get_workspace_integration(
-            conn, workspace_id=workspace_id, port=str(row["port"])
+    for port in db.list_effective_integration_ports(conn, workspace_id=workspace_id):
+        row = cast(
+            "dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port)
         )
-        masked = _resolve_integration_masked_secrets(full_row, encryption_key)
-        results.append(_format_integration_row(row, masked))
+        masked = _resolve_integration_masked_secrets(row, encryption_key)
+        formatted = _format_integration_row(row, masked)
+        port_plugins = discover_plugins(formatted["port"]).get(formatted["port"], {})
+        if _missing_required_secrets(port_plugins.get(formatted["plugin"]), masked):
+            formatted["last_test_ok"] = False
+        results.append(formatted)
     return results
+
+
+def _missing_required_secrets(plugin_cls: type[Any] | None, masked: dict[str, str]) -> list[str]:
+    """Secrets the plugin needs that the workspace has not stored (env fallbacks don't count)."""
+    return [name for name in getattr(plugin_cls, "required_secrets", ()) if name not in masked]
 
 
 def _merge_secret_inputs(
     raw_secrets: dict[str, Any],
     existing_secrets: dict[str, Any],
 ) -> dict[str, Any]:
-    """Merge non-empty secret inputs over existing secrets."""
+    """Merge secret inputs over existing secrets: an empty text keeps a value, null clears it."""
     merged = dict(existing_secrets)
     for k, v in raw_secrets.items():
-        if v is not None and str(v).strip() != "":
+        if v is None:
+            merged.pop(k, None)
+        elif str(v).strip() != "":
             merged[k] = v
     return merged
 
@@ -3211,8 +3617,16 @@ def _merge_and_split_integration_inputs(
     allow_local: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate combined plugin settings and split into non-secret settings and raw secrets."""
-    merged_secrets = _merge_secret_inputs(raw_secrets, existing_secrets)
-    validated = plugin_cls.Settings.model_validate({**raw_settings, **merged_secrets})
+    raw_settings, credentials = split_credentials(raw_settings, secret_fields(plugin_cls.Settings))
+    merged_secrets = checked_secrets(
+        plugin_cls,
+        _merge_secret_inputs(raw_secrets, _merge_secret_inputs(credentials, existing_secrets)),
+    )
+    untyped = untyped_credentials(plugin_cls)
+    if untyped:
+        msg = f"This plugin must type its credentials as SecretStr: {', '.join(sorted(untyped))}"
+        raise ValueError(msg)
+    validated = validate_settings(plugin_cls.Settings, {**raw_settings, **merged_secrets})
     json_safe_settings = validated.model_dump(mode="json")
     specs = {f["name"]: f for f in extract_settings_field_specs(plugin_cls.Settings)}
 
@@ -3258,6 +3672,25 @@ def save_integration(  # noqa: PLR0913
         return _execute_save_integration(managed_conn, payload)
 
 
+def _open_saved_secrets(
+    saved: bytes, keys: list[str], *, plugin_cls: type[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    try:
+        return decrypt_secrets(saved, keys)
+    except InvalidToken:
+        fields = secret_fields(plugin_cls.Settings)
+        # The saved value does not say which fields it holds, so a save must set or clear them all.
+        sent = [*split_credentials(params["settings"], fields)[1].items()]
+        sent += params["secrets"].items()
+        if fields <= {name for name, value in sent if value is None or str(value).strip()}:
+            return {}
+        msg = (
+            "No current key opens the saved secrets. "
+            f"Enter all secrets of this app again: {', '.join(sorted(fields))}."
+        )
+        raise ValueError(msg) from None
+
+
 def _upsert_integration_inside_tx(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -3271,17 +3704,22 @@ def _upsert_integration_inside_tx(
     if port not in PORTS:
         msg = f"Invalid integration port '{port}'"
         raise ValueError(msg)
+    if port == "llm_local" and plugin not in _LOCAL_LLM_PLUGINS:
+        msg = f"The llm_local port takes only ollama or openai_compat, not '{plugin}'"
+        raise ValueError(msg)
     plugin_cls = get_plugin(port, plugin)
 
     existing = db.get_workspace_integration(conn, workspace_id=workspace_id, port=port)
     existing_secrets: dict[str, Any] = {}
-    if (
-        existing is not None
-        and existing.get("plugin") == plugin
-        and existing.get("secrets") is not None
-    ):
-        keys = _resolve_keys(encryption_key)
-        existing_secrets = decrypt_secrets(existing["secrets"], keys)
+    if existing is not None:
+        existing, credentials = split_row(existing)
+        if existing.get("plugin") == plugin:
+            existing_secrets = credentials
+            if existing.get("secrets") is not None:
+                keys = _resolve_keys(encryption_key)
+                existing_secrets |= _open_saved_secrets(
+                    existing["secrets"], keys, plugin_cls=plugin_cls, params=params
+                )
 
     clean_settings, clean_secrets = _merge_and_split_integration_inputs(
         plugin_cls,
@@ -3290,6 +3728,13 @@ def _upsert_integration_inside_tx(
         existing_secrets,
         allow_local=plugin in _LOCAL_LLM_PLUGINS,
     )
+    if port == "llm_local":
+        from engine.integrations.openai_compat import require_local_llm_url
+
+        if Decimal(str(clean_settings["unit_cost_usd"])) > 0:
+            msg = "A local AI app must be free: unit_cost_usd must be 0"
+            raise ValueError(msg)
+        require_local_llm_url(clean_settings["base_url"], free_local=clean_settings["free_local"])
 
     encrypted_bytes: bytes | None = None
     if clean_secrets:
@@ -3320,6 +3765,7 @@ def _upsert_integration_inside_tx(
                 _integration_snapshot(existing, masked_before) if existing is not None else None
             ),
             "after": _integration_snapshot(saved, masked_after),
+            "settings_changed": _changed_settings(existing, saved),
         },
         actor_user_id=user_id,
     )
@@ -3339,6 +3785,194 @@ def _execute_save_integration(
     )
     with conn.transaction():
         return _upsert_integration_inside_tx(conn, params)
+
+
+@_authorized
+def set_integration_parent(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    parent_workspace_id: uuid.UUID,
+    port: str | None = None,
+    replace_own: bool = False,
+) -> dict[str, list[str]]:
+    """Link inheritable ports of a workspace to a parent workspace's apps (ADR-046)."""
+    params: dict[str, Any] = {
+        "workspace_id": workspace_id,
+        "user_id": user_id,
+        "parent_workspace_id": parent_workspace_id,
+        "port": port,
+        "replace_own": replace_own,
+    }
+    if conn is not None:
+        return _execute_set_integration_parent(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_set_integration_parent(managed_conn, params)
+
+
+def _inherit_ports(
+    conn: psycopg.Connection[Any], parent_workspace_id: uuid.UUID, port: str | None
+) -> list[str]:
+    if port is not None and port not in INHERITABLE_PORTS:
+        msg = f"Port '{port}' cannot be inherited; it stays per workspace"
+        raise ValueError(msg)
+    parent_ports = [
+        str(row["port"])
+        for row in db.list_workspace_integrations(conn, workspace_id=parent_workspace_id)
+        if row["port"] in INHERITABLE_PORTS
+    ]
+    if port is None and not parent_ports:
+        msg = "The parent workspace has no app to inherit"
+        raise ValueError(msg)
+    if port is None:
+        return parent_ports
+    if port not in parent_ports:
+        msg = f"The parent workspace has no '{port}' app to inherit"
+        raise ValueError(msg)
+    return [port]
+
+
+def _execute_set_integration_parent(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, list[str]]:
+    workspace_id: uuid.UUID = params["workspace_id"]
+    parent_id: uuid.UUID = params["parent_workspace_id"]
+    user_id: uuid.UUID = params["user_id"]
+    if parent_id == workspace_id:
+        msg = "A workspace cannot inherit apps from itself"
+        raise ValueError(msg)
+    _execute_require_role(
+        conn,
+        workspace_id=parent_id,
+        user_id=user_id,
+        allowed_roles=("admin",),
+        action="sharing this workspace's integrations",
+    )
+    ports = _inherit_ports(conn, parent_id, params["port"])
+    previous: dict[str, str | None] = {}
+    with conn.transaction():
+        # Re-points of one child run one at a time, so `previous` is the committed parent.
+        db.get_workspace_config(conn, workspace_id=workspace_id, for_update=True)
+        for port in ports:
+            old = db.upsert_integration_link(
+                conn,
+                workspace_id=workspace_id,
+                port=port,
+                parent_workspace_id=parent_id,
+                created_by=user_id,
+            )
+            previous[port] = str(old) if old is not None else None
+        own = [
+            str(row["port"])
+            for row in db.list_workspace_integrations(conn, workspace_id=workspace_id)
+            if row["port"] in ports
+        ]
+        replaced = own if params["replace_own"] else []
+        db.delete_workspace_integrations(conn, workspace_id=workspace_id, ports=replaced)
+        _emit_link_event(
+            conn,
+            workspace_id,
+            user_id,
+            {
+                "parent_workspace_id": str(parent_id),
+                "ports": ports,
+                "replaced_own": replaced,
+                "previous": previous,
+            },
+        )
+        # The parent's audit log shows who lends its keys, and to which workspace.
+        _emit_link_event(
+            conn, parent_id, user_id, {"child_workspace_id": str(workspace_id), "ports": ports}
+        )
+        _tell_replaced_parents(conn, workspace_id, user_id, previous, parent_id)
+    return {"ports": ports, "kept_own": [p for p in own if p not in replaced]}
+
+
+@_authorized
+def clear_integration_parent(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    port: str | None = None,
+) -> list[str]:
+    """Remove parent links for one port or every port (ADR-046)."""
+    if conn is not None:
+        return _execute_clear_integration_parent(conn, workspace_id, user_id, port)
+    with db.get_connection() as managed_conn:
+        return _execute_clear_integration_parent(managed_conn, workspace_id, user_id, port)
+
+
+def _execute_clear_integration_parent(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, user_id: uuid.UUID, port: str | None
+) -> list[str]:
+    with conn.transaction():
+        # Same lock as a re-point: the removed parents are the committed ones.
+        db.get_workspace_config(conn, workspace_id=workspace_id, for_update=True)
+        removed = db.delete_integration_links(conn, workspace_id=workspace_id, port=port)
+        ports = [p for p, _ in removed]
+        if not ports:
+            return ports
+        previous = {p: str(parent) for p, parent in removed}
+        _emit_link_event(
+            conn,
+            workspace_id,
+            user_id,
+            {"parent_workspace_id": None, "ports": ports, "previous": previous},
+        )
+        for parent_id in {parent for _, parent in removed}:
+            cleared = [p for p, parent in removed if parent == parent_id]
+            _emit_cleared_link_event(conn, workspace_id, parent_id, user_id, cleared)
+    return ports
+
+
+def _emit_cleared_link_event(
+    conn: psycopg.Connection[Any],
+    child_id: uuid.UUID,
+    parent_id: uuid.UUID,
+    user_id: uuid.UUID,
+    cleared: list[str],
+) -> None:
+    """Audit, in the parent's log, that it no longer lends these ports to the child."""
+    _emit_link_event(
+        conn,
+        parent_id,
+        user_id,
+        {"child_workspace_id": str(child_id), "ports": [], "cleared": cleared},
+    )
+
+
+def _tell_replaced_parents(
+    conn: psycopg.Connection[Any],
+    child_id: uuid.UUID,
+    user_id: uuid.UUID,
+    previous: dict[str, str | None],
+    new_parent_id: uuid.UUID,
+) -> None:
+    """Tell each earlier parent, other than the new one, that it lost the child's ports."""
+    for old_id in {uuid.UUID(old) for old in previous.values() if old is not None}:
+        if old_id != new_parent_id:
+            cleared = [p for p, old in previous.items() if old == str(old_id)]
+            _emit_cleared_link_event(conn, child_id, old_id, user_id, cleared)
+
+
+def _emit_link_event(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> None:
+    """Audit a link change; payloads hold ports and workspace ids, never secrets (ADR-046)."""
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="integration_link",
+        entity_id=uuid.uuid5(workspace_id, "integration_link"),
+        payload=payload,
+        actor_user_id=user_id,
+    )
 
 
 def list_integration_presets() -> list[dict[str, Any]]:
@@ -3391,7 +4025,8 @@ def _execute_apply_integration_preset(
 
     results: list[dict[str, Any]] = []
     with conn.transaction():
-        for port, plugin in preset["ports"].items():
+        # A key rotation locks the rows in this order too.
+        for port, plugin in sorted(preset["ports"].items()):
             override = overrides.get(port, {})
             results.append(
                 _upsert_integration_inside_tx(
@@ -3461,88 +4096,110 @@ def _execute_test_integration(
         allowed_roles=("admin",),
         action="testing integrations",
     )
-    plugin_cls, settings_instance = plugin_config(
-        conn,
-        workspace_id=workspace_id,
-        port=port,
-        encryption_key=encryption_key,
-    )
     now = datetime.now(UTC)
     try:
-        _validate_integration_urls(settings_instance.model_dump())
-        adapter = plugin_cls(settings=settings_instance)
-        adapter.healthcheck()
-    except Exception as exc:
-        db.update_workspace_integration_test_status(
+        plugin_cls, settings_instance = plugin_config(
             conn,
             workspace_id=workspace_id,
             port=port,
-            last_test_ok=False,
-            last_tested_at=now,
+            encryption_key=encryption_key,
         )
+    except IntegrationMisconfigured:
+        _record_test_status(conn, workspace_id=workspace_id, port=port, ok=False, at=now)
+        raise
+    row = cast("dict[str, Any]", effective_integration(conn, workspace_id=workspace_id, port=port))
+    masked = _resolve_integration_masked_secrets(row, encryption_key)
+    try:
+        missing = _missing_required_secrets(plugin_cls, masked)
+        if missing:
+            msg = f"Needs key: {', '.join(missing)}"
+            raise ValueError(msg)
+        _validate_integration_urls(
+            settings_instance.model_dump(), allow_local=str(row["plugin"]) in _LOCAL_LLM_PLUGINS
+        )  # same rule as save; the adapter's healthcheck then applies the cost rule (#151)
+        adapter = plugin_cls(settings=settings_instance)
+        adapter.healthcheck()
+    except Exception as exc:
+        _record_test_status(conn, workspace_id=workspace_id, port=port, ok=False, at=now)
         raise ValueError(str(exc)) from exc
 
-    updated = db.update_workspace_integration_test_status(
-        conn,
-        workspace_id=workspace_id,
-        port=port,
-        last_test_ok=True,
-        last_tested_at=now,
-    )
-    if updated is None:
-        msg = f"Failed to update test status for port '{port}'"
-        raise RuntimeError(msg)
+    _record_test_status(conn, workspace_id=workspace_id, port=port, ok=True, at=now)
     return {
         "ok": True,
         "port": port,
-        "plugin": str(updated["plugin"]),
+        "plugin": str(row["plugin"]),
         "last_test_ok": True,
-        "last_tested_at": updated["last_tested_at"],
+        "last_tested_at": now,
     }
 
 
+def _record_test_status(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, port: str, ok: bool, at: datetime
+) -> None:
+    """Store the result on the own row, or on the parent link for an inherited app (ADR-046)."""
+    own = db.update_workspace_integration_test_status(
+        conn, workspace_id=workspace_id, port=port, last_test_ok=ok, last_tested_at=at
+    )
+    if own is None:
+        db.update_integration_link_test_status(
+            conn, workspace_id=workspace_id, port=port, last_test_ok=ok, last_tested_at=at
+        )
+
+
 @_authorized
-def run_now(
+def run_now(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
     workspace_id: uuid.UUID,
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
+    candidate_themes_count: int | None = None,
+    research_depth: str | None = None,
+    window_days: int = 7,
 ) -> uuid.UUID:
-    """Trigger manual 'Run now' creating a queued run row (F18 AC2)."""
+    """Trigger manual 'Run now' creating a queued run row with optional overrides (F18 AC2)."""
     from engine import scheduler
 
-    if conn is not None:
-        _execute_require_role(
-            conn,
-            workspace_id=workspace_id,
-            user_id=user_id,
-            allowed_roles=("admin", "editor"),
-            action="triggering campaign runs",
-        )
-        return scheduler.trigger_campaign_run(
-            conn,
-            workspace_id=workspace_id,
-            campaign_id=campaign_id,
-            trigger="manual",
-            created_by=user_id,
-        )
+    override_snapshot = _validate_run_overrides(
+        candidate_themes_count=candidate_themes_count, research_depth=research_depth
+    )
+    if type(window_days) is not int or not 1 <= window_days <= 30:
+        msg = "window_days must be an integer between 1 and 30"
+        raise ValueError(msg)
 
-    with db.get_connection() as new_conn:
+    def _exec(c: psycopg.Connection[Any]) -> uuid.UUID:
         _execute_require_role(
-            new_conn,
+            c,
             workspace_id=workspace_id,
             user_id=user_id,
             allowed_roles=("admin", "editor"),
             action="triggering campaign runs",
         )
-        return scheduler.trigger_campaign_run(
-            new_conn,
+        run_id = scheduler.trigger_campaign_run(
+            c,
             workspace_id=workspace_id,
             campaign_id=campaign_id,
             trigger="manual",
+            window_days=window_days,
             created_by=user_id,
         )
+        # The worker reads this snapshot when it runs research, scoring and briefs.
+        if override_snapshot:
+            events.emit(
+                c,
+                workspace_id=workspace_id,
+                event_type="run.config_snapshot",
+                entity_type="run",
+                entity_id=run_id,
+                payload=override_snapshot,
+                actor_user_id=user_id,
+            )
+        return run_id
+
+    if conn is not None:
+        return _exec(conn)
+    with db.get_connection() as new_conn:
+        return _exec(new_conn)
 
 
 def list_runs(
@@ -3820,7 +4477,7 @@ def _run_stage_pipeline_run(  # noqa: PLR0913
     target_id: uuid.UUID,
     run_row: dict[str, Any],
     stage: str | None,
-    offline: bool,
+    offline: bool | None,
 ) -> dict[str, Any]:
     from engine import pipeline
 
@@ -3909,6 +4566,126 @@ def run_stage(
             stage=stage,
             offline=offline,
         )
+
+    if conn is not None:
+        return _exec(conn)
+    with db.get_connection() as managed_conn:
+        return _exec(managed_conn)
+
+
+def _refuse_unsafe_rerun(
+    c: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    run_row: dict[str, Any],
+) -> None:
+    """Refuse a re-run that could undo Gate 1 decisions or spend past the run cap."""
+    status = run_row.get("status")
+    if status not in ("failed", "blocked"):
+        msg = "Only a failed or blocked run can be re-run"
+        raise ValueError(msg)
+    runs = db.list_runs(
+        c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
+    )
+    # A newer queued or running run is left to the claim, which answers 409.
+    latest = _newest_run([r for r in runs if r["status"] not in ("queued", "running")])
+    if latest is not None and str(latest["id"]) != str(run_id):
+        if run_row["code_version"] == _ADHOC_RUN_VERSION != latest["code_version"]:
+            msg = (
+                "This run was made by an import or ingest, and the campaign has a weekly run, "
+                "so it cannot be re-run; start a new run instead"
+            )
+            raise ValueError(msg)
+        msg = "Only the campaign's latest run can be re-run; start a new run instead"
+        raise ValueError(msg)
+    if any(
+        o["status"] != "scored"
+        for o in db.list_opportunities(c, workspace_id=workspace_id, run_id=run_id)
+    ):
+        msg = "This run has ideas already decided at Gate 1; start a new run instead"
+        raise ValueError(msg)
+    if status == "blocked" and run_row.get("blocked_reason") == "cap_reached":
+        # Same rule as budget.resume_run_budget: resume only strictly below the cap.
+        run_cap = Decimal(str(run_row["run_cap_usd"]))
+        spent = db.get_run_total_cost(c, workspace_id=workspace_id, run_id=run_id)
+        if spent >= run_cap:
+            raise budget.BudgetCapReached(run_id, run_cap, spent)
+
+
+RERUN_STAGES = ("research", "score")
+
+
+@_authorized
+def rerun_stage(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    user_id: uuid.UUID,
+    stage: str,
+) -> dict[str, Any]:
+    """Re-run one stage of a failed or blocked run, within the campaign caps (F18 AC3, M18-06)."""
+    if stage not in RERUN_STAGES:
+        msg = f"stage must be one of: {', '.join(RERUN_STAGES)}"
+        raise ValueError(msg)
+
+    def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
+        run_row = db.get_run(c, workspace_id=workspace_id, run_id=run_id)
+        if run_row is None:
+            msg = f"Run {run_id} not found"
+            raise ValueError(msg)
+        _refuse_unsafe_rerun(c, workspace_id=workspace_id, run_id=run_id, run_row=run_row)
+        campaign = db.get_campaign(
+            c, workspace_id=workspace_id, campaign_id=uuid.UUID(str(run_row["campaign_id"]))
+        )
+        if campaign is not None:
+            budget.check_monthly_budget(
+                c,
+                workspace_id=workspace_id,
+                monthly_cap_usd=Decimal(str(campaign["monthly_cap_usd"])),
+            )
+        budget.check_run_budget(
+            c,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            run_cap_usd=Decimal(str(run_row["run_cap_usd"])),
+        )
+        from engine import pipeline
+
+        # Claim before any paid work: a second click that read the same row loses here,
+        # and runs_one_active refuses while another run of the campaign is active.
+        try:
+            claimed = db.update_run_status(
+                c,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                expected_status=str(run_row["status"]),
+                new_status="running",
+                stage=stage,
+                error={},
+            )
+        except psycopg.errors.UniqueViolation as exc:
+            raise pipeline.ActiveRunExistsError(
+                "Another run of this campaign is queued or running"
+            ) from exc
+        if not claimed:
+            raise pipeline.ActiveRunExistsError("This run is already being re-run")
+        events.emit(
+            c,
+            workspace_id=workspace_id,
+            event_type="run.stage_rerun",
+            entity_type="run",
+            entity_id=run_id,
+            payload={"stage": stage},
+            actor_user_id=user_id,
+        )
+        # ponytail: runs inside the request, like `macy run-stage`; hand it to the worker
+        # queue if a stage gets slow enough to time out the browser.
+        return {
+            "run": pipeline.execute_run(c, run_id, workspace_id=workspace_id, from_stage=stage),
+            "type": "run",
+        }
 
     if conn is not None:
         return _exec(conn)
@@ -4581,7 +5358,16 @@ def _execute_revise_brief(
         msg = f"Cannot revise brief for opportunity {opportunity_id}: no prior brief version exists"
         raise ValueError(msg)
 
-    params_with_findings = {**params, "revision_findings": findings}
+    stored = existing.get("payload") or {}
+    if not params.get("format_slug"):
+        config.require_stored_format_pack(stored.get("format"), opportunity_id=opportunity_id)
+    params_with_findings = {
+        **params,
+        "revision_findings": findings,
+        "format_slug": params.get("format_slug") or stored.get("format"),
+        "funnel_stage": params.get("funnel_stage") or stored.get("funnel_stage"),
+        "research_depth": params.get("research_depth") or stored.get("research_depth"),
+    }
     return _execute_generate_brief(conn, params_with_findings)
 
 
@@ -4763,6 +5549,48 @@ def revise_draft(  # noqa: PLR0913
 
 
 EDITABLE_DRAFT_FIELDS = ("title", "meta_description", "body_md")
+AI_ACTION_TARGETS = ("integrated", "local", "chat")
+
+
+class AiProposalConflict(ValueError):  # noqa: N818 - a 409 conflict, not an error class name
+    """A stored AI proposal is stale, already decided or lost a race (ADR-047)."""
+
+
+class DraftChanged(Exception):  # noqa: N818 - reads as the conflict it reports
+    """The saved body is not the one an AI action read: Accept would overwrite an edit."""
+
+
+class ProposalDraftChanged(DraftChanged):
+    """The draft was saved after an open-chat proposal was checked (#221)."""
+
+
+def _body_sha256(payload: Mapping[str, Any]) -> str:
+    return hashlib.sha256(str(payload.get("body_md", "")).encode("utf-8")).hexdigest()
+
+
+def _edit_event_payload(
+    draft_id: uuid.UUID,
+    changes: Mapping[str, Any],
+    ai_action: Mapping[str, Any] | None,
+    proposal_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    """`draft.edited` payload; `ai_action` is what the client says, unchecked.
+
+    A stored proposal (S15) is verified: `proposal_id` and `target` come from the server.
+    """
+    payload: dict[str, Any] = {"draft_id": str(draft_id), "fields": sorted(changes)}
+    if proposal_id is not None:
+        payload |= {"proposal_id": str(proposal_id), "target": "chat"}
+    if ai_action is not None:
+        kind, target = ai_action.get("kind"), ai_action.get("target")
+        if kind not in DRAFT_AI_ACTION_KINDS or target not in AI_ACTION_TARGETS:
+            msg = "ai_action needs a draft action kind and a target"
+            raise ValueError(msg)
+        if kind == "image_prompt":
+            msg = "image_prompt results are saved with update_image_slot"
+            raise ValueError(msg)
+        payload["ai_action"] = {"kind": kind, "target": target, "unverified": True}
+    return payload
 
 
 def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -> dict[str, Any]:
@@ -4775,6 +5603,10 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
     if any(not isinstance(v, str) or not v.strip() for v in changes.values()):
         msg = "Edited fields cannot be empty"
         raise ValueError(msg)
+    expected_sha: str | None = params.get("expected_body_sha256")
+    event_payload = _edit_event_payload(
+        draft_id, changes, params.get("ai_action"), params.get("proposal_id")
+    )
 
     with conn.transaction():
         current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
@@ -4784,14 +5616,23 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
         if current["status"] not in db.EDITABLE_DRAFT_STATUSES:
             msg = f"Draft {draft_id} in status '{current['status']}' cannot be edited"
             raise ValueError(msg)
+        if expected_sha is not None and _body_sha256(current["payload"]) != expected_sha:
+            raise DraftChanged(f"Draft {draft_id} was saved after the AI read it")
         updated = db.update_draft_payload(
             conn,
             workspace_id=workspace_id,
             draft_id=draft_id,
-            payload={**current["payload"], **changes},
+            changes=changes,
+            # The UPDATE re-checks the body, so a save between the read and here loses too.
+            expected_body_md=(
+                None if expected_sha is None else str(current["payload"].get("body_md", ""))
+            ),
         )
+        if updated is None and expected_sha is not None:  # #205: saved or revised since read
+            conflict = ProposalDraftChanged if params.get("proposal_id") else DraftChanged
+            raise conflict(f"Draft {draft_id} changed after the AI read it")
         if updated is None:
-            msg = f"Draft {draft_id} is not the latest revision or changed meanwhile"
+            msg = f"Draft {draft_id} is not the latest revision"
             raise ValueError(msg)
         events.emit(
             conn,
@@ -4799,32 +5640,1388 @@ def _execute_edit_draft(conn: psycopg.Connection[Any], params: dict[str, Any]) -
             event_type="draft.edited",
             entity_type="draft",
             entity_id=draft_id,
-            payload={"draft_id": str(draft_id), "fields": sorted(changes)},
+            payload=event_payload,
             actor_user_id=params["user_id"],
         )
     return updated
 
 
 @_authorized
-def edit_draft(
+def edit_draft(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
     *,
     workspace_id: uuid.UUID,
     draft_id: uuid.UUID,
     user_id: uuid.UUID,
     changes: dict[str, Any],
+    expected_body_sha256: str | None = None,
+    ai_action: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Save a human edit; the draft returns to 'draft' and needs a new quality check (M15-03)."""
+    """Save a human edit; the draft returns to 'draft' and needs a new quality check (M15-03).
+
+    An accepted AI proposal passes `expected_body_sha256` (the body the action read) and
+    `ai_action`: a body saved since raises `DraftChanged` and nothing is written (ADR-047).
+    """
     params = {
         "workspace_id": workspace_id,
         "draft_id": draft_id,
         "user_id": user_id,
         "changes": changes,
+        "expected_body_sha256": expected_body_sha256,
+        "ai_action": ai_action,
     }
     if conn is not None:
         return _execute_edit_draft(conn, params)
     with db.get_connection() as managed_conn:
         return _execute_edit_draft(managed_conn, params)
+
+
+_IMAGE_SLOT_TEXT_FIELDS = ("alt_text", "prompt")
+
+
+def _image_slot_changes(params: dict[str, Any]) -> dict[str, str]:
+    changes = {
+        k: params[k] for k in ("asset_url", *_IMAGE_SLOT_TEXT_FIELDS) if params[k] is not None
+    }
+    if not changes:
+        msg = "Nothing to change on the image slot"
+        raise ValueError(msg)
+    if not changes.get("prompt", "x").strip():
+        msg = "The image prompt cannot be empty"
+        raise ValueError(msg)
+    if "asset_url" in changes:
+        try:
+            safe_http.validate_safe_url(changes["asset_url"], is_production=True)
+        except safe_http.SafeHTTPError as exc:
+            msg = "asset_url must be a public https address"
+            raise ValueError(msg) from exc
+    return changes
+
+
+def _slot_event_payload(params: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
+    """Slot event payload; a chat proposal or an AI action it came from is named (#211)."""
+    payload = {"draft_id": str(params["draft_id"]), "slot_id": params["slot_id"]}
+    payload["fields"] = sorted(changes)
+    if params.get("proposal_id"):
+        return payload | {"proposal_id": str(params["proposal_id"]), "target": "chat"}
+    ai_action = params.get("ai_action")
+    if ai_action is None:
+        return payload
+    if (
+        ai_action.get("kind") != "image_prompt"
+        or ai_action.get("target") not in AI_ACTION_TARGETS
+        or "prompt" not in changes
+    ):
+        msg = "ai_action on an image slot needs kind image_prompt, a target and a new prompt"
+        raise ValueError(msg)
+    kind, target = ai_action["kind"], ai_action["target"]
+    return payload | {"ai_action": {"kind": kind, "target": target, "unverified": True}}
+
+
+def _execute_update_image_slot(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    workspace_id, draft_id, slot_id = params["workspace_id"], params["draft_id"], params["slot_id"]
+    changes = _image_slot_changes(params)
+    _slot_event_payload(params, changes)  # refuse a bad ai_action before any write
+    text_edit = any(k in changes for k in _IMAGE_SLOT_TEXT_FIELDS)
+    allowed = db.EDITABLE_DRAFT_STATUSES if text_edit else (*db.EDITABLE_DRAFT_STATUSES, "approved")
+    base_sha = params.get("base_prompt_sha256")
+    with conn.transaction():
+        if base_sha is not None:  # #211: no save may land between the check and the write
+            db.lock_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+        current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+        if current is None:
+            msg = f"Draft {draft_id} not found"
+            raise LookupError(msg)
+        if not any(s.get("id") == slot_id for s in current["payload"].get("image_slots") or []):
+            msg = f"Image slot '{slot_id}' not found"
+            raise LookupError(msg)
+        if current["status"] not in allowed:
+            msg = f"Draft {draft_id} in status '{current['status']}' cannot be edited"
+            raise ValueError(msg)
+        if base_sha is not None and _slot_prompt_sha256(current["payload"], slot_id) != base_sha:
+            raise DraftChanged(f"The prompt of slot '{slot_id}' changed after the AI read it")
+        updated = db.update_image_slot_payload(
+            conn,
+            workspace_id=workspace_id,
+            draft_id=draft_id,
+            slot_id=slot_id,
+            changes=changes,
+            expected_status=current["status"],
+            allowed_statuses=allowed,
+            reset_status=text_edit,
+        )
+        if updated is None:
+            msg = f"Draft {draft_id} is not the latest revision or changed meanwhile"
+            raise ValueError(msg)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="draft.edited" if text_edit else "draft.image_asset_set",
+            entity_type="draft",
+            entity_id=draft_id,
+            payload=_slot_event_payload(params, changes),
+            actor_user_id=params["user_id"],
+        )
+    return updated
+
+
+@_authorized
+def update_image_slot(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    slot_id: str,
+    asset_url: str | None = None,
+    alt_text: str | None = None,
+    prompt: str | None = None,
+    ai_action: Mapping[str, Any] | None = None,
+    base_prompt_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Change one image slot of the latest draft revision (M18-06 S8a, ADR-048).
+
+    `asset_url` alone keeps the status (also on 'approved'); `alt_text` or `prompt` follow the
+    inline-edit rules and return the draft to 'draft'. An accepted `image_prompt` result
+    passes `ai_action`, stored in the event as unverified client metadata, and
+    `base_prompt_sha256` (the run's `base_body_sha256`): a slot prompt saved since raises
+    `DraftChanged` (#211).
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "slot_id": slot_id,
+        "asset_url": asset_url,
+        "alt_text": alt_text,
+        "prompt": prompt,
+        "ai_action": ai_action,
+        "base_prompt_sha256": base_prompt_sha256,
+    }
+    if conn is not None:
+        return _execute_update_image_slot(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_update_image_slot(managed_conn, params)
+
+
+DRAFT_AI_ACTION_KINDS = (
+    "apply_findings",
+    "change_request",
+    "improve",
+    "simplify",
+    "seo_optimize",
+    "adapt_brand",
+    "image_prompt",
+)
+AI_INSTRUCTIONS_MAX = 4_000  # same cap as the REST route
+_BRAND_RULE_KEYS = ("voice", "prohibited_claims", "prohibited_phrases", "cta_rules")
+_BRIEF_SUMMARY_KEYS = ("topic", "angle", "target_audience", "cta_goal")
+_FINDING_KEYS = ("criterion", "severity", "detail", "quote")
+
+
+def _ai_action_passage(passage: Mapping[str, Any]) -> dict[str, Any]:
+    text, occurrence = passage.get("text"), passage.get("occurrence", 0)
+    if not isinstance(text, str) or not text.strip():
+        msg = "The passage needs its text"
+        raise ValueError(msg)
+    if isinstance(occurrence, bool) or not isinstance(occurrence, int) or occurrence < 0:
+        msg = "The passage occurrence must be 0 or more"
+        raise ValueError(msg)
+    return {"text": text, "occurrence": occurrence}
+
+
+def _ai_action_findings(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    refs: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Findings picked by (source, index) from the stored reports, never sent by the client."""
+    reports = {
+        "quality": db.get_quality_report(conn, workspace_id=workspace_id, draft_id=draft_id),
+        "review": db.get_review_report(conn, workspace_id=workspace_id, draft_id=draft_id),
+    }
+    picked: list[dict[str, Any]] = []
+    for ref in refs:
+        items = (reports.get(str(ref.get("source"))) or {}).get("findings") or []
+        index = ref.get("index")
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(items):
+            msg = f"No {ref.get('source')} finding {index} on this draft"
+            raise ValueError(msg)
+        picked.append({k: items[index][k] for k in _FINDING_KEYS if items[index].get(k)})
+    if not picked:
+        msg = "Choose one or more findings to apply"
+        raise ValueError(msg)
+    return picked
+
+
+def _ai_action_instructions(params: Mapping[str, Any]) -> str:
+    instructions = (params.get("instructions") or "").strip()
+    if len(instructions) > AI_INSTRUCTIONS_MAX:
+        msg = f"Instructions are longer than {AI_INSTRUCTIONS_MAX} characters"
+        raise ValueError(msg)
+    return str(instructions)
+
+
+def _ai_action_extra(
+    conn: psycopg.Connection[Any],
+    ctx: Mapping[str, Any],
+    params: Mapping[str, Any],
+) -> dict[str, Any]:
+    brief = ctx["brief_payload"] or {}
+    extra: dict[str, Any] = {
+        "brand_rules": {k: params["brand"].get(k) for k in _BRAND_RULE_KEYS},
+        "brief_summary": {k: brief.get(k) for k in _BRIEF_SUMMARY_KEYS},
+    }
+    instructions = _ai_action_instructions(params)
+    if params["kind"] == "change_request" and not instructions:
+        msg = "Say what to change"
+        raise ValueError(msg)
+    if instructions:
+        extra["instructions"] = instructions
+    if params.get("passage") is not None:
+        extra["passage"] = _ai_action_passage(params["passage"])
+    if params["kind"] != "apply_findings":
+        if params.get("findings"):
+            msg = "Findings go only with apply_findings"
+            raise ValueError(msg)
+    else:
+        extra["findings"] = _ai_action_findings(
+            conn,
+            workspace_id=params["workspace_id"],
+            draft_id=params["draft_id"],
+            refs=params.get("findings") or [],
+        )
+    return extra
+
+
+def _ai_action_envelope(
+    *,
+    template_id: str,
+    prompt_version: str,
+    template: str,
+    input_payload: dict[str, Any],
+    output_schema: dict[str, Any],
+) -> dict[str, Any]:
+    """The assembled action every target uses: template, input and the text of both (ADR-047)."""
+    from engine import llm as llm_mod
+
+    return {
+        "template_id": template_id,
+        "prompt_version": prompt_version,
+        "input": input_payload,
+        "prompt_text": llm_mod.format_prompt_input(template, input_payload),
+        "output_schema": output_schema,
+    }
+
+
+def _assemble_draft_ai_action(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    """One assembly for every target: template + JSON input from the saved draft."""
+    kind = params["kind"]
+    if kind in BRIEF_AI_ACTION_KINDS:
+        msg = f"'{kind}' is a brief action: use build_brief_ai_action"
+        raise ValueError(msg)
+    if kind not in DRAFT_AI_ACTION_KINDS:
+        msg = f"Unknown draft AI action '{kind}'. Use one of: {', '.join(DRAFT_AI_ACTION_KINDS)}"
+        raise ValueError(msg)
+    if (kind == "image_prompt") != (params.get("slot_id") is not None):
+        msg = "image_prompt needs a slot_id; other actions take no slot_id"
+        raise ValueError(msg)
+    ws_id = params["workspace_id"]
+    ctx = db.get_draft_evaluation_context(conn, workspace_id=ws_id, draft_id=params["draft_id"])
+    if ctx is None:
+        msg = f"Draft {params['draft_id']} not found"
+        raise LookupError(msg)
+    brand_row = db.get_current_brand_profile(conn, workspace_id=ws_id)
+    params["brand"] = brand_row["payload"] if brand_row else ctx["brand_payload"]
+    action = (
+        _image_prompt_action(ctx, params)
+        if kind == "image_prompt"
+        else _rewrite_action(conn, ctx, params)
+    )
+    return {
+        "base_revision": ctx["revision"],
+        "base_body_sha256": _body_sha256(ctx["draft_payload"]),
+        **action,
+    }
+
+
+def _find_image_slot(payload: Mapping[str, Any], slot_id: str) -> dict[str, Any]:
+    slot = next((s for s in payload.get("image_slots") or [] if s.get("id") == slot_id), None)
+    if slot is None:
+        msg = f"Image slot '{slot_id}' not found"
+        raise LookupError(msg)
+    return dict(slot)
+
+
+def _image_prompt_action(ctx: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
+    """`image_prompt`: one slot, the passage at its marker and the brand voice (#211)."""
+    from engine.production import image_prompt as image_mod
+
+    draft = ctx["draft_payload"]
+    input_payload = image_mod.build_image_prompt_input(
+        slot=_find_image_slot(draft, params["slot_id"]),
+        body_md=str(draft.get("body_md", "")),
+        draft_title=str(draft.get("title", "")),
+        brand_voice=params["brand"].get("voice"),
+        locale=str(ctx["campaign_locale"]),
+        instructions=_ai_action_instructions(params),
+    )
+    template, version = image_mod.get_image_prompt_prompt_and_version()
+    return {
+        "kind": "image_prompt",
+        "slot_id": params["slot_id"],
+        # The text the AI read is the slot prompt: proposals check it for staleness.
+        "base_body_sha256": _slot_prompt_sha256(draft, params["slot_id"]),
+        **_ai_action_envelope(
+            template_id="image_prompt",
+            prompt_version=version,
+            template=template,
+            input_payload=input_payload,
+            output_schema=ImagePromptProposal.model_json_schema(),
+        ),
+    }
+
+
+def _rewrite_action(
+    conn: psycopg.Connection[Any], ctx: Mapping[str, Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    from engine.production import rewrite as rewrite_mod
+
+    kind = params["kind"]
+    extra = _ai_action_extra(conn, ctx, params)
+    adapt = kind == "adapt_brand"
+    input_payload = rewrite_mod.build_rewrite_input(
+        {k: v for k, v in ctx["draft_payload"].items() if k in ContentDraft.model_fields},
+        mode=kind,
+        primary_keyword=(ctx["brief_payload"] or {}).get("primary_keyword"),
+        locale=str(ctx["campaign_locale"]),
+        target_brand=params["brand"] if adapt else None,
+        target_industry=(
+            config.resolve_industry_pack_dict(ctx["industry_pack"], ctx["workspace_config"])
+            if adapt
+            else None
+        ),
+        extra=extra,
+    )
+    template, version = rewrite_mod.get_rewrite_prompt_and_version()
+    return {
+        "kind": kind,
+        **_ai_action_envelope(
+            template_id="rewrite_draft",
+            prompt_version=version,
+            template=template,
+            input_payload=input_payload,
+            output_schema=ContentDraft.model_json_schema(),
+        ),
+    }
+
+
+def _ai_action_estimate(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    prompt_text: str,
+    draft_json: str = "",
+    stage: str = "write",
+    tokens_out: int | None = None,
+) -> dict[str, Any]:
+    """US$ estimate from the 90-day paid rate of the integrated `llm`; no LLM call (design §8)."""
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    row = effective_integration(conn, workspace_id=workspace_id, port="llm")
+    plugin_cls = get_plugin("llm", row["plugin"]) if row else OpenRouterLLM
+    est: dict[str, Any] = {
+        "status": "not_tracked",
+        "cost_usd": None,
+        "tokens_in": math.ceil(len(prompt_text) / 4),
+        "tokens_out": (
+            math.ceil(Decimal(math.ceil(len(draft_json) / 4)) * Decimal("1.1"))
+            if tokens_out is None
+            else tokens_out
+        ),
+        "calls": 0,
+        "vendor": row["plugin"] if row else "openrouter",
+        "model": None,
+    }
+    if not getattr(plugin_cls, "reports_real_cost", False):
+        return est
+    stored = (row or {}).get("settings") or {}
+    settings = OpenRouterLLM.Settings(
+        **{k: stored[k] for k in ("default_model", "models_by_stage") if k in stored}
+    )
+    est["model"] = settings.models_by_stage.get(stage, settings.default_model)
+    for model in (est["model"], None):
+        cost, tokens, calls = db.get_paid_llm_rate(
+            conn, workspace_id=workspace_id, stage=stage, vendor=est["vendor"], model=model
+        )
+        if calls:
+            amount = Decimal(est["tokens_in"] + est["tokens_out"]) * cost / tokens
+            est.update(
+                status="estimated", calls=calls, cost_usd=str(amount.quantize(Decimal("0.000001")))
+            )
+            return est
+    est["status"] = "unknown"
+    return est
+
+
+def _monthly_budget_view(conn: psycopg.Connection[Any], workspace_id: uuid.UUID) -> dict[str, Any]:
+    campaign = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
+    spend = db.get_monthly_spend(conn, workspace_id=workspace_id).quantize(Decimal("0.01"))
+    assert campaign is not None  # noqa: S101 - a draft implies a run, so a campaign
+    cap = Decimal(str(campaign["monthly_cap_usd"])).quantize(Decimal("0.01"))
+    return {
+        "monthly_cap_usd": str(cap),
+        "monthly_spend_usd": str(spend),
+        "monthly_remaining_usd": str(max(Decimal(0), cap - spend)),
+    }
+
+
+def _answer_json(action: Mapping[str, Any]) -> str:
+    """What the answer is as long as: the slot for `image_prompt`, else the draft."""
+    about = action["input"]["slot" if action["kind"] == "image_prompt" else "draft"]
+    return json.dumps(about, ensure_ascii=False)
+
+
+def _execute_build_ai_action(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    action = _assemble_draft_ai_action(conn, params)
+    action["estimate"] = _ai_action_estimate(
+        conn,
+        workspace_id=params["workspace_id"],
+        prompt_text=action["prompt_text"],
+        draft_json=_answer_json(action),
+    )
+    action["budget"] = _monthly_budget_view(conn, params["workspace_id"])
+    return action
+
+
+@_authorized
+def build_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    instructions: str | None = None,
+    passage: Mapping[str, Any] | None = None,
+    findings: Sequence[Mapping[str, Any]] | None = None,
+    slot_id: str | None = None,
+) -> dict[str, Any]:
+    """Send to AI preview of a draft action: prompt, estimate and budget; no LLM call (ADR-047).
+
+    Any member may preview and copy the prompt; the result is accepted only through
+    `edit_draft`, or `update_image_slot` for `image_prompt` (editor and above), so nothing
+    here changes the draft or spends.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "kind": kind,
+        "instructions": instructions,
+        "passage": passage,
+        "findings": findings,
+        "slot_id": slot_id,
+    }
+    del user_id
+    if conn is not None:
+        return _execute_build_ai_action(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_build_ai_action(managed_conn, params)
+
+
+AI_ACTION_COST_MARGIN = Decimal("1.5")
+
+
+def _check_ai_action_cost(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any], estimate: Mapping[str, Any]
+) -> None:
+    """Unknown cost needs the member's confirmation; a known one the projected cap check."""
+    if estimate["status"] != "estimated" and not params["confirm_unknown_cost"]:
+        msg = "The cost of this action is unknown: send it with confirm_unknown_cost"
+        raise ValueError(msg)
+    ws_id = params["workspace_id"]
+    campaign = budget.primary_campaign(db.list_campaigns(conn, workspace_id=ws_id))
+    assert campaign is not None  # noqa: S101 - a draft implies a run, so a campaign
+    cost = Decimal(estimate["cost_usd"] or 0)
+    budget.check_monthly_budget(
+        conn,
+        workspace_id=ws_id,
+        monthly_cap_usd=Decimal(str(campaign["monthly_cap_usd"])),
+        estimated_cost=cost * AI_ACTION_COST_MARGIN,
+    )
+
+
+def _check_idea_run_cap(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any], estimate: Mapping[str, Any]
+) -> None:
+    """The brief and the draft are metered on the idea's run, so its run cap applies too."""
+    ws_id = params["workspace_id"]
+    opp = db.get_opportunity_context(
+        conn, workspace_id=ws_id, opportunity_id=params["opportunity_id"]
+    )
+    run = db.get_run(conn, workspace_id=ws_id, run_id=opp["run_id"]) if opp else None
+    if run is not None:
+        budget.check_run_budget(
+            conn,
+            workspace_id=ws_id,
+            run_id=run["id"],
+            run_cap_usd=Decimal(str(run["run_cap_usd"])),
+            estimated_cost=Decimal(estimate["cost_usd"] or 0) * AI_ACTION_COST_MARGIN,
+            move_to_blocked=False,
+        )
+
+
+def _execute_run_ai_action(conn: psycopg.Connection[Any], params: dict[str, Any]) -> dict[str, Any]:
+    local = params["target"] == "local"
+    if params["target"] not in ("integrated", "local"):
+        msg = "Only the integrated and local targets run here; the open chat runs in your own app"
+        raise ValueError(msg)
+    ws_id, draft_id = params["workspace_id"], params["draft_id"]
+    row = db.get_draft(conn, workspace_id=ws_id, draft_id=draft_id)
+    if row is None:
+        msg = f"Draft {draft_id} not found"
+        raise LookupError(msg)
+    if row["status"] not in db.EDITABLE_DRAFT_STATUSES:
+        msg = f"Draft {draft_id} in status '{row['status']}' cannot be changed by an AI action"
+        raise ValueError(msg)
+    latest = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=row["brief_id"])
+    if latest is None or latest["id"] != row["id"]:  # #205: Accept could never save it
+        msg = f"Draft {draft_id} is not the latest revision; open the latest one"
+        raise ValueError(msg)
+    action = _assemble_draft_ai_action(conn, params)
+    if local:  # US$ 0 on the member's own app: nothing to confirm or project (ADR-047)
+        estimate: dict[str, Any] = {"status": "free", "cost_usd": "0.000000", "calls": 0}
+    else:
+        estimate = _ai_action_estimate(
+            conn,
+            workspace_id=ws_id,
+            prompt_text=action["prompt_text"],
+            draft_json=_answer_json(action),
+        )
+        _check_ai_action_cost(conn, params, estimate)
+    out = {
+        "kind": action["kind"],
+        "target": params["target"],
+        "proposal": _ai_action_call(conn, params, action),
+        "base_body_sha256": action["base_body_sha256"],
+        "estimate": estimate,
+    }
+    return out | ({"slot_id": action["slot_id"]} if "slot_id" in action else {})
+
+
+def _ai_action_call(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any], action: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The one LLM call of a run; it writes the `usage_ledger` row with the template tag."""
+    from engine import llm as llm_mod
+    from engine.production import image_prompt as image_mod
+    from engine.production import rewrite as rewrite_mod
+
+    image = action["kind"] == "image_prompt"
+    local = params["target"] == "local"
+    template = (
+        image_mod.get_image_prompt_prompt_and_version()
+        if image
+        else rewrite_mod.get_rewrite_prompt_and_version()
+    )[0]
+    answer = llm_mod.structured_call(
+        stage="write",
+        model_cls=ImagePromptProposal if image else DraftTextAnswer,
+        prompt=template,
+        input=action["input"],
+        workspace_id=params["workspace_id"],
+        conn=conn,
+        plugin=None if local else params["llm_adapter"],
+        reasoning_effort="high",
+        prompt_version=action["prompt_version"],
+        entity=("draft", params["draft_id"]),
+        port="llm_local" if local else "llm",
+    ).model_dump()
+    return answer if image else {f: answer[f] for f in EDITABLE_DRAFT_FIELDS}
+
+
+@_authorized
+def run_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    target: str,
+    instructions: str | None = None,
+    passage: Mapping[str, Any] | None = None,
+    findings: Sequence[Mapping[str, Any]] | None = None,
+    confirm_unknown_cost: bool = False,
+    llm_adapter: LLMPort | None = None,
+    slot_id: str | None = None,
+) -> dict[str, Any]:
+    """Run a draft AI action on the integrated `llm` and return a proposal (ADR-047).
+
+    The draft, its revision and status stay as they are: the member accepts the proposal
+    through `edit_draft` (`update_image_slot` for `image_prompt`). Before any call: the draft
+    must be editable, the estimate must be known or `confirm_unknown_cost` set, and month
+    spend + 1.5 x the estimate must stay under the monthly cap (ADR-016). The call writes
+    one `usage_ledger` row.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "kind": kind,
+        "target": target,
+        "instructions": instructions,
+        "passage": passage,
+        "findings": findings,
+        "confirm_unknown_cost": confirm_unknown_cost,
+        "llm_adapter": llm_adapter,
+        "slot_id": slot_id,
+    }
+    del user_id
+    if conn is not None:
+        return _execute_run_ai_action(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_run_ai_action(managed_conn, params)
+
+
+# Same caps as the REST edit and Send to AI routes (routes_editorial.py), now also on MCP.
+PROPOSAL_FIELD_LIMITS = {
+    "body_md": MAX_DRAFT_CHARS,
+    "title": 300,
+    "meta_description": 500,
+    "note": 2_000,
+}
+MAX_PENDING_PROPOSALS = 20
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+def _slot_prompt_sha256(payload: Mapping[str, Any], slot_id: str) -> str:
+    slots: list[dict[str, Any]] = payload.get("image_slots") or []
+    slot = next((s for s in slots if s.get("id") == slot_id), {})
+    return hashlib.sha256(str(slot.get("prompt", "")).encode("utf-8")).hexdigest()
+
+
+def _is_stale(row: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
+    """The proposal was written against another revision or body (#207: list and accept).
+
+    For `image_prompt` the hash is of the slot prompt the chat read, not the body (#211).
+    """
+    base = (
+        _slot_prompt_sha256(current["payload"], row["slot_id"])
+        if row.get("kind") == "image_prompt"
+        else _body_sha256(current["payload"])
+    )
+    return bool(row["base_revision"] != current["revision"] or row["base_body_sha256"] != base)
+
+
+def _proposal_view(row: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    """A proposal plus `stale`: it was written against an older revision or body."""
+    return {k: v for k, v in row.items() if k != "proposed_by"} | {"stale": _is_stale(row, current)}
+
+
+def _require_latest_revision(conn: psycopg.Connection[Any], draft: dict[str, Any]) -> None:
+    latest = db.get_latest_draft_for_brief(
+        conn, workspace_id=draft["workspace_id"], brief_id=draft["brief_id"]
+    )
+    if latest is None or latest["id"] != draft["id"]:
+        msg = f"Draft {draft['id']} is not the latest revision; open the latest one"
+        raise ValueError(msg)
+
+
+def _require_draft_row(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> dict[str, Any]:
+    current = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+    if current is None:
+        msg = f"Draft {draft_id} not found"
+        raise LookupError(msg)
+    return current
+
+
+def _check_proposal_input(params: Mapping[str, Any]) -> None:
+    body = params["body_md"]
+    if not isinstance(body, str) or not body.strip():
+        msg = "A proposal needs the new body text"
+        raise ValueError(msg)
+    for field, limit in PROPOSAL_FIELD_LIMITS.items():
+        if len(params[field] or "") > limit:
+            msg = f"{field} is longer than {limit} characters"
+            raise ValueError(msg)
+    revision = params["base_revision"]
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+        msg = "base_revision must be 0 or more"
+        raise ValueError(msg)
+    if not _SHA256_HEX.fullmatch(str(params["base_body_sha256"])):
+        msg = "base_body_sha256 must be a SHA-256 hex digest"
+        raise ValueError(msg)
+    _check_proposal_kind(params)
+
+
+PROPOSAL_KINDS = ("draft_edit", "image_prompt")
+IMAGE_PROMPT_MAX = 4_000  # same cap as the REST image slot route
+
+
+def _check_proposal_kind(params: Mapping[str, Any]) -> None:
+    """An `image_prompt` proposal is a new prompt for one slot, in `body_md` (#211)."""
+    kind = params["kind"]
+    if kind not in PROPOSAL_KINDS:
+        msg = f"Unknown proposal kind '{kind}'. Use one of: {', '.join(PROPOSAL_KINDS)}"
+        raise ValueError(msg)
+    if (kind == "image_prompt") != (params["slot_id"] is not None):
+        msg = "An image_prompt proposal needs a slot_id; a draft edit takes no slot_id"
+        raise ValueError(msg)
+    if kind == "draft_edit":
+        return
+    if params["title"] or params["meta_description"]:
+        msg = "An image_prompt proposal has no title or meta_description"
+        raise ValueError(msg)
+    if len(params["body_md"]) > IMAGE_PROMPT_MAX:
+        msg = f"An image prompt is longer than {IMAGE_PROMPT_MAX} characters"
+        raise ValueError(msg)
+
+
+def _execute_propose_draft_edit(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    _check_proposal_input(params)
+    body = params["body_md"]
+    current = _require_draft_row(conn, params["workspace_id"], params["draft_id"])
+    if current["status"] not in db.EDITABLE_DRAFT_STATUSES:  # #207: could never be accepted
+        msg = f"Draft in status '{current['status']}' cannot take proposals"
+        raise ValueError(msg)
+    _require_latest_revision(conn, current)  # #221: accept could never save it
+    if params["slot_id"] is not None:
+        _find_image_slot(current["payload"], params["slot_id"])
+    pending = db.list_pending_ai_proposals(
+        conn, workspace_id=params["workspace_id"], draft_id=params["draft_id"]
+    )
+    if len(pending) >= MAX_PENDING_PROPOSALS:
+        msg = (
+            f"This draft already has {MAX_PENDING_PROPOSALS} pending proposals: discard some first"
+        )
+        raise ValueError(msg)
+    row = db.insert_ai_proposal(
+        conn,
+        workspace_id=params["workspace_id"],
+        draft_id=params["draft_id"],
+        proposed_by=params["user_id"],
+        base_revision=params["base_revision"],
+        base_body_sha256=params["base_body_sha256"],
+        body_md=body,
+        title=(params["title"] or "").strip() or None,
+        meta_description=(params["meta_description"] or "").strip() or None,
+        note=(params["note"] or "").strip() or None,
+        kind=params["kind"],
+        slot_id=params["slot_id"],
+    )
+    return _proposal_view(row, current)
+
+
+@_authorized
+def propose_draft_edit(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    base_revision: int,
+    base_body_sha256: str,
+    body_md: str,
+    title: str | None = None,
+    meta_description: str | None = None,
+    note: str | None = None,
+    kind: str = "draft_edit",
+    slot_id: str | None = None,
+) -> dict[str, Any]:
+    """Store an open-chat proposal; never edits the draft or decides a gate (ADR-047).
+
+    `kind="image_prompt"` stores a new prompt for `slot_id` in `body_md` (#211).
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "base_revision": base_revision,
+        "base_body_sha256": base_body_sha256,
+        "body_md": body_md,
+        "title": title,
+        "meta_description": meta_description,
+        "note": note,
+        "kind": kind,
+        "slot_id": slot_id,
+    }
+    if conn is not None:
+        return _execute_propose_draft_edit(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_propose_draft_edit(managed_conn, params)
+
+
+@_authorized
+def list_ai_proposals(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """Pending proposals of a draft, each flagged `stale` against the saved text."""
+    del user_id
+
+    def _run(c: psycopg.Connection[Any]) -> list[dict[str, Any]]:
+        current = _require_draft_row(c, workspace_id, draft_id)
+        rows = db.list_pending_ai_proposals(c, workspace_id=workspace_id, draft_id=draft_id)
+        return [_proposal_view(r, current) for r in rows]
+
+    if conn is not None:
+        return _run(conn)
+    with db.get_connection() as managed_conn:
+        return _run(managed_conn)
+
+
+def _execute_accept_ai_proposal(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    ids = {k: params[k] for k in ("workspace_id", "draft_id")}
+    proposal_id: uuid.UUID = params["proposal_id"]
+    with conn.transaction():
+        row = db.get_ai_proposal_for_update(conn, proposal_id=proposal_id, **ids)
+        if row is None:
+            msg = f"Proposal {proposal_id} not found"
+            raise LookupError(msg)
+        if row["status"] != "pending":
+            msg = "This proposal was already decided"
+            raise AiProposalConflict(msg)
+        # Lock the draft so no save lands between the stale check and the write.
+        db.lock_draft(conn, **ids)
+        current = _require_draft_row(conn, ids["workspace_id"], ids["draft_id"])
+        _require_latest_revision(conn, current)  # #221: discard it, it can never be saved
+        if not params["confirm_stale"] and _is_stale(row, current):
+            msg = "The draft changed after this proposal was made; confirm to apply it anyway"
+            raise AiProposalConflict(msg)
+        # The row is locked and pending, so this update always matches.
+        db.decide_ai_proposal(
+            conn, proposal_id=proposal_id, status="accepted", decided_by=params["user_id"], **ids
+        )
+        if row["kind"] == "image_prompt":  # #211: a slot edit, under the slot's own rules
+            return _execute_update_image_slot(
+                conn,
+                {
+                    **ids,
+                    "user_id": params["user_id"],
+                    "slot_id": row["slot_id"],
+                    "asset_url": None,
+                    "alt_text": None,
+                    "prompt": row["body_md"],
+                    "proposal_id": proposal_id,
+                },
+            )
+        changes = {
+            k: row[k] for k in ("title", "meta_description", "body_md") if row.get(k) is not None
+        }
+        # S4 guard: the UPDATE also refuses if the body is not the one just read (#205: 409).
+        return _execute_edit_draft(
+            conn,
+            {
+                **ids,
+                "user_id": params["user_id"],
+                "changes": changes,
+                "proposal_id": proposal_id,
+                "expected_body_sha256": _body_sha256(current["payload"]),
+            },
+        )
+
+
+@_authorized
+def accept_ai_proposal(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    confirm_stale: bool = False,
+) -> dict[str, Any]:
+    """Accept one proposal once, through the inline edit; `draft.edited` names it."""
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "proposal_id": proposal_id,
+        "confirm_stale": confirm_stale,
+    }
+    if conn is not None:
+        return _execute_accept_ai_proposal(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_accept_ai_proposal(managed_conn, params)
+
+
+def _execute_discard_ai_proposal(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    with conn.transaction():
+        row = db.get_ai_proposal_for_update(
+            conn,
+            workspace_id=params["workspace_id"],
+            draft_id=params["draft_id"],
+            proposal_id=params["proposal_id"],
+        )
+        if row is None:
+            msg = f"Proposal {params['proposal_id']} not found"
+            raise LookupError(msg)
+        done = db.decide_ai_proposal(
+            conn,
+            workspace_id=params["workspace_id"],
+            draft_id=params["draft_id"],
+            proposal_id=params["proposal_id"],
+            status="discarded",
+            decided_by=params["user_id"],
+        )
+        if done is None:
+            msg = "This proposal was already decided"
+            raise AiProposalConflict(msg)
+        return {"id": done["id"], "status": done["status"]}
+
+
+@_authorized
+def discard_ai_proposal(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Discard a pending proposal."""
+    params = {
+        "workspace_id": workspace_id,
+        "draft_id": draft_id,
+        "user_id": user_id,
+        "proposal_id": proposal_id,
+    }
+    if conn is not None:
+        return _execute_discard_ai_proposal(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_discard_ai_proposal(managed_conn, params)
+
+
+BRIEF_AI_ACTION_KINDS = ("regenerate_brief", "revise_brief")
+WRITE_TOKENS_OUT_FALLBACK = 2_400  # a 1,600-word draft, until earlier `write` rows exist
+
+
+def _execute_get_brief_for_idea(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    ws_id, opp_id = params["workspace_id"], params["opportunity_id"]
+    latest = db.get_latest_brief_for_opportunity(conn, workspace_id=ws_id, opportunity_id=opp_id)
+    if latest is None:
+        msg = f"No brief for idea {opp_id}"
+        raise LookupError(msg)
+    draft = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=latest["id"])
+    usable = config.is_installed_format(latest["payload"].get("format"))
+    return {
+        "format_choices": [] if usable else config.list_available_format_packs(),
+        "brief": {**latest, "research_depth": latest["payload"].get("research_depth")},
+        "versions": [
+            {
+                "id": v["id"],
+                "version": v["version"],
+                "research_depth": v["payload"].get("research_depth"),
+                "created_at": v["created_at"],
+            }
+            for v in db.list_briefs(conn, workspace_id=ws_id, opportunity_id=opp_id)
+        ],
+        "draft_id": draft["id"] if draft else None,
+    }
+
+
+@_authorized
+def get_brief_for_idea(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    opportunity_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Latest brief of an idea, its versions and its latest draft; any member (M18-06 S9)."""
+    del user_id
+    params = {"workspace_id": workspace_id, "opportunity_id": opportunity_id}
+    if conn is not None:
+        return _execute_get_brief_for_idea(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_get_brief_for_idea(managed_conn, params)
+
+
+def _check_brief_format_choice(kind: str, format_slug: str | None) -> None:
+    """A chosen format replaces the stored one only in a regeneration (#329)."""
+    if format_slug is None:
+        return
+    if kind != "regenerate_brief":
+        msg = "The format goes only with regenerate_brief"
+        raise ValueError(msg)
+    config.require_format_pack(format_slug)
+
+
+def _brief_action_request(params: Mapping[str, Any]) -> tuple[str, str | None, str | None]:
+    """Kind, notes and depth the run could use, or the reason it could not (before any call)."""
+    kind, depth = params["kind"], params.get("research_depth")
+    _check_brief_format_choice(kind, params.get("format_slug"))
+    if kind in DRAFT_AI_ACTION_KINDS:
+        msg = f"'{kind}' is a draft action: use build_ai_action"
+        raise ValueError(msg)
+    if kind not in BRIEF_AI_ACTION_KINDS:
+        msg = f"Unknown brief AI action '{kind}'. Use one of: {', '.join(BRIEF_AI_ACTION_KINDS)}"
+        raise ValueError(msg)
+    notes = (params.get("instructions") or "").strip() or None
+    if kind == "revise_brief":
+        if notes is None:
+            msg = "Write the notes for the revision first"
+            raise ValueError(msg)
+        if depth is not None:
+            msg = "The research depth goes only with regenerate_brief"
+            raise ValueError(msg)
+    elif notes is not None:
+        msg = "Notes go only with revise_brief"
+        raise ValueError(msg)
+    elif depth is not None and depth not in get_args(ResearchDepth):
+        msg = f"Research depth must be one of: {', '.join(get_args(ResearchDepth))}"
+        raise ValueError(msg)
+    return kind, notes, depth
+
+
+def _latest_approved_brief(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The brief a run could still use: the latest version of an idea that is still approved."""
+    ws_id = params["workspace_id"]
+    row = db.get_brief(conn, workspace_id=ws_id, brief_id=params["brief_id"])
+    if row is None:
+        msg = f"Brief {params['brief_id']} not found"
+        raise LookupError(msg)
+    latest = db.get_latest_brief_for_opportunity(
+        conn, workspace_id=ws_id, opportunity_id=row["opportunity_id"]
+    )
+    if latest is None or latest["id"] != row["id"]:
+        msg = f"Brief version {row['version']} is not the latest version of this idea"
+        raise ValueError(msg)
+    opp = db.get_opportunity_context(conn, workspace_id=ws_id, opportunity_id=row["opportunity_id"])
+    if (opp or {}).get("status") != "approved":
+        msg = "The idea of this brief is no longer approved"
+        raise ValueError(msg)
+    return row
+
+
+def _tokens_out_or(
+    conn: psycopg.Connection[Any], ws_id: uuid.UUID, stage: str, fallback: int
+) -> int:
+    median = db.get_median_output_tokens(conn, workspace_id=ws_id, stage=stage)
+    return fallback if median is None else median
+
+
+def _execute_build_brief_ai_action(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    from engine.strategy.brief import build_brief_action_prompt
+
+    kind, notes, depth = _brief_action_request(params)
+    ws_id = params["workspace_id"]
+    row = _latest_approved_brief(conn, params)
+    stored_format = row["payload"].get("format")
+    if params.get("format_slug") and config.is_installed_format(stored_format):
+        msg = "The format can be chosen only when the stored one is unknown"
+        raise ValueError(msg)
+    parts = build_brief_action_prompt(
+        conn,
+        workspace_id=ws_id,
+        brief_row=row,
+        revision_findings=[notes] if notes else [],
+        format_slug=params.get("format_slug"),
+    )
+    action = {
+        "kind": kind,
+        **_ai_action_envelope(
+            template_id="brief",
+            prompt_version=parts["prompt_version"],
+            template=parts["prompt"],
+            input_payload=parts["input"],
+            output_schema=parts["output_schema"],
+        ),
+        "brief_id": row["id"],
+        "version": row["version"],
+        "research_depth": depth,
+        "search_costs_included": False,
+        "prompt_is_estimate": True,
+    }
+    stored = json.dumps(row["payload"], ensure_ascii=False)
+    action["estimate"] = _ai_action_estimate(
+        conn,
+        workspace_id=ws_id,
+        prompt_text=action["prompt_text"],
+        stage="brief",
+        tokens_out=_tokens_out_or(
+            conn,
+            ws_id,
+            "brief",
+            math.ceil(Decimal(math.ceil(len(stored) / 4)) * Decimal("1.1")),
+        ),
+    )
+    action["budget"] = _monthly_budget_view(conn, ws_id)
+    return action
+
+
+@_authorized
+def build_brief_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    instructions: str | None = None,
+    research_depth: str | None = None,
+    format_slug: str | None = None,
+) -> dict[str, Any]:
+    """Preview of a brief AI action: prompt, estimate and budget; no search, no LLM (ADR-047).
+
+    The prompt is an estimate only (`prompt_is_estimate`): it is built from the documents the
+    brief cites, while a run searches and reads evidence again. Search API costs of a
+    regeneration are not in the estimate (`search_costs_included`).
+    """
+    del user_id
+    params = {
+        "workspace_id": workspace_id,
+        "brief_id": brief_id,
+        "kind": kind,
+        "instructions": instructions,
+        "research_depth": research_depth,
+        "format_slug": format_slug,
+    }
+    if conn is not None:
+        return _execute_build_brief_ai_action(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_build_brief_ai_action(managed_conn, params)
+
+
+def _execute_run_brief_ai_action(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    if params["target"] != "integrated":
+        msg = "Only the integrated target runs here"
+        raise ValueError(msg)
+    action = _execute_build_brief_ai_action(conn, params)
+    row = db.get_brief(conn, workspace_id=params["workspace_id"], brief_id=params["brief_id"])
+    assert row is not None  # noqa: S101 - the build step found it
+    _check_ai_action_cost(conn, params, action["estimate"])
+    _check_idea_run_cap(
+        conn, {**params, "opportunity_id": row["opportunity_id"]}, action["estimate"]
+    )
+    payload = row["payload"]
+    revise = action["kind"] == "revise_brief"
+    brief = _execute_generate_brief(
+        conn,
+        {
+            "workspace_id": params["workspace_id"],
+            "opportunity_id": row["opportunity_id"],
+            "user_id": params["user_id"],
+            "offline": params["offline"],
+            "llm_adapter": params["llm_adapter"],
+            "format_slug": params.get("format_slug") or payload.get("format") or "blog",
+            "funnel_stage": payload.get("funnel_stage"),
+            "research_depth": payload.get("research_depth") if revise else action["research_depth"],
+            "revision_findings": [params["instructions"].strip()] if revise else None,
+        },
+    )
+    return {
+        "kind": action["kind"],
+        "target": "integrated",
+        "brief": brief,
+        "estimate": action["estimate"],
+    }
+
+
+@_authorized
+def run_brief_ai_action(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    target: str,
+    instructions: str | None = None,
+    research_depth: str | None = None,
+    format_slug: str | None = None,
+    confirm_unknown_cost: bool = False,
+    llm_adapter: LLMPort | None = None,
+    offline: bool = False,
+) -> dict[str, Any]:
+    """Run a brief AI action on the integrated `llm`: a new brief version, old ones stay.
+
+    Refused before any search or call when the brief is not the latest version of an
+    approved idea, the notes or depth do not fit the kind, the cost is unknown and not
+    confirmed, month spend + 1.5 x the estimate reaches the monthly cap (ADR-016), or the
+    idea's run spend + 1.5 x the estimate passes its run cap.
+    The result needs no Gate 1 decision: the idea is already approved.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "brief_id": brief_id,
+        "user_id": user_id,
+        "kind": kind,
+        "target": target,
+        "instructions": instructions,
+        "research_depth": research_depth,
+        "format_slug": format_slug,
+        "confirm_unknown_cost": confirm_unknown_cost,
+        "llm_adapter": llm_adapter,
+        "offline": offline,
+    }
+    if conn is not None:
+        return _execute_run_brief_ai_action(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_run_brief_ai_action(managed_conn, params)
+
+
+def _check_draft_revision_left(
+    conn: psycopg.Connection[Any], ws_id: uuid.UUID, brief_row: Mapping[str, Any]
+) -> None:
+    """Writing counts as a draft revision of the idea; refuse before the writer would."""
+    from engine.production import writer as writer_mod
+
+    latest = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=brief_row["id"])
+    opp_max = db.get_max_draft_revision_for_opportunity(
+        conn, workspace_id=ws_id, opportunity_id=brief_row["opportunity_id"]
+    )
+    next_revision = max(
+        0 if latest is None else int(latest["revision"]) + 1, 0 if opp_max is None else opp_max + 1
+    )
+    if next_revision > writer_mod.MAX_DRAFT_REVISION:
+        msg = (
+            f"This idea has used all {writer_mod.MAX_DRAFT_REVISION + 1} draft versions; "
+            "Write draft would add another"
+        )
+        raise ValueError(msg)
+
+
+def _execute_preview_write_draft(
+    conn: psycopg.Connection[Any], params: Mapping[str, Any]
+) -> dict[str, Any]:
+    from engine.production import writer as writer_mod
+
+    ws_id = params["workspace_id"]
+    row = _latest_approved_brief(conn, params)
+    _check_draft_revision_left(conn, ws_id, row)
+    writer_mod.load_stored_format_pack(
+        row["payload"].get("format"), opportunity_id=row["opportunity_id"]
+    )
+    template, _ = writer_mod.get_write_prompt_and_version()
+    stored = json.dumps(row["payload"], ensure_ascii=False)
+    return {
+        "brief_id": row["id"],
+        "version": row["version"],
+        "estimate": _ai_action_estimate(
+            conn,
+            workspace_id=ws_id,
+            prompt_text=template + stored,
+            tokens_out=_tokens_out_or(conn, ws_id, "write", WRITE_TOKENS_OUT_FALLBACK),
+        ),
+        "budget": _monthly_budget_view(conn, ws_id),
+    }
+
+
+@_authorized
+def preview_write_draft(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Estimate and budget of writing a draft from the latest brief; no LLM call (M18-06 S9)."""
+    del user_id
+    params = {"workspace_id": workspace_id, "brief_id": brief_id}
+    if conn is not None:
+        return _execute_preview_write_draft(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_preview_write_draft(managed_conn, params)
+
+
+def _execute_write_brief_draft(
+    conn: psycopg.Connection[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    preview = _execute_preview_write_draft(conn, params)
+    _check_ai_action_cost(conn, params, preview["estimate"])
+    row = db.get_brief(conn, workspace_id=params["workspace_id"], brief_id=params["brief_id"])
+    assert row is not None  # noqa: S101 - the preview found it
+    _check_idea_run_cap(
+        conn, {**params, "opportunity_id": row["opportunity_id"]}, preview["estimate"]
+    )
+    return {"draft": _execute_write_draft(conn, params), "estimate": preview["estimate"]}
+
+
+@_authorized
+def write_brief_draft(  # noqa: PLR0913
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    user_id: uuid.UUID,
+    confirm_unknown_cost: bool = False,
+    llm_adapter: LLMPort | None = None,
+    offline: bool = False,
+) -> dict[str, Any]:
+    """Write a draft from the latest brief; the quality check stays a Studio step (M18-06 S9).
+
+    Refused before any call when the brief is not the latest version of an approved idea,
+    the idea used all its draft versions, the cost is unknown and not confirmed, or the
+    projected cost reaches the monthly cap or the idea's run cap.
+    """
+    params = {
+        "workspace_id": workspace_id,
+        "brief_id": brief_id,
+        "user_id": user_id,
+        "confirm_unknown_cost": confirm_unknown_cost,
+        "llm_adapter": llm_adapter,
+        "offline": offline,
+    }
+    if conn is not None:
+        return _execute_write_brief_draft(conn, params)
+    with db.get_connection() as managed_conn:
+        return _execute_write_brief_draft(managed_conn, params)
+
+
+def _execute_get_draft_brief_ref(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> dict[str, Any]:
+    draft = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+    if draft is None:
+        msg = f"Draft {draft_id} not found"
+        raise LookupError(msg)
+    brief = db.get_brief(conn, workspace_id=workspace_id, brief_id=draft["brief_id"])
+    assert brief is not None  # noqa: S101 - a composite FK ties the draft to its brief
+    return {"id": brief["id"], "opportunity_id": brief["opportunity_id"]}
+
+
+@_authorized
+def get_draft_brief_ref(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """The brief a draft came from, so the Studio can open its idea's Brief tab (M18-06 S9)."""
+    del user_id
+    if conn is not None:
+        return _execute_get_draft_brief_ref(conn, workspace_id, draft_id)
+    with db.get_connection() as managed_conn:
+        return _execute_get_draft_brief_ref(managed_conn, workspace_id, draft_id)
 
 
 def get_draft(
@@ -4912,8 +7109,34 @@ def _execute_evaluate_draft(
         actor_user_id=user_id,
         options=params.get("options"),
         deterministic_only=bool(params.get("deterministic_only", False)),
+        serp_adapters=lambda run_id: _resolve_serp_adapters(conn, ws_id, run_id, params),
     )
     return evaluate_persisted_draft(conn, spec)
+
+
+def _resolve_serp_adapters(
+    conn: psycopg.Connection[Any],
+    ws_id: uuid.UUID,
+    run_id: uuid.UUID,
+    params: dict[str, Any],
+) -> tuple[Any, Any]:
+    """Workspace search and extractor plugins for the review SERP digest; None when absent."""
+    from engine import pipeline
+
+    ns, ext = (
+        pipeline._resolve_port_adapter(
+            conn,
+            workspace_id=ws_id,
+            run_id=run_id,
+            port=port,
+            explicit=params.get(f"{port}_adapter"),
+            offline=params.get("offline"),
+            fallback_factory=lambda: None,
+            required_in_live=False,
+        )
+        for port in ("news_search", "extractor")
+    )
+    return ns, ext
 
 
 @_authorized
@@ -4963,9 +7186,7 @@ def _execute_evaluate_and_route(
         history.append(outcome)
         route = outcome["route"]
         if route in {"pass", "research"} or outcome["surfaced_to_owner"]:
-            final_verdict = (
-                "REJECT" if outcome["topic_returned_to_pool"] else outcome["report"].verdict
-            )
+            final_verdict = "REJECT" if route == "research" else outcome["report"].verdict
             return {
                 "verdict": final_verdict,
                 "status": outcome["draft"]["status"],
@@ -5194,7 +7415,10 @@ def list_draft_reviews(
     """List drafts in the Gate 2 review queue and recent decisions (F15 AC1)."""
     if conn is not None:
         return _execute_list_draft_reviews(
-            conn, workspace_id=workspace_id, user_id=user_id, include_decided=include_decided
+            conn,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            include_decided=include_decided,
         )
     with db.get_connection() as managed_conn:
         return _execute_list_draft_reviews(
@@ -5202,6 +7426,58 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
+        )
+
+
+# Cards a Home lane shows: each status returns this many even below the page.
+_DRAFT_HEADS = 5
+
+
+def _execute_list_draft_queue(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int,
+) -> dict[str, Any]:
+    rows = db.list_draft_queue(
+        conn, workspace_id=workspace_id, limit=limit, per_status=_DRAFT_HEADS
+    )
+    # A draft below the page still gets its event: the list is where a missed one is made up.
+    for row in rows:
+        if row["unannounced"]:
+            _ensure_draft_awaiting_approval(
+                conn,
+                meta={**row, "workspace_id": workspace_id, "draft_id": row["id"]},
+                actor_user_id=user_id,
+            )
+    counts = {str(r["card_status"]): int(r["status_count"]) for r in rows}
+    return {
+        "items": [r for r in rows if r["position"] <= limit],
+        "heads": [
+            r for r in rows if r["position"] > limit and r["status_position"] <= _DRAFT_HEADS
+        ],
+        "total": sum(counts.values()),
+        "counts": counts,
+    }
+
+
+@_authorized
+def list_draft_queue(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """A page of the Studio draft list: the latest draft of each idea, list fields only."""
+    if conn is not None:
+        return _execute_list_draft_queue(
+            conn, workspace_id=workspace_id, user_id=user_id, limit=limit
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_list_draft_queue(
+            managed_conn, workspace_id=workspace_id, user_id=user_id, limit=limit
         )
 
 
@@ -5253,6 +7529,9 @@ def _execute_get_draft_review_bundle(
         conn, workspace_id=workspace_id, draft_id=draft_id
     )
     has_publisher = db.get_workspace_integration(conn, workspace_id=workspace_id, port="publisher")
+    draft_cost = db.get_entity_usage_cost(
+        conn, workspace_id=workspace_id, entity_type="draft", entity_id=draft_id
+    )
     surfaced = _is_surfaced_after_max_revisions(
         status=draft_row["status"],
         revision=draft_row["revision"],
@@ -5263,13 +7542,19 @@ def _execute_get_draft_review_bundle(
         "context": ctx,
         "claims": claims,
         "quality_report": quality_report,
+        "review_report": db.get_review_report(conn, workspace_id=workspace_id, draft_id=draft_id),
         "revision_history": revision_history,
         "cost_breakdown": cost_breakdown,
         "total_run_cost_usd": total_run_cost,
+        "draft_cost_usd": draft_cost,
         "surfaced_after_max_revisions": surfaced,
         "publication": publication,
         "publications": publications,
         "has_publisher": has_publisher is not None,
+        "has_llm_local": db.get_workspace_integration(
+            conn, workspace_id=workspace_id, port="llm_local"
+        )
+        is not None,
     }
 
 
@@ -5472,6 +7757,7 @@ def _build_content_draft_for_publish(
         faq=_normalize_faq_for_publish(payload.get("faq")),
         cta=_normalize_cta_for_publish(payload.get("cta")),
         claims=_normalize_claims_for_publish(claim_rows, payload.get("claims")),
+        image_slots=[ImageSlot.model_validate(s) for s in payload.get("image_slots") or []],
     )
 
 
@@ -5491,6 +7777,14 @@ def _validate_publish_outcome(raw_result: Any, *, mode: str) -> PublishedContent
         or raw_meta.get("public") is True
     ):
         msg = "Destination reported content live while mode='draft'"
+        raise PublishError(msg)
+    if mode == "draft" and published.status == "scheduled":
+        # It would go live later without a live decision in Macy (#366).
+        msg = (
+            "The destination scheduled this post to go live, but Macy asked for a draft. "
+            f"Cancel the schedule there (post {published.external_id[:100]}). "
+            'Change the flow so that it answers "draft" to a draft request, then publish again.'
+        )
         raise PublishError(msg)
     return published
 
@@ -5521,7 +7815,7 @@ def _record_failed_publication(
 ) -> dict[str, Any]:
     trimmed_error = error_msg.strip()[:1000] or "Publish failed"
     with conn.transaction():
-        return db.upsert_draft_publication(
+        row = db.upsert_draft_publication(
             conn,
             workspace_id=meta["workspace_id"],
             draft_id=meta["draft_id"],
@@ -5532,6 +7826,21 @@ def _record_failed_publication(
             error=trimmed_error,
             response={"mode": meta["mode"], "error": trimmed_error},
         )
+    # The stored row may still say published: this call failed.
+    return {**row, "status": "failed", "mode": meta["mode"]}
+
+
+def _publication_dates(
+    published: PublishedContent, existing: dict[str, Any] | None
+) -> tuple[datetime | None, datetime | None]:
+    """The stored (published_at, scheduled_at) of an answer; None keeps the stored date (#354)."""
+    if published.status != "published":
+        # The post is not live, so its date is the send; `scheduled` answers the go-live time.
+        planned = published.published_at if published.status == "scheduled" else None
+        return datetime.now(UTC), planned
+    if published.published_at is None and existing is not None and existing["mode"] == "draft":
+        return datetime.now(UTC), None  # the stored date is the send of the draft
+    return published.published_at, None
 
 
 def _record_successful_publication(
@@ -5544,26 +7853,58 @@ def _record_successful_publication(
     draft_id: uuid.UUID = meta["draft_id"]
     destination: str = meta["destination"]
     ctx: dict[str, Any] = meta["ctx"]
+    requested_mode: str = meta["mode"]
+    # `draft` or `scheduled`: the post exists but is not live (#354).
+    stored_mode = requested_mode if published.status == "published" else "draft"
+    shown_url = published.url and safe_http.without_credentials(published.url)
 
     with conn.transaction():
         existing_pub = db.get_publication_for_draft(
             conn, workspace_id=workspace_id, draft_id=draft_id, destination=destination
         )
+        published_at, scheduled_at = _publication_dates(published, existing_pub)
+        # An answer without an address says nothing about the link that is stored.
+        old_url = existing_pub["url"] if existing_pub else None
+        stored_url = shown_url or (old_url and safe_http.without_credentials(old_url))
         pub_row = db.upsert_draft_publication(
             conn,
             workspace_id=workspace_id,
             draft_id=draft_id,
             destination=destination,
-            mode=meta["mode"],
-            status=published.status,
+            mode=stored_mode,
+            status="published",
             title=meta["title"],
             external_id=published.external_id,
-            url=published.url,
-            published_at=published.published_at,
+            url=None if stored_url == "hidden address" else stored_url,
+            published_at=published_at,
+            scheduled_at=scheduled_at,
             error=None,
             response=published.raw,
         )
         db.mark_draft_published(conn, workspace_id=workspace_id, draft_id=draft_id)
+        if (
+            existing_pub is not None
+            and existing_pub.get("status") == "published"
+            and (existing_pub.get("mode"), requested_mode) != (stored_mode, stored_mode)
+        ):
+            # Taking a published article live (or back) is a decision; keep who made it, also
+            # when the destination did not follow it.
+            events.emit(
+                conn,
+                workspace_id=workspace_id,
+                event_type="publication.mode_changed",
+                entity_type="draft",
+                entity_id=draft_id,
+                payload={
+                    "draft_id": str(draft_id),
+                    "destination": destination,
+                    "from_mode": existing_pub.get("mode"),
+                    "to_mode": stored_mode,
+                    "requested_mode": requested_mode,
+                    "status": published.status,
+                },
+                actor_user_id=meta["user_id"],
+            )
         if existing_pub is None or existing_pub.get("status") != "published":
             events.emit(
                 conn,
@@ -5578,9 +7919,10 @@ def _record_successful_publication(
                     "run_id": str(ctx["run_id"]),
                     "campaign_id": str(meta["campaign_id"]),
                     "destination": destination,
-                    "mode": meta["mode"],
+                    "mode": stored_mode,
+                    "requested_mode": requested_mode,
                     "external_id": published.external_id,
-                    "url": published.url,
+                    "url": shown_url,
                     "status": published.status,
                 },
                 actor_user_id=meta["user_id"],
@@ -5625,13 +7967,28 @@ def _execute_publish_draft(
     mode = _resolve_publish_mode(requested_mode=params.get("mode"), settings_obj=settings_obj)
     claim_rows = db.list_draft_claims(conn, workspace_id=workspace_id, draft_id=draft_id)
     content_draft = _build_content_draft_for_publish(draft_row, claim_rows)
+    from engine.production import schema as schema_mod
+
+    locale = str(ctx.get("campaign_locale") or "pt-BR")
+    # JSON-LD only carries `image` from a delivered hero (ADR-048); other drafts publish without it.
+    has_hero = any(s.purpose == "hero" and s.asset_url for s in content_draft.image_slots)
     request = PublishRequest(
         draft_id=draft_id,
         draft=content_draft,
-        locale=str(ctx.get("campaign_locale") or "pt-BR"),
+        locale=locale,
         destination=destination,
         mode=mode,
         scheduled_at=params.get("scheduled_at"),
+        schema_json_ld=(
+            schema_mod.generate_schema(
+                "Article",
+                draft=content_draft,
+                brand={"name": db.get_workspace(conn, workspace_id=workspace_id)["name"]},  # type: ignore[index]
+                locale=locale,
+            )
+            if has_hero
+            else None
+        ),
     )
     meta: dict[str, Any] = {
         "workspace_id": workspace_id,
@@ -5731,6 +8088,63 @@ def save_subscription(  # noqa: PLR0913
         return _execute_save_subscription(managed_conn, params)
 
 
+def _webhook_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": str(row["id"]),
+        "url": safe_http.origin_only(str(row["url"])),
+        "event_types": list(row["event_types"]),
+        "enabled": bool(row["enabled"]),
+    }
+
+
+def _emit_webhook_event(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    subscription_id: uuid.UUID,
+    before: dict[str, Any] | None,
+    after: dict[str, Any] | None,
+) -> None:
+    """Audit a webhook write; the payload never holds the secret or the URL path."""
+    url_changed = before is None or after is None or before["url"] != after["url"]
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="webhook",
+        entity_id=subscription_id,
+        payload={
+            "before": _webhook_snapshot(before),
+            "after": _webhook_snapshot(after),
+            "url_changed": url_changed,
+        },
+        actor_user_id=user_id,
+    )
+
+
+def _delete_subscription_audited(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    subscription_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> bool:
+    with conn.transaction():
+        db.lock_webhook_subscription_for_delete(
+            conn, workspace_id=workspace_id, subscription_id=subscription_id
+        )
+        before = db.get_webhook_subscription(
+            conn, workspace_id=workspace_id, subscription_id=subscription_id, for_update=True
+        )
+        deleted = db.delete_webhook_subscription(
+            conn, workspace_id=workspace_id, subscription_id=subscription_id
+        )
+        if deleted:
+            _emit_webhook_event(conn, workspace_id, user_id, subscription_id, before, None)
+    return deleted
+
+
 def _execute_save_subscription(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -5746,7 +8160,7 @@ def _execute_save_subscription(
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to manage webhooks"
+        msg = f"User {user_id} must have the admin role to manage webhooks"
         raise PermissionError(msg)
 
     if not url:
@@ -5760,17 +8174,22 @@ def _execute_save_subscription(
         raise ValueError(msg)
 
     if subscription_id is not None:
-        updated = db.update_webhook_subscription(
-            conn,
-            workspace_id=workspace_id,
-            subscription_id=subscription_id,
-            url=url,
-            event_types=event_types,
-            enabled=enabled,
-        )
-        if updated is None:
-            msg = f"Webhook subscription {subscription_id} not found"
-            raise ValueError(msg)
+        with conn.transaction():
+            before = db.get_webhook_subscription(
+                conn, workspace_id=workspace_id, subscription_id=subscription_id, for_update=True
+            )
+            updated = db.update_webhook_subscription(
+                conn,
+                workspace_id=workspace_id,
+                subscription_id=subscription_id,
+                url=url,
+                event_types=event_types,
+                enabled=enabled,
+            )
+            if updated is None:
+                msg = f"Webhook subscription {subscription_id} not found"
+                raise ValueError(msg)
+            _emit_webhook_event(conn, workspace_id, user_id, subscription_id, before, updated)
         return {**updated, "secret": None}
 
     token_bytes = secrets.token_bytes(24)
@@ -5780,15 +8199,17 @@ def _execute_save_subscription(
     mf = _get_fernet_instance(keys)
     encrypted_secret = mf.encrypt(secret_token.encode("utf-8"))
 
-    created = db.create_webhook_subscription(
-        conn,
-        workspace_id=workspace_id,
-        url=url,
-        event_types=event_types,
-        secret=encrypted_secret,
-        created_by=user_id,
-        enabled=enabled,
-    )
+    with conn.transaction():
+        created = db.create_webhook_subscription(
+            conn,
+            workspace_id=workspace_id,
+            url=url,
+            event_types=event_types,
+            secret=encrypted_secret,
+            created_by=user_id,
+            enabled=enabled,
+        )
+        _emit_webhook_event(conn, workspace_id, user_id, created["id"], None, created)
     return {**created, "secret": secret_token}
 
 
@@ -5818,19 +8239,15 @@ def delete_subscription(
     if conn is not None:
         role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
         if normalize_workspace_role(role) != "admin":
-            msg = f"User {user_id} must have owner role to delete webhooks"
+            msg = f"User {user_id} must have the admin role to delete webhooks"
             raise PermissionError(msg)
-        return db.delete_webhook_subscription(
-            conn, workspace_id=workspace_id, subscription_id=subscription_id
-        )
+        return _delete_subscription_audited(conn, workspace_id, subscription_id, user_id)
     with db.get_connection() as managed_conn:
         role = require_member(managed_conn, workspace_id=workspace_id, user_id=user_id)
         if normalize_workspace_role(role) != "admin":
-            msg = f"User {user_id} must have owner role to delete webhooks"
+            msg = f"User {user_id} must have the admin role to delete webhooks"
             raise PermissionError(msg)
-        return db.delete_webhook_subscription(
-            managed_conn, workspace_id=workspace_id, subscription_id=subscription_id
-        )
+        return _delete_subscription_audited(managed_conn, workspace_id, subscription_id, user_id)
 
 
 def list_deliveries(
@@ -5898,7 +8315,7 @@ def _execute_resend(
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to re-send webhooks"
+        msg = f"User {user_id} must have the admin role to re-send webhooks"
         raise PermissionError(msg)
 
     reset_row = db.reset_webhook_delivery_for_resend(
@@ -5974,8 +8391,37 @@ def import_sitemap(  # noqa: PLR0913
     }
     if conn is not None:
         return _execute_import_sitemap(conn, params)
+    # @_authorized checked the role; fetch (up to DEADLINE_SECONDS) before holding a connection.
+    params["articles"] = _fetch_sitemap(params)
     with db.get_connection() as managed_conn:
         return _execute_import_sitemap(managed_conn, params)
+
+
+def _fetch_sitemap(params: dict[str, Any]) -> list[dict[str, Any]]:
+    sitemap_url = str(params["sitemap_url"]).strip()
+    if not sitemap_url:
+        msg = "Sitemap URL cannot be empty"
+        raise ValueError(msg)
+    return sitemap.fetch_sitemap_articles(
+        sitemap_url,
+        timeout=float(params["timeout"]),
+        is_production=params["is_production"],
+        fetch_titles=bool(params["fetch_titles"]),
+    )
+
+
+@_authorized
+def list_publications(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """List the workspace's published posts, newest first (F08 AC3, M18-06 S13)."""
+    if conn is not None:
+        return db.list_publications(conn, workspace_id=workspace_id)
+    with db.get_connection() as managed_conn:
+        return db.list_publications(managed_conn, workspace_id=workspace_id)
 
 
 def _execute_import_sitemap(
@@ -5983,30 +8429,18 @@ def _execute_import_sitemap(
     params: dict[str, Any],
 ) -> dict[str, Any]:
     workspace_id: uuid.UUID = params["workspace_id"]
-    sitemap_url: str = str(params["sitemap_url"]).strip()
     user_id: uuid.UUID = params["user_id"]
-    fetch_titles: bool = bool(params["fetch_titles"])
-    timeout: float = float(params["timeout"])
-    is_production: bool | None = params["is_production"]
 
     role = require_member(conn, workspace_id=workspace_id, user_id=user_id)
     if normalize_workspace_role(role) != "admin":
-        msg = f"User {user_id} must have owner role to import sitemaps"
+        msg = f"User {user_id} must have the admin role to import sitemaps"
         raise PermissionError(msg)
 
-    if not sitemap_url:
-        msg = "Sitemap URL cannot be empty"
-        raise ValueError(msg)
-
-    articles = sitemap.fetch_sitemap_articles(
-        sitemap_url,
-        timeout=timeout,
-        is_production=is_production,
-        fetch_titles=fetch_titles,
-    )
+    articles = params["articles"] if "articles" in params else _fetch_sitemap(params)
 
     inserted_count = 0
     updated_count = 0
+    skipped_count = 0
     with conn.transaction():
         for art in articles:
             res = db.create_publication(
@@ -6020,16 +8454,29 @@ def _execute_import_sitemap(
                 destination="sitemap",
                 response=art.get("raw"),
             )
-            if res.get("is_new"):
+            if res.get("skipped"):
+                skipped_count += 1
+            elif res.get("is_new"):
                 inserted_count += 1
             else:
                 updated_count += 1
-
-    return {
-        "total": len(articles),
-        "inserted": inserted_count,
-        "updated": updated_count,
-    }
+        result = {
+            "total": len(articles),
+            "inserted": inserted_count,
+            "updated": updated_count,
+            "skipped": skipped_count,
+        }
+        site = safe_http.origin_only(str(params["sitemap_url"]).strip())
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="settings.changed",
+            entity_type="sitemap_import",
+            entity_id=uuid.uuid5(workspace_id, "sitemap_import"),
+            payload={"before": None, "after": {"sitemap_url": site, **result}},
+            actor_user_id=user_id,
+        )
+    return result
 
 
 DEFAULT_RETENTION_DATABASE_URL = (
@@ -6249,6 +8696,8 @@ MCP_BUDGET_EXCEPTIONS: tuple[type[BaseException], ...] = (
     budget.BudgetCapReached,
     budget.MonthlyCapReached,
 )
+# Refused outbound URL (SSRF guard); the API maps it to a fixed message.
+SafeHTTPError = safe_http.SafeHTTPError
 MCP_STATE_EXCEPTIONS: tuple[type[BaseException], ...] = (IntegrationMissing,)
 
 
@@ -6331,6 +8780,17 @@ def _resolve_mcp_llm(  # noqa: PLR0913
             pipeline._mark_integration_missing(conn, workspace_id, run_id, run_row, exc)
         msg = f"Missing required integration '{exc.port}' for workspace {workspace_id}"
         raise ValueError(msg) from exc
+    except IntegrationMisconfigured as exc:
+        if run_row is not None:
+            pipeline._finish_run(
+                conn,
+                workspace_id,
+                run_id,
+                run_row["campaign_id"],
+                status="failed",
+                error={"message": str(exc)},
+            )
+        raise
     is_fake = offline is True or resolved_llm.__class__.__name__.startswith("Fake")
     return resolved_llm, bool(is_fake and offline is not False)
 
@@ -6359,10 +8819,8 @@ def _resolve_approval_run(
         return None
     scored_run_ids = {uuid.UUID(str(opp["run_id"])) for opp in scored}
     runs = db.list_runs(conn, workspace_id=workspace_id)
-    return next(
-        (r for r in runs if uuid.UUID(str(r["id"])) in scored_run_ids),
-        None,
-    )
+    with_ideas = [r for r in runs if uuid.UUID(str(r["id"])) in scored_run_ids]
+    return _newest_run(with_ideas)
 
 
 def _resolve_approval_limit(
@@ -6592,6 +9050,16 @@ def _execute_run_mcp_research(
         pipeline._mark_integration_missing(conn, workspace_id, target_run_id, run_row, exc)
         msg = f"Missing required integration '{exc.port}' for workspace {workspace_id}"
         raise ValueError(msg) from exc
+    except IntegrationMisconfigured as exc:
+        pipeline._finish_run(
+            conn,
+            workspace_id,
+            target_run_id,
+            run_row["campaign_id"],
+            status="failed",
+            error={"message": str(exc)},
+        )
+        raise
 
     research.collect(
         conn,
@@ -6699,11 +9167,10 @@ def _execute_score_mcp_topics(  # noqa: PLR0913
             msg = f"Run {run_id} not found"
             raise ValueError(msg)
     else:
-        runs = db.list_runs(conn, workspace_id=workspace_id)
-        if not runs:
+        run_row = run_to_score(db.list_runs(conn, workspace_id=workspace_id))
+        if run_row is None:
             msg = f"No runs found for workspace {workspace_id}; run research first"
             raise ValueError(msg)
-        run_row = next((r for r in runs if r.get("status") in ("running", "queued")), runs[0])
 
     target_run_id = uuid.UUID(str(run_row["id"]))
     _execute_preflight_mcp_spend(
@@ -6841,6 +9308,10 @@ def _resolve_verify_claims_inputs(
     run_id: uuid.UUID | None = params.get("run_id")
     claim_texts = [str(c).strip() for c in (params.get("claims") or ()) if str(c).strip()]
     passages = [str(p).strip() for p in (params.get("passages") or ()) if str(p).strip()]
+    # The ledger row needs a run of this workspace (ADR-016): refuse before any paid request.
+    if run_id is not None and db.get_run(conn, workspace_id=workspace_id, run_id=run_id) is None:
+        msg = f"Run {run_id} not found"
+        raise ValueError(msg)
 
     if draft_id is None:
         if not claim_texts:
@@ -6874,28 +9345,67 @@ def _record_verify_claims_usage(  # noqa: PLR0913
     workspace_id: uuid.UUID,
     run_id: uuid.UUID | None,
     draft_id: uuid.UUID | None,
-    results: Sequence[Any],
-    jev_api_key: str | None,
-    jev_model: str,
-) -> Decimal:
-    total_cost = sum((r.cost_usd for r in results), Decimal("0.000000")).quantize(
-        Decimal("0.000001")
-    )
-    jev_used = bool(jev_api_key) or any(r.judge == "jev" for r in results)
+    model: str,
+    units: int,
+    cost: Decimal,
+) -> None:
+    """The row for the Jev call, or for the claims the deterministic check judged.
+
+    LLM escalations have their own rows (structured_call), so they are not counted here.
+    """
     db.record_usage(
         conn,
         workspace_id=workspace_id,
         run_id=run_id,
         stage="verify_claims",
         kind="llm",
-        vendor="openrouter" if jev_used else "deterministic",
-        model=jev_model if jev_used else "deterministic:v1",
-        units=Decimal(len(results)),
-        cost_usd=total_cost,
+        vendor="deterministic" if model == "deterministic:v1" else "openrouter",
+        model=model,
+        units=Decimal(units),
+        cost_usd=cost.quantize(Decimal("0.000001")),
         entity_type="draft" if draft_id is not None else None,
         entity_id=draft_id,
     )
-    return total_cost
+
+
+class _LedgeredClaimLLM:
+    """Send claim escalations through `llm.structured_call`, so each is priced (ADR-016).
+
+    OpenRouter rows carry `usage.cost`; `openai_compat`/`ollama` rows carry
+    `unit_cost_usd` per request, and an unpriced public endpoint is refused first.
+    """
+
+    def __init__(
+        self,
+        conn: psycopg.Connection[Any],
+        workspace_id: uuid.UUID,
+        run_id: uuid.UUID | None,
+        llm: LLMPort,
+        draft_id: uuid.UUID | None = None,
+    ) -> None:
+        self._conn, self._workspace_id, self._run_id, self._llm = conn, workspace_id, run_id, llm
+        self._entity = ("draft", draft_id) if draft_id is not None else None
+
+    def healthcheck(self) -> None:  # pragma: no cover - verify_claims never health-checks
+        self._llm.healthcheck()
+
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        from engine import llm as llm_mod
+
+        result = llm_mod.structured_call(
+            stage="verify_claims",
+            model_cls=cast(type[BaseModel], schema),  # claims always pass a schema
+            prompt="Answer the request in the user message with JSON only.",
+            input=prompt,  # claim and source go in the user turn, not the cached system turn
+            workspace_id=self._workspace_id,
+            run_id=self._run_id,
+            conn=self._conn,
+            plugin=self._llm,
+            max_retries=0,
+            entity=self._entity,
+        )
+        dumped: dict[str, Any] = result.model_dump()
+        return dumped
 
 
 def _execute_verify_claims(
@@ -6927,18 +9437,38 @@ def _execute_verify_claims(
             llm_adapter=None,
         )
 
-    results = claims_mod.verify_claims_against_sources(
-        claim_texts, passages, llm=resolved_llm, jev_api_key=jev_api_key
+    escalation_llm = (
+        _LedgeredClaimLLM(conn, workspace_id, target_run_id, resolved_llm, draft_id)
+        if resolved_llm is not None and not claims_mod.is_unconfigured_fake_llm(resolved_llm)
+        else resolved_llm
     )
-    total_cost = _record_verify_claims_usage(
+    # ponytail: month-spend delta; a concurrent row in the same window inflates only this
+    # reported total, never the ledger. Return the cost from structured_call if that matters.
+    spend_before = db.get_monthly_spend(conn, workspace_id=workspace_id)
+    record = functools.partial(
+        _record_verify_claims_usage,
         conn,
         workspace_id=workspace_id,
         run_id=target_run_id,
         draft_id=draft_id,
-        results=results,
-        jev_api_key=jev_api_key,
-        jev_model=claims_mod.JEV_MODEL,
     )
+    jev_used: list[bool] = []
+
+    def record_jev(cost: Decimal, units: int) -> None:  # before any escalation (ADR-016)
+        jev_used.append(True)
+        record(model=claims_mod.JEV_MODEL, units=units, cost=cost)
+
+    results = claims_mod.verify_claims_against_sources(
+        claim_texts,
+        passages,
+        llm=escalation_llm,
+        jev_api_key=jev_api_key,
+        on_jev_cost=record_jev,
+    )
+    deterministic = sum(1 for r in results if r.judge != "llm")
+    if deterministic and not jev_used:
+        record(model="deterministic:v1", units=deterministic, cost=Decimal(0))
+    total_cost = db.get_monthly_spend(conn, workspace_id=workspace_id) - spend_before
 
     serialized = [
         {
@@ -6996,6 +9526,44 @@ def verify_claims(  # noqa: PLR0913
         return _execute_verify_claims(managed_conn, params)
 
 
+def _execute_preview_verify_claims(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID, draft_id: uuid.UUID
+) -> dict[str, Any]:
+    draft_row = db.get_draft(conn, workspace_id=workspace_id, draft_id=draft_id)
+    if draft_row is None:
+        msg = f"Draft {draft_id} not found"
+        raise ValueError(msg)
+    claim_rows = db.list_draft_claims(conn, workspace_id=workspace_id, draft_id=draft_id)
+    # ponytail: average paid re-verification per draft, not per claim; the ledger has no
+    # claim count for LLM escalations. Scale by claims if drafts vary a lot in size.
+    average = db.get_average_entity_stage_cost(
+        conn, workspace_id=workspace_id, stage="verify_claims", entity_type="draft"
+    )
+    return {
+        "claims_count": len(_load_draft_claim_texts(draft_row, claim_rows)),
+        "estimate_usd": None if average is None else str(average.quantize(Decimal("0.000001"))),
+        "cost_tracked": _llm_reports_real_cost(conn, workspace_id),
+    }
+
+
+@_authorized
+def preview_verify_claims(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Claim count and rough cost of Re-verify claims from usage_ledger; no LLM call (M18-06)."""
+    del user_id
+    if conn is not None:
+        return _execute_preview_verify_claims(conn, workspace_id=workspace_id, draft_id=draft_id)
+    with db.get_connection() as managed_conn:
+        return _execute_preview_verify_claims(
+            managed_conn, workspace_id=workspace_id, draft_id=draft_id
+        )
+
+
 def get_draft_workspace_id(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -7044,9 +9612,10 @@ def _brief_needs_regeneration(
 ) -> bool:
     if existing is None or params.get("force_regenerate"):
         return True
-    req_format = str(params.get("format_slug") or "blog").strip().lower()
+    # Exact: a stored "Blog" from the old fallback cannot be written, so it is made again.
+    req_format = str(params.get("format_slug") or "blog")
     existing_payload = existing.get("payload") or {}
-    existing_format = str(existing_payload.get("format") or "blog").strip().lower()
+    existing_format = str(existing_payload.get("format") or "blog")
     if existing_format != req_format:
         return True
     req_funnel = params.get("funnel_stage")
@@ -7089,6 +9658,8 @@ def _execute_get_or_create_mcp_brief(
         conn, workspace_id=workspace_id, opportunity_id=opportunity_id
     )
     created = False
+    # Also for a reused brief: a stored format that no pack has could not be written.
+    config.require_format_pack(str(params.get("format_slug") or "blog"))
     if existing is None or _brief_needs_regeneration(existing, opp_ctx, params):
         _execute_preflight_mcp_spend(
             conn, workspace_id=workspace_id, run_id=run_id, estimated_cost=Decimal("0.000000")
@@ -7353,10 +9924,10 @@ def get_weekly_report_resource(
 
     def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
         require_member(c, workspace_id=workspace_id, user_id=user_id)
-        runs = db.list_runs(c, workspace_id=workspace_id)
+        run = _newest_run(db.list_runs(c, workspace_id=workspace_id))
         report_data = (
-            _execute_report(c, workspace_id=workspace_id, run_id=uuid.UUID(str(runs[0]["id"])))
-            if runs
+            _execute_report(c, workspace_id=workspace_id, run_id=uuid.UUID(str(run["id"])))
+            if run
             else {"workspace_id": workspace_id, "run_id": None, "total_count": 0, "items": []}
         )
         awaiting_topics = _execute_list_topics_for_approval(
@@ -7384,11 +9955,12 @@ def _create_completed_adhoc_run(
     user_id: uuid.UUID,
 ) -> uuid.UUID:
     """Create a completed ad-hoc run without colliding with runs_one_active."""
-    campaigns = db.list_campaigns(conn, workspace_id=workspace_id)
-    if not campaigns:
+    from engine import scheduler
+
+    camp = budget.primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id))
+    if camp is None:
         msg = f"Workspace {workspace_id} has no campaign configured."
         raise ValueError(msg)
-    camp = campaigns[0]
     now = datetime.now(UTC)
     return db.create_run(
         conn,
@@ -7398,11 +9970,52 @@ def _create_completed_adhoc_run(
         window_start=now - timedelta(days=7),
         window_end=now,
         run_cap_usd=Decimal(str(camp.get("run_cap_usd") or "10.00")),
-        code_version="m5-07",
-        pack_version="v1",
+        code_version=_ADHOC_RUN_VERSION,
+        pack_version=scheduler.workspace_pack_version(conn, workspace_id=workspace_id),
         created_by=user_id,
         status="completed",
     )
+
+
+@dataclass(frozen=True)
+class _StoredExternalDoc:
+    """One external document of a call, as the workspace stores it now."""
+
+    document: dict[str, Any]
+    record_id: uuid.UUID
+    reused: bool  # stored before this call and kept unchanged (#295)
+    warnings: tuple[str, ...]  # why the title, text or facts of this entry were not stored
+
+    @property
+    def document_id(self) -> uuid.UUID:
+        return uuid.UUID(str(self.document["id"]))
+
+
+MAX_DOCUMENT_URL_BYTES = 2_500  # a unique index holds the address; its limit is about 2,700
+
+
+def _prepare_external_documents(
+    documents: Sequence[dict[str, Any]],
+) -> list[tuple[str, dict[str, Any]]]:
+    """Check each address and pair it with its canonical form.
+
+    Call it before the documents are written: the address check can wait on DNS.
+    """
+    from engine.research import canonicalize_url
+
+    prepared: list[tuple[str, dict[str, Any]]] = []
+    for position, spec in enumerate(documents, start=1):
+        url = str(spec.get("url") or "").strip()
+        if url:
+            safe_http.validate_safe_url(url)
+        else:
+            url = f"https://external.macy.local/doc/{uuid.uuid4()}"
+        canonical_url = canonicalize_url(url)
+        if len(canonical_url.encode()) > MAX_DOCUMENT_URL_BYTES:
+            msg = f"Source address {position} is longer than {MAX_DOCUMENT_URL_BYTES} bytes."
+            raise ValueError(msg)
+        prepared.append((canonical_url, {**spec, "url": url}))
+    return prepared
 
 
 def _persist_external_doc_and_record(
@@ -7410,47 +10023,148 @@ def _persist_external_doc_and_record(
     *,
     workspace_id: uuid.UUID,
     run_id: uuid.UUID,
+    canonical_url: str,
     doc_spec: dict[str, Any],
-) -> tuple[uuid.UUID, uuid.UUID]:
-    """Persist an external document and its research_record row."""
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Persist an external document and its research_record row; stored rows are kept (#295)."""
     title = str(doc_spec.get("title") or "External Research Document").strip()
-    raw_url = str(doc_spec.get("url") or "").strip()
-    if raw_url:
-        safe_http.validate_safe_url(raw_url)
-        url = raw_url
-    else:
-        url = f"https://external.macy.local/doc/{uuid.uuid4()}"
-    published_at = doc_spec.get("published_at") or datetime.now(UTC)
+    published_at = doc_spec.get("published_at") or None
     summary = str(doc_spec.get("summary") or title)
     doc_row = db.upsert_document(
         conn,
         workspace_id=workspace_id,
-        url=url,
-        canonical_url=url,
+        url=doc_spec["url"],
+        canonical_url=canonical_url,
         title=title,
         published_at=published_at,
-        date_status="verified",
-        fetch_status="ok",
+        date_status="unverified",
+        fetch_status=NOT_FETCHED,
         extracted_text=summary,
+        keep_existing=True,
     )
-    doc_id = uuid.UUID(str(doc_row["id"]))
     rec_row = db.upsert_research_record(
         conn,
         workspace_id=workspace_id,
         run_id=run_id,
-        document_id=doc_id,
+        document_id=uuid.UUID(str(doc_row["id"])),
         status="extracted",
         schema_version=1,
         payload={
             "headline": title,
-            "url": url,
+            "url": doc_spec["url"],
             "source": str(doc_spec.get("source_name") or "external"),
             "summary": summary,
             "facts": list(doc_spec.get("facts") or []),
-            "published_at": str(published_at),
+            "published_at": str(published_at) if published_at else None,
         },
+        keep_existing=True,
     )
-    return doc_id, uuid.UUID(str(rec_row["id"]))
+    return doc_row, rec_row
+
+
+def _store_external_documents(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    prepared: Sequence[tuple[str, dict[str, Any]]],
+) -> list[_StoredExternalDoc]:
+    """Store prepared documents and return them in the order of the call.
+
+    Writes go in address order, so two calls with the same addresses cannot deadlock.
+    """
+    stored: dict[int, _StoredExternalDoc] = {}
+    seen: set[str] = set()
+    for index in sorted(range(len(prepared)), key=lambda i: prepared[i][0]):
+        canonical_url, spec = prepared[index]
+        document, record = _persist_external_doc_and_record(
+            conn,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            canonical_url=canonical_url,
+            doc_spec=spec,
+        )
+        repeated = canonical_url in seen
+        seen.add(canonical_url)
+        kept_record = "same_address" if repeated else "record_kept"
+        stored[index] = _StoredExternalDoc(
+            document=document,
+            record_id=uuid.UUID(str(record["id"])),
+            reused=bool(document.get("kept_existing")) and not repeated,
+            warnings=(kept_record,) if record.get("kept_existing") else (),
+        )
+    return [stored[i] for i in range(len(prepared))]
+
+
+def _reused_documents(stored: Sequence[_StoredExternalDoc]) -> dict[str, Any]:
+    """Result fields that name each older stored document a call used (#295)."""
+    reused = [s for s in stored if s.reused]
+    return {
+        "reused_document_ids": [s.document_id for s in reused],
+        "reused_documents": [
+            {
+                "document_id": s.document_id,
+                "fetch_status": s.document["fetch_status"],
+                "date_status": s.document["date_status"],
+            }
+            for s in reused
+        ],
+    }
+
+
+def _ingest_entry_warnings(
+    stored: Sequence[_StoredExternalDoc], scorable_record_ids: set[uuid.UUID]
+) -> list[dict[str, Any]]:
+    """Entries whose text was not stored, or whose record scoring leaves out."""
+    return [
+        {
+            "index": index,
+            "document_id": item.document_id,
+            "record_id": item.record_id,
+            "reason": reason,
+        }
+        for index, item in enumerate(stored)
+        for reason in (
+            *item.warnings,
+            *(() if item.record_id in scorable_record_ids else ("not_scorable",)),
+        )
+    ]
+
+
+def merge_duplicate_documents(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Clean up documents that an older ingest stored under a non-canonical address (#330).
+
+    An operator command, so it takes no user. It changes nothing unless `apply` is true.
+    """
+    from engine import document_cleanup
+
+    if conn is not None:
+        return document_cleanup.run(conn, workspace_id=workspace_id, apply=apply)
+    with db.get_connection() as managed_conn:
+        return document_cleanup.run(managed_conn, workspace_id=workspace_id, apply=apply)
+
+
+def correct_ingested_documents(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Mark documents of the ingest before #296 as not fetched and not dated by Macy (#348).
+
+    An operator command, so it takes no user. It changes nothing unless `apply` is true.
+    """
+    from engine import document_cleanup
+
+    if conn is not None:
+        return document_cleanup.correct(conn, workspace_id=workspace_id, apply=apply)
+    with db.get_connection() as managed_conn:
+        return document_cleanup.correct(managed_conn, workspace_id=workspace_id, apply=apply)
 
 
 @_authorized
@@ -7464,25 +10178,42 @@ def ingest_external_research(  # noqa: PLR0913
     run_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Persist external research documents and records into a workspace (M5-07)."""
+    from engine.strategy import score
 
     def _exec(c: psycopg.Connection[Any]) -> dict[str, Any]:
         require_member(c, workspace_id=workspace_id, user_id=user_id)
-        resolved_run_id = run_id or _create_completed_adhoc_run(
-            c, workspace_id=workspace_id, user_id=user_id
-        )
-        doc_ids: list[uuid.UUID] = []
-        rec_ids: list[uuid.UUID] = []
-        for doc_spec in documents:
-            doc_id, rec_id = _persist_external_doc_and_record(
-                c, workspace_id=workspace_id, run_id=resolved_run_id, doc_spec=doc_spec
+        prepared = _prepare_external_documents(documents)
+        with c.transaction():
+            resolved_run_id = run_id or _create_completed_adhoc_run(
+                c, workspace_id=workspace_id, user_id=user_id
             )
-            doc_ids.append(doc_id)
-            rec_ids.append(rec_id)
+            stored = _store_external_documents(
+                c, workspace_id=workspace_id, run_id=resolved_run_id, prepared=prepared
+            )
+            reused = _reused_documents(stored)
+            scorable = score._fetch_verified_records_for_scoring(c, workspace_id, resolved_run_id)
+            events.emit(
+                c,
+                workspace_id=workspace_id,
+                event_type="research.ingested",
+                entity_type="run",
+                entity_id=resolved_run_id,
+                payload={
+                    "run_id": str(resolved_run_id),
+                    "document_count": len({s.document_id for s in stored}),
+                    "reused_document_count": len(reused["reused_document_ids"]),
+                },
+                actor_user_id=user_id,
+            )
         return {
             "run_id": resolved_run_id,
             "topic": topic,
-            "document_ids": doc_ids,
-            "record_ids": rec_ids,
+            "document_ids": [s.document_id for s in stored],
+            "record_ids": [s.record_id for s in stored],
+            **reused,
+            "entry_warnings": _ingest_entry_warnings(
+                stored, {uuid.UUID(str(rec["id"])) for rec in scorable}
+            ),
         }
 
     if conn is not None:
@@ -7501,34 +10232,30 @@ def _ensure_external_brief(  # noqa: PLR0913
     topic: str | None,
     primary_keyword: str | None,
     sources: Sequence[dict[str, Any]] | None,
-) -> tuple[uuid.UUID, uuid.UUID]:
-    """Create ad-hoc run, anchor record, opportunity, and brief for external draft import."""
+    run_id: uuid.UUID | None,
+    stored: list[_StoredExternalDoc] | None,
+) -> tuple[uuid.UUID, uuid.UUID, list[_StoredExternalDoc]]:
+    """Create ad-hoc run, anchor record, opportunity, and brief for external draft import.
+
+    A caller that already has the run and stored the sources passes them, so they are used
+    once (#320).
+    """
     from engine.contracts import EditorialBrief
 
-    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
-    seed_docs = (
-        list(sources)
-        if sources
-        else [
-            {"title": f"External Draft Anchor: {draft_model.title}", "summary": draft_model.title}
-        ]
+    anchor = {
+        "title": f"External Draft Anchor: {draft_model.title}",
+        "summary": draft_model.title,
+    }
+    prepared = [] if stored else _prepare_external_documents(list(sources or [anchor]))
+    run_id = run_id or _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
+    stored = stored or _store_external_documents(
+        conn, workspace_id=workspace_id, run_id=run_id, prepared=prepared
     )
-    anchor_rec_id: uuid.UUID | None = None
-    for doc_spec in seed_docs:
-        _doc_id, rec_id = _persist_external_doc_and_record(
-            conn, workspace_id=workspace_id, run_id=run_id, doc_spec=doc_spec
-        )
-        if anchor_rec_id is None:
-            anchor_rec_id = rec_id
-
-    if anchor_rec_id is None:
-        msg = "Anchor record was not persisted."
-        raise RuntimeError(msg)
     opp = db.upsert_opportunity(
         conn,
         workspace_id=workspace_id,
         run_id=run_id,
-        record_id=anchor_rec_id,
+        record_id=stored[0].record_id,
         scores={"external": 1},
         total=Decimal("80.00"),
         angle=topic or draft_model.title,
@@ -7537,6 +10264,22 @@ def _ensure_external_brief(  # noqa: PLR0913
         status="approved",
         decided_by=user_id,
         decided_at=datetime.now(UTC),
+    )
+    # Importing a draft without a brief is the member's Gate 1 decision (ADR-034).
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="topic.decided",
+        entity_type="opportunity",
+        entity_id=uuid.UUID(str(opp["id"])),
+        payload={
+            "opportunity_id": str(opp["id"]),
+            "run_id": str(run_id),
+            "decision": "approved",
+            "source": "external-import",
+            "brief_queued": False,
+        },
+        actor_user_id=user_id,
     )
     brand = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     if brand is None:
@@ -7566,13 +10309,54 @@ def _ensure_external_brief(  # noqa: PLR0913
         schema_version=brief_model.schema_version,
         payload=brief_model.model_dump(mode="json"),
     )
-    return uuid.UUID(str(brief_row["id"])), run_id
+    return uuid.UUID(str(brief_row["id"])), run_id, stored
+
+
+def _store_imported_draft(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    brief_id: uuid.UUID,
+    draft_model: ContentDraft,
+    revision: int,
+) -> dict[str, Any]:
+    """Store an imported draft revision and its draft.created event in one transaction (#298)."""
+    from engine.production import writer
+
+    claim_rows = writer.validate_draft_claim_provenance(
+        draft_model, conn=conn, workspace_id=workspace_id
+    )
+    brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
+    assert brief_ctx is not None  # noqa: S101 - the caller found or created the brief
+    with conn.transaction():
+        draft_row = db.create_next_draft_revision(
+            conn,
+            workspace_id=workspace_id,
+            brief_id=brief_id,
+            prompt_version="external-import:v1",
+            schema_version=draft_model.schema_version,
+            payload=draft_model.model_dump(mode="json"),
+            claims=claim_rows,
+            revision=revision,
+        )
+        writer.emit_draft_created(
+            conn,
+            workspace_id=workspace_id,
+            draft_row=draft_row,
+            brief_ctx=brief_ctx,
+            draft=draft_model,
+            claims_count=len(claim_rows),
+            actor_user_id=user_id,
+        )
+    return draft_row
 
 
 def _execute_import_external_draft(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
 ) -> dict[str, Any]:
+    from engine import llm as llm_mod
     from engine.production import writer
 
     workspace_id: uuid.UUID = params["workspace_id"]
@@ -7580,9 +10364,29 @@ def _execute_import_external_draft(
     draft_model: ContentDraft = params["draft_model"]
     brief_id: uuid.UUID | None = params.get("brief_id")
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
+    resolved_brief_id: uuid.UUID | None = None
+    resolved_run_id: uuid.UUID | None = params.get("run_id")
+    stored: list[_StoredExternalDoc] = []
+    if brief_id is not None:
+        brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
+        if brief_ctx is None:
+            msg = f"Brief {brief_id} not found in workspace {workspace_id}"
+            raise ValueError(msg)
+        # The stored format, not the request's, is what the draft is evaluated with (#301).
+        writer.load_stored_format_pack(
+            brief_ctx["brief_payload"].get("format"),
+            opportunity_id=brief_ctx["opportunity_id"],
+        )
+        resolved_brief_id, resolved_run_id = brief_id, uuid.UUID(str(brief_ctx["run_id"]))
+    if not params.get("deterministic_only", True) and not params.get("offline"):
+        # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=resolved_run_id, estimated_cost=Decimal("0")
+        )
+        llm_mod._resolve_llm_adapter(conn, workspace_id, None)  # refuses an app it cannot use
 
-    if brief_id is None:
-        resolved_brief_id, resolved_run_id = _ensure_external_brief(
+    if resolved_brief_id is None:
+        resolved_brief_id, resolved_run_id, stored = _ensure_external_brief(
             conn,
             workspace_id=workspace_id,
             user_id=user_id,
@@ -7591,14 +10395,9 @@ def _execute_import_external_draft(
             topic=params.get("topic"),
             primary_keyword=params.get("primary_keyword"),
             sources=params.get("sources"),
+            run_id=resolved_run_id,
+            stored=params.get("stored"),
         )
-    else:
-        brief_ctx = db.get_brief_writing_context(conn, workspace_id=workspace_id, brief_id=brief_id)
-        if brief_ctx is None:
-            msg = f"Brief {brief_id} not found in workspace {workspace_id}"
-            raise ValueError(msg)
-        resolved_brief_id = brief_id
-        resolved_run_id = uuid.UUID(str(brief_ctx["run_id"]))
 
     latest = db.get_latest_draft_for_brief(
         conn, workspace_id=workspace_id, brief_id=resolved_brief_id
@@ -7608,17 +10407,12 @@ def _execute_import_external_draft(
         msg = f"Brief {resolved_brief_id} already reached max revision {writer.MAX_DRAFT_REVISION}."
         raise writer.DraftRevisionLimitReachedError(msg)
 
-    claim_rows = writer.validate_draft_claim_provenance(
-        draft_model, conn=conn, workspace_id=workspace_id
-    )
-    draft_row = db.create_next_draft_revision(
+    draft_row = _store_imported_draft(
         conn,
         workspace_id=workspace_id,
+        user_id=user_id,
         brief_id=resolved_brief_id,
-        prompt_version="external-import:v1",
-        schema_version=draft_model.schema_version,
-        payload=draft_model.model_dump(mode="json"),
-        claims=claim_rows,
+        draft_model=draft_model,
         revision=next_revision,
     )
     draft_id = uuid.UUID(str(draft_row["id"]))
@@ -7635,6 +10429,7 @@ def _execute_import_external_draft(
     report_obj = eval_res["report"]
     return {
         "draft_id": draft_id,
+        "title": draft_model.title,
         "brief_id": resolved_brief_id,
         "run_id": resolved_run_id,
         "revision": next_revision,
@@ -7642,7 +10437,19 @@ def _execute_import_external_draft(
         "verdict": report_obj.verdict,
         "score": report_obj.score,
         "findings": [f.model_dump(mode="json") for f in report_obj.findings],
+        **_reused_documents(stored),
     }
+
+
+def _read_draft_text(*, file_path: Path | str | None, markdown_text: str | None) -> str:
+    from engine.production import writer
+
+    if file_path is not None:
+        return writer.extract_file_to_markdown(file_path)
+    if markdown_text is None:
+        msg = "Either file_path or markdown_text is required."
+        raise ValueError(msg)
+    return markdown_text
 
 
 def _load_draft_model(
@@ -7653,13 +10460,7 @@ def _load_draft_model(
 ) -> ContentDraft:
     from engine.production import writer
 
-    if file_path is not None:
-        raw_md = writer.extract_file_to_markdown(file_path)
-    elif markdown_text is not None:
-        raw_md = markdown_text
-    else:
-        msg = "Either file_path or markdown_text is required."
-        raise ValueError(msg)
+    raw_md = _read_draft_text(file_path=file_path, markdown_text=markdown_text)
     return writer.parse_markdown_draft(raw_md, default_title=topic)
 
 
@@ -7676,6 +10477,7 @@ def check_draft_stateless(  # noqa: PLR0913
     from engine.production import schema as schema_mod
     from engine.quality import evaluate as evaluate_fn
 
+    config.require_format_pack(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -7722,6 +10524,7 @@ def import_external_draft(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Import an external .md/.pdf or Markdown draft and evaluate compliance (M5-07)."""
+    config.require_format_pack(format_slug)
     draft_model = _load_draft_model(
         file_path=file_path,
         markdown_text=markdown_text,
@@ -7911,16 +10714,23 @@ def end_user_session(conn: psycopg.Connection[Any] | None = None, *, raw_token: 
         _run(managed_conn)
 
 
-def _execute_authenticate_local_user(
-    conn: psycopg.Connection[Any],
+def authenticate_local_user(
+    conn: psycopg.Connection[Any] | None = None,
     *,
     email: str,
     password: str,
 ) -> dict[str, Any]:
+    """Authenticate a local user with PBKDF2 verification and rate limiting (ADR-030)."""
     clean_email = email.strip().lower()
     passwords.check_local_rate_limit(clean_email)
-    row = db.get_user_auth_by_email(conn, email=clean_email)
-    if row is None or not passwords.verify_password(password, row.get("password_hash")):
+    if conn is not None:
+        row = db.get_user_auth_by_email(conn, email=clean_email)
+    else:
+        with db.get_connection() as managed_conn:
+            row = db.get_user_auth_by_email(managed_conn, email=clean_email)
+    # The hash is slow, so an own connection is closed before it.
+    verified = passwords.verify_sign_in(password, row.get("password_hash") if row else None)
+    if row is None or not verified:
         passwords.record_local_login_failure(clean_email)
         msg = "Invalid email or password"
         raise passwords.AuthError(msg)
@@ -7931,19 +10741,6 @@ def _execute_authenticate_local_user(
         "name": row.get("name"),
         "ui_locale": row.get("ui_locale"),
     }
-
-
-def authenticate_local_user(
-    conn: psycopg.Connection[Any] | None = None,
-    *,
-    email: str,
-    password: str,
-) -> dict[str, Any]:
-    """Authenticate a local user with PBKDF2 verification and rate limiting (ADR-030)."""
-    if conn is not None:
-        return _execute_authenticate_local_user(conn, email=email, password=password)
-    with db.get_connection() as managed_conn:
-        return _execute_authenticate_local_user(managed_conn, email=email, password=password)
 
 
 def _execute_get_enabled_capabilities(
@@ -7989,18 +10786,32 @@ def _execute_set_enabled_capabilities(
         msg = f"User {user_id} with role '{role}' is forbidden from updating capabilities"
         raise PermissionError(msg)
     normalized = capabilities.normalize_enabled_capabilities(enabled_capabilities)
-    existing = db.get_workspace_config(conn, workspace_id=workspace_id) or {}
-    updated_config = {**existing, "enabled_capabilities": normalized}
-    db.update_workspace_config(conn, workspace_id=workspace_id, config=updated_config)
-    events.emit(
-        conn,
-        workspace_id=workspace_id,
-        event_type="workspace.capabilities_updated",
-        entity_type="workspace",
-        entity_id=workspace_id,
-        payload={"enabled_capabilities": normalized},
-        actor_user_id=user_id,
-    )
+    with conn.transaction():
+        existing = db.get_workspace_config(conn, workspace_id=workspace_id, for_update=True) or {}
+        raw = existing.get("enabled_capabilities")
+        # Record a stored list as it is: a slug that is no longer installed must not block the
+        # repair.
+        previous = (
+            [str(slug) for slug in raw]
+            if isinstance(raw, list)
+            else capabilities.normalize_enabled_capabilities(None)
+        )
+        db.set_workspace_config_key(
+            conn, workspace_id=workspace_id, key="enabled_capabilities", value=normalized
+        )
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="workspace.capabilities_updated",
+            entity_type="workspace",
+            entity_id=workspace_id,
+            payload={
+                "before": {"enabled_capabilities": previous},
+                "after": {"enabled_capabilities": normalized},
+                "enabled_capabilities": normalized,
+            },
+            actor_user_id=user_id,
+        )
     return normalized
 
 
@@ -8025,6 +10836,51 @@ def set_enabled_capabilities(
             workspace_id=workspace_id,
             user_id=user_id,
             enabled_capabilities=enabled_capabilities,
+        )
+
+
+_WORKSPACE_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _execute_set_workspace_color(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    color: str | None,
+) -> str | None:
+    normalized: str | None = None
+    if color is not None:
+        if not _WORKSPACE_COLOR_RE.fullmatch(color):
+            msg = "Use # and six hex digits, for example #0f766e."
+            raise ValueError(msg)
+        normalized = color.lower()
+    with conn.transaction():
+        before = db.set_workspace_color(conn, workspace_id=workspace_id, color=normalized)
+        events.emit(
+            conn,
+            workspace_id=workspace_id,
+            event_type="settings.changed",
+            entity_type="workspace",
+            entity_id=workspace_id,
+            payload={"before": {"color": before}, "after": {"color": normalized}},
+            actor_user_id=user_id,
+        )
+    return normalized
+
+
+@_authorized
+def set_workspace_color(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    color: str | None,
+) -> str | None:
+    """Set or clear the workspace colour (`#rrggbb`) and emit an audit event."""
+    with contextlib.nullcontext(conn) if conn is not None else db.get_connection() as active_conn:
+        return _execute_set_workspace_color(
+            active_conn, workspace_id=workspace_id, user_id=user_id, color=color
         )
 
 
@@ -8192,7 +11048,7 @@ def _execute_autoseed_from_url(
             },
         )
         sitemap_imported = int(sitemap_res.get("total", 0))
-    except (ValueError, RuntimeError, safe_http.SafeHTTPError):
+    except (ValueError, RuntimeError, OSError, safe_http.SafeHTTPError):
         sitemap_imported = 0
 
     return {
@@ -8255,42 +11111,26 @@ def render_draft_markdown(
     return f"---\n{yaml_header}\n---\n\n{draft_model.body_md.strip()}\n"
 
 
-def _extract_source_url_map(
-    *,
-    file_path: Path | str | None,
-    markdown_text: str | None,
-) -> dict[str, str]:
-    import frontmatter
-
+def _extract_source_url_map(markdown_text: str) -> dict[str, str]:
     from engine.production import writer
 
-    raw_md = writer.extract_file_to_markdown(file_path) if file_path is not None else markdown_text
-    if not raw_md:
-        return {}
-    meta = dict(frontmatter.loads(raw_md).metadata or {})
-    raw_map = meta.get("source_urls")
-    if not isinstance(raw_map, Mapping):
-        return {}
-    return {str(k): str(v).strip() for k, v in raw_map.items() if str(v).strip()}
+    meta, _ = writer.split_front_matter(markdown_text)
+    return writer.front_matter_source_urls(meta)
 
 
-def _resolve_stateless_llm_adapter(
-    *,
-    offline: bool,
-    model: str | None = None,
-) -> tuple[Any, str | None]:
-    if offline:
-        from engine.integrations.fakes import FakeLLM
+def _resolve_stateless_llm_adapter(*, offline: bool) -> LLMPort:
+    """Stateless adapt runs only on the free fake LLM: no workspace for caps (ADR-016)."""
+    if not offline:
+        from engine.llm import UnmeteredLLMCall
 
-        return FakeLLM(), model
-    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
-    if not api_key:
-        msg = "OPENROUTER_API_KEY is required when offline=False in stateless adaptation mode."
-        raise ValueError(msg)
-    from engine.integrations.openrouter import OpenRouterLLM
+        msg = (
+            "Stateless adapt runs only offline: a priced LLM needs a workspace for spend caps "
+            "and the usage ledger (ADR-016). Pass --offline, or adapt into a workspace."
+        )
+        raise UnmeteredLLMCall(msg)
+    from engine.integrations.fakes import FakeLLM
 
-    adapter = OpenRouterLLM(OpenRouterLLM.Settings(api_key=SecretStr(api_key), data_policy="allow"))
-    return adapter, model or "anthropic/claude-sonnet-5.5"
+    return FakeLLM()
 
 
 def _rebind_claims_for_target(
@@ -8352,8 +11192,10 @@ def adapt_draft_stateless(  # noqa: PLR0913
     from engine.production import rewrite as rewrite_mod
     from engine.quality import evaluate as evaluate_fn
 
-    source_draft = _load_draft_model(file_path=file_path, markdown_text=markdown_text)
-    source_urls = _extract_source_url_map(file_path=file_path, markdown_text=markdown_text)
+    config.require_format_pack(format_slug)
+    raw_md = _read_draft_text(file_path=file_path, markdown_text=markdown_text)
+    source_draft = _load_draft_model(markdown_text=raw_md)
+    source_urls = _extract_source_url_map(raw_md)
     fixture_path = (
         config.resolve_brand_fixture_path(brand_fixture)
         if brand_fixture is not None
@@ -8363,7 +11205,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
     target_industry = config.resolve_industry_pack_dict(
         industry_pack or config.get_default_industry_pack()
     )
-    adapter, resolved_model = _resolve_stateless_llm_adapter(offline=offline, model=model)
+    adapter = _resolve_stateless_llm_adapter(offline=offline)
     adapted_draft = rewrite_mod.rewrite_draft(
         source_draft,
         mode="adapt_brand",
@@ -8372,7 +11214,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
         target_brand=target_brand,
         target_industry=target_industry,
         llm_adapter=adapter,
-        model=resolved_model,
+        model=model,
     )
     adapted_md = render_draft_markdown(adapted_draft, source_url_by_doc_id=source_urls)
     uniqueness_meta, rendered_md = _build_adaptation_summary(
@@ -8389,7 +11231,7 @@ def adapt_draft_stateless(  # noqa: PLR0913
         primary_keyword=primary_keyword or adapted_draft.title,
         locale=locale,
         llm_adapter=adapter,
-        model=resolved_model,
+        model=model,
     )
     return {
         "stateless": True,
@@ -8404,34 +11246,33 @@ def adapt_draft_stateless(  # noqa: PLR0913
     }
 
 
-def _reingest_adaptation_sources(
-    conn: psycopg.Connection[Any],
-    *,
-    workspace_id: uuid.UUID,
-    user_id: uuid.UUID,
-    source_urls: Mapping[str, str],
-    sources: Sequence[dict[str, Any]] | None,
-) -> tuple[uuid.UUID, list[dict[str, Any]], dict[str, str]]:
-    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
+def _adaptation_source_specs(
+    source_urls: Mapping[str, str], sources: Sequence[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """The given sources, plus each address the source draft cites and they do not name."""
     doc_specs = list(sources or [])
     for idx, (_doc_id, url) in enumerate(source_urls.items(), start=1):
         if not any(str(d.get("url") or "").rstrip("/") == url.rstrip("/") for d in doc_specs):
             doc_specs.append({"title": f"Adapted Source {idx}", "url": url, "summary": url})
+    return doc_specs
+
+
+def _rebind_map(
+    source_urls: Mapping[str, str],
+    doc_specs: Sequence[dict[str, Any]],
+    stored: Sequence[_StoredExternalDoc],
+) -> dict[str, str]:
+    """Map each source-draft document id to the document this workspace stored."""
     url_to_target_id: dict[str, str] = {}
-    for spec in doc_specs:
-        new_doc_id, _rec_id = _persist_external_doc_and_record(
-            conn, workspace_id=workspace_id, run_id=run_id, doc_spec=spec
-        )
+    for spec, item in zip(doc_specs, stored, strict=True):
         spec_url = str(spec.get("url") or "").rstrip("/")
         if spec_url:
-            url_to_target_id[spec_url] = str(new_doc_id)
-
-    rebind_map: dict[str, str] = {}
-    for old_id, raw_url in source_urls.items():
-        mapped = url_to_target_id.get(raw_url.rstrip("/"))
-        if mapped:
-            rebind_map[old_id] = mapped
-    return run_id, doc_specs, rebind_map
+            url_to_target_id[spec_url] = str(item.document_id)
+    return {
+        old_id: mapped
+        for old_id, raw_url in source_urls.items()
+        if (mapped := url_to_target_id.get(raw_url.rstrip("/")))
+    }
 
 
 def _execute_adapt_draft_for_workspace(
@@ -8443,13 +11284,17 @@ def _execute_adapt_draft_for_workspace(
     workspace_id: uuid.UUID = params["workspace_id"]
     user_id: uuid.UUID = params["user_id"]
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
-
     ws_row = db.get_workspace(conn, workspace_id=workspace_id) or {}
     ws_cfg = ws_row.get("config") or {}
     brand_row = db.get_current_brand_profile(conn, workspace_id=workspace_id)
     if brand_row is None:
         msg = f"Workspace {workspace_id} has no active brand profile."
         raise ValueError(msg)
+    if not params.get("offline"):
+        # The rewrite is paid: refuse at the monthly cap before any write (ADR-016).
+        _execute_preflight_mcp_spend(
+            conn, workspace_id=workspace_id, run_id=None, estimated_cost=Decimal("0")
+        )
     target_brand = BrandProfile.model_validate(brand_row["payload"])
     campaign_row = (
         _select_primary_campaign(db.list_campaigns(conn, workspace_id=workspace_id)) or {}
@@ -8460,21 +11305,16 @@ def _execute_adapt_draft_for_workspace(
         workspace_config=ws_cfg,
     )
 
-    source_draft = _load_draft_model(
-        file_path=params.get("file_path"),
-        markdown_text=params.get("markdown_text"),
+    raw_md = _read_draft_text(
+        file_path=params.get("file_path"), markdown_text=params.get("markdown_text")
     )
-    source_urls = _extract_source_url_map(
-        file_path=params.get("file_path"),
-        markdown_text=params.get("markdown_text"),
-    )
-    run_id, doc_specs, rebind_map = _reingest_adaptation_sources(
-        conn,
-        workspace_id=workspace_id,
-        user_id=user_id,
-        source_urls=source_urls,
-        sources=params.get("sources"),
-    )
+    source_draft = _load_draft_model(markdown_text=raw_md)
+    source_urls = _extract_source_url_map(raw_md)
+    # A bad source address is refused here, before any spend (#330).
+    doc_specs = _adaptation_source_specs(source_urls, params.get("sources"))
+    prepared = _prepare_external_documents(doc_specs)
+    # The rewrite records its spend against this run; source documents wait until it succeeds.
+    run_id = _create_completed_adhoc_run(conn, workspace_id=workspace_id, user_id=user_id)
     offline = bool(params.get("offline", False))
     llm_adapter: Any = None
     if offline:
@@ -8493,6 +11333,10 @@ def _execute_adapt_draft_for_workspace(
         run_id=run_id,
         conn=conn,
     )
+    stored = _store_external_documents(
+        conn, workspace_id=workspace_id, run_id=run_id, prepared=prepared
+    )
+    rebind_map = _rebind_map(source_urls, doc_specs, stored)
     rebound_claims = _rebind_claims_for_target(adapted_raw.claims, rebind_map)
     rebound_draft = adapted_raw.model_copy(update={"claims": rebound_claims})
     import_res = _execute_import_external_draft(
@@ -8503,7 +11347,8 @@ def _execute_adapt_draft_for_workspace(
             "draft_model": rebound_draft,
             "format_slug": str(params.get("format_slug") or "blog"),
             "primary_keyword": params.get("primary_keyword") or rebound_draft.title,
-            "sources": doc_specs,
+            "run_id": run_id,
+            "stored": stored,
             "deterministic_only": bool(params.get("deterministic_only", True)),
             "offline": offline,
         },
@@ -8521,6 +11366,8 @@ def _execute_adapt_draft_for_workspace(
     )
     return {
         **import_res,
+        # The import step sees every source as stored, because this call stored them first.
+        **_reused_documents(stored),
         "title": rebound_draft.title,
         "slug": rebound_draft.slug,
         "uniqueness": uniqueness_meta,
@@ -8545,6 +11392,7 @@ def adapt_draft_for_workspace(  # noqa: PLR0913
     offline: bool = False,
 ) -> dict[str, Any]:
     """Adapt a pass-by-value draft to a target workspace and stage it at Gate 2 (ADR-034)."""
+    config.require_format_pack(format_slug)
     params: dict[str, Any] = {
         "workspace_id": workspace_id,
         "user_id": user_id,

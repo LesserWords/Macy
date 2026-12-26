@@ -1,4 +1,4 @@
-"""Spike script for ADR-007: OpenRouter with Claude Opus 5.5 & Haiku 5.5.
+"""Spike script for ADR-007: OpenRouter with Claude Opus 5.6 & Haiku 5.5.
 
 Verifies:
 1. Exact model IDs in OpenRouter catalog.
@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from engine.contracts import Opportunity
 
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
-OPUS_MODEL_ID = "anthropic/claude-opus-5.5"
+OPUS_MODEL_ID = "anthropic/claude-opus-5.6"
 HAIKU_MODEL_ID = "anthropic/claude-haiku-5.5"
 
 

@@ -44,6 +44,20 @@ def test_resolver_derives_every_role_url_from_one_setting() -> None:
     assert overridden["OWNER_DATABASE_URL"] == owner
 
 
+def test_each_parallel_worker_has_its_own_database() -> None:
+    """#335: with `pytest -n` every role URL names the worker's copy, still a `*_test` database."""
+    env = resolve_test_db_env({"TEST_DATABASE_URL": APP_URL, "PYTEST_XDIST_WORKER": "gw3"})
+    assert {key: url.partition("@")[2] for key, url in env.items()} == dict.fromkeys(
+        (
+            "DATABASE_URL",
+            "OWNER_DATABASE_URL",
+            "RETENTION_DATABASE_URL",
+            "MIGRATION_DATABASE_URL",
+        ),
+        "db.example:6543/macy_gw3_test?sslmode=disable",
+    )
+
+
 @pytest.mark.parametrize(
     "environ",
     [

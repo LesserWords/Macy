@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -87,6 +88,7 @@ def test_universal_openai_healthcheck_and_complete() -> None:
             base_url="https://api.groq.com/openai/v1",
             api_key=SecretStr(token),
             default_model="llama-3.3-70b-versatile",
+            unit_cost_usd=Decimal("0.01"),
         ),
         client=mock_client,
         instructor_client=mock_instructor,

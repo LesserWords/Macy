@@ -20,8 +20,8 @@ The system SHALL load industry packs, format packs, and recursive prompt templat
 ## ADDED Requirements
 
 ### Requirement: Dynamic run code_version and pack_version stamping
-The system SHALL dynamically resolve `code_version` (from `APP_TAG` or package metadata / `engine.__version__`) and compute `pack_version` via `compute_pack_version` for the workspace's active industry pack and campaign format when `scheduler.trigger_campaign_run` creates a run row.
+The system SHALL dynamically resolve `code_version` (from `APP_TAG` or package metadata / `engine.__version__`) and compute `pack_version` via `compute_pack_version` for the workspace's active industry pack and all format packs when `scheduler.trigger_campaign_run` creates a run row.
 
 #### Scenario: Triggered run records dynamic code_version and computed pack_version
 - **WHEN** `scheduler.trigger_campaign_run` inserts a run row without explicit version overrides
-- **THEN** `runs.code_version` reflects the active runtime release/version metadata and `runs.pack_version` equals `compute_pack_version(workspace.industry_pack, campaign_format)` rather than static `"1.0.0"`
+- **THEN** `runs.code_version` reflects the active runtime release/version metadata and `runs.pack_version` equals `scheduler.workspace_pack_version` rather than static `"1.0.0"`

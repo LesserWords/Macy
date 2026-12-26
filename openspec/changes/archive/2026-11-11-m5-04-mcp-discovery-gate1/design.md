@@ -1,6 +1,6 @@
 # Design: M5-04 — MCP Workspace Discovery, Research, Scoring & Gate 1 Tools
 
-**ADR:** [`docs/adr/ADR-027-mcp-server.md`](../../../docs/adr/ADR-027-mcp-server.md) · **Plan Item:** `M5-04` (`<= ~400` non-test LOC)
+**ADR:** [`docs/adr/ADR-027-mcp-server.md`](../../../../docs/adr/ADR-027-mcp-server.md) · **Plan Item:** `M5-04` (`<= ~400` non-test LOC)
 
 ## Real Service Mapping (Correcting Prior Draft)
 

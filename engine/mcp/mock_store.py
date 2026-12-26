@@ -13,6 +13,7 @@ from typing import Any, Literal
 from engine import budget, capabilities, safe_http
 from engine.audit import audit_url as _run_url_audit_core
 from engine.contracts import (
+    NOT_FETCHED,
     BrandProfile,
     ContentDraft,
     CrawlConfig,
@@ -34,12 +35,15 @@ from engine.integrations.fakes import (
 from engine.integrations.registry import IntegrationMissing
 from engine.mcp.auth import (
     AdaptDraftRequest,
+    AiActionPromptRequest,
     BriefRequest,
     DraftDecisionRequest,
     EvaluateDraftRequest,
     GenerateDraftRequest,
+    ImageAssetRequest,
     ImportDraftRequest,
     IngestResearchRequest,
+    ProposeDraftEditRequest,
     PublishDraftRequest,
     ResearchRequest,
     VerifyClaimsRequest,
@@ -551,6 +555,7 @@ class MockStore:
                     "name": ws["name"],
                     "industry_pack": ws["industry_pack"],
                     "timezone": ws["timezone"],
+                    "color": None,
                     "role": role,
                     "campaign_count": 1 if ws["campaign_id"] is not None else 0,
                     "campaign_id": ws["campaign_id"],
@@ -666,10 +671,17 @@ class MockStore:
         }
 
     def ingest_research(self, request: IngestResearchRequest) -> dict[str, Any]:
-        """Persist external agent-gathered documents into the mock workspace store."""
+        """Persist external agent-gathered documents into the mock workspace store.
+
+        Unlike the real store, it does not look up stored addresses: each entry is a new
+        document, so nothing is reused and no entry has a warning.
+        """
         workspace_id = request.workspace_id
         self.require_member(workspace_id=workspace_id, user_id=request.user_id)
         ws = self._workspaces[workspace_id]
+        for doc_spec in request.documents:
+            if raw_url := str(doc_spec.get("url") or "").strip():
+                safe_http.validate_safe_url(raw_url)
         target_run_id = request.run_id or uuid.uuid4()
         if target_run_id not in self._runs:
             self._runs[target_run_id] = {
@@ -686,8 +698,6 @@ class MockStore:
         run_docs = self._documents_by_run.setdefault(target_run_id, [])
         for doc_spec in request.documents:
             raw_url = str(doc_spec.get("url") or "").strip()
-            if raw_url:
-                safe_http.validate_safe_url(raw_url)
             doc_id = uuid.uuid4()
             rec_id = uuid.uuid4()
             doc_ids.append(doc_id)
@@ -699,9 +709,11 @@ class MockStore:
                     "canonical_url": raw_url or f"https://external.macy.local/doc/{doc_id}",
                     "title": str(doc_spec.get("title") or "External Research Document"),
                     "source": str(doc_spec.get("source_name") or "external"),
-                    "published_at": str(doc_spec.get("published_at") or datetime.now(UTC)),
-                    "date_status": "verified",
+                    "published_at": doc_spec.get("published_at"),
+                    "date_status": "unverified",
+                    "fetch_status": NOT_FETCHED,
                     "extracted_passage": str(doc_spec.get("summary") or ""),
+                    "summary": str(doc_spec.get("summary") or ""),
                     "facts": list(doc_spec.get("facts") or []),
                 }
             )
@@ -710,6 +722,9 @@ class MockStore:
             "topic": request.topic,
             "document_ids": doc_ids,
             "record_ids": rec_ids,
+            "reused_document_ids": [],
+            "reused_documents": [],
+            "entry_warnings": [],
         }
 
     def _require_run(self, *, workspace_id: uuid.UUID, run_id: uuid.UUID) -> None:
@@ -726,16 +741,34 @@ class MockStore:
         offline: bool | None = None,
     ) -> dict[str, Any]:
         """Score mock research documents with deterministic rubric sub-scores."""
+        from engine import services
+
         del offline
         self.require_member(workspace_id=workspace_id, user_id=user_id)
         ws = self._workspaces[workspace_id]
-        target_run_id = run_id or DEMO_RUN_ID
+        if run_id is None:
+            runs = [r for r in self._runs.values() if r["workspace_id"] == workspace_id]
+            runs.reverse()  # stored oldest first; the sort keeps the later one on a tie
+            runs.sort(key=lambda r: r["created_at"], reverse=True)
+            run = services.run_to_score(runs)
+            if run is None:
+                msg = f"No runs found for workspace {workspace_id}; run research first"
+                raise ValueError(msg)
+            run_id = uuid.UUID(str(run["id"]))
+        target_run_id = run_id
         self._require_run(workspace_id=workspace_id, run_id=target_run_id)
         self.preflight_spend(workspace_id=workspace_id, run_id=target_run_id)
         docs = self._documents_by_run.get(target_run_id, [])
         if docs:
             scores, base_total = _mock_rubric_scores()
+            listed = {
+                o.get("record_id")
+                for o in self._opportunities.values()
+                if o["run_id"] == target_run_id
+            }
             for idx, doc in enumerate(docs, start=1):
+                if doc["record_id"] in listed:
+                    continue
                 opp_id = uuid.uuid4()
                 self._opportunities[opp_id] = {
                     "id": opp_id,
@@ -749,6 +782,7 @@ class MockStore:
                     "confidence": "high",
                     "total": round(base_total - (idx - 1), 2),
                     "scores": scores,
+                    "record_id": doc["record_id"],
                     "original_url": doc["canonical_url"],
                     "published_at": doc["published_at"],
                     "date_status": doc["date_status"],
@@ -786,7 +820,10 @@ class MockStore:
         run_id: uuid.UUID | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """List seeded Gate 1 opportunities strictly in status 'scored'."""
+        """List seeded Gate 1 opportunities strictly in status 'scored'.
+
+        Unlike the real store, it lists the ideas of every run when `run_id` is missing.
+        """
         self.require_member(workspace_id=workspace_id, user_id=user_id)
         if run_id is not None:
             self._require_run(workspace_id=workspace_id, run_id=run_id)
@@ -1148,6 +1185,8 @@ class MockStore:
             "verdict": report_obj.verdict,
             "score": report_obj.score,
             "findings": findings,
+            "reused_document_ids": [],
+            "reused_documents": [],
         }
 
     def adapt_draft(self, request: AdaptDraftRequest) -> dict[str, Any]:
@@ -1216,6 +1255,8 @@ class MockStore:
             "verdict": report_obj.verdict,
             "score": report_obj.score,
             "findings": findings,
+            "reused_document_ids": [],
+            "reused_documents": [],
             "uniqueness": {
                 "check": uniq.check,
                 "passed": uniq.passed,
@@ -1279,6 +1320,21 @@ class MockStore:
             }
         )
         return {**draft, "publish_queued": target == "approved", "publication": None}
+
+    def set_image_asset(self, request: ImageAssetRequest) -> dict[str, Any]:
+        """Set a mock slot's asset URL (https only); the draft status is unchanged."""
+        self.require_member(workspace_id=request.workspace_id, user_id=request.user_id)
+        if not request.asset_url.startswith("https://"):
+            msg = "asset_url must be a public https address"
+            raise ValueError(msg)
+        draft = self._require_draft(workspace_id=request.workspace_id, draft_id=request.draft_id)
+        slots = draft["payload"].get("image_slots") or []
+        slot = next((s for s in slots if s["id"] == request.slot_id), None)
+        if slot is None:
+            msg = f"Image slot '{request.slot_id}' not found"
+            raise LookupError(msg)
+        slot["asset_url"] = request.asset_url
+        return {"draft_id": draft["id"], "slot_id": request.slot_id, "status": draft["status"]}
 
     def publish_draft(self, request: PublishDraftRequest) -> dict[str, Any]:
         """Publish an approved mock draft forcing mode='draft' in staging."""
@@ -1345,7 +1401,7 @@ class MockStore:
         user_id: uuid.UUID,
     ) -> dict[str, Any]:
         """Return seeded weekly scored report and Gate 1/2 counts for a workspace."""
-        scored = self.score_topics(workspace_id=workspace_id, user_id=user_id)
+        scored = self.score_topics(workspace_id=workspace_id, user_id=user_id, run_id=DEMO_RUN_ID)
         awaiting_topics = self.list_topics_for_approval(workspace_id=workspace_id, user_id=user_id)
         awaiting_drafts = self.list_drafts_for_review(
             workspace_id=workspace_id, user_id=user_id, include_decided=False
@@ -1379,6 +1435,18 @@ class MockStore:
             "surfaced_after_max_revisions": False,
             "has_publisher": "publisher" in ws["configured_ports"],
         }
+
+    def ai_action_prompt(self, request: AiActionPromptRequest) -> dict[str, Any]:
+        """Open-chat AI actions need stored drafts, so they are unavailable in --mock mode."""
+        del request
+        msg = "Send to AI is not available in --mock mode"
+        raise ValueError(msg)
+
+    def propose_draft_edit(self, request: ProposeDraftEditRequest) -> dict[str, Any]:
+        """Proposals need the database, so they are unavailable in --mock mode."""
+        del request
+        msg = "AI proposals are not available in --mock mode"
+        raise ValueError(msg)
 
     def audit_url(
         self,

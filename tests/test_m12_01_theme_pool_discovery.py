@@ -612,13 +612,14 @@ def test_deep_prescore_seo_enrichment_and_fallback(
     run_row = db.get_run(db_conn, workspace_id=ws_id, run_id=run_id)
     assert run_row is not None
 
+    tag = uuid.uuid4().hex[:8]  # keyword_cache is global: a fixed headline would hit a cached row
     for idx in range(2):
         doc = db.upsert_document(
             db_conn,
             workspace_id=ws_id,
             url=f"https://deep.test/story-{idx}",
             canonical_url=f"https://deep.test/story-{idx}",
-            title=f"Inventory Automation Trend {idx}",
+            title=f"Inventory Automation Trend {idx} {tag}",
             date_status="verified",
             published_at=now - timedelta(hours=idx + 1),
             fetch_status="ok",
@@ -631,7 +632,10 @@ def test_deep_prescore_seo_enrichment_and_fallback(
             document_id=doc["id"],
             status="extracted",
             schema_version=1,
-            payload={"headline": f"Inventory Automation Trend {idx}", "summary": f"Summary {idx}"},
+            payload={
+                "headline": f"Inventory Automation Trend {idx} {tag}",
+                "summary": f"Summary {idx}",
+            },
         )
 
     class StubKeywordProvider:

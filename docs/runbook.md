@@ -152,6 +152,7 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
      --name "Acme Demo" --pack general --timezone America/Sao_Paulo
    dc run --rm --no-deps studio macy add-owner acme-demo <owner-google-email>
    dc run --rm --no-deps studio macy seed-brand acme-demo
+   # Use the workspace's pack: a run reads only the shared sources of that pack.
    dc run --rm --no-deps studio macy seed-sources --pack general
    ```
 
@@ -179,6 +180,16 @@ Minimum box: 2 vCPU, 4 GB RAM, 40 GB disk (ADR-012).
   1. `build-prod` pushes `:<tag>`, `:<git-sha>`, and `:prod`.
   2. `deploy-prod` deploys `/opt/macy/prod` via `scripts/deploy.sh`, then runs `uv run python scripts/post_deploy_smoke.py --url "$PROD_APP_URL"` (`--require-auth` when `PROD_PLAYWRIGHT_STORAGE_STATE` is set) to verify Studio `/healthz` and read-only **Workspace Settings → Campaign** (J1) rendering.
   3. If post-deploy smoke fails and a previous image tag was recorded, `deploy-prod` re-deploys that previous tag and marks the workflow run as failed.
+
+**Cut a release:**
+
+1. Open `release/vX.Y.Z` from `dev`.
+2. On the release branch, bump the version. Write the red test first (`test(red): require version X.Y.Z`). Then commit `chore(release): bump version` (`pyproject.toml`, `engine/__init__.py`, `docs/plans/ROADMAP.md`).
+3. If `main` has commits that `dev` lacks (earlier version bumps), merge `main` into the release branch.
+4. Open a PR into `main`. Merge it with a merge commit, not a squash, as for PRs into `dev` (ADR-019); release merges keep history. When the repository variable `STAGING_DEPLOY_ENABLED` is `true`, the merge deploys staging (see Staging above; `deploy.yml` jobs `build` and `deploy`).
+5. After the staging deploy finishes, run `e2e-live.yml` with `workflow_dispatch` (ADR-019). Continue only if it passes. Leave `staging_url` empty: the run then tests the repository variable `STAGING_APP_URL`. It must run after the merge.
+6. The owner publishes the GitHub release: `gh release create vX.Y.Z --target main`. This tags the merge commit. The tag push deploys production when the repository variable `PROD_DEPLOY_ENABLED` is `true` (see Production above).
+7. Open a PR that merges `main` back into `dev`. `dev` is protected. This keeps the next release from conflicting.
 
 `scripts/deploy.sh` executes in order: preflight (env mode `600`, required variables, no `CHANGE_ME`) → image pull → start `db` → **migrate once** → apply `app`/`retention` DB role passwords → recreate `studio`, `worker`, `caddy`, `backup` → probe Studio `/healthz` through Caddy → roll back on failure.
 
@@ -258,7 +269,7 @@ On the host: `dc ps --format '{{.Name}} {{.Ports}}'` must show published ports f
 
 ## Deployed-Shape Smoke Test (`H2-02`)
 
-CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, then probes each public route. Each probe checks that the service named in `ADR-041` answers. The job is green since `H1-04`; `H2-07` makes it a required check.
+CI job `stack-smoke` boots the Team stack and the Pocket `--profile mcp` stack, then probes each public route. Each probe checks that the service named in `ADR-041` answers. The job is green since `H1-04`; `H2-07` makes it a required check. CI adds `infra/compose.smoke.yaml` and `infra/compose.smoke-pocket.yaml`, so the stacks publish free loopback ports (#340).
 
 ```mermaid
 flowchart LR
@@ -282,9 +293,11 @@ Run it locally on free ports with an isolated project name:
 Protect `dev` and `main` with the same settings. Only the product owner changes repository settings; an agent session does not.
 
 - **Required checks:** every job in `ci.yml`: `check`, `test`, `web`, `openspec-validate`, `compose-config`, `stack-smoke`, `red-evidence`, `squawk`. The branch must be up to date with its base (`strict`).
+- **Draft PRs:** `test`, `stack-smoke` and `red-evidence` skip drafts, and a skipped required check counts as passed. They run when the PR is marked **Ready for review**; wait for that run before you merge.
+- **Push runs on `dev`:** a merge commit with the tree of its second parent, where `test` and `stack-smoke` passed, skips those two jobs (`scripts/ci_push_gate.py`, #246). Every other push runs in full, and so does every push to `main`. The gate adds no job, so the required checks stay the same.
 - **Reviews:** 1 approving review; a new push dismisses old approvals.
 - **No force-push and no deletion.**
-- **Admins:** `enforce_admins` is `false`. A sole maintainer cannot approve their own PR, so the owner merges with `gh pr merge --admin` after all checks pass.
+- **Admins:** `enforce_admins` is `false`. A sole maintainer cannot approve their own PR, so the owner merges with `gh pr merge --admin` after all checks pass. Standing owner approval (2026-12-21): the orchestrating agent session may run `gh pr merge <n> --merge --admin` without asking each time, only when every required check has passed, the PR is mergeable and the PR's `macy-code-reviewer` verdict is "ready for owner merge"; it then runs `scripts/close_merged_issues.py <pr>` (§6.1). Anything else (a failing or pending check, an open block/high finding, a PR from someone else) still waits for the owner.
 
 Save this payload as `branch-protection.json`. The test fails when the check list and the `ci.yml` jobs differ, so add a new CI job here in the same PR.
 
@@ -335,9 +348,9 @@ flowchart LR
 ```
 
 1. `studio` applies pending migrations (`python -m engine.migrations`) before uvicorn starts. The migrations create the `app` database role, so other services start only after `studio` is healthy.
-2. `worker` runs `python -m engine --worker`. Without `--worker`, the process exits and no queued run is processed.
+2. `worker` runs `python -m engine --worker`. Without `--worker`, the process exits and no queued run is processed. In Pocket mode (the Team stack), `worker` and `mcp` read the instance key from `/data/.macy_secrets.json`, which only `studio` creates. If the file is missing and `APP_ENCRYPTION_KEY` is not set, they stop with `Start Studio first`.
 3. `studio` serves `/api/*`, `/oauth/*`, `/healthz`, the SPA at `/`, and the authorization-server metadata. `mcp` serves `/mcp*` and the protected-resource metadata.
-4. Solo Pocket follows the same rule: `macy` migrates at boot, and `--profile mcp` waits until `macy` is healthy.
+4. Solo Pocket follows the same rule: `macy` migrates at boot, and `--profile mcp` waits until `macy` is healthy. `macy` creates the instance key, and `mcp` only reads it.
 
 ## MCP Server (`M5-06`, opt-in)
 
@@ -373,11 +386,104 @@ The `mcp` service (`profiles: ["mcp"]`) runs `macy mcp --transport streamable-ht
 - `APP_ENCRYPTION_KEY` accepts a comma-separated key list for zero-downtime rotation:
   1. Prepend the new key alongside the old one (`"<new>,<old>"`), deploy, and run:
      ```sh
-     dc run --rm --no-deps studio macy rotate-key --current-keys "<old>,<new>" --new-key "<new>"
+     dc run --rm --no-deps studio macy rotate-key
      ```
-  2. Drop `<old>` from `.env` and redeploy.
+     The command takes the keys from `APP_ENCRYPTION_KEY` and encrypts with the first one. The deploy must come first: from then on, each process saves with `<new>`. If a local MCP client has its own `APP_ENCRYPTION_KEY`, set it to `<new>,<old>` too and restart that client.
+  2. Read the result. The command names each secret that it skipped (workspace and port of an app, or the id of a webhook) and then exits with an error.
+  3. A skipped secret needs another key. Add that key at the end of the list in `.env` (`"<new>,<old>,<that key>"`) and run the command again. If that key is lost, save the app again in Studio and enter all its secrets. If you do not want one of these secrets any more, save another app for that port first and then this app again. With the API or `macy integrations set`, `null` in `secrets` clears a secret instead. For a webhook, delete it, add it again and give the new secret to its receiver. This also deletes its delivery history and the deliveries that wait.
+  4. Check that the first key in the list is `<new>`, then run the command without `--workspace-id`. The rotation is complete when it names no skipped secret and says that the values open with the first key. An error that they already open with the first key is correct here, because `<new>` is the first key. Two counts of 0 without a skipped secret mean that nothing is stored: check that the command uses the correct database. Then remove only the keys after `<new>` from `.env` and from each local MCP client, and deploy again.
+  5. Keep each earlier key in the password manager until the last backup from before that run expires. A restored backup needs it.
+  - **Keys only in the list:** the command has no option for a key. Thus no key goes into the shell history or the process list. Edit `.env` in an editor.
+  - **An app or a webhook needs a key that you already removed:** put that key back after the current one (`"<current>,<earlier>"`), deploy, and do steps 1 to 4 with that list.
+  - **A leaked key:** a rotation is not enough. The leaked key still opens each copy of the database from before the rotation, backups included. Rotate, then replace the credentials of each connected app at its vendor, and delete and add each webhook to get a new secret.
+  - **The Pocket and Team stacks** keep the key list in `/data/.macy_secrets.json`, not in `.env`. See [Rotate the key in Pocket mode](#rotate-the-key-in-pocket-mode).
 - The GHCR pull token in CI is the workflow's short-lived `GITHUB_TOKEN` piped over SSH stdin; no long-lived registry credentials are stored on the host.
 - Staging and production never receive `MACY_TEST_USER_EMAIL`; users sign in to Studio with a password or Google.
+
+## Encrypt plugin credentials
+
+Macy stores plugin credentials in the encrypted `secrets` column. Do this procedure one time after you deploy the version that has the `encrypt-credentials` command. Do it again after you restore an older backup, or after a rollback to an older version. Apps continue to work before you run the command.
+
+Coolify and Dokploy set their own Compose project name: add `-p <project>` to the `docker compose` command.
+
+The commands are for staging. For production, use `dc_prod` and `-d macy_prod`. For Pocket, set these names first, then use the commands with `macy` in place of `studio` and `worker`. Studio is not available until step 8:
+
+```sh
+dc() { docker compose -f infra/compose.pocket.yaml "$@"; }
+```
+
+For the team stack, use `-f infra/compose.team.yaml` in the same way, and keep the service names.
+
+For a managed database, run the SQL as the table owner in the database console, and run the `macy` commands in the `studio` service.
+
+1. Stop the worker. A webhook delivery reads its event when it is sent, so do not resend a delivery in Studio before step 8:
+
+   ```sh
+   dc stop worker
+   ```
+
+2. List the apps to change. The output has field names, not values. Keep the list:
+
+   ```sh
+   dc run --rm --no-deps studio macy encrypt-credentials --check
+   ```
+
+3. Move the values:
+
+   ```sh
+   dc run --rm --no-deps studio macy encrypt-credentials
+   ```
+
+   You can run this command again without risk. If `rotate-key` runs at the same time, give both commands the same key list. A line with `FAILED` names a row that did not change:
+
+   | Error | Action |
+   |---|---|
+   | `InvalidToken` | **Stop. Do not go to step 4.** The key that you gave does not open a credential that the row already has. Compare it with the `APP_ENCRYPTION_KEY` of the running app. If they are different, see "Wrong key" below. If they are the same, add the earlier key of this row after the current key (`"<current>,<earlier>"`) in `APP_ENCRYPTION_KEY`. The first key encrypts, so the current key must stay first. Run the command again. If that key is lost, save the app again and enter all its secrets. |
+   | `ValueError` | Set a correct `APP_ENCRYPTION_KEY`. Run the command again. |
+   | `Unknown settings: <names>` | The plugin does not declare these settings. Save the app again in **Connected Apps**. Then rotate a credential that was in one of them. |
+   | `Credentials not typed as SecretStr: <names>` | Install a version of the plugin that types these settings as `SecretStr`. Run the command again. Then rotate these credentials. |
+   | `User name or password in an address: <names>` | Save the app again in **Connected Apps** with an address that has neither. Then change that password at the server. If the server needs one, put a proxy without a password in front of it, on a private network. |
+   | `Invalid settings: <field>: <reason>` | Correct the field in **Connected Apps** and save the app. |
+   | `IntegrationMissing` | Install the plugin again, or select another plugin for this port in **Connected Apps**. |
+
+   **Wrong key.** The command cannot know that a valid key is not the key of the app. It reports `InvalidToken` only for a row that already has an encrypted credential. It encrypts each other row with the wrong key and shows no error, and the app cannot read these credentials. Keep the wrong key, and do these steps:
+
+   1. Set `APP_ENCRYPTION_KEY` to `"<app key>,<wrong key>"`. The key of the app must be first, because the first key encrypts. If your key list is in the Pocket key file, write this list into the file: steps 1 to 3 of [Restore the key file](#restore-the-key-file). Here the key of the app is always first, also when that section gives another order.
+   2. Run `dc run --rm --no-deps studio macy rotate-key`. An error that the values already open with the first key is correct here: the wrong key encrypted nothing. If the command names a skipped secret, do step 3 of [Secrets and rotation](#secrets-and-rotation).
+   3. Remove the wrong key from the list. If the list is in the Pocket key file, do steps 2 and 3 of [Restore the key file](#restore-the-key-file) again with only the key of the app, then delete each `.macy_secrets.damaged-…` file. Then run `dc run --rm --no-deps studio macy encrypt-credentials` again.
+
+   In Pocket, **Connected Apps** is not available before step 8. Do its actions after step 8, then do the procedure again.
+
+4. Do step 2 again. The list must be empty, or, in Pocket, have only rows that you must correct in **Connected Apps**. A row with a plugin that you must update also stays. `--check` tells you when `APP_ENCRYPTION_KEY` is not set, but it does not test the key.
+5. Count the audit events to clean. Keep the list of workspaces:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT workspace_id, count(*), min(occurred_at), max(occurred_at) FROM events WHERE type = 'settings.changed' AND entity_type = 'integration' AND COALESCE(payload #>> '{before,settings,service_account_json}', payload #>> '{before,settings,client_secret}', payload #>> '{before,settings,refresh_token}', payload #>> '{after,settings,service_account_json}', payload #>> '{after,settings,client_secret}', payload #>> '{after,settings,refresh_token}') IS NOT NULL GROUP BY workspace_id;"
+   ```
+
+6. Clean these events:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "UPDATE events SET payload = payload #- '{before,settings,service_account_json}' #- '{before,settings,client_secret}' #- '{before,settings,refresh_token}' #- '{after,settings,service_account_json}' #- '{after,settings,client_secret}' #- '{after,settings,refresh_token}' WHERE type = 'settings.changed' AND entity_type = 'integration' AND COALESCE(payload #>> '{before,settings,service_account_json}', payload #>> '{before,settings,client_secret}', payload #>> '{before,settings,refresh_token}', payload #>> '{after,settings,service_account_json}', payload #>> '{after,settings,client_secret}', payload #>> '{after,settings,refresh_token}') IS NOT NULL;"
+   ```
+
+7. Do step 5 again. The list must be empty.
+8. Start the worker:
+
+   ```sh
+   dc start worker
+   ```
+
+9. Rotate the credentials of each workspace in the lists of steps 2 and 5:
+   1. Create a new service account key, or a new client secret and refresh token, in the Google Cloud console.
+   2. Save it in **Connected Apps**.
+   3. Choose **Test**.
+   4. Revoke the earlier credential.
+
+   To remove a stored credential and not replace it, send `null`: `macy integrations set` with the app's current `--settings` and `--secrets '{"<field>": null}'`. If the workspace inherits this port, the app can then use the parent's key: remove the link to stop that. At the default address of an app, the key in the operator's environment can apply.
+10. If a workspace in the list of step 5 has a `settings.changed` webhook, ask its receiver to delete these fields from stored copies.
+
+Backups keep earlier data until they expire. Audit events older than 24 months are not in the list of step 5. Thus, also rotate a Search Console credential that was in use before this version and is not in these lists.
 
 ## Two projects on one host
 
@@ -419,6 +525,49 @@ dc_prod exec -T studio macy crontab
   dc exec backup sh /usr/local/bin/backup.sh --once
   ```
 
+### One-time correction of old ingested documents
+
+An older ingest stored each document as fetched and verified, although the caller supplied its text. `macy correct-ingested-documents` marks these documents as not fetched and unverified. Do this before the clean-up of duplicate documents, so that its list shows the correct marks.
+
+1. Trigger a backup: `dc exec backup sh /usr/local/bin/backup.sh --once`.
+2. Wait until no run, import or ingest is active.
+3. Save the dry run: `dc run --rm -T --no-deps studio macy correct-ingested-documents > correct-dry-run.txt`.
+4. Read the file. A dry run changes nothing.
+5. Apply the list: `dc run --rm -T --no-deps studio macy correct-ingested-documents --apply > correct-applied.txt`.
+6. Keep both files. They are the only record of the changed documents.
+
+- To correct one workspace only, add `--workspace-id <uuid>`.
+- `date … removed` means that the date was the ingest time, within five minutes. `date … kept` means that the date came from the caller.
+- `fetched before the ingest` means that Macy fetched the page first. An older ingest then replaced its text and date, so the correction applies to it too.
+- A brief no longer takes such a page as evidence from its source, until Macy fetches it again.
+- A document with stored details does not change, because Macy fetched it last.
+- After an error, for example a deadlock, repeat step 5 only. Do not repeat step 3: workspaces before the error stay corrected, and only the first dry-run file lists them.
+- A second run finds nothing to correct.
+- A stored quality report does not change. The next evaluation of a draft that cites such a document shows the warning.
+- That evaluation can change a draft from "needs changes" (source too old) to a pass with a minor warning. Macy never checked that date, so it no longer counts.
+
+### One-time clean-up of duplicate documents
+
+An older ingest could store a page under a non-canonical address, so the page got a second document. `macy dedupe-documents` moves the research records and citations to one document and removes the others. It works in one transaction for each workspace.
+
+1. Trigger a backup: `dc exec backup sh /usr/local/bin/backup.sh --once`.
+2. Run the dry run: `dc run --rm --no-deps studio macy dedupe-documents`.
+3. Read the list. A dry run changes nothing.
+4. Stop the worker: `dc stop worker`.
+5. Apply the list: `dc run --rm --no-deps studio macy dedupe-documents --apply`.
+6. Start the worker: `dc start worker`.
+
+Each line shows the title, text length, fetch status and date status of both copies.
+
+An older ingest stored each document as fetched and verified. It used the ingest time when the caller gave no date. The clean-up ignores that status and that date when it compares two copies. It does not change them on the copy that stays; `macy correct-ingested-documents` does.
+
+`Skipped` means that both documents stay, and it names the reason:
+
+- The removed copy has a better fetch status or date, or text or details that the kept copy does not.
+- The addresses differ after `#`, so they can be different pages.
+- One run holds an idea on each copy, or on a record that cannot be read.
+- One run holds other facts, entities or another summary for each copy.
+
 ### Separate manual backup of `APP_ENCRYPTION_KEY`
 
 - Database dumps store Fernet ciphertext in `workspace_integrations.secrets` and `webhook_subscriptions.secret`.
@@ -453,9 +602,80 @@ dc exec -T db psql -U owner -d macy_restore_scratch -c "$ROW_COUNT_SQL"
 
 - Rehearsed `2026-11-09` in Docker Compose (`postgres:18-alpine`): `scripts/backup.sh --once` wrote a verified dump to `/backups` and `/offsite`, pruned `>14`-day dumps, restored cleanly into `macy_restore_scratch`, and matched row counts 100% across all tables.
 
+## Reset shared sources
+
+Shared pack sources (`workspace_id IS NULL`) must match `packs/industries/<pack>/sources.yaml`. Do these steps once, after the version that adds the per-workspace switch (`F04 AC12`) is live. Do them again if you roll back to an older version and then upgrade. The commands are for staging. For production, use `dc_prod` and `-d macy_prod`.
+
+1. List the old changes. The command leaves out the switches that a workspace made for itself after the upgrade. The result has the original values, the actor and the time. Keep it in a private place and delete it after use:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT occurred_at, workspace_id, actor_user_id, entity_id, payload FROM events WHERE type = 'settings.changed' AND entity_type = 'source' AND payload->'before' <> 'null' AND payload->'before'->>'workspace_id' IS NULL AND payload->'after'->>'scope' IS DISTINCT FROM 'workspace' ORDER BY occurred_at;"
+   ```
+
+2. List the shared sources and compare each row with the `sources.yaml` file of its pack:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT id, industry_pack, name, domain, url, feed_url, fetch_mode, tier, role, locales, topics, enabled FROM sources WHERE workspace_id IS NULL ORDER BY industry_pack, domain;"
+   ```
+
+3. Clear each row whose domain is not in the `sources.yaml` file of its own `industry_pack`. Do not delete the row, because documents can point to it:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "DELETE FROM workspace_source_overrides WHERE source_id = '<id>'; UPDATE sources SET enabled = false, name = 'Removed source', domain = id || '.invalid', url = 'https://removed.invalid/', feed_url = NULL, fetch_mode = 'site_search', topics = '{}' WHERE workspace_id IS NULL AND id = '<id>';"
+   ```
+
+   The row stays in Settings as **Removed source** for workspaces of its pack, and an admin can switch it on again. It then finds nothing, because its domain does not exist.
+
+4. Reset the other rows. Run this command for each `industry_pack` in the list:
+
+   ```sh
+   dc run --rm --no-deps studio macy seed-sources --pack <slug>
+   ```
+
+   A source that a workspace switched off before the upgrade comes on again. Tell the workspaces that step 1 shows.
+
+5. Do step 2 again. Make sure that each enabled row matches the `sources.yaml` file of its pack.
+6. Examine the documents that Macy collected from each changed row after the time of its change. Briefs can still use them as evidence:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT workspace_id, id, title, url, fetched_at FROM documents WHERE source_id = '<id>' ORDER BY fetched_at;"
+   ```
+
+   If a document is bad, detach it from the source. Briefs for other ideas then stop using it as evidence:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "UPDATE documents SET source_id = NULL WHERE id = '<id>';"
+   ```
+
+7. List the ideas that came from each bad document. A brief for such an idea always uses the document, also after you detach it:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT o.workspace_id, o.id AS idea, o.status, o.angle, b.id AS brief, b.version FROM research_records r JOIN opportunities o ON o.workspace_id = r.workspace_id AND o.record_id = r.id LEFT JOIN briefs b ON b.workspace_id = o.workspace_id AND b.opportunity_id = o.id WHERE r.document_id = '<id>' ORDER BY o.created_at;"
+   ```
+
+   - Status `scored`: ask the workspace to reject the idea.
+   - Status `approved`: the workspace cannot reject it. Do not make a new brief for it. Examine its briefs and drafts. Decline each draft that waits for review and uses the document. Do not publish an approved draft that uses it.
+
+   Then find each brief that cites the document, and examine it and its drafts too. If an article is already published, examine the published page:
+
+   ```sh
+   dc exec -T db psql -U owner -d macy -c "SELECT workspace_id, id AS brief, opportunity_id AS idea, version, created_at FROM briefs WHERE payload::text LIKE '%<id>%' ORDER BY created_at;"
+   ```
+
+## Switch a shared source off for everyone
+
+A choice of a workspace wins over the shared row (`ADR-022`). This command switches the row off and deletes the choices that keep it on, in one transaction:
+
+```sh
+dc exec -T db psql -U owner -d macy -c "BEGIN; UPDATE sources SET enabled = false WHERE workspace_id IS NULL AND id = '<id>'; DELETE FROM workspace_source_overrides WHERE source_id = '<id>' AND enabled; COMMIT;"
+```
+
+- Set `enabled: false` for the source in `packs/industries/<pack>/sources.yaml` too. If you do not, the next seed switches it on again.
+- An admin can switch the source on again for one workspace.
+
 ## Data retention and LGPD user anonymisation (M4-06, ADR-024, F20 AC7–AC8)
 
-- **Nightly retention purge (`macy purge`):** Runs under the least-privilege `retention` database role (`RETENTION_DATABASE_URL`, pre-configured in `compose.prod.yaml`). Deletes `llm_payloads` `>90` days (retaining `usage_ledger`), nulls `documents.extracted_text` + stamps `text_purged_at` `>365` days (retaining metadata/hash), deletes `delivered`/`dead` `webhook_deliveries` `>30` days, and deletes `events` `>24` months:
+- **Nightly retention purge (`macy purge`):** Runs under the least-privilege `retention` database role (`RETENTION_DATABASE_URL`, pre-configured in `compose.prod.yaml`). Deletes `llm_payloads` `>90` days (retaining `usage_ledger`), nulls `documents.extracted_text` + stamps `text_purged_at` `>365` days (retaining metadata/hash), deletes `delivered`/`dead` `webhook_deliveries` `>30` days, deletes `events` `>24` months, and deletes `ai_proposals` `>90` days (open-chat AI edits; `anonymise-user` also clears the notes a user wrote):
 
   ```sh
   dc run --rm --no-deps studio macy purge
@@ -483,7 +703,7 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
 ## Monitoring and failure alerts (`M5-01`, `ADR-023`, `F20 AC5–AC6`)
 
-- **Sentry (`SENTRY_DSN`):** Studio API, CLI, and worker initialize Sentry automatically when `SENTRY_DSN` is set, tagging events with `workspace_id`, `run_id`, and release (`APP_TAG` or package version) while scrubbing DSN passwords, `Bearer` tokens, query secrets, secret prefixes, and sensitive keys. Verify delivery after deploy:
+- **Sentry (`SENTRY_DSN`):** Studio API, CLI, and worker initialize Sentry automatically when `SENTRY_DSN` is set, tagging events with `workspace_id`, `run_id`, the CLI `command`, and release (`APP_TAG` or package version) while scrubbing DSN passwords, `Bearer` tokens, query secrets, secret prefixes, and sensitive keys. Reports hold no local variables, request bodies, command line or outgoing requests. Verify delivery after deploy:
 
   ```sh
   dc_prod exec studio macy test-sentry
@@ -515,9 +735,82 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
    ```sh
    docker compose -f infra/compose.pocket.yaml exec macy \
-     macy init --email admin@example.com --password '<secret>' \
+     macy init --email admin@example.com --password '<12 or more characters>' \
      --slug my-ws --name "My Workspace" --preset pocket_free --non-interactive
    ```
+
+### Rotate the key in Pocket mode
+
+The key list is `APP_ENCRYPTION_KEY` in `/data/.macy_secrets.json`, in the `macy_data` volume. The first key encrypts, and each key decrypts. Only the `macy` service creates the file. Each `macy` command that uses the database and the `mcp` service read it, because `infra/compose.pocket.yaml` mounts the volume in both containers. A command that finds no key there exits with an error.
+
+- **Team stack:** do the same steps with `infra/compose.team.yaml`, the service `studio` (volume `team_data`), and `restart studio worker mcp` in steps 2 and 5. The `worker` service also reads the key list from the file, and only when it starts (#327).
+- **Key in the environment:** if you give the containers `APP_ENCRYPTION_KEY` yourself (override file), Macy uses that value. When Studio starts, it also writes that value over the one in the file, so a key that is only in the file is lost. Before you set or change the value, do step 1 to save the file. Put the key from the file in your list, after the new key (`"<new>,<key from the file>"`). Then do the steps in [Secrets and rotation](#secrets-and-rotation) with your override file. After each change of the value, create the containers again with `up -d`: `restart` does not apply it.
+
+1. Show the file and save the key in your password manager:
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml exec macy cat /data/.macy_secrets.json
+   ```
+
+2. Add a new key in front of the old one, then restart Macy. The restart must come before step 3: from then on, Macy saves with the new key.
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml exec macy python -c "import json, pathlib; from cryptography.fernet import Fernet; p = pathlib.Path('/data/.macy_secrets.json'); s = json.loads(p.read_text()); s['APP_ENCRYPTION_KEY'] = Fernet.generate_key().decode() + ',' + s['APP_ENCRYPTION_KEY']; t = p.with_suffix('.tmp'); t.touch(0o600); t.write_text(json.dumps(s)); t.replace(p)"
+   docker compose -f infra/compose.pocket.yaml restart macy
+   ```
+
+   Do step 1 again to save the new key too, then clear the terminal. If Macy does not start because the file is damaged, do [Restore the key file](#restore-the-key-file).
+
+3. Rotate. The command reads the key list from the file:
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml exec macy macy rotate-key
+   ```
+
+4. If the command names a skipped secret, do step 3 of [Secrets and rotation](#secrets-and-rotation) with the list in the file. To add a key at the end of the list, show the file (step 1), add the key to the copy in an editor, and do steps 2 to 4 of [Restore the key file](#restore-the-key-file) with your edited copy as it is. Do step 3 again. Do the same for a key that you already removed.
+5. When the rotation is complete (step 4 of [Secrets and rotation](#secrets-and-rotation)), remove the earlier keys from the file and restart Macy. If you did step 2 again after the last rotation, do step 3 again first. Delete each `.macy_secrets.damaged-…` file too.
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml exec macy python -c "import json, pathlib; p = pathlib.Path('/data/.macy_secrets.json'); s = json.loads(p.read_text()); s['APP_ENCRYPTION_KEY'] = s['APP_ENCRYPTION_KEY'].split(',')[0]; t = p.with_suffix('.tmp'); t.touch(0o600); t.write_text(json.dumps(s)); t.replace(p)"
+   docker compose -f infra/compose.pocket.yaml restart macy
+   ```
+
+   Keep the earlier key in your password manager as long as you have a copy of the database from before step 3.
+
+If you use the `mcp` profile, restart that service after steps 2 and 5: `docker compose -f infra/compose.pocket.yaml --profile mcp restart mcp`.
+
+#### Restore the key file
+
+Macy stops with `Cannot read the key file` when the file is damaged, not readable, or holds no key. It does not change the file. Do not delete the file: it can hold the only copy of a key.
+
+For the Team stack, use `infra/compose.team.yaml` and `studio` instead of `infra/compose.pocket.yaml` and `macy` in steps 1 to 3. Use `stop studio worker mcp` in step 2 and `restart studio worker mcp` in step 4.
+
+1. Show the file. It holds secrets, so do this where nobody else can read the screen:
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml run --rm --no-deps --user root macy cat /data/.macy_secrets.json
+   ```
+
+2. Stop Macy, because it creates a new key when it starts without a file. Then move the file aside:
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml stop macy
+   docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'mv /data/.macy_secrets.json /data/.macy_secrets.damaged-$(date +%s)'
+   ```
+
+3. Put a good file in its place, or continue without one:
+
+   - **You set `APP_ENCRYPTION_KEY` yourself:** continue with step 4. Studio writes your key into a new file. Stored secrets open when your list has every key in use. If step 1 shows a key that your list does not have, add it after your keys first.
+   - **Step 1 shows a key, or you have a copy:** write the full content of the file, in the format of your copy: `{"APP_ENCRYPTION_KEY": "<key>"}`. If step 1 and the copy have different keys, use both with a comma between them, the key from step 1 first. Use a key only when it is whole: 44 characters, with `=` at the end. Run this command, paste the content, press Enter and then Ctrl-D:
+
+     ```sh
+     docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'umask 077; cat > /data/.macy_secrets.json'
+     ```
+
+   - **There is no key in the file, in your password manager or in `.env`:** continue with step 4. Studio creates a new key. Stored secrets do not open with a new key, so enter each secret again: step 3 of [Secrets and rotation](#secrets-and-rotation). After an interrupted first start, nothing is stored yet and there is nothing to enter.
+
+4. Restart Macy: `docker compose -f infra/compose.pocket.yaml restart macy`. If you changed your own `APP_ENCRYPTION_KEY`, use `up -d` instead: `restart` does not apply it. If you use the `mcp` profile, restart that service too.
+5. In Studio, test a connected app that has a stored secret. When it works, save the new file in your password manager and delete the `.macy_secrets.damaged-…` file, because it can hold a key.
 
 ### Path B — Zero-Docker Stateless CLI & MCP
 
@@ -570,6 +863,29 @@ macy mcp --transport stdio --stateless --check
 1. Regenerate host crontabs via `macy crontab --workspace <slug>` so scheduled commands invoke `macy run-week` and `macy purge`.
 2. Update local/remote AI client MCP configs (Antigravity, Claude Desktop, Claude Code, Cursor) to invoke `macy mcp`.
 3. Pin `APP_IMAGE` explicitly in existing VPS `.env` files if pulling a historical pre-M9 container image tag.
+
+### Upgrading: runs read only the workspace's pack (#291)
+
+A run now reads the workspace's own sources and the shared sources of its industry pack. Before, it read the shared sources of every pack.
+
+1. In each workspace, open **Settings → Trusted Sources** and check that at least one shared source of its pack is on.
+2. Only if a pack has no shared source yet, run `macy seed-sources --pack <pack>`.
+
+Seeding a pack again resets its shared sources to the pack file.
+
+A run with no source writes a warning in the `worker` log (Pocket: `macy`).
+
+### Upgrading: one shared source per pack and domain (#316)
+
+The migration `20261223000001_sources_domain_per_pack.sql` keeps all rows. Before it, two packs that list the same domain shared one row, and the last seeded pack owned it.
+
+1. Deploy as usual. The `migrate` service applies the migration before the engine services start.
+2. Write down the shared sources that are switched off. A new seed switches them on again.
+3. In each workspace, open **Settings → Trusted Sources**. If a domain of its pack is missing, run `macy seed-sources --pack <pack>`. Only that pack needs it.
+
+Seeding resets the name, address, topics, and on or off state of the pack's shared sources.
+
+After a rollback to an image from before this release, `macy seed-sources` fails until you upgrade again. Runs and Settings work as before.
 
 ## Troubleshooting
 

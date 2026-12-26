@@ -1,6 +1,6 @@
 # Design — `M16-01` Capability Enforcement in Services
 
-> **Reference:** [ADR-042](../../../docs/adr/ADR-042-capability-enforcement-in-services.md) · [M16 Plan](../../../docs/plans/M16.md#m16-01)
+> **Reference:** [ADR-042](../../../../docs/adr/ADR-042-capability-enforcement-in-services.md) · [M16 Plan](../../../../docs/plans/M16.md#m16-01)
 
 ```mermaid
 flowchart LR

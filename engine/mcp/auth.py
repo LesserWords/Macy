@@ -115,6 +115,37 @@ class ImportDraftRequest:
 
 
 @dataclass(frozen=True)
+class AiActionPromptRequest:
+    """Typed parameters for rendering the Send to AI prompt of a draft action (ADR-047)."""
+
+    workspace_id: uuid.UUID
+    draft_id: uuid.UUID
+    user_id: uuid.UUID
+    kind: str
+    instructions: str | None = None
+    passage: dict[str, Any] | None = None
+    findings: tuple[dict[str, Any], ...] = ()
+    slot_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ProposeDraftEditRequest:
+    """Typed parameters for storing an open-chat edit as a proposal (ADR-047)."""
+
+    workspace_id: uuid.UUID
+    draft_id: uuid.UUID
+    user_id: uuid.UUID
+    base_revision: int
+    base_body_sha256: str
+    body_md: str
+    title: str | None = None
+    meta_description: str | None = None
+    note: str | None = None
+    kind: str = "draft_edit"
+    slot_id: str | None = None
+
+
+@dataclass(frozen=True)
 class AdaptDraftRequest:
     """Typed parameters for adapting a pass-by-value draft to a target brand/persona."""
 
@@ -153,6 +184,17 @@ class DraftDecisionRequest:
     decision: str
     user_id: uuid.UUID
     note: str | None = None
+
+
+@dataclass(frozen=True)
+class ImageAssetRequest:
+    """Typed parameters for delivering one image slot's asset URL (M18-06 S8a)."""
+
+    workspace_id: uuid.UUID
+    draft_id: uuid.UUID
+    slot_id: str
+    asset_url: str
+    user_id: uuid.UUID
 
 
 @dataclass(frozen=True)
@@ -242,6 +284,8 @@ class MCPStoreProtocol(ActorLookupProtocol, Protocol):
 
     def decide_draft(self, request: DraftDecisionRequest) -> dict[str, Any]: ...
 
+    def set_image_asset(self, request: ImageAssetRequest) -> dict[str, Any]: ...
+
     def publish_draft(self, request: PublishDraftRequest) -> dict[str, Any]: ...
 
     def current_brand(
@@ -261,6 +305,10 @@ class MCPStoreProtocol(ActorLookupProtocol, Protocol):
         draft_id: uuid.UUID,
         user_id: uuid.UUID,
     ) -> dict[str, Any]: ...
+
+    def ai_action_prompt(self, request: AiActionPromptRequest) -> dict[str, Any]: ...
+
+    def propose_draft_edit(self, request: ProposeDraftEditRequest) -> dict[str, Any]: ...
 
     def audit_url(
         self,

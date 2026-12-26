@@ -7,9 +7,9 @@ name: Live E2E (Nightly)
   workflow_dispatch:
     inputs:
       staging_url:
-        description: 'Staging target URL'
+        description: 'Staging target URL (empty: vars.STAGING_APP_URL)'
         required: false
-        default: 'https://staging.macy.example.com'
+        default: ''
 
 concurrency:
   group: e2e-live-${{ github.ref }}

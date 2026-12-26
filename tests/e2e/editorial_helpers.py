@@ -66,7 +66,10 @@ def _migrated_template(base_owner_url: str) -> str:
         with psycopg.connect(base_owner_url, autocommit=True) as admin_conn:
             admin_conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
         url = _swap_db_name(base_owner_url, name)
-        run_startup_migrations(env={"AUTO_MIGRATE": "true", "MIGRATION_DATABASE_URL": url})
+        # The first migration alters server-wide roles, which fails when two workers do it at once.
+        with psycopg.connect(_swap_db_name(base_owner_url, "postgres"), autocommit=True) as lock:
+            lock.execute("SELECT pg_advisory_lock(335)")
+            run_startup_migrations(env={"AUTO_MIGRATE": "true", "MIGRATION_DATABASE_URL": url})
         atexit.register(_drop_db, base_owner_url, name)
         _template_db = name
     return _template_db

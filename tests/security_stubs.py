@@ -38,6 +38,12 @@ ALLOWLIST: dict[str, str] = {
     "tests/test_draft_review.py::test_decide_draft_managed_conn_and_non_approver_refused_f15_ac5": (
         "Forces the low role viewer to reach the denial branch; grants no access."
     ),
+    "tests/test_format_slug_validation.py::_no_side_effects": (
+        "Patches `_authorize` only to isolate the slug guard; roles are covered by test_h1_02_rbac_action_policy."  # noqa: E501
+    ),
+    "tests/test_format_slug_validation.py::test_unauthorized_caller_gets_permission_error_not_format_error": (  # noqa: E501
+        "Forces the low role viewer to reach the denial branch; grants no access."
+    ),
     "tests/test_inventory.py::test_import_sitemap_permissions_and_validation": (
         "Forces the low role viewer to reach the denial branch; grants no access."
     ),

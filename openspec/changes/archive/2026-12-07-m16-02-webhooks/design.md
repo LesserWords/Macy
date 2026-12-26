@@ -1,6 +1,6 @@
 # Design — `M16-02` Webhooks
 
-> **Reference:** [M16 Plan](../../../docs/plans/M16.md#m16-02) · [F06](../../../docs/features/F06-webhooks.md)
+> **Reference:** [M16 Plan](../../../../docs/plans/M16.md#m16-02) · [F06](../../../../docs/features/F06-webhooks.md)
 
 ```mermaid
 flowchart LR

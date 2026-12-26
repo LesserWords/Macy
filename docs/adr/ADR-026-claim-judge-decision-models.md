@@ -71,10 +71,10 @@ The [AFP-based SkillCheck study](https://www.opentrain.ai/papers/standing-on-the
 
 ## Revisit when
 
-- **Adopt B, or drop Jev:** per the Key Results and decision rule in the [OpenSpec change](../../openspec/changes/2026-11-10-claim-judge-jev-cascade/proposal.md).
+- **Adopt B, or drop Jev:** per the Key Results and decision rule in the [OpenSpec change](../../openspec/changes/archive/2026-11-10-claim-judge-jev-cascade/proposal.md).
 - **Replace the endpoint constant** when the Decisions API leaves `/alpha/`.
 - **Open a Laya spike** if we have at least 2,000 labeled claims in both languages *and* either self-hosters ask for it or Jev is dropped.
 
 ## Action items
 
-Tracked as BM-1 to BM-6 in [the plan](../plans/BM.md), with tasks and verification in the [OpenSpec change](../../openspec/changes/2026-11-10-claim-judge-jev-cascade/tasks.md). None has started.
+Tracked as BM-1 to BM-6 in [the plan](../plans/BM.md), with tasks and verification in the [OpenSpec change](../../openspec/changes/archive/2026-11-10-claim-judge-jev-cascade/tasks.md). None has started.

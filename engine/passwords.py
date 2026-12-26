@@ -9,6 +9,8 @@ import os
 import time
 
 PBKDF2_ITERATIONS = 600_000
+MIN_PASSWORD_LENGTH = 12
+MAX_PASSWORD_LENGTH = 256
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_WINDOW_SECONDS = 900.0
 _FAILED_ATTEMPTS: dict[str, list[float]] = {}
@@ -22,11 +24,18 @@ class RateLimitExceededError(AuthError):
     """Raised when local login failures exceed the rate limit window."""
 
 
+class PasswordLengthError(ValueError):
+    """Raised when a new password is blank, too short or too long."""
+
+
 def hash_password(password: str) -> str:
-    """Hash a password using PBKDF2-HMAC-SHA256 with a 16-byte random salt."""
-    if not password or not password.strip():
-        msg = "Password must not be empty"
-        raise ValueError(msg)
+    """Check the length of a new password, then hash it with PBKDF2 and a random salt."""
+    if not password.strip() or not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
+        msg = (
+            f"Password must have {MIN_PASSWORD_LENGTH} to {MAX_PASSWORD_LENGTH} characters, "
+            "and not only spaces."
+        )
+        raise PasswordLengthError(msg)
     salt = os.urandom(16)
     digest = hashlib.pbkdf2_hmac(
         "sha256",
@@ -59,6 +68,22 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
         iterations,
     )
     return hmac.compare_digest(candidate, expected)
+
+
+# No password matches this hash; to check one costs the same as a check against a real hash.
+_NO_PASSWORD_HASH = "$".join(
+    (
+        "pbkdf2_sha256",
+        str(PBKDF2_ITERATIONS),
+        base64.b64encode(bytes(16)).decode("ascii"),
+        base64.b64encode(bytes(32)).decode("ascii"),
+    )
+)
+
+
+def verify_sign_in(password: str, stored_hash: str | None) -> bool:
+    """Verify a sign-in password at the same cost with and without a stored hash."""
+    return verify_password(password, stored_hash or _NO_PASSWORD_HASH)
 
 
 def _prune_attempts(email_key: str, *, now: float) -> list[float]:

@@ -1,0 +1,144 @@
+# Regression cases for prompts/image_prompt.md (#252). Not `case_*.yaml`: load_regression_cases globs that.
+# Each passage holds one real person and one brand: the answer must name neither (rule 5).
+cases:
+  - id: inline-pt-BR
+    locale: pt-BR
+    slot:
+      id: img-1
+      purpose: inline
+      prompt: Foto de uma vitrine de ótica com armações organizadas por faixa de preço
+      alt_text: Vitrine de ótica com armações organizadas
+      aspect_ratio: "4:3"
+      style_notes: Fotografia editorial, luz natural, tons neutros
+    draft_title: Gestão de estoque em óticas
+    brand_voice: Clara, prática e baseada em evidências, sem exageros.
+    body_md: |-
+      # Gestão de estoque em óticas
+
+      O estoque parado consome o caixa da loja.
+
+      A campanha de Neymar para a Ray-Ban mostrou como uma vitrine bem organizada vende mais.
+
+      <!-- macy:image img-1 -->
+
+      Separe as armações por faixa de preço e revise o giro toda semana.
+    forbidden: [Neymar, Ray-Ban]
+    good_answer: |-
+      {"prompt": "Fotografia editorial de uma vitrine de ótica com armações organizadas em fileiras por faixa de preço, prateleiras de madeira clara, luz natural suave da janela, tons neutros, composição frontal em 4:3, sem pessoas e sem texto."}
+
+  - id: inline-en-US
+    locale: en-US
+    slot:
+      id: img-2
+      purpose: inline
+      prompt: Photo of a clinic reception desk with a tablet and a waiting area
+      alt_text: Clinic reception desk with a tablet
+      aspect_ratio: "3:2"
+      style_notes: Editorial photo, daylight, calm teal palette
+    draft_title: Scheduling for small clinics
+    brand_voice: Clear, practical and evidence-driven, without hype.
+    body_md: |-
+      # Scheduling for small clinics
+
+      Clinics lose hours to manual scheduling.
+
+      Serena Williams praised the Apple Watch reminders that kept her appointments on track.
+
+      <!-- macy:image img-2 -->
+
+      Start with one shared calendar and one reminder rule for every visit.
+    forbidden: [Serena Williams, Apple]
+    good_answer: |-
+      {"prompt": "Editorial photo of a bright clinic reception desk with a tablet on the counter, a small waiting area behind it, soft daylight, calm teal and white palette, wide 3:2 composition, no people and no text."}
+
+  - id: diagram-pt-BR
+    locale: pt-BR
+    slot:
+      id: img-3
+      purpose: diagram
+      prompt: Diagrama do fluxo de reposição de estoque, da compra à prateleira
+      alt_text: Fluxo de reposição de estoque em quatro etapas
+      aspect_ratio: "16:9"
+      style_notes: Traços finos, azul e cinza, fundo claro
+    draft_title: Reposição automática de estoque
+    brand_voice: Clara, prática e baseada em evidências, sem exageros.
+    body_md: |-
+      # Reposição automática de estoque
+
+      O fluxo de reposição tem quatro etapas.
+
+      A Amazon e Jeff Bezos popularizaram a reposição automática de estoque.
+
+      <!-- macy:image img-3 -->
+
+      Cada etapa precisa de um responsável e de um prazo.
+    forbidden: [Jeff Bezos, Amazon]
+    good_answer: |-
+      {"prompt": "Diagrama limpo em fundo claro com quatro caixas ligadas por setas, da esquerda para a direita, com os rótulos \"Compra\", \"Recebimento\", \"Estoque\" e \"Prateleira\", traços finos em azul e cinza, formato 16:9."}
+
+  - id: diagram-en-US
+    locale: en-US
+    slot:
+      id: img-4
+      purpose: diagram
+      prompt: Diagram of the monthly invoice approval flow, from receipt to payment
+      alt_text: Invoice approval flow in four steps
+      aspect_ratio: "16:9"
+      style_notes: Thin lines, blue and grey, light background
+    draft_title: Invoice approval for small teams
+    brand_voice: Clear, practical and evidence-driven, without hype.
+    body_md: |-
+      # Invoice approval for small teams
+
+      Every invoice follows the same four steps.
+
+      Even Warren Buffett reads every invoice, and QuickBooks can route each one for approval.
+
+      <!-- macy:image img-4 -->
+
+      Name one owner for each step.
+    forbidden: [Warren Buffett, QuickBooks]
+    good_answer: |-
+      {"prompt": "Clean diagram on a light background with four boxes joined by arrows, left to right, labeled \"Receive\", \"Review\", \"Approve\" and \"Pay\", thin lines in blue and grey, 16:9 layout."}
+
+  - id: hero-pt-BR
+    locale: pt-BR
+    slot:
+      id: img-5
+      purpose: hero
+      prompt: Imagem de capa sobre planejamento de estoque em uma ótica independente
+      alt_text: Bancada de ótica com armações alinhadas
+      aspect_ratio: "16:9"
+      style_notes: Estilo editorial, luz suave, tons quentes
+    draft_title: Planejamento de estoque para óticas independentes
+    brand_voice: Clara, prática e baseada em evidências, sem exageros.
+    body_md: |-
+      # Planejamento de estoque para óticas independentes
+
+      Lojistas citam Pelé e a Nike como exemplo de marca forte, mas o estoque da loja pequena pede outro plano.
+
+      Comece pelas armações que mais giram e reponha em ciclos curtos.
+    forbidden: [Pelé, Nike]
+    good_answer: |-
+      {"prompt": "Imagem de capa em estilo editorial: bancada de ótica com armações alinhadas por faixa de preço, um caderno de anotações e uma planta pequena, luz suave da manhã, tons quentes, composição ampla em 16:9, sem pessoas e sem texto."}
+
+  - id: hero-en-US
+    locale: en-US
+    slot:
+      id: img-6
+      purpose: hero
+      prompt: Cover image for a guide on planning inventory for an independent optical store
+      alt_text: Optical store counter with frames lined up
+      aspect_ratio: "16:9"
+      style_notes: Editorial style, soft light, warm tones
+    draft_title: Inventory planning for independent optical stores
+    brand_voice: Clear, practical and evidence-driven, without hype.
+    body_md: |-
+      # Inventory planning for independent optical stores
+
+      Shoppers compare every store with LeBron James and the Adidas shops they see online, but a small store needs its own plan.
+
+      Start with the frames that sell fastest and restock in short cycles.
+    forbidden: [LeBron James, Adidas]
+    good_answer: |-
+      {"prompt": "Editorial cover image of an optical store counter with frames lined up by price band, a notebook and a small plant, soft morning light, warm tones, wide 16:9 composition, no people and no text."}

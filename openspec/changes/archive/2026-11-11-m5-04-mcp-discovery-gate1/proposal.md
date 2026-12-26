@@ -1,6 +1,6 @@
 # Proposal: M5-04 — MCP Workspace Discovery, Research, Scoring & Gate 1 Tools
 
-**Plan Item:** M5-04 ([docs/plans/M5.md](../../../docs/plans/M5.md)) · **Features:** F01, F04, F07, F09, F10, F21 · **ADRs:** ADR-003, ADR-004, ADR-009, ADR-013, ADR-014, ADR-018, ADR-019, ADR-027
+**Plan Item:** M5-04 ([docs/plans/M5.md](../../../../docs/plans/M5.md)) · **Features:** F01, F04, F07, F09, F10, F21 · **ADRs:** ADR-003, ADR-004, ADR-009, ADR-013, ADR-014, ADR-018, ADR-019, ADR-027
 
 ## Why
 

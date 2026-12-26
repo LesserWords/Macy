@@ -16,6 +16,7 @@ Activate these project skills whenever a task matches their domain:
 | `documentation-and-adrs` | `.agents/skills/documentation-and-adrs/SKILL.md` | Writing or updating any file in `docs/`, `README.md`, ADRs, feature specs, or guides |
 | `handoff` | `.agents/skills/handoff/SKILL.md` | Summarizing state into `$TMPDIR`/`%TEMP%` between PR slices |
 | OpenSpec `/opsx:*` | `.claude/commands/opsx/*.md` | Proposing, validating, syncing, and archiving OpenSpec capability deltas |
+| `macy-code-reviewer` (subagent) | `.claude/agents/macy-code-reviewer.md` | Reviewing a branch or PR against Macy invariants before opening a PR to `dev` (findings only) |
 
 ---
 
@@ -48,7 +49,9 @@ Follow [docs/plans/README.md](docs/plans/README.md) on every PR slice:
 1. **OpenSpec First:** Propose or update the OpenSpec change and run `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`.
 2. **Red (Failing Tests First):** Write failing unit, contract, and tenant-scoping tests for the slice before writing implementation code.
 3. **Green & Refactor:** Write minimal code to pass, keeping cyclomatic/cognitive complexity within gates (`mccabe <= 10`, `complexipy <= 15`, `PR <= ~400` non-test lines).
-4. **Universal Quality Gate:** Run `sh scripts/check.sh` (`ruff`, `mypy --strict`, `complexipy`, `vulture`, `lint-imports`, `jscpd`, `squawk`, `pytest >= 90%` branch coverage, `100% diff-cover`, `hotspots.py`, `check_oss_hygiene.py`, `openspec validate`).
+4. **Universal Quality Gate:** Run `sh scripts/check.sh` (`ruff`, `mypy --strict`, `complexipy`, `vulture`, `lint-imports`, `jscpd`, `squawk`, `pytest >= 90%` branch coverage, `100% diff-cover`, `hotspots.py`, `check_oss_hygiene.py`, `openspec validate`). After a full run that failed only in named tests, fix them and run `sh scripts/check.sh --after-tests <test>...`; CI is then the full run ([runbook §6.2](docs/guides/milestone-delivery-runbook.md)).
+5. **Code Review Before the PR:** Claude Code runs the review-only subagent `macy-code-reviewer` (`.claude/agents/macy-code-reviewer.md`) on the branch; other agents apply its invariant list by hand. Fix or answer every `block` and `high` finding, then paste the verdict and findings into the PR body under **Code review**.
+6. **Multi-session milestones:** Follow [docs/guides/milestone-delivery-runbook.md](docs/guides/milestone-delivery-runbook.md): scope map, hotspot plan, the 15-item slice checklist before every PR, and one close-out PR that ticks `tasks.md`.
 
 ---
 
@@ -66,3 +69,13 @@ All Markdown files in `docs/` and `README.md` must follow the `documentation-and
   - Start every doc with a `> **Reference:**` bar linking its ADRs, features, plans, and sibling guides.
   - Include at least one **Mermaid diagram** (`flowchart` or `sequenceDiagram`) for workflows, architecture boundaries, or decision trees (quote labels containing parentheses or special characters).
   - Never commit local paths, `file:///` URIs, or private identifiers (`check_oss_hygiene.py`).
+
+## 5. Agent Kit
+
+Rules shared by every repo that uses the agent kit:
+
+@.agents/rules/agent-kit.md
+
+**Override of "Delegate only reads" (owner decision, 2026-12-21):** this repo is `egress: open`. A whole implementation task may run on the Antigravity harness when `agent-route route` returns `on agy`.
+There, `agy` may write code and tests and may commit.
+Claude runs the tests, checks, quality gate and independent heavy-model review. Read-only `agy -p` delegation stays read-only.

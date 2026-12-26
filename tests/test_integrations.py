@@ -208,8 +208,8 @@ def test_rotate_workspace_integration_keys(db_conn: psycopg.Connection[Any]) -> 
     )
 
     # Rotate keys in DB
-    rotated_count = rotate_workspace_integration_keys(db_conn, current_keys=[key1], new_key=key2)
-    assert rotated_count >= 1
+    rotation = rotate_workspace_integration_keys(db_conn, current_keys=[key1], new_key=key2)
+    assert rotation.rotated >= 1
 
     # Now decryption with key2 works
     cls, settings = plugin_config(
@@ -231,6 +231,7 @@ def test_cli_integrations_set_and_rotate_key(
         industry_pack="general",
     )
     user_id = _create_user(db_conn)
+    db.create_membership(db_conn, workspace_id=ws_id, user_id=user_id, role="admin")  # #209
     key1 = Fernet.generate_key().decode()
     key2 = Fernet.generate_key().decode()
 
@@ -257,14 +258,8 @@ def test_cli_integrations_set_and_rotate_key(
     )
     assert code == 0
 
-    # Test rotate-key via CLI (use '=' form in case base64 key begins with '-')
-    code_rot = cli.main(
-        [
-            "rotate-key",
-            f"--current-keys={key1}",
-            f"--new-key={key2}",
-        ]
-    )
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", f"{key2},{key1}")
+    code_rot = cli.main(["rotate-key", f"--workspace-id={ws_id}"])
     assert code_rot == 0
 
 
@@ -345,13 +340,14 @@ def test_rotate_workspace_integration_keys_handles_invalid_token(
     )
 
     # Rotating with key_target will catch InvalidToken and skip the row
-    rotated_count = rotate_workspace_integration_keys(
+    rotation = rotate_workspace_integration_keys(
         db_conn,
         current_keys=[key_target],
         new_key=new_key,
         workspace_id=ws_id,
     )
-    assert rotated_count == 0
+    assert rotation.rotated == 0
+    assert rotation.skipped == [(ws_id, "llm")]
 
 
 def test_cli_branches() -> None:
@@ -491,3 +487,18 @@ def test_schema_to_widget_mapping_for_mvp_plugin_field_types() -> None:
     port_plugins = services.list_port_plugins()
     assert "llm" in port_plugins
     assert any(p["plugin"] == "openrouter" for p in port_plugins["llm"])
+
+
+def test_openrouter_default_stage_models() -> None:
+    from engine.integrations.openrouter import OpenRouterLLM
+
+    settings = OpenRouterLLM.Settings(api_key="sk-or-test-key")
+
+    assert settings.default_model == "anthropic/claude-haiku-5.5"
+    assert settings.models_by_stage == {
+        "research": "anthropic/claude-haiku-5.5",
+        "score": "anthropic/claude-haiku-5.5",
+        "brief": "anthropic/claude-opus-5.6",
+        "write": "anthropic/claude-opus-5.6",
+        "evaluate": "anthropic/claude-opus-5.6",
+    }
