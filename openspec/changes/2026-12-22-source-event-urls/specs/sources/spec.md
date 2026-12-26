@@ -34,7 +34,7 @@ A failed feed fetch SHALL NOT write the user part, path or query of the feed URL
 
 #### Scenario: Every feed of a run fails
 - **WHEN** a run fails because its feed refuses the request or has a malformed address
-- **THEN** the log, the run error and the `run.failed` event hold no part of the credential
+- **THEN** the log, the run error and the `run.failed` event hold no part of the credential, and the run error and the event name the source domain
 - **Slice:** S1
 - **Tests:** `tests/test_source_event_urls.py::test_failed_feed_leaves_no_credential_in_run_or_log`
 
@@ -45,7 +45,7 @@ A failed feed fetch SHALL NOT write the user part, path or query of the feed URL
 - **Tests:** `tests/test_source_event_urls.py::test_error_report_holds_no_url_credential`
 
 #### Scenario: Feed refused on save
-- **WHEN** an admin saves a source whose feed cannot be fetched or is not a feed
-- **THEN** the error names the scheme, host and port only
+- **WHEN** an admin saves a source whose address or domain is not valid, or whose feed cannot be fetched or is not a feed
+- **THEN** the error names at most the scheme, host and port
 - **Slice:** S2
 - **Tests:** `tests/test_source_event_urls.py::test_refused_feed_is_named_by_its_origin`, `tests/test_source_event_urls.py::test_source_address_that_is_no_url_is_not_repeated`, `tests/test_source_event_urls.py::test_source_domain_that_is_an_address_is_not_repeated`

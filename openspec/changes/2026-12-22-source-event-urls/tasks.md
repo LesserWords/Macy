@@ -11,3 +11,8 @@
   - **Red:** `tests/test_source_event_urls.py`.
   - **Green:** `engine/services.py`; `engine/safe_http.py`; `engine/sitemap.py`; `engine/onboarding.py`; `engine/integrations/openai_compat.py`; `engine/observability.py`; `engine/cli.py`; `pyproject.toml`; `uv.lock`.
   - **Verify:** `uv run pytest tests/test_source_event_urls.py`.
+
+- [x] **S3. Keep request, page, article and monitor addresses out of logs and events**
+  - **Red:** `tests/test_source_event_urls.py`.
+  - **Green:** `engine/observability.py`; `engine/safe_http.py`; `engine/research.py`; `engine/crawl/crawler.py`; `engine/monitors/runner.py`; `engine/strategy/brief.py`; `engine/integrations/markdown_export.py`; `engine/integrations/openai_compat.py`; `engine/services.py`.
+  - **Verify:** `uv run pytest tests/test_source_event_urls.py`.

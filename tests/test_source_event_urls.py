@@ -3,26 +3,48 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import logging
 import socket
+import subprocess
+import sys
 import threading
 import urllib.request
 import uuid
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from typing import Any, Literal
+from unittest.mock import MagicMock
 
+import httpx
+import httpx2
 import psycopg
 import pytest
 import sentry_sdk
 from cryptography.fernet import Fernet
+from mcp.server.mcpserver import MCPServer
 from pydantic import create_model
 
-from engine import cli, db, observability, onboarding, pipeline, safe_http, services, sitemap
+from engine import (
+    cli,
+    db,
+    observability,
+    onboarding,
+    pipeline,
+    research,
+    safe_http,
+    services,
+    sitemap,
+)
 from engine.api.errors import PlainAPIError
+from engine.contracts import PublishRequest, ResearchRecord, resolve_research_profile
+from engine.crawl import crawler
 from engine.integrations import openai_compat
+from engine.integrations.markdown_export import MarkdownExportPublisher
 from engine.integrations.rss import RSSFeedSource
+from engine.monitors.runner import run_route_monitor
 from engine.safe_http import SafeResponse
 from tests import test_m16_01_admin_api as admin_api
 from tests.test_issues_276_278 import SOURCES, _source_body
@@ -32,7 +54,9 @@ from tests.test_pipeline import (
     _seed_test_feed_source,
     _setup_test_workspace_and_campaign,
 )
+from tests.test_publishing import _sample_draft, _seed_pass_draft_bed
 
+brief = importlib.import_module("engine.strategy.brief")  # the package exports a function `brief`
 team = admin_api.team
 FEED = "https://optics.example.com/feed.xml"
 RSS = b'<rss version="2.0"><channel><title>Optics</title></channel></rss>'
@@ -216,6 +240,8 @@ def test_failed_feed_leaves_no_credential_in_run_or_log(
     text = json.dumps([events[0]["payload"], run["error"]]) + caplog.text
     assert [s for s in SECRETS if s in text] == []
     assert "opticalnews.example.com" in caplog.text
+    # Sources can share one feed host, so the error names the source too.
+    assert str(run["error"]["message"]).startswith("opticalnews.example.com: ")
 
 
 @pytest.mark.parametrize(
@@ -447,7 +473,12 @@ def test_refused_feed_is_named_by_its_origin(
 
 
 @pytest.mark.parametrize(
-    "url", ["h.example.com" + KEYED_PATH, "https://feed-user:PASS/TOKEN@h.example.com/v1"]
+    "url",
+    [
+        "h.example.com" + KEYED_PATH,
+        "https://feed-user:PASS/TOKEN@h.example.com/v1",
+        "https://h.example.com/v1?user=a@b.example.com",
+    ],
 )
 def test_refused_ai_app_address_is_not_repeated(url: str) -> None:
     text = ""
@@ -458,11 +489,15 @@ def test_refused_ai_app_address_is_not_repeated(url: str) -> None:
     assert text == "Unsafe or invalid http/https URL"
 
 
-def test_stored_ai_app_address_that_does_not_parse_is_not_repeated() -> None:
+@pytest.mark.parametrize("password", ["PASS/TOKEN", "12345/TOKEN"], ids=["no-port", "port"])
+def test_stored_ai_app_address_that_does_not_parse_is_not_repeated(
+    monkeypatch: pytest.MonkeyPatch, password: str
+) -> None:
+    monkeypatch.setattr("socket.getaddrinfo", _no_dns)
     llm = openai_compat.UniversalOpenAILLM
     text = ""
     try:
-        llm(llm.Settings(base_url="https://feed-user:PASS/TOKEN@h.example.com/v1"))
+        llm(llm.Settings(base_url=f"https://feed-user:{password}@h.example.com/v1"))
     except Exception as exc:
         text = str(exc)
     assert text == "Unsafe or invalid http/https URL"
@@ -604,3 +639,202 @@ def test_cli_reports_malformed_app_json_without_its_text(
         code = -1  # uncaught
     assert code == 1
     assert "PASSTOKEN" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("http", [httpx, httpx2], ids=["httpx", "httpx2"])
+def test_log_of_the_mcp_server_holds_no_request_address(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, http: Any
+) -> None:
+    root = logging.getLogger()
+    caplog.set_level(logging.WARNING)
+    caplog.handler.setLevel(logging.NOTSET)
+    monkeypatch.setattr(root, "handlers", [])
+    MCPServer(name="probe")  # its package sets the root logger to INFO
+    assert root.level == logging.INFO
+    root.addHandler(caplog.handler)
+    transport = http.MockTransport(lambda _request: http.Response(200, json={}))
+    with http.Client(transport=transport) as client:
+        client.post("https://ai.example.com" + KEYED_PATH)
+    logging.getLogger("engine.probe").info("other lines stay")
+    assert "other lines stay" in caplog.text
+    assert [s for s in SECRETS if s in caplog.text] == []
+
+
+@pytest.mark.parametrize("module", ["engine.api.app", "engine.__main__", "engine.mcp.server"])
+def test_each_process_keeps_request_addresses_out_of_its_log(module: str) -> None:
+    code = (
+        f"import logging, {module}; "
+        "print([logging.getLogger(n).level for n in ('httpx', 'httpx2')])"
+    )
+    ran = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
+    assert ran.stdout.strip() == str([logging.WARNING] * 2), ran.stderr
+
+
+def test_crawl_log_names_the_origin_of_its_sitemap(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _refuse(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+        raise ValueError("refused")
+
+    monkeypatch.setattr("engine.sitemap.fetch_sitemap_articles", _refuse)
+    with caplog.at_level(logging.DEBUG):
+        found = crawler._discover_sitemap_urls(
+            "https://h.example.com",
+            canonical_host="h.example.com",
+            explicit_sitemap="https://h.example.com" + KEYED_PATH,
+            timeout=1.0,
+        )
+    assert found == []
+    assert "https://h.example.com: refused" in caplog.text
+    assert [s for s in SECRETS if s in caplog.text] == []
+
+
+def test_refused_crawl_address_is_not_repeated() -> None:
+    with pytest.raises(ValueError, match="Invalid crawl start URL") as refused:
+        crawler.crawl_site("ftp://feed-user:PASSTOKEN@h.example.com" + KEYED_PATH)
+    assert [s for s in SECRETS if s in str(refused.value)] == []
+
+
+@pytest.mark.parametrize(
+    "url", ["ftp://h.example.com/PATHTOKEN", "https://h.example.com:PASSTOKEN/a"]
+)
+def test_refused_article_address_is_not_repeated(url: str) -> None:
+    with pytest.raises(ValueError, match=r".") as refused:
+        research.canonicalize_url(url)
+    assert str(refused.value).startswith("Invalid URL")
+    assert [s for s in SECRETS if s in str(refused.value)] == []
+
+
+def test_evidence_logs_name_the_origin_of_a_page(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    page = "https://h.example.com" + KEYED_PATH
+    hit = ResearchRecord(headline="Lenses", source="News", url=page, summary="s")
+    refuse = MagicMock(side_effect=RuntimeError("refused"))
+    monkeypatch.setattr(brief.budget, "check_run_budget", MagicMock())
+    monkeypatch.setattr(brief.research, "extract_evidence_facts_for_document", refuse)
+    ws = uuid.uuid4()
+    config = brief._EvidenceAttachmentConfig(run_id=uuid.uuid4())
+    common: dict[str, Any] = {
+        "workspace_id": ws,
+        "opp_title": "Lenses",
+        "locale": "en-US",
+        "market": "US",
+        "search_port": MagicMock(search=MagicMock(return_value=[hit])),
+        "extractor_port": MagicMock(extract=refuse),
+        "attach_cfg": config,
+        "cap_state": {},
+    }
+    with caplog.at_level(logging.DEBUG):
+        brief._search_source_for_evidence(MagicMock(), source_row={"domain": "h"}, **common)
+        deep = resolve_research_profile("deep")
+        brief._run_open_web_evidence_sweep(MagicMock(), profile=deep, **common)
+        brief._maybe_extract_attached_facts(
+            MagicMock(),
+            workspace_id=ws,
+            doc_row={},
+            canonical=page,
+            attach_cfg=config,
+            cap_state={},
+        )
+    assert "Evidence extraction failed for 'https://h.example.com': refused" in caplog.text
+    assert "Open-web evidence extract failed (https://h.example.com): refused" in caplog.text
+    assert "Evidence fact extraction failed for 'https://h.example.com': refused" in caplog.text
+    assert [s for s in SECRETS if s in caplog.text] == []
+
+
+@pytest.mark.parametrize(
+    ("url", "shown"),
+    [
+        (
+            "https://feed-user:PASSTOKEN@h.example.com:8443/a/@writer?q=QUERYTOKEN",
+            "https://h.example.com:8443/a/@writer",
+        ),
+        ("https://feed-user:PASS/TOKEN@h.example.com/a", "hidden address"),
+    ],
+)
+def test_monitor_events_hold_no_url_credential(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, url: str, shown: str
+) -> None:
+    ws, _user, _campaign = _setup_test_workspace_and_campaign(db_conn)
+    monitor_id = db.upsert_url_monitor(db_conn, workspace_id=ws, url=url)
+    db.update_url_monitor_result(
+        db_conn,
+        workspace_id=ws,
+        monitor_id=monitor_id,
+        last_score=100.0,
+        last_checks=[],
+        last_tls_days_left=60,
+        last_status="ok",
+    )
+    page = SafeResponse(status_code=200, headers={}, content=b"<html><body>x</body></html>")
+    monkeypatch.setattr("engine.safe_http.safe_request", lambda *args, **kwargs: page)
+    result = run_route_monitor(db_conn, workspace_id=ws, url=url, tls_checker=lambda _url: 1)
+    kinds = ["audit.score_dropped", "audit.critical_issue", "monitor.tls_expiring"]
+    assert result["events_emitted"] == kinds
+    events = [db.list_events(db_conn, workspace_id=ws, event_type=kind) for kind in kinds]
+    assert [event["payload"]["url"] for [event] in events] == [shown] * 3
+
+
+def test_exported_article_address_has_no_credential_of_the_app(tmp_path: Path) -> None:
+    settings = MarkdownExportPublisher.Settings(
+        export_dir=str(tmp_path),
+        base_url="https://feed-user:PASSTOKEN@h.example.com/blog/?q=QUERYTOKEN",
+    )
+    published = MarkdownExportPublisher(settings).publish(
+        PublishRequest(
+            draft_id=uuid.uuid4(),
+            draft=_sample_draft(),
+            locale="pt-BR",
+            destination="markdown_export",
+            mode="draft",
+        )
+    )
+    assert published.url == "https://h.example.com/blog/optometria-preventiva-varejo"
+
+
+@pytest.mark.parametrize(
+    ("answered", "shown"),
+    [
+        (
+            "https://feed-user:PASSTOKEN@h.example.com/@writer/?p=12",
+            "https://h.example.com/@writer/?p=12",
+        ),
+        ("file:///exports/article.md", "file:///exports/article.md"),
+    ],
+    ids=["user-part", "local-file"],
+)
+def test_published_event_holds_no_user_part(
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    answered: str,
+    shown: str,
+) -> None:
+    export = MarkdownExportPublisher.publish
+
+    def _publish(self: MarkdownExportPublisher, request: PublishRequest) -> Any:
+        return export(self, request).model_copy(update={"url": answered})
+
+    monkeypatch.setattr(MarkdownExportPublisher, "publish", _publish)
+    bed = _seed_pass_draft_bed(db_conn, "address")
+    ws = bed["workspace_id"]
+    services.save_integration(
+        db_conn,
+        workspace_id=ws,
+        user_id=bed["creator_id"],
+        port="publisher",
+        plugin="markdown_export",
+        settings={"export_dir": str(tmp_path)},
+    )
+    services.decide_draft(
+        db_conn,
+        workspace_id=ws,
+        draft_id=bed["draft"]["id"],
+        decision="approved",
+        user_id=bed["creator_id"],
+    )
+    [event] = db.list_events(db_conn, workspace_id=ws, event_type="article.published")
+    assert event["payload"]["url"] == shown

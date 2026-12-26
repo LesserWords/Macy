@@ -24,7 +24,7 @@ A Sentry report SHALL NOT hold local variables of stack frames, request bodies, 
 - **Tests:** `tests/test_source_event_urls.py::test_cli_reports_malformed_app_json_without_its_text`
 
 ### Requirement: Fetch errors and logs name only the origin
-An error or log line about a feed, sitemap, page title or onboarding request SHALL NOT hold the user part, path or query of its address.
+An error or log line about a feed, sitemap, crawl, article page, page title, AI app or onboarding request SHALL NOT hold the user part, path or query of its address.
 
 #### Scenario: Sitemap import
 - **WHEN** a sitemap is not valid XML, a child sitemap cannot be read or a page title cannot be fetched
@@ -49,3 +49,27 @@ An error or log line about a feed, sitemap, page title or onboarding request SHA
 - **THEN** the redirect check compares and names the host only, also for an IPv6 address
 - **Slice:** S2
 - **Tests:** `tests/test_source_event_urls.py::test_redirect_check_compares_hosts_without_credentials`, `tests/test_source_event_urls.py::test_same_host_redirect_works_for_an_ipv6_address`
+
+#### Scenario: Crawl or research of a page
+- **WHEN** a crawl cannot read its sitemap, evidence of a page cannot be read, or a crawl or article address is refused
+- **THEN** the log and the error name at most the scheme, host and port
+- **Slice:** S3
+- **Tests:** `tests/test_source_event_urls.py::test_crawl_log_names_the_origin_of_its_sitemap`, `tests/test_source_event_urls.py::test_refused_crawl_address_is_not_repeated`, `tests/test_source_event_urls.py::test_evidence_logs_name_the_origin_of_a_page`, `tests/test_source_event_urls.py::test_refused_article_address_is_not_repeated`
+
+### Requirement: Logs hold no address of an outgoing request
+Each Macy process SHALL keep the INFO request lines of its HTTP clients out of its log.
+
+#### Scenario: Request of an AI app
+- **WHEN** a process sends a request and its log level is INFO
+- **THEN** the log holds no line about that request, and other INFO lines stay
+- **Slice:** S3
+- **Tests:** `tests/test_source_event_urls.py::test_log_of_the_mcp_server_holds_no_request_address`, `tests/test_source_event_urls.py::test_each_process_keeps_request_addresses_out_of_its_log`
+
+### Requirement: Monitor events hold no URL credential
+An event of a page monitor SHALL hold the address without its user part and query.
+
+#### Scenario: Monitored page with a key in its address
+- **WHEN** a monitor finds a lower score, a new error or a certificate that expires
+- **THEN** the event holds the scheme, host, port and path only, or `hidden address` when the address does not parse
+- **Slice:** S3
+- **Tests:** `tests/test_source_event_urls.py::test_monitor_events_hold_no_url_credential`
