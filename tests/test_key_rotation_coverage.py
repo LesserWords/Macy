@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 import threading
@@ -19,7 +20,7 @@ from pydantic import BaseModel, SecretStr
 from standardwebhooks import Webhook
 
 from engine import bootstrap, cli, db, events, observability, services
-from engine.integrations.config import decrypt_secrets, rotate_secrets
+from engine.integrations.config import decrypt_secrets
 from engine.safe_http import SafeResponse
 from tests import test_m16_01_admin_api as admin_api
 
@@ -109,6 +110,21 @@ def _another_waits(conn: psycopg.Connection[Any]) -> bool:
             return True
         time.sleep(0.05)
     return False
+
+
+def _paused(monkeypatch: pytest.MonkeyPatch, name: str) -> tuple[threading.Event, threading.Event]:
+    """Stop a command at this function: one event says it is there, one lets it go on."""
+    module, _, function = name.rpartition(".")
+    real = getattr(importlib.import_module(module), function)
+    read, go_on = threading.Event(), threading.Event()
+
+    def _pause(*args: Any) -> Any:
+        read.set()
+        go_on.wait(20)
+        return real(*args)
+
+    monkeypatch.setattr(name, _pause)
+    return read, go_on
 
 
 def _rotate(old: str, new: str, *extra: str) -> int:
@@ -259,15 +275,7 @@ def test_save_during_a_rotation_is_kept(
     ws = team["workspace_id"]
     _app(ws, team["admin"], old, api_key="first-secret")
     monkeypatch.setenv("APP_ENCRYPTION_KEY", f"{new},{old}")
-    read, go_on = threading.Event(), threading.Event()
-
-    def _pause(*args: Any) -> bytes:
-        read.set()
-        go_on.wait(20)
-        return rotate_secrets(*args)
-
-    monkeypatch.setattr("engine.integrations.config.rotate_secrets", _pause)
-
+    read, go_on = _paused(monkeypatch, "engine.integrations.config.rotate_secrets")
     rotation = threading.Thread(target=cli.main, args=(["rotate-key"],))
     save = threading.Thread(
         target=_app, args=(ws, team["admin"], None), kwargs={"api_key": "second-secret"}
@@ -469,7 +477,7 @@ def test_command_in_pocket_mode_without_the_key_file_creates_no_key(
     key_file = _pocket_without_key(monkeypatch, tmp_path / "data")
     for name in ("MACY_STATELESS", "MACY_MCP_STANDALONE"):  # only for commands with that option
         monkeypatch.setenv(name, without_database)
-    for command in (["crontab"], ["rotate-key"]):
+    for command in (["crontab"], ["rotate-key"], ["encrypt-credentials", "--check"]):
         assert cli.main(command) == 1
         assert f"No instance key in {key_file}" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == []
@@ -544,10 +552,11 @@ def test_damaged_key_file_is_named_with_the_way_back(
     key_file = _pocket_without_key(monkeypatch, tmp_path)
     _damage(key_file, damage, monkeypatch)
     before = key_file.read_bytes()
-    assert cli.main(["crontab"]) == 1
-    err = capsys.readouterr().err
-    studio = _refusal(partial(bootstrap.ensure_pocket_secrets, data_dir=tmp_path))
-    for message in (err, studio):
+    messages = [_refusal(partial(bootstrap.ensure_pocket_secrets, data_dir=tmp_path))]
+    for command in (["crontab"], ["encrypt-credentials"]):
+        assert cli.main(command) == 1
+        messages.append(capsys.readouterr().err)
+    for message in messages:
         assert f"Cannot read the key file {key_file}" in message
         assert '"Restore the key file" in docs/runbook.md' in message
         assert "hidden-value" not in message
@@ -637,26 +646,41 @@ class _TwoSecrets:
         api_password: SecretStr | None = None
 
 
+@pytest.fixture
+def save_unreadable(
+    team: dict[str, Any], monkeypatch: pytest.MonkeyPatch, keys: tuple[str, str]
+) -> Callable[..., Any]:
+    """Save again an app with two secrets whose key is lost."""
+    monkeypatch.setattr("engine.services.get_plugin", lambda _port, _plugin: _TwoSecrets)
+    lost = {"api_login": "first-login", "api_password": "first-word"}
+    _app(team["workspace_id"], team["admin"], keys[0], **lost)
+    return partial(
+        services.save_integration,
+        workspace_id=team["workspace_id"],
+        user_id=team["admin"],
+        port="news_search",
+        plugin="brave",
+        encryption_key=keys[1],
+    )
+
+
 def test_unreadable_app_with_two_secrets_needs_both(
+    save_unreadable: Callable[..., Any],
     team: dict[str, Any],
     db_conn: psycopg.Connection[Any],
-    monkeypatch: pytest.MonkeyPatch,
     keys: tuple[str, str],
 ) -> None:
-    lost, new = keys
     ws = team["workspace_id"]
-    monkeypatch.setattr("engine.services.get_plugin", lambda _port, _plugin: _TwoSecrets)
-    both = {"api_login": "first-login", "api_password": uuid.uuid4().hex}
-    _app(ws, team["admin"], lost, **both)
     before = _app_secret(db_conn, ws)
     db_conn.commit()
-    refused = _refusal(partial(_app, ws, team["admin"], new, api_login="second-login"))
+    both = {"api_login": "second-login", "api_password": "second-word"}
+    one = {"api_login": both["api_login"]}
+    refused = _refusal(partial(save_unreadable, settings={}, secrets=one))
     assert "Enter all secrets of this app again: api_login, api_password" in refused
     assert _app_secret(db_conn, ws) == before
     db_conn.commit()
-    both["api_login"] = "second-login"
-    _app(ws, team["admin"], new, **both)
-    assert decrypt_secrets(_app_secret(db_conn, ws), [new]) == both
+    save_unreadable(settings={}, secrets=both)
+    assert decrypt_secrets(_app_secret(db_conn, ws), [keys[1]]) == both
 
 
 def test_preset_writes_its_apps_in_the_order_of_the_rotation(team: dict[str, Any]) -> None:
@@ -701,3 +725,98 @@ def test_removal_of_apps_takes_its_locks_in_the_order_of_the_rotation(
         "SELECT count(*) FROM workspace_integrations WHERE workspace_id = %s", (ws,)
     ).fetchone()
     assert left == (0,)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "pause_at"),
+    [
+        ("rotate-key", "encrypt-credentials", "engine.integrations.config.rotate_secrets"),
+        (
+            "encrypt-credentials",
+            "rotate-key",
+            "engine.integrations.credential_move.encrypt_secrets",
+        ),
+    ],
+)
+def test_move_of_credentials_during_a_rotation_loses_no_value(  # noqa: PLR0913
+    first: str,
+    second: str,
+    pause_at: str,
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    keys: tuple[str, str],
+) -> None:
+    old, new = keys
+    ws = team["workspace_id"]
+    for module in ("services", "integrations.credential_move"):
+        monkeypatch.setattr(f"engine.{module}.get_plugin", lambda _port, _plugin: _TwoSecrets)
+    both = {"api_login": "login-1", "api_password": "stored-word"}
+    _app(ws, team["admin"], old, **{"api_password": both["api_password"]})
+    db_conn.execute("""UPDATE workspace_integrations SET settings = '{"api_login": "login-1"}'""")
+    db_conn.commit()
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", f"{new},{old}")
+    read, go_on = _paused(monkeypatch, pause_at)
+    codes: dict[str, int] = {}
+    commands = [
+        threading.Thread(target=lambda name=name: codes.update({name: cli.main([name])}))
+        for name in (first, second)
+    ]
+    commands[0].start()
+    has_read = read.wait(20)
+    commands[1].start()
+    waits = _another_waits(db_conn)
+    go_on.set()
+    for command in commands:
+        command.join(20)
+    assert has_read
+    assert waits
+    assert codes["encrypt-credentials"] == 0
+    assert decrypt_secrets(_app_secret(db_conn, ws), [new]) == both
+    out = capsys.readouterr()
+    for hidden in (old, new, *both.values()):
+        assert hidden not in out.out + out.err
+
+
+def test_move_of_credentials_with_a_wrong_key_shows_no_key(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    keys: tuple[str, str],
+) -> None:
+    ws = team["workspace_id"]
+    _app(ws, team["admin"], keys[0], api_key="stored-secret")
+    before = _app_secret(db_conn, ws)
+    db_conn.execute("""UPDATE workspace_integrations SET settings = '{"api_key": "plain-1"}'""")
+    db_conn.commit()
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", f"short-key-value,{keys[0]}")
+    assert cli.main(["encrypt-credentials"]) == 1
+    out = capsys.readouterr()
+    assert "FAILED (ValueError)" in out.out
+    for hidden in (keys[0], "short-key-value", "stored-secret", "plain-1"):
+        assert hidden not in out.out + out.err
+    assert _app_secret(db_conn, ws) == before
+
+
+@pytest.mark.parametrize(
+    ("settings", "secrets", "stored"),
+    [
+        ({"api_login": "login-2", "api_password": "word-2"}, {}, ["login-2", "word-2"]),
+        ({"api_login": "login-2"}, {"api_password": "word-2"}, ["login-2", "word-2"]),
+        ({}, {"api_login": "login-2", "api_password": None}, ["login-2"]),
+    ],
+)
+def test_unreadable_app_takes_each_form_of_a_new_secret(  # noqa: PLR0913
+    settings: dict[str, Any],
+    secrets: dict[str, Any],
+    stored: list[str],
+    save_unreadable: Callable[..., Any],
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    keys: tuple[str, str],
+) -> None:
+    assert _refusal(partial(save_unreadable, settings=settings, secrets=secrets)) == ""
+    saved = decrypt_secrets(_app_secret(db_conn, team["workspace_id"]), [keys[1]])
+    assert list(saved.values()) == stored
