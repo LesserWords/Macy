@@ -94,6 +94,7 @@ jobs:
           sh scripts/check_web_build.sh
       - run: uv run complexipy engine --max-complexity-allowed 15 --output-format json --output artifacts/complexipy.json
       - run: uv run pytest -n auto --dist worksteal
+      - run: uv run pytest
       - run: uv run diff-cover coverage.xml --compare-branch="origin/${{ github.base_ref || github.ref_name }}" --fail-under=100
       - run: uv run python scripts/hotspots.py artifacts/complexipy.json artifacts/coverage.json artifacts/hotspots.json
       - uses: actions/upload-artifact@v7
