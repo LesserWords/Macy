@@ -727,6 +727,8 @@ describe("A brief that was written never reads as failed (#352)", () => {
     await write("d-2", ["/api/v1/drafts/d-2"]);
 
     await findAlert("The draft was written but did not open:");
+    // In the panel, because on a phone it covers the rest of the page.
+    expect(screen.getByRole("button", { name: "Write draft" }).closest("section")?.textContent).toContain("The draft was written but did not open:");
     expect(screen.queryByRole("button", { name: "Write now" })).toBeNull();
     expect(written).toBe(1);
   });

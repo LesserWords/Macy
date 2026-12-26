@@ -100,6 +100,8 @@ interface DraftStudioProps {
   onSlotSave?: (slotId: string, changes: SlotChanges) => Promise<boolean> | void;
   /** Set when this member cannot change the draft: Gate 2 controls stay disabled and show it. */
   readOnlyReason?: string;
+  /** Set when this member may edit but not decide: Approve, Decline and Publish stay disabled and show it. */
+  decideReadOnlyReason?: string;
   /** Reports whether the text has unsaved changes, so App can ask before the person leaves. */
   onUnsavedChange?: (unsaved: boolean) => void;
   /** A request that reloads this draft is pending: the text fields stay read-only. */
@@ -112,6 +114,7 @@ interface DraftStudioProps {
 const UNSAVED_ID = "studio-unsaved";
 const WORKING_ID = "studio-working";
 const READ_ONLY_ID = "studio-read-only";
+const DECIDE_ID = "studio-decide-read-only";
 /** The statuses the server lets a person edit (`EDITABLE_DRAFT_STATUSES`). */
 const EDITABLE = ["draft", "pass", "revision", "reject"];
 // Save remounts the studio when the status changes: the new one takes the focus back.
@@ -218,6 +221,7 @@ export function DraftStudio({
   onProposalDiscard,
   onSlotSave,
   readOnlyReason,
+  decideReadOnlyReason,
   onUnsavedChange,
   busy = false,
   initialSlotEdits,
@@ -309,7 +313,12 @@ export function DraftStudio({
   const blockedBy = unsaved ? UNSAVED_ID : busy ? WORKING_ID : undefined;
   const blockedText = t(blockedKey(blockedBy));
   const stop = blockedBy && !readOnly ? { disabled: true, title: blockedText, "aria-describedby": blockedBy } : {};
+  // A viewer's own reason comes first; without the right to decide, unsaved text is not the reason.
+  const decideWhy = readOnlyReason ?? decideReadOnlyReason;
+  const decideBy = readOnlyBy ?? (decideWhy ? DECIDE_ID : undefined);
+  const decideStop = decideWhy ? { disabled: true, title: decideWhy, "aria-describedby": decideBy } : stop;
   const editToggle = useRef<HTMLButtonElement>(null);
+  const statusChip = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (refocusDraft !== d.id) return;
     refocusDraft = null;
@@ -670,7 +679,8 @@ export function DraftStudio({
       onClick={() => {
         setSlotEdits({});
         setFields({ title: d.title, meta_description: d.meta_description, body_md: d.body_md });
-        editToggle.current?.focus();
+        // Edit text is disabled on an approved draft and takes no focus: the status chip does (#353).
+        (editToggle.current?.disabled ? statusChip : editToggle).current?.focus();
       }}
     >
       {t("studio.discard")}
@@ -690,7 +700,7 @@ export function DraftStudio({
       <div
         className={`sticky top-[calc(var(--header-h,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-rule bg-surface/95 px-4 py-3 backdrop-blur ${wide ? "mr-[23.25rem]" : ""}`}
       >
-        <span className={`chip mark-${mark}`}>{t(`studio.status.${shownStatus}`, { defaultValue: shownStatus })}</span>
+        <span ref={statusChip} tabIndex={-1} className={`chip mark-${mark}`}>{t(`studio.status.${shownStatus}`, { defaultValue: shownStatus })}</span>
         <Stat label={t("studio.quality")}>
           <span className={`count text-headline ${score === null ? "text-on-surface-muted" : SCORE_TEXT[scoreMark(score)]}`}>
             {score === null ? "–" : Math.round(score)}
@@ -737,6 +747,11 @@ export function DraftStudio({
         {readOnly && (
           <p id={READ_ONLY_ID} className="text-meta text-on-surface-muted">
             {readOnlyReason}
+          </p>
+        )}
+        {!readOnly && decideReadOnlyReason && (
+          <p id={DECIDE_ID} className="text-meta text-on-surface-muted">
+            {decideReadOnlyReason}
           </p>
         )}
         {/* Hangs below the bar: a line that appears on the first change must not move it. */}
@@ -794,7 +809,7 @@ export function DraftStudio({
             </>
           )}
           {d.status === "pass" && onDecline && (
-            <button type="button" onClick={() => setDeclining(true)} className="btn" {...blocked} {...stop}>
+            <button type="button" onClick={() => setDeclining(true)} className="btn" {...decideStop}>
               {t("studio.decline")}
             </button>
           )}
@@ -803,22 +818,21 @@ export function DraftStudio({
               type="button"
               onClick={() => approve(onApprove)}
               className={`btn ${nextCount > 0 && onApproveNext ? "" : "btn-primary"}`}
-              {...blocked}
-              {...stop}
+              {...decideStop}
             >
               {t("studio.approve")}
             </button>
           )}
           {d.status === "pass" && nextCount > 0 && onApproveNext && (
-            <button type="button" onClick={() => approve(onApproveNext)} className="btn btn-primary" {...blocked} {...stop}>
+            <button type="button" onClick={() => approve(onApproveNext)} className="btn btn-primary" {...decideStop}>
               {t("studio.approveNext", { count: nextCount })}
             </button>
           )}
           <button
             type="button"
-            disabled={readOnly || !canPublish || blockedBy !== undefined}
-            title={readOnlyReason ?? (blockedBy ? blockedText : canPublish ? t("studio.publishReady") : t("studio.publishNotReady"))}
-            aria-describedby={readOnlyBy ?? blockedBy}
+            disabled={decideWhy !== undefined || !canPublish || blockedBy !== undefined}
+            title={decideWhy ?? (blockedBy ? blockedText : canPublish ? t("studio.publishReady") : t("studio.publishNotReady"))}
+            aria-describedby={decideBy ?? blockedBy}
             onClick={() => setConfirming(true)}
             className={`btn ${d.status === "pass" ? "" : "btn-primary"}`}
           >

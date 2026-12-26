@@ -1,7 +1,8 @@
 """Spec and ADR traceability check (H2-05, #43).
 
 1. Every `#### Scenario` in a started OpenSpec change (any ticked task) has a
-   `- **Tests:**` line whose `tests/<file>.py::<test>` IDs exist. A scenario with a
+   `- **Tests:**` line whose `tests/<file>.py::<test>` IDs exist. A web test counts as
+   `web/src/<file>.test.tsx::<test title>` (#353). A scenario with a
    `- **Slice:** S<n>` line is checked only once that slice is ticked in `tasks.md`
    (on any of its lines). A `Slice:` line that names no slice of `tasks.md` fails.
 2. Every ADR `macy-claims` block matches Compose and the engine:
@@ -25,6 +26,7 @@ import yaml
 COMPOSE = {"pocket": "infra/compose.pocket.yaml", "team": "infra/compose.team.yaml"}
 ENV_KEY = "MACY_DEFAULT_CAPABILITIES"
 _TEST_ID = re.compile(r"(tests/[\w/.-]+\.py)::(test_\w+)")
+_WEB_TEST_ID = re.compile(r"`(web/src/[\w/.-]+\.test\.tsx?)::([^`]+)`")
 _CLAIMS = re.compile(r"```macy-claims\n(.*?)```", re.DOTALL)
 _ENV_DEFAULT = re.compile(r"\$\{\w+:-([^}]*)\}")
 _TASK_SLICE = re.compile(r"^\s*- \[([ x])\] \*\*(S\d+[a-z]?)\b", re.MULTILINE)
@@ -39,7 +41,10 @@ _EXTERNAL = re.compile(r"^([a-zA-Z][\w+.-]*:|#|/)")  # URL scheme, in-page ancho
 
 def _missing_test(root: Path, path: str, name: str) -> bool:
     file = root / path
-    return not file.is_file() or not re.search(rf"def {name}\b", file.read_text(encoding="utf-8"))
+    # A web title is the first argument of `it(`, `test(` or `it.each(...)(`.
+    web = rf"(?:\b(?:it|test)|\))\(\s*([\"'`]){re.escape(name)}\1\s*,"
+    pattern = rf"def {name}\b" if file.suffix == ".py" else web
+    return not file.is_file() or not re.search(pattern, file.read_text(encoding="utf-8"))
 
 
 def scenario_violations(root: Path) -> list[str]:
@@ -71,7 +76,7 @@ def scenario_violations(root: Path) -> list[str]:
                 slice_note = f" (slice {owner.group(1)})" if owner else ""
                 where = f"{spec.relative_to(root).as_posix()} › {title}{slice_note}"
                 line = next((ln for ln in block.splitlines() if "**Tests:**" in ln), "")
-                ids = _TEST_ID.findall(line)
+                ids = _TEST_ID.findall(line) + _WEB_TEST_ID.findall(line)
                 if not ids:
                     out.append(f"{where}: no `- **Tests:** tests/...::test_...` line")
                 out += [f"{where}: {p}::{n} not found" for p, n in ids if _missing_test(root, p, n)]

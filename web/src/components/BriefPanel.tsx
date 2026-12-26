@@ -36,7 +36,8 @@ export interface BriefPanelProps {
   /** Creates the new version; the parent reloads the brief. A rejection keeps the preview open. */
   onRun: (action: BriefRunInput) => Promise<void>;
   onWritePreview: () => Promise<BriefPreview>;
-  onWrite: (confirmUnknownCost: boolean) => Promise<void>;
+  /** Resolves once the draft is written; the text says what went wrong after that (#352). */
+  onWrite: (confirmUnknownCost: boolean) => Promise<string | void>;
   /** Id of the element that says why Run and Write are blocked (unsaved text in the Studio). */
   blockedBy?: string;
 }
@@ -96,7 +97,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
     setBusy(true);
     setError(null);
     try {
-      if (pending.action === "write") await onWrite(confirmed);
+      if (pending.action === "write") setError((await onWrite(confirmed)) ?? null);
       else await onRun({ ...pending.action, confirm_unknown_cost: confirmed });
       setPending(null);
     } catch (err) {
@@ -280,7 +281,7 @@ export interface BriefTabApi {
   preview: (briefId: string, action: BriefActionInput) => Promise<BriefPreview>;
   run: (briefId: string, action: BriefRunInput) => Promise<void>;
   writePreview: (briefId: string) => Promise<BriefPreview>;
-  write: (briefId: string, confirmUnknownCost: boolean) => Promise<void>;
+  write: (briefId: string, confirmUnknownCost: boolean) => Promise<string | void>;
 }
 
 /** Loads the idea's latest brief for the panel and reloads it after a new version. */

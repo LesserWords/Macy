@@ -189,7 +189,7 @@ To add a service:
 
 `check.sh` and CI `check` run `uv run python scripts/check_traceability.py`. It runs four checks:
 
-1. **Scenario → test:** in an OpenSpec change with one or more ticked tasks, each `#### Scenario` needs a line `- **Tests:** `tests/<file>.py::<test>``. Each named test must exist.
+1. **Scenario → test:** in an OpenSpec change with one or more ticked tasks, each `#### Scenario` needs a line `- **Tests:** `tests/<file>.py::<test>``. A web test is `` `web/src/<file>.test.tsx::<test title>` ``; a web file without a title does not count. Each named test must exist.
 2. **ADR claim → config:** a ```` ```macy-claims ```` YAML block in an ADR must match Compose. Keys: `containers.<tier>` (services without `profiles`) and `remote_mcp_default.<tier>`. Tiers: `pocket`, `team`. An unknown key or tier fails.
 3. **MODIFIED header → main spec:** each `### Requirement:` under `## MODIFIED Requirements` in an open change must exist in `openspec/specs/<capability>/spec.md`. The failure names the change and the header. Archived changes are skipped.
 4. **Markdown link → file:** each relative link in a tracked `.md` file must point to an existing file. The failure names the file and the line. URLs, anchors, absolute paths and code are skipped.

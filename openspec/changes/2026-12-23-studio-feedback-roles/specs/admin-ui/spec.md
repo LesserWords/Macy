@@ -103,7 +103,7 @@ Draft Studio SHALL disable the actions a viewer may not take, say why, and repor
 - **WHEN** the server refuses a save
 - **THEN** the screen does not say that the draft was saved and keeps the text
 - **Slice:** S4
-- **Tests:** `web/src/__tests__/DraftSafety.test.tsx`
+- **Tests:** `web/src/__tests__/DraftSafety.test.tsx::shows one message when the save fails`, `web/src/__tests__/DraftSafety.test.tsx::waits for the answer`
 
 ### Requirement: Unsaved image slot text is protected
 Draft Studio SHALL treat text typed in an image slot and not saved as unsaved work (`#325`).
@@ -118,7 +118,7 @@ Draft Studio SHALL treat text typed in an image slot and not saved as unsaved wo
 - **WHEN** a member types while the slot save runs
 - **THEN** the new text stays and counts as unsaved
 - **Slice:** S4
-- **Tests:** `web/src/__tests__/ImageSlots.test.tsx`
+- **Tests:** `web/src/__tests__/ImageSlots.test.tsx::keeps what was typed while the save ran`
 
 ### Requirement: A list reload does not undo an action
 Studio SHALL keep the result of a run, publish, draft approval or decline, import, new token or feature switch when the following list reload fails or answers with older data.
@@ -127,10 +127,10 @@ Studio SHALL keep the result of a run, publish, draft approval or decline, impor
 - **WHEN** an action works and the reload does not
 - **THEN** the screen keeps the result and says that the list did not load
 - **Slice:** S4
-- **Tests:** `web/src/__tests__/StudioFailures.test.tsx`
+- **Tests:** `web/src/__tests__/StudioFailures.test.tsx::keeps the publish reason when the list reload after it fails`, `web/src/__tests__/StudioFailures.test.tsx::moves to the next draft after an approve whose list reload fails`, `web/src/__tests__/ImportDraft.test.tsx::opens the imported draft and reports the reload on its own`, `web/src/__tests__/ConnectAI.test.tsx::shows the new token when the list reload fails`
 
 #### Scenario: A feature switch is kept
 - **WHEN** a member changes a switch while an older read runs
 - **THEN** the switch keeps the saved value and the other switches wait until the save ends
 - **Slice:** S4
-- **Tests:** `web/src/__tests__/AdminSettings.test.tsx`
+- **Tests:** `web/src/__tests__/AdminSettings.test.tsx::keeps the saved list when an older read of the workspace answers later`, `web/src/__tests__/AdminSettings.test.tsx::takes no other switch until the save answered`
