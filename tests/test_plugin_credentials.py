@@ -233,7 +233,7 @@ def test_refused_settings_are_named_without_their_values(
     assert "VALUE" not in str(refused.value)
 
 
-USER_PART = "remove the user name and password from the address"
+USER_PART = "remove the user name and password from the address, and write another '@' as '%40'"
 BAD_PORT = "the port must be a number from 0 to 65535"
 
 
@@ -242,6 +242,14 @@ BAD_PORT = "the port must be a number from 0 to 65535"
     [
         ("llm", "openai_compat", "base_url", "http://user:VALUE@127.0.0.1:8000/v1", USER_PART),
         ("llm", "ollama", "base_url", "http://VALUE@127.0.0.1:11434/v1", USER_PART),
+        ("llm", "openai_compat", "base_url", "http://user:12345/VALUE@127.0.0.1/v1", USER_PART),
+        (
+            "publisher",
+            "http_webhook",
+            "endpoint_url",
+            "https://u:12345/VALUE@h.example.com",
+            USER_PART,
+        ),
         ("publisher", "http_webhook", "endpoint_url", "https://u:VALUE@example.com", USER_PART),
         ("publisher", "http_webhook", "endpoint_url", "https://example.com:VALUE/in", BAD_PORT),
         ("llm", "openai_compat", "base_url", "http://user:VALUE/key@127.0.0.1/v1", BAD_PORT),
@@ -308,6 +316,7 @@ def test_user_part_under_any_name_is_refused(
     [
         ("http://user:VALUE@127.0.0.1:8000/v1", "http://127.0.0.1:8000/v1"),
         ("http://user:VALUE/key@127.0.0.1/v1", "hidden address"),
+        ("http://user:12345/VALUE@127.0.0.1/v1", "hidden address"),
         ("http://127.0.0.1:8000/v1?a=b#c", "http://127.0.0.1:8000/v1?a=b#c"),
     ],
 )
@@ -463,6 +472,212 @@ def test_publish_repeats_no_part_of_a_refused_request(
     assert result["status"] == "failed"
     assert reason in result["error"]
     assert "VALUE" not in result["error"]
+
+
+def _save_secrets(  # noqa: PLR0913
+    way: str,
+    conn: psycopg.Connection[Any],
+    who: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    secrets: dict[str, str],
+) -> str:
+    """Save the secrets of the AI app on one of the save paths; return the text of the error."""
+    ws, admin = who["workspace_id"], who["admin"]
+    app: dict[str, Any] = {"port": "llm", "plugin": "openrouter"}
+    if way == "api":
+        with _client(monkeypatch) as client:
+            answer = client.put(
+                "/api/v1/admin/integrations/llm",
+                json={"workspace_id": str(ws), "plugin": "openrouter", "secrets": secrets},
+                headers=_login(client, who["admin_email"]),
+            )
+        return "" if answer.status_code == 200 else str(answer.json())
+    if way == "cli":
+        args = ["--workspace-id", str(ws), "--user-id", str(admin), "--port", "llm"]
+        args += ["--plugin", "openrouter", "--secrets", json.dumps(secrets)]
+        assert _command(["integrations", "set", *args]) in (0, 1)
+        return capsys.readouterr().err
+    try:
+        if way == "preset":
+            services.apply_integration_preset(
+                conn,
+                workspace_id=ws,
+                user_id=admin,
+                preset_name="pro_cloud",
+                port_overrides={"llm": {"secrets": secrets}},
+            )
+        elif way == "direct":
+            set_workspace_integration(
+                conn, workspace_id=ws, updated_by=admin, secrets=secrets, **app
+            )
+        else:
+            services.save_integration(conn, workspace_id=ws, user_id=admin, settings=secrets, **app)
+    except ValueError as exc:
+        return str(exc)
+    return ""
+
+
+SAVE_PATHS = ["api", "cli", "preset", "direct", "settings"]
+
+
+@pytest.mark.parametrize("way", SAVE_PATHS)
+def test_secret_with_a_control_character_is_not_saved(  # noqa: PLR0913
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cli_key: str,
+    way: str,
+) -> None:
+    ws = team["workspace_id"]
+    for cut in ("\n", "\r\n", "\0", "\x1b", "\x85", "\u2028"):
+        secrets = {"api_key": f"VALUE-a{cut}VALUE-b"}
+        text = _save_secrets(way, db_conn, team, monkeypatch, capsys, secrets)
+        assert (
+            "api_key: has a line break or another control character. Copy only the key" in text
+        ), repr(cut)
+        assert "VALUE" not in text
+        assert db.get_workspace_integration(db_conn, workspace_id=ws, port="llm") is None
+
+
+@pytest.mark.parametrize("way", SAVE_PATHS)
+def test_one_line_break_at_the_end_of_a_pasted_secret_is_dropped(  # noqa: PLR0913
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cli_key: str,
+    way: str,
+) -> None:
+    for end in ("\n", "\r\n", "\r"):
+        secrets = {"api_key": f"VALUE{end}"}
+        assert _save_secrets(way, db_conn, team, monkeypatch, capsys, secrets) == ""
+        row = db.get_workspace_integration(db_conn, workspace_id=team["workspace_id"], port="llm")
+        assert row is not None
+        assert decrypt_secrets(row["secrets"], cli_key) == {"api_key": "VALUE"}
+    twice = {"api_key": "VALUE\n\n"}
+    text = _save_secrets(way, db_conn, team, monkeypatch, capsys, twice)
+    assert "api_key: has a line break" in text
+
+
+def test_secret_that_has_lines_keeps_them(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], key: str
+) -> None:
+    app = {"workspace_id": team["workspace_id"], "port": "analytics_source", "plugin": "gsc"}
+    lines = '{\r\n\t"private_key": "VALUE"\n}'
+    services.save_integration(
+        db_conn, **app, user_id=team["admin"], secrets={"service_account_json": f"{lines}\n"}
+    )
+    kept = _stored(db_conn, team["workspace_id"])["secrets"]
+    assert decrypt_secrets(kept, key) == {"service_account_json": lines}
+    text = ""
+    try:
+        services.save_integration(
+            db_conn, **app, user_id=team["admin"], secrets={"service_account_json": "VALUE\0{}"}
+        )
+    except ValueError as exc:
+        text = str(exc)
+    assert text.startswith("Invalid settings: service_account_json: has a line break or another")
+
+
+@pytest.mark.parametrize(
+    ("plugin", "stored"),
+    [
+        ("openrouter", "VALUE-a\nVALUE-b"),
+        ("openrouter", "VALUE\u2100"),
+        ("openrouter", "VALUE "),
+        ("openrouter", "VALUE\n"),
+        ("openai_compat", "VALUE-a\nVALUE-b"),
+        ("openai_compat", "VALUE\u2100"),
+        ("ollama", "VALUE-a\nVALUE-b"),
+    ],
+)
+def test_stored_ai_key_that_http_refuses_is_not_repeated(  # noqa: PLR0913
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    key: str,
+    plugin: str,
+    stored: str,
+) -> None:
+    """The AI client puts the key in the text of its error, so Macy stops before the client."""
+    ws, user, campaign = _setup_test_workspace_and_campaign(db_conn)
+    for port, name, settings, secrets in (
+        ("llm", plugin, {"base_url": "http://127.0.0.1:9/v1"}, {"api_key": stored}),
+        ("news_search", "fake", {}, {}),
+    ):
+        db.upsert_workspace_integration(
+            db_conn,
+            workspace_id=ws,
+            port=port,
+            plugin=name,
+            settings=settings,
+            secrets=encrypt_secrets(secrets, key),
+            updated_by=user,
+        )
+    reports: list[BaseException] = []
+    monkeypatch.setattr(
+        "engine.observability.capture_exception", lambda exc, **kwargs: reports.append(exc)
+    )
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws, campaign_id=campaign, user_id=user)
+    tested = ""
+    with caplog.at_level("DEBUG"):
+        pipeline.execute_run(db_conn, run_id, workspace_id=ws, offline=False)
+        try:
+            services.test_integration(db_conn, workspace_id=ws, user_id=user, port="llm")
+        except ValueError as exc:
+            tested = str(exc)
+    run = db.get_run(db_conn, workspace_id=ws, run_id=run_id)
+    assert run is not None
+    events = [e["payload"] for e in db.list_events(db_conn, workspace_id=ws)]
+    kept = json.dumps([run, events], default=str)
+    traces = "".join("".join(traceback.format_exception(exc)) for exc in reports)
+    assert run["status"] == "failed"
+    assert "The key of the AI app has a line break" in run["error"]["message"]
+    assert "The key of the AI app has a line break" in tested
+    assert "VALUE" not in kept + caplog.text + traces + tested
+
+
+def test_chat_work_with_a_stored_ai_key_that_http_refuses_ends_cleanly(
+    db_conn: psycopg.Connection[Any], caplog: pytest.LogCaptureFixture, key: str
+) -> None:
+    """Research and scoring end their run as failed, and a draft import writes nothing."""
+    ws, user, _campaign = _setup_test_workspace_and_campaign(db_conn)
+    ids: dict[str, Any] = {"workspace_id": ws, "user_id": user}
+    to_score = services.run_mcp_research(db_conn, offline=True, **ids)["run_id"]
+    db.upsert_workspace_integration(
+        db_conn,
+        workspace_id=ws,
+        port="llm",
+        plugin="openrouter",
+        settings={"base_url": "http://127.0.0.1:9/v1"},
+        secrets=encrypt_secrets({"api_key": "VALUE-a\nVALUE-b"}, key),
+        updated_by=user,
+    )
+
+    def _refused(call: Callable[..., Any], **kwargs: Any) -> str:
+        try:
+            call(db_conn, **ids, **kwargs)
+        except ValueError as exc:
+            return str(exc)
+        return ""
+
+    with caplog.at_level("DEBUG"):
+        texts = [_refused(services.score_mcp_topics), _refused(services.run_mcp_research)]
+        runs = db.list_runs(db_conn, workspace_id=ws)
+        draft = {"markdown_text": "# Lenses\n\nA short text.", "deterministic_only": False}
+        texts.append(_refused(services.import_external_draft, **draft))
+    assert [text[:42] for text in texts] == ["The key of the AI app has a line break, a "] * 3
+    assert len(runs) == 2
+    assert to_score in [run["id"] for run in runs]
+    assert {run["status"] for run in runs} == {"failed"}
+    assert db.list_runs(db_conn, workspace_id=ws) == runs
+    assert db.list_drafts(db_conn, workspace_id=ws) == []
+    events = db.list_events(db_conn, workspace_id=ws)
+    assert [e["type"] for e in events].count("run.failed") == 2
+    kept = json.dumps([runs, [e["payload"] for e in events]], default=str)
+    assert "VALUE" not in kept + caplog.text + "".join(texts)
 
 
 def test_keyword_chain_says_which_providers_it_takes(

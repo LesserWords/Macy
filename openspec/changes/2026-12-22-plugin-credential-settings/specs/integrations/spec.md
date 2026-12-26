@@ -59,6 +59,19 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 - **Slice:** S1
 - **Tests:** `tests/test_safe_http.py::test_header_that_http_refuses_is_not_repeated`, `tests/test_plugin_credentials.py::test_run_repeats_no_part_of_a_refused_request`, `tests/test_plugin_credentials.py::test_publish_repeats_no_part_of_a_refused_request`
 
+#### Scenario: Secret with a control character
+- **WHEN** an admin saves a secret with a line break, a NUL or another control character, on any save path
+- **THEN** nothing is stored, and the error names the setting and not the value
+- **AND** one line break at the end is dropped first, and a setting in `multiline_secrets` keeps its lines
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_secret_with_a_control_character_is_not_saved`, `tests/test_plugin_credentials.py::test_one_line_break_at_the_end_of_a_pasted_secret_is_dropped`, `tests/test_plugin_credentials.py::test_secret_that_has_lines_keeps_them`
+
+#### Scenario: Stored AI key that HTTP refuses
+- **WHEN** a run, **Test**, chat research, chat scoring or a draft import uses an AI app with such a key from an earlier save
+- **THEN** it fails with a fixed text before a request, and no error, log line, event or report repeats the key
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_stored_ai_key_that_http_refuses_is_not_repeated`, `tests/test_plugin_credentials.py::test_chat_work_with_a_stored_ai_key_that_http_refuses_ends_cleanly`
+
 #### Scenario: Rule of a plugin that holds no value
 - **WHEN** a plugin refuses a setting with a `SettingRule`
 - **THEN** the error has the text of the rule, such as the providers that the keyword chain takes
