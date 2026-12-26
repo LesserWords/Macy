@@ -7567,6 +7567,13 @@ def _validate_publish_outcome(raw_result: Any, *, mode: str) -> PublishedContent
     ):
         msg = "Destination reported content live while mode='draft'"
         raise PublishError(msg)
+    if mode == "draft" and published.status == "scheduled":
+        # It would go live later without a live decision in Macy (#366).
+        msg = (
+            "The destination scheduled this post to go live, but Macy asked for a draft. "
+            "Cancel the schedule there, then publish again."
+        )
+        raise PublishError(msg)
     return published
 
 

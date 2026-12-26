@@ -316,7 +316,7 @@ CREATE TABLE publications (
   id           uuid NOT NULL DEFAULT uuidv7(),
   draft_id     uuid NOT NULL,
   destination  text NOT NULL,                           -- plugin name + target, e.g. 'http_webhook'
-  mode         text NOT NULL CHECK (mode IN ('draft','scheduled','live')), -- 'draft' when the publisher answers draft or scheduled; 'scheduled' is not written
+  mode         text NOT NULL CHECK (mode IN ('draft','scheduled','live')), -- 'draft' when the post is not live yet; 'scheduled' is not written
   status       text NOT NULL CHECK (status IN ('pending','published','failed')),
   external_id  text,
   url          text,

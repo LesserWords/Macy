@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: An answer that is not live is stored as a draft
-When a publisher answers `draft` or `scheduled`, the system SHALL store the publication with `status = published` and `mode = draft`, for any requested mode, with the send time as its date. The publication SHALL NOT read as live. The date of a `scheduled` answer SHALL be kept in `scheduled_at` until the post is live (`F16`).
+When a publisher answers `draft`, or answers `scheduled` to a live request, the system SHALL store the publication with `status = published` and `mode = draft`, with the send time as its date. The publication SHALL NOT read as live. The date of a `scheduled` answer SHALL be kept in `scheduled_at` until the post is live (`F16`).
 
 #### Scenario: The destination keeps a draft or schedules the post
 - **WHEN** a live publish gets the answer `draft` or `scheduled`

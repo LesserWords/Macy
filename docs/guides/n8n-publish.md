@@ -157,7 +157,8 @@ End the n8n workflow with a **Respond to Webhook** node returning HTTP `200` and
 ### Valid `status` Values and Error Handling
 
 - **Success statuses:** `"published"`, `"scheduled"`, `"draft"`. Macy records `external_id`, `url`, `published_at`, and `raw` in `publications`, marks the draft as published, and emits the `article.published` domain event.
-- **`"scheduled"` and `"draft"` mean "not live yet":** For any requested mode, Macy stores the row with `mode = 'draft'` and the send time as `published_at`. Studio shows **Sent as draft**. The event keeps your `status` and the requested mode.
+- **`"scheduled"` and `"draft"` mean "not live yet":** Macy stores the row with `mode = 'draft'` and the send time as `published_at`. Studio shows **Sent as draft**. The event keeps your `status` and the requested mode.
+- **Never answer `"scheduled"` when `mode === "draft"`:** The post would go live later without a live decision in Macy. Macy refuses the answer and stores the publish as failed. Answer `"draft"` and leave the post without a date.
 - **Planned time:** With `"scheduled"`, put the go-live time in `published_at`. Macy keeps it in `publications.scheduled_at`.
 - **When the post goes live later:** Macy does not learn it by itself. Publish again as **Live (public)** and answer `"published"` with the same `external_id`. Without `published_at`, Macy uses the time of this publish.
 - **Failure handling:** If your n8n workflow returns HTTP `>= 300`, invalid JSON, schema errors, or `PublishedContent.status == "failed"`, Macy stores `publications.status = 'failed'` with the error message and enables **Retry Publish** in the Draft Review UI.

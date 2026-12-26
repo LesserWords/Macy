@@ -16,6 +16,7 @@ Macy uses a transactional outbox to emit domain events whenever editorial milest
   - `mode`: `live`, or `draft` when the post is not live.
   - `requested_mode`: the mode that Macy asked the destination for. On staging it is always `draft`.
   - `status`: the answer of the destination (`published`, `scheduled` or `draft`).
+- `publication.mode_changed`: A person published an article again and its mode changed, or the destination did not follow the requested mode. Read `from_mode`, `to_mode` and `requested_mode`: when `to_mode` is not `requested_mode`, the destination did not follow the request.
 
 Deliveries are dispatched asynchronously with exponential backoff for up to 24 hours.
 
