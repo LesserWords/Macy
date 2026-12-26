@@ -66,6 +66,19 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 - **Slice:** S1
 - **Tests:** `tests/test_plugin_credentials.py::test_secret_with_a_control_character_is_not_saved`, `tests/test_plugin_credentials.py::test_one_line_break_at_the_end_of_a_pasted_secret_is_dropped`, `tests/test_plugin_credentials.py::test_secret_that_has_lines_keeps_them`
 
+#### Scenario: Key for a request header
+- **WHEN** an admin saves a secret that the plugin lists in `header_secrets`
+- **THEN** the spaces and line breaks around it are dropped, and a character that HTTP refuses is an error
+- **AND** a secret that is not in the list keeps its spaces and characters
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_key_for_a_header_is_saved_only_as_a_header_can_hold_it`, `tests/test_plugin_credentials.py::test_secret_that_no_header_holds_keeps_its_characters`
+
+#### Scenario: AI key in the environment of the operator
+- **WHEN** HTTP refuses the key of an AI app, and the key comes from the environment
+- **THEN** the error names the environment variable that the operator must correct
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_key_of_the_operator_is_corrected_in_the_environment`
+
 #### Scenario: Stored AI key that HTTP refuses
 - **WHEN** a run, **Test**, chat research, chat scoring or a draft import uses an AI app with such a key from an earlier save
 - **THEN** it fails with a fixed text before a request, and no error, log line, event or report repeats the key
@@ -152,6 +165,12 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 - **THEN** the command, also with `--check`, names the setting, does not change the row and ends with code 1
 - **Slice:** S1
 - **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_reports_a_user_part_in_an_address`
+
+#### Scenario: Credential that is an address
+- **WHEN** a `SecretStr` setting holds an address with a user name and a password
+- **THEN** the command moves it as each other credential
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_moves_a_credential_that_is_an_address`
 
 #### Scenario: Read before and after
 - **WHEN** a plugin reads its credential before and after the move
