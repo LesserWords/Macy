@@ -3958,7 +3958,9 @@ def list_publications(
             """
             SELECT id, workspace_id, draft_id, destination, mode, status,
                    external_id, url, title, published_at, error, response, created_at,
-                   count(*) OVER () AS total
+                   count(*) OVER () AS total,
+                   count(*) FILTER (WHERE status = 'published' AND mode IS DISTINCT FROM 'draft')
+                     OVER () AS live
             FROM publications
             WHERE workspace_id = %(workspace_id)s
             ORDER BY published_at DESC NULLS LAST, created_at DESC
@@ -5141,7 +5143,7 @@ def mark_draft_published(
 
 
 def count_ideas_awaiting_review(conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID) -> int:
-    """Count ideas whose latest draft (same order as `list_drafts_for_review`) awaits review."""
+    """Count ideas whose latest draft (same order as `list_draft_queue`) awaits review."""
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -5166,14 +5168,8 @@ def list_drafts_for_review(
     *,
     workspace_id: uuid.UUID,
     statuses: tuple[str, ...] = ("pass", "approved", "declined", "published"),
-    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
-    """List reviewable or decided drafts joined with brief, run, campaign, and quality.
-
-    With ``latest_per_idea`` each opportunity has one row (highest brief version, then highest
-    revision, then newest), and rows carry ``publication_mode`` and ``publication_destination``
-    of the draft's published publication (a live row wins over a draft-mode row; NULL if none).
-    """
+    """List reviewable or decided drafts joined with brief, run, campaign, and quality."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -5186,8 +5182,7 @@ def list_drafts_for_review(
                    c.name AS campaign_name, c.locale AS campaign_locale,
                    qr.verdict AS quality_verdict, qr.score AS quality_score,
                    qr.findings AS quality_findings, qr.checks AS quality_checks,
-                   qr.evaluator_model,
-                   pp.mode AS publication_mode, pp.destination AS publication_destination
+                   qr.evaluator_model
             FROM drafts d
             JOIN briefs b
               ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
@@ -5199,38 +5194,99 @@ def list_drafts_for_review(
               ON c.workspace_id = run.workspace_id AND c.id = run.campaign_id
             LEFT JOIN quality_reports qr
               ON qr.workspace_id = d.workspace_id AND qr.draft_id = d.id
-            LEFT JOIN LATERAL (
-              SELECT p.mode, p.destination
-              FROM publications p
-              WHERE p.workspace_id = d.workspace_id AND p.draft_id = d.id
-                AND p.status = 'published'
-              ORDER BY (p.mode IS DISTINCT FROM 'draft') DESC, p.published_at DESC NULLS LAST
-              LIMIT 1
-            ) pp ON true
             WHERE d.workspace_id = %(workspace_id)s
               AND d.status = ANY(%(statuses)s)
-              AND (NOT %(latest)s OR NOT EXISTS (
-                SELECT 1
-                FROM drafts d2
-                JOIN briefs b2
-                  ON b2.workspace_id = d2.workspace_id AND b2.id = d2.brief_id
-                WHERE d2.workspace_id = d.workspace_id
-                  AND b2.opportunity_id = b.opportunity_id
-                  AND d2.status = ANY(%(statuses)s)
-                  AND (b2.version, d2.revision, d2.created_at)
-                      > (b.version, d.revision, d.created_at)
-              ))
             ORDER BY (d.status = 'pass') DESC,
                      COALESCE(d.decided_at, d.created_at) DESC,
                      d.revision DESC
             """,
-            {"workspace_id": workspace_id, "statuses": list(statuses), "latest": latest_per_idea},
+            {"workspace_id": workspace_id, "statuses": list(statuses)},
         )
-        rows = [dict(r) for r in cur.fetchall()]
-    if not latest_per_idea:
-        for row in rows:
-            del row["publication_mode"], row["publication_destination"]
-    return rows
+        return [dict(r) for r in cur.fetchall()]
+
+
+def list_draft_queue(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    limit: int,
+    per_status: int,
+) -> list[dict[str, Any]]:
+    """Return the Studio list rows: one draft per idea, in list order.
+
+    An idea's draft is the highest brief version, then highest revision, then newest. Drafts
+    that need action come first, waiting drafts before the rest of them, newest first, with the
+    id as the last key. ``card_status`` is the status that Studio shows (``sent_draft`` for a
+    draft-mode publication; a live publication wins over a draft-mode one) and ``status_count``
+    counts all drafts of it.
+
+    Only these rows come back: the first ``limit``, the first ``per_status`` of each status, and
+    each waiting draft with no ``draft.awaiting_approval`` event yet (``unannounced``).
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            WITH latest AS (
+              SELECT DISTINCT ON (b.opportunity_id)
+                     d.id, d.brief_id, d.revision, d.status, d.created_at, d.decided_at,
+                     b.opportunity_id
+              FROM drafts d
+              JOIN briefs b
+                ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
+              WHERE d.workspace_id = %(workspace_id)s
+              ORDER BY b.opportunity_id, b.version DESC, d.revision DESC, d.created_at DESC
+            ),
+            shown AS (
+              SELECT l.*,
+                     pp.mode AS publication_mode, pp.destination AS publication_destination,
+                     CASE WHEN l.status = 'published' AND pp.mode = 'draft'
+                          THEN 'sent_draft' ELSE l.status END AS card_status,
+                     l.status = 'pass' AND NOT EXISTS (
+                       SELECT 1
+                       FROM events e
+                       WHERE e.workspace_id = %(workspace_id)s
+                         AND e.entity_type = 'draft' AND e.entity_id = l.id
+                         AND e.type = 'draft.awaiting_approval'
+                     ) AS unannounced,
+                     row_number() OVER (
+                       ORDER BY (l.status IN
+                                  ('draft', 'evaluating', 'revision', 'reject', 'pass')) DESC,
+                                (l.status = 'pass') DESC,
+                                COALESCE(l.decided_at, l.created_at) DESC,
+                                l.revision DESC, l.id
+                     ) AS position
+              FROM latest l
+              LEFT JOIN LATERAL (
+                SELECT p.mode, p.destination
+                FROM publications p
+                WHERE p.workspace_id = %(workspace_id)s AND p.draft_id = l.id
+                  AND p.status = 'published'
+                ORDER BY (p.mode IS DISTINCT FROM 'draft') DESC, p.published_at DESC NULLS LAST
+                LIMIT 1
+              ) pp ON true
+            ),
+            ranked AS (
+              SELECT shown.*,
+                     row_number() OVER (PARTITION BY card_status ORDER BY position)
+                       AS status_position,
+                     count(*) OVER (PARTITION BY card_status) AS status_count
+              FROM shown
+            )
+            SELECT r.*, d.payload->>'title' AS title, o.run_id,
+                   qr.verdict AS quality_verdict, qr.score AS quality_score
+            FROM ranked r
+            JOIN drafts d
+              ON d.workspace_id = %(workspace_id)s AND d.id = r.id
+            JOIN opportunities o
+              ON o.workspace_id = %(workspace_id)s AND o.id = r.opportunity_id
+            LEFT JOIN quality_reports qr
+              ON qr.workspace_id = %(workspace_id)s AND qr.draft_id = r.id
+            WHERE r.position <= %(limit)s OR r.status_position <= %(per_status)s OR r.unannounced
+            ORDER BY r.position
+            """,
+            {"workspace_id": workspace_id, "limit": limit, "per_status": per_status},
+        )
+        return [dict(r) for r in cur.fetchall()]
 
 
 def list_latest_drafts_for_run(

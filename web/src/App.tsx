@@ -13,7 +13,7 @@ import { pathToRoute, routeToPath } from "./lib/routes";
 import { WORKSPACE_COLORS, rememberWorkspace, rememberedWorkspace, workspaceColor } from "./lib/workspaceColor";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
 import type { DraftImport } from "./components/ImportDraft";
-import { DraftQueue, type DraftQueueItem } from "./pages/DraftQueue";
+import { DraftQueue, PAGE, type DraftQueueItem } from "./pages/DraftQueue";
 import type { BriefActionInput, BriefData, BriefPreview, BriefRunInput, BriefTabApi } from "./components/BriefPanel";
 import { DraftStudio, type StudioDraft, type VerifyPreview, type VerifyResult } from "./pages/DraftStudio";
 import type { AiProposal } from "./components/ProposalsInbox";
@@ -87,6 +87,14 @@ const publishedSince = (draft: StudioDraft, failed: PublishAnswer) =>
 const asApiError = (err: unknown) =>
   err instanceof ApiError ? err : new ApiError(0, "UNKNOWN", err instanceof Error ? err.message : String(err), "");
 
+type DraftRow = { id: string; status: string; payload?: { title?: string }; publication_mode?: string | null };
+
+const toDraftCard = (row: DraftRow): DraftQueueItem => ({
+  id: row.id,
+  title: row.payload?.title ?? "",
+  status: row.status === "published" && row.publication_mode === "draft" ? "sent_draft" : row.status,
+});
+
 export function App() {
   const { t, i18n } = useTranslation();
   const [me, setMe] = useState<AuthMeResponse | null>(null);
@@ -104,6 +112,12 @@ export function App() {
   const [panel, setPanel] = useState<string | null>(initialRoute.panel ?? null);
   const [pendingDraft, setPendingDraft] = useState<string | null>(initialRoute.draftId ?? null);
   const [drafts, setDrafts] = useState<DraftQueueItem[]>([]);
+  // What the loaded pages do not hold: all drafts, per status, and the first of each status below.
+  const [queue, setQueue] = useState<{ total?: number; counts?: Record<string, number>; heads?: DraftQueueItem[] }>({});
+  const draftLimit = useRef(PAGE);
+  // Only the newest list read counts, also after leaving a workspace and coming back.
+  const draftRead = useRef(0);
+  const [showingMore, setShowingMore] = useState<{ busy?: boolean; failed?: boolean }>({});
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
   // Per draft, so the reason of a failed publish outlives leaving the draft or a click on its tab.
@@ -146,7 +160,7 @@ export function App() {
   const [, setWritten] = useState(0);
   const [brand, setBrand] = useState<BrandProfile | null | undefined>(undefined);
   const [sources, setSources] = useState<Source[] | undefined>(undefined);
-  const [publications, setPublications] = useState<{ items: Publication[]; total: number } | undefined>(undefined);
+  const [publications, setPublications] = useState<{ items: Publication[]; total: number; live: number } | undefined>(undefined);
   const [lastImport, setLastImport] = useState<SitemapImport | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [ideasError, setIdeasError] = useState<string | null>(null);
@@ -238,7 +252,7 @@ export function App() {
       loadInto<Source[] | undefined>("sources", () => (editorial ? get<{ items: Source[] }>("/api/v1/sources").then((r) => r.items) : Promise.resolve(undefined)), setSources),
       loadInto(
         "posts",
-        () => (editorial ? get<{ items: Publication[]; total: number }>("/api/v1/publications") : Promise.resolve({ items: [], total: 0 })),
+        () => (editorial ? get<{ items: Publication[]; total: number; live: number }>("/api/v1/publications") : Promise.resolve({ items: [], total: 0, live: 0 })),
         setPublications,
       ),
       loadInto("brand", () => get<{ brand: { payload: BrandProfile } | null }>("/api/v1/brand").then((r) => r.brand?.payload ?? null), setBrand),
@@ -301,6 +315,25 @@ export function App() {
   };
   const reloadTokens = (workspaceId: string) => loadTokens(workspaceId).catch(() => setTokensFailed(true));
 
+  const loadDrafts = async (workspaceId: string) => {
+    // A reload asks for every page already shown.
+    const limit = draftLimit.current;
+    const read = ++draftRead.current;
+    let data: { items: DraftRow[]; heads?: DraftRow[]; total?: number; counts?: Record<string, number> };
+    try {
+      data = await fetchFor(workspaceId, `/api/v1/drafts?workspace_id=${workspaceId}${limit > PAGE ? `&limit=${limit}` : ""}`);
+    } catch (err) {
+      if (read !== draftRead.current) return;
+      setShowingMore((prev) => (prev.busy ? { failed: true } : prev));
+      throw err;
+    }
+    if (read !== draftRead.current) return;
+    setShowingMore({});
+    setDrafts(data.items.map(toDraftCard));
+    setQueue({ total: data.total, counts: data.counts, heads: data.heads?.map(toDraftCard) });
+    setListed((prev) => ({ ...prev, drafts: true }));
+  };
+
   const loadWorkspace = async (workspaceId: string) => {
     const toggles = writes.current.capabilities ?? 0;
     const homeData = await fetchFor<HomeResponse>(workspaceId, `/api/v1/home?workspace_id=${workspaceId}`);
@@ -313,17 +346,7 @@ export function App() {
     void (homeData.enabled_capabilities.includes("editorial-pipeline") ? loadSetup(workspaceId, true) : loadCampaign(workspaceId)).catch(() => undefined);
     if (homeData.enabled_capabilities.includes("remote-mcp")) await loadTokens(workspaceId);
     else setTokens([]);
-    const draftData = await fetchFor<{ items: Array<Record<string, unknown>> }>(workspaceId,
-      `/api/v1/drafts?workspace_id=${workspaceId}`,
-    );
-    setDrafts(
-      draftData.items.map((item) => ({
-        id: String(item.id ?? ""),
-        title: String((item.payload as { title?: string } | undefined)?.title ?? ""),
-        status: String(item.status ?? "") === "published" && item.publication_mode === "draft" ? "sent_draft" : String(item.status ?? ""),
-      })),
-    );
-    setListed((prev) => ({ ...prev, drafts: true }));
+    await loadDrafts(workspaceId);
     // ADR-042: the API refuses Gate 1 reads when editorial-pipeline is off.
     const ideaData = homeData.enabled_capabilities.includes("editorial-pipeline")
       ? await fetchFor<{ items: Array<Record<string, unknown>> }>(workspaceId,
@@ -374,6 +397,10 @@ export function App() {
     setStudioError(null);
     setIdeas([]);
     setDrafts([]);
+    setQueue({});
+    draftLimit.current = PAGE;
+    draftRead.current += 1;
+    setShowingMore({});
     setListed({});
     setProposals([]);
     setCampaign(undefined);
@@ -742,7 +769,8 @@ export function App() {
         }
       },
       briefApi: briefApi(workspaceId, draftId),
-      nextCount: waiting.length,
+      // Waiting drafts below the loaded pages count too.
+      nextCount: Math.max(waiting.length, (queue.counts?.pass ?? 0) - (studio?.draft.status === "pass" ? 1 : 0)),
       onApproveNext: () =>
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {
           if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id, draftId);
@@ -1044,7 +1072,7 @@ export function App() {
       editorial && {
         id: "posts",
         title: t("posts.title"),
-        summary: publications ? t("settings.postsSummary", { count: publications.total }) : "",
+        summary: publications ? t("settings.postsSummary", { count: publications.live }) : "",
         icon: Newspaper,
         content: gate(
           "posts",
@@ -1413,6 +1441,15 @@ export function App() {
               t("desk.draftsLoadFailed", { name: ws.name }),
               <DraftQueue
                 items={drafts}
+                total={queue.total}
+                loadingMore={showingMore.busy}
+                moreFailed={showingMore.failed}
+                onMore={() => {
+                  setShowingMore({ busy: true });
+                  draftLimit.current = drafts.length + PAGE;
+                  // The failure is said next to the button.
+                  void loadDrafts(ws.workspace_id).catch(() => undefined);
+                }}
                 onOpen={(id) => void openDraft(ws.workspace_id, id)}
                 onNavigate={editorial ? (next) => withTransition(() => setTab(next)) : undefined}
                 importer={{
@@ -1458,7 +1495,8 @@ export function App() {
             onNavigate={(next) => withTransition(() => setTab(next))}
             ideas={ideas}
             ideasReadOnlyReason={ideasReadOnlyReason}
-            drafts={drafts}
+            drafts={[...drafts, ...(queue.heads ?? [])]}
+            counts={queue.counts}
             showIdeas={home ? editorial : true}
             onDecideIdea={(id, decision) => decideIdea(id, decision)}
             onOpenDraft={(id) => ws && void openDraft(ws.workspace_id, id)}
@@ -1471,7 +1509,7 @@ export function App() {
               appsTotal: apps?.items.length,
               // The API sends money as a decimal string. Undefined: the campaign has not loaded.
               runCapUsd: campaign === undefined ? undefined : campaign?.run_cap_usd != null ? Number(campaign.run_cap_usd) : null,
-              published: publications?.total,
+              published: publications?.live,
               failed: {
                 sources: failed.sources ? t("settings.sources.loadFailed", { name: ws?.name ?? "" }) : undefined,
                 brand: failed.brand ? t("settings.brand.loadFailed", { name: ws?.name ?? "" }) : undefined,
