@@ -589,27 +589,26 @@ def structured_call[T: BaseModel](  # noqa: PLR0913
     )
 
     def persist(raw: Any, response_payload: dict[str, Any]) -> None:
-        if conn is None or workspace_id is None:
-            return
-        _persist_usage_and_payload(
-            conn,
-            workspace_id=workspace_id,
-            run_id=run_id,
-            stage=stage,
-            vendor=vendor,
-            model=target_model,
-            cost_usd=Decimal("0.000000"),
-            reports_real_cost=True,
-            entity=entity,
-            latency_ms=int((time.perf_counter() - start_time) * 1000),
-            prompt_version=prompt_version,
-            raw_completion=raw,
-            request_payload={
-                "messages": call_params["messages"],
-                "extra_body": call_params["extra_body"],
-            },
-            response_payload=response_payload,
-        )
+        if conn is not None and workspace_id is not None:
+            _persist_usage_and_payload(
+                conn,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                stage=stage,
+                vendor=vendor,
+                model=target_model,
+                cost_usd=Decimal("0.000000"),
+                reports_real_cost=True,
+                entity=entity,
+                latency_ms=int((time.perf_counter() - start_time) * 1000),
+                prompt_version=prompt_version,
+                raw_completion=raw,
+                request_payload={
+                    "messages": call_params["messages"],
+                    "extra_body": call_params["extra_body"],
+                },
+                response_payload=response_payload,
+            )
 
     response_model, raw_completion = _execute_openrouter(
         adapter,
