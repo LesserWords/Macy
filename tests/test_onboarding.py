@@ -3,49 +3,22 @@
 from __future__ import annotations
 
 import json
-import os
 import uuid
 from collections.abc import Generator
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
 
-
-def _swap_db_name(db_url: str, db_name: str) -> str:
-    parsed = urlsplit(db_url)
-    return urlunsplit((parsed.scheme, parsed.netloc, f"/{db_name}", parsed.query, parsed.fragment))
+from tests.e2e.editorial_helpers import create_isolated_modes_db
 
 
 @pytest.fixture
 def isolated_empty_db(monkeypatch: pytest.MonkeyPatch) -> Generator[str, None, None]:
-    """Create a fresh migrated PostgreSQL database with zero workspaces for onboarding tests."""
-    from engine.migrations import run_startup_migrations
-
-    base_owner_url = os.environ["OWNER_DATABASE_URL"]
-    tmp_db_name = f"macy_onb_{uuid.uuid4().hex[:8]}"
-    tmp_url = _swap_db_name(base_owner_url, tmp_db_name)
-
-    from psycopg import sql
-
-    with psycopg.connect(base_owner_url, autocommit=True) as admin_conn:
-        admin_conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(tmp_db_name)))
-
-    try:
-        applied = run_startup_migrations(
-            env={"AUTO_MIGRATE": "true", "MIGRATION_DATABASE_URL": tmp_url}
-        )
-        assert len(applied) >= 1
+    """A fresh migrated PostgreSQL database with zero workspaces for onboarding tests."""
+    with create_isolated_modes_db() as tmp_url:
         monkeypatch.setenv("DATABASE_URL", tmp_url)
         yield tmp_url
-    finally:
-        with psycopg.connect(base_owner_url, autocommit=True) as admin_conn:
-            admin_conn.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
-                    sql.Identifier(tmp_db_name)
-                )
-            )
 
 
 def test_bootstrap_onboarding_atomic_and_single_use(isolated_empty_db: str) -> None:

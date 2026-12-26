@@ -1,14 +1,16 @@
 import os
 from collections.abc import Generator
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 import pytest
 from hypothesis import HealthCheck, settings
+from psycopg import sql
 
 from engine import db
 from scripts.red_evidence import GIT_LOCATION_VARS
-from tests.dbenv import UNSET_URL, resolve_test_db_env
+from tests.dbenv import UNSET_URL, resolve_test_db_env, worker_url
 
 settings.register_profile(
     "ci",
@@ -33,6 +35,22 @@ def pytest_configure(config: pytest.Config) -> None:
     del config
     if _DB_ENV_ERROR:
         raise pytest.UsageError(_DB_ENV_ERROR)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node: Any) -> None:
+    """`pytest -n`: give each worker its own fresh copy of the migrated test database (#335)."""
+    if TEST_DATABASE_URL == UNSET_URL:
+        return
+    owner_url = os.environ["OWNER_DATABASE_URL"]
+    template, copy = (
+        sql.Identifier(urlsplit(url).path.lstrip("/"))
+        for url in (owner_url, worker_url(owner_url, node.gateway.id))
+    )
+    server = urlsplit(owner_url)._replace(path="/postgres").geturl()
+    with psycopg.connect(server, autocommit=True) as conn:
+        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(copy))
+        conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(copy, template))
 
 
 @pytest.fixture(autouse=True)

@@ -379,6 +379,31 @@ describe("Retrying a partly loaded workspace", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("opens a draft clicked in the moment the list appears (#343)", async () => {
+    // Bodies that are ready at once: the workspace and its lists then arrive in one render.
+    failing = false;
+    const body = async (path: string) => partly(path)?.json() ?? reply(path);
+    const bodies = new Map<string, unknown>();
+    for (const path of ["/api/v1/drafts?workspace_id=ws-1", "/api/v1/drafts/d-1", "/api/v1/drafts/d-1/ai-proposals"])
+      bodies.set(path, await body(path));
+    vi.stubGlobal("fetch", async (path: string) => {
+      const ready = bodies.get(path) ?? bodies.get(path.split("?")[0]) ?? reply(path);
+      return { ok: true, status: 200, json: async () => ready, text: async () => JSON.stringify(ready) };
+    });
+    // Clicks before the browser gets to paint, so before any effect that waits for the paint.
+    const click = new MutationObserver(() => {
+      const card = screen.queryByRole("button", { name: /Acme draft/ });
+      if (!card) return;
+      click.disconnect();
+      card.click();
+    });
+    click.observe(document.body, { childList: true, subtree: true });
+
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Edit text" })).toBeTruthy();
+  });
+
   it("leaves focus where the user moved it while the retry ran", async () => {
     const second = deferred();
     let calls = 0;
