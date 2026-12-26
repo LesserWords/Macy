@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import socket
 import urllib.error
+import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -16,7 +17,7 @@ import pytest
 from engine import budget, db, safe_http, services
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.openrouter import OpenRouterLLM
-from engine.llm import UnknownLLMCost, _llm_plugin_classes, structured_call
+from engine.llm import UnknownLLMCost, UnmeteredLLMCall, _llm_plugin_classes, structured_call
 from engine.quality import claims as claims_mod
 from tests.test_llm_cost_and_key_scope import (
     _DNS,
@@ -599,14 +600,26 @@ class _PricedIdeaLLM(_PricedFakeLLM):
 def test_structured_call_refuses_a_priced_adapter_without_a_ledger(
     db_conn: psycopg.Connection[Any],
 ) -> None:
-    from engine.llm import UnmeteredLLMCall
-
     adapter = _PricedIdeaLLM()
     with pytest.raises(UnmeteredLLMCall):
         _call(adapter)
     with pytest.raises(UnmeteredLLMCall):  # a connection without a workspace
         _call(adapter, db_conn)
     assert adapter.sent == 0
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [{}, {"conn": MagicMock()}, {"workspace_id": uuid.uuid4()}],
+    ids=["neither", "connection_only", "workspace_only"],
+)
+def test_structured_call_refuses_a_provider_cost_adapter_without_a_ledger(
+    ids: dict[str, Any],
+) -> None:
+    adapter = _openrouter("0.003")
+    with pytest.raises(UnmeteredLLMCall):
+        _call(adapter, **ids)
+    adapter.instructor_client.chat.completions.create_with_completion.assert_not_called()
 
 
 def _stateless_sources(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
