@@ -1981,6 +1981,7 @@ def test_j_studio_long_lists(studio_origin: tuple[str, str]) -> None:
         expect(cards).to_have_count(50)
         page.get_by_role("button", name="Show more").click()
         expect(cards).to_have_count(55)
+        expect(cards.nth(50)).to_be_focused()
         expect(page.get_by_role("button", name="Show more")).to_be_hidden()
         assert _serious_axe_violations(page, "Drafts after Show more") == []
         _nav(page, "^Settings$")

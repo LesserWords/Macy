@@ -239,6 +239,8 @@
     "working": "Trabalhando… aguarde para editar.",
     "notEditable": "Este rascunho não pode mais ser editado.",
     "showMore": "Mostrar mais",
+    "loadingMore": "Carregando mais rascunhos…",
+    "moreFailed": "Não foi possível carregar mais rascunhos. Tente de novo.",
     "quickCheck": "Verificação rápida (grátis)",
     "quickCheckOnly": "Só verificação rápida — sem revisão por IA",
     "fullCheck": "Verificação completa",

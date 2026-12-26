@@ -105,6 +105,9 @@ export function App() {
   // What the loaded pages do not hold: all drafts, per status, and the first of each status below.
   const [queue, setQueue] = useState<{ total?: number; counts?: Record<string, number>; heads?: DraftQueueItem[] }>({});
   const draftLimit = useRef(PAGE);
+  // Only the newest list read counts, also after leaving a workspace and coming back.
+  const draftRead = useRef(0);
+  const [showingMore, setShowingMore] = useState<{ busy?: boolean; failed?: boolean }>({});
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
   // Per draft, so the reason of a failed publish outlives leaving the draft or a click on its tab.
@@ -295,12 +298,17 @@ export function App() {
   const loadDrafts = async (workspaceId: string) => {
     // A reload asks for every page already shown.
     const limit = draftLimit.current;
-    const data = await fetchFor<{ items: DraftRow[]; heads?: DraftRow[]; total?: number; counts?: Record<string, number> }>(
-      workspaceId,
-      `/api/v1/drafts?workspace_id=${workspaceId}${limit > PAGE ? `&limit=${limit}` : ""}`,
-    );
-    // Show more was used since this read started: its answer is newer.
-    if (limit < draftLimit.current) return;
+    const read = ++draftRead.current;
+    let data: { items: DraftRow[]; heads?: DraftRow[]; total?: number; counts?: Record<string, number> };
+    try {
+      data = await fetchFor(workspaceId, `/api/v1/drafts?workspace_id=${workspaceId}${limit > PAGE ? `&limit=${limit}` : ""}`);
+    } catch (err) {
+      if (read !== draftRead.current) return;
+      setShowingMore((prev) => (prev.busy ? { failed: true } : prev));
+      throw err;
+    }
+    if (read !== draftRead.current) return;
+    setShowingMore({});
     setDrafts(data.items.map(toDraftCard));
     setQueue({ total: data.total, counts: data.counts, heads: data.heads?.map(toDraftCard) });
     setListed((prev) => ({ ...prev, drafts: true }));
@@ -372,6 +380,8 @@ export function App() {
     setDrafts([]);
     setQueue({});
     draftLimit.current = PAGE;
+    draftRead.current += 1;
+    setShowingMore({});
     setListed({});
     setProposals([]);
     setCampaign(undefined);
@@ -1399,9 +1409,13 @@ export function App() {
               <DraftQueue
                 items={drafts}
                 total={queue.total}
+                loadingMore={showingMore.busy}
+                moreFailed={showingMore.failed}
                 onMore={() => {
+                  setShowingMore({ busy: true });
                   draftLimit.current = drafts.length + PAGE;
-                  void loadDrafts(ws.workspace_id).catch(() => setOpenFailed(true));
+                  // The failure is said next to the button.
+                  void loadDrafts(ws.workspace_id).catch(() => undefined);
                 }}
                 onOpen={(id) => void openDraft(ws.workspace_id, id)}
                 onNavigate={editorial ? (next) => withTransition(() => setTab(next)) : undefined}

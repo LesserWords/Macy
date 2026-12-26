@@ -5224,7 +5224,7 @@ def list_draft_queue(
             WITH latest AS (
               SELECT DISTINCT ON (b.opportunity_id)
                      d.id, d.brief_id, d.revision, d.status, d.created_at, d.decided_at,
-                     d.payload->>'title' AS title, b.opportunity_id
+                     b.opportunity_id
               FROM drafts d
               JOIN briefs b
                 ON b.workspace_id = d.workspace_id AND b.id = d.brief_id
@@ -5267,8 +5267,11 @@ def list_draft_queue(
                      count(*) OVER (PARTITION BY card_status) AS status_count
               FROM shown
             )
-            SELECT r.*, o.run_id, qr.verdict AS quality_verdict, qr.score AS quality_score
+            SELECT r.*, d.payload->>'title' AS title, o.run_id,
+                   qr.verdict AS quality_verdict, qr.score AS quality_score
             FROM ranked r
+            JOIN drafts d
+              ON d.workspace_id = %(workspace_id)s AND d.id = r.id
             JOIN opportunities o
               ON o.workspace_id = %(workspace_id)s AND o.id = r.opportunity_id
             LEFT JOIN quality_reports qr

@@ -24,6 +24,12 @@ Studio SHALL count as published posts only the publications with status `publish
 - **Slice:** S2
 - **Tests:** `tests/test_studio_draft_list_api.py::test_draft_list_pages_fifty_and_breaks_ties_by_id`, `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_long_lists`, `web/src/__tests__/DraftPaging.test.tsx`
 
+#### Scenario: Show more in progress or failed
+- **WHEN** **Show more** is loading or fails
+- **THEN** Studio says so next to the button, sends no second request while it loads, and then moves focus from the button to the first new card
+- **Slice:** S2
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_long_lists`, `web/src/__tests__/DraftPaging.test.tsx`
+
 #### Scenario: Drafts below the page
 - **WHEN** drafts are below the loaded page
 - **THEN** Home lane counts and first cards and the waiting count still include them, and each waiting draft gets its `draft.awaiting_approval` event
