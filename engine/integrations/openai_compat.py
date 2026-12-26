@@ -17,6 +17,7 @@ from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from engine.integrations.registry import IntegrationMisconfigured
 from engine.safe_http import (
     is_forbidden_llm_ip,
     is_local_ip,
@@ -26,6 +27,11 @@ from engine.safe_http import (
 )
 
 _METADATA_HOSTNAMES = frozenset({"metadata.google.internal", "metadata"})
+_ADDRESS_REFUSED = (
+    "Unsafe or invalid http/https URL: the AI app address has no http:// or https://, a malformed "
+    "host or port, or an '@' after the host name. An admin must save the app again with a "
+    "corrected address (write '@' as '%40')."
+)
 
 
 def validate_llm_base_url(url: str) -> str:
@@ -34,8 +40,7 @@ def validate_llm_base_url(url: str) -> str:
     origin = origin_only(clean)
     host = (urlsplit(origin).hostname or "").lower() if "://" in origin else ""
     if not host:
-        msg = "Unsafe or invalid http/https URL"
-        raise ValueError(msg)
+        raise IntegrationMisconfigured(_ADDRESS_REFUSED)
 
     if host in _METADATA_HOSTNAMES:
         msg = f"Unsafe metadata host is forbidden: {host}"
@@ -216,8 +221,7 @@ class UniversalOpenAILLM:
         if origin_only(base_url) != "hidden address":
             with contextlib.suppress(httpx2.InvalidURL):
                 return httpx2.URL(base_url).raw_host.decode("ascii")
-        msg = "Unsafe or invalid http/https URL"
-        raise ValueError(msg)
+        raise IntegrationMisconfigured(_ADDRESS_REFUSED)
 
     def _checked_addresses(self) -> tuple[str, ...]:
         """Addresses a call may connect to under the cost rule (ADR-016, issue #151)."""

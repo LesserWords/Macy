@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import time
-import urllib.parse
 import xml.etree.ElementTree as std_ET
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,7 +27,7 @@ DEADLINE_SECONDS = 120.0
 
 def slug_to_title(url: str) -> str:
     """Generate human-readable title from the URL slug as fallback."""
-    parsed = urllib.parse.urlparse(url)
+    parsed = safe_http.split_url(url)
     path = parsed.path.rstrip("/")
     if not path:
         return parsed.netloc or "Article"
@@ -184,7 +183,7 @@ def _expand_sitemapindex(
         # sitemaps.org: children live on the sitemap's host; one child budget per import.
         # A local fixture file (development only) has no host.
         host = budget["host"]
-        if host is not None and urllib.parse.urlsplit(sub_url).hostname != host:
+        if host is not None and safe_http.split_url(sub_url).hostname != host:
             continue
         if budget["children_left"] <= 0:
             break
@@ -302,7 +301,7 @@ def fetch_sitemap_articles(  # noqa: PLR0913
         raw: metadata dict
     """
     deadline = time.monotonic() + DEADLINE_SECONDS
-    parts = urllib.parse.urlsplit(sitemap_url_or_path)
+    parts = safe_http.split_url(sitemap_url_or_path)
     host = parts.hostname if parts.scheme in ("http", "https") else None
     entries = _collect_entries(
         sitemap_url_or_path,
@@ -321,7 +320,7 @@ def fetch_sitemap_articles(  # noqa: PLR0913
         fetch = (
             titles_left > 0
             and host is not None
-            and urllib.parse.urlsplit(loc).hostname == host
+            and safe_http.split_url(loc).hostname == host
             and time.monotonic() < deadline
         )
         titles_left -= int(fetch)

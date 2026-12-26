@@ -7751,6 +7751,7 @@ def _record_successful_publication(
     requested_mode: str = meta["mode"]
     # `draft` or `scheduled`: the post exists but is not live (#354).
     stored_mode = requested_mode if published.status == "published" else "draft"
+    shown_url = published.url and safe_http.without_credentials(published.url)
 
     with conn.transaction():
         existing_pub = db.get_publication_for_draft(
@@ -7766,7 +7767,7 @@ def _record_successful_publication(
             status="published",
             title=meta["title"],
             external_id=published.external_id,
-            url=published.url,
+            url=None if shown_url == "hidden address" else shown_url,
             published_at=published_at,
             scheduled_at=scheduled_at,
             error=None,
@@ -7813,7 +7814,7 @@ def _record_successful_publication(
                     "mode": stored_mode,
                     "requested_mode": requested_mode,
                     "external_id": published.external_id,
-                    "url": published.url and safe_http.without_credentials(published.url),
+                    "url": shown_url,
                     "status": published.status,
                 },
                 actor_user_id=meta["user_id"],

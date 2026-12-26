@@ -309,16 +309,32 @@ def origin_only(url: str) -> str:
     return f"{parts.scheme}://{host}" if _HOST_RE.fullmatch(host) else "hidden address"
 
 
-def without_credentials(url: str, *, keep_query: bool = True) -> str:
-    """Drop the user part of an address that people may see, and its query unless kept."""
+def without_credentials(url: str, *, keep_query: bool = True, keep_fragment: bool = True) -> str:
+    """Drop the user part of an address that people may see; hide one that can still hold it."""
     try:
         parts = urllib.parse.urlsplit(_as_urlsplit_reads_it(url))
         _ = parts.port  # raises on a port that is no number, such as `user:pa` of `user:pa/ss@host`
     except ValueError:
         return "hidden address"
     netloc = parts.netloc.rpartition("@")[2]
+    needs_host = bool(netloc) or parts.scheme in ("http", "https")
+    # `user:12345/ss@host` parses too, so an "@" is safe only where a path part starts (`/@writer`).
+    after_host = f"{parts.path}?{parts.query}#{parts.fragment}"
+    if (needs_host and not _HOST_RE.fullmatch(netloc)) or (
+        parts.scheme != "file" and re.search(r"(?<!/)@", after_host)
+    ):
+        return "hidden address"
     query = parts.query if keep_query else ""
-    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+    fragment = parts.fragment if keep_fragment else ""
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, query, fragment))
+
+
+def split_url(url: str) -> urllib.parse.SplitResult:
+    """`urlsplit` with an error that does not repeat the URL: Python's own names the user part."""
+    try:
+        return urllib.parse.urlsplit(url)
+    except ValueError:
+        raise UnsafeURLError("URL has a malformed host") from None
 
 
 def validate_safe_url(url: str, is_production: bool | None = None) -> None:
@@ -327,10 +343,7 @@ def validate_safe_url(url: str, is_production: bool | None = None) -> None:
         raise UnsafeURLError("URL must be a non-empty string")
 
     # No error here repeats the URL: it can hold a credential, and callers log or store the text.
-    try:
-        parsed = urllib.parse.urlsplit(url.strip())
-    except ValueError:
-        raise UnsafeURLError("URL has a malformed host") from None
+    parsed = split_url(url.strip())
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https"):
         raise InsecureSchemeError("Unsupported scheme: use http or https")

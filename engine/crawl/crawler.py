@@ -24,7 +24,10 @@ USER_AGENT = "MacyAuditBot/1.0 (+https://lesserwords.github.io/Macy)"
 
 def normalize_crawl_url(raw_url: str, *, canonical_host: str | None = None) -> str | None:
     """Normalize HTTP(S) URL by stripping fragments, utm_* params, and optional www. prefix."""
-    parsed = urllib.parse.urlparse(raw_url.strip())
+    try:
+        parsed = urllib.parse.urlparse(raw_url.strip())
+    except ValueError:  # its text repeats the user part of the address
+        return None
     scheme = parsed.scheme.lower()
     if scheme not in {"http", "https"} or not parsed.netloc:
         return None
@@ -222,12 +225,12 @@ def crawl_site(
 ) -> SiteAuditReport:
     """Run bounded BFS crawl adhering to robots.txt, safe_http SSRF guard, and plan caps."""
     cfg = config or CrawlConfig()
-    parsed_start = urllib.parse.urlparse(start_url)
-    canonical_host = parsed_start.netloc.lower().removeprefix("www.")
-    seed = normalize_crawl_url(start_url, canonical_host=canonical_host)
-    if seed is None:
+    start = normalize_crawl_url(start_url)
+    if start is None:
         msg = "Invalid crawl start URL: use http or https and a host name"
         raise ValueError(msg)
+    canonical_host = urllib.parse.urlparse(start).netloc.removeprefix("www.")
+    seed = normalize_crawl_url(start, canonical_host=canonical_host) or start
 
     seed_parsed = urllib.parse.urlparse(seed)
     origin = f"{seed_parsed.scheme}://{seed_parsed.netloc}"

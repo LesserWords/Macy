@@ -2721,7 +2721,7 @@ def upsert_document(  # noqa: PLR0913
             if kept is not None:
                 return {**kept, "kept_existing": True}
         if row is None:
-            msg = f"Failed to upsert document {canonical_url}"
+            msg = f"Failed to upsert document in workspace {workspace_id}"
             raise RuntimeError(msg)
         return row
 

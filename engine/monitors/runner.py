@@ -24,11 +24,11 @@ TLSCheckerFn = Callable[[str], int | None]
 
 def check_tls_days_left(url: str, *, timeout: float = 5.0) -> int | None:
     """Return remaining whole days before HTTPS TLS certificate expires, or None."""
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme.lower() != "https" or not parsed.hostname:
-        return None
-    port = parsed.port or 443
     try:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            return None
+        port = parsed.port or 443
         ctx = ssl.create_default_context()
         with (
             socket.create_connection((parsed.hostname, port), timeout=timeout) as sock,
@@ -67,7 +67,7 @@ def _detect_regressions(  # noqa: PLR0913
     tls_days_left: int | None,
     tls_expiry_warn_days: int,
 ) -> list[tuple[str, dict[str, Any]]]:
-    url = safe_http.without_credentials(url, keep_query=False)
+    url = safe_http.without_credentials(url, keep_query=False, keep_fragment=False)
     alerts: list[tuple[str, dict[str, Any]]] = []
     if prev_score is not None:
         drop = round(float(prev_score) - report.overall_score, 1)
