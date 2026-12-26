@@ -131,8 +131,8 @@ def test_ensure_migrations_table_creates_when_missing() -> None:
     assert fake_cur.execute.call_count == 2
 
 
-def _team_worker_env(monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> None:
-    """The Team worker env: Pocket mode, data volume, no key set."""
+def _pocket_reader_env(monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> None:
+    """The env of a process beside Studio: Pocket mode, data volume, no key set."""
     monkeypatch.setenv("POCKET_MODE", "true")
     monkeypatch.setenv("MACY_DATA_DIR", str(data_dir))
     # Set, not deleted: monkeypatch then removes what the entry writes. Empty counts as unset.
@@ -152,7 +152,7 @@ def test_worker_entry_decrypts_with_stored_key(
         json.dumps({"APP_ENCRYPTION_KEY": key}), encoding="utf-8"
     )
     stored_value = encrypt_secrets({"token": "stored-value"}, key)
-    _team_worker_env(monkeypatch, tmp_path)
+    _pocket_reader_env(monkeypatch, tmp_path)
     seen: list[dict[str, str]] = []
 
     def loop_reads_a_secret() -> None:
@@ -174,7 +174,7 @@ def test_worker_entry_missing_key_file_stops(
     from engine import __main__ as entry
     from engine.bootstrap import SECRETS_FILENAME
 
-    _team_worker_env(monkeypatch, tmp_path)
+    _pocket_reader_env(monkeypatch, tmp_path)
     loops: list[bool] = []
     monkeypatch.setattr(entry, "run_worker_loop", lambda: loops.append(True))
 
@@ -196,7 +196,7 @@ def test_worker_entry_uses_an_env_key_without_a_file(
     """#327: a key set by the operator needs no key file, and the worker writes none."""
     from engine import __main__ as entry
 
-    _team_worker_env(monkeypatch, tmp_path)
+    _pocket_reader_env(monkeypatch, tmp_path)
     key = Fernet.generate_key().decode("ascii")
     monkeypatch.setenv("APP_ENCRYPTION_KEY", key)
     loops: list[bool] = []
@@ -207,3 +207,103 @@ def test_worker_entry_uses_an_env_key_without_a_file(
     assert loops == [True]
     assert os.environ["APP_ENCRYPTION_KEY"] == key
     assert list(tmp_path.iterdir()) == []
+
+
+MCP_HTTP = ["mcp", "--transport", "streamable-http"]
+
+
+def _record_mcp_starts(monkeypatch: pytest.MonkeyPatch, stored_value: bytes = b"") -> list[object]:
+    """Replace the two blocking servers; each start decrypts `stored_value` if there is one."""
+    from engine.integrations.config import decrypt_secrets
+    from engine.mcp import server as mcp_server
+
+    starts: list[object] = []
+
+    def start(_bundle: object, **_kwargs: object) -> None:
+        key = os.environ["APP_ENCRYPTION_KEY"]
+        starts.append(decrypt_secrets(stored_value, key) if stored_value else "started")
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setattr(mcp_server, "run_streamable_http_server", start)
+    monkeypatch.setattr(mcp_server, "run_stdio_server", start)
+    return starts
+
+
+@pytest.mark.usefixtures("db_conn")
+@pytest.mark.parametrize("args", [MCP_HTTP, ["mcp"]], ids=["http", "stdio"])
+def test_mcp_entry_decrypts_with_stored_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    """#341: the mcp service reads the key that Studio stored before it serves a tool."""
+    from engine import cli
+    from engine.bootstrap import SECRETS_FILENAME
+    from engine.integrations.config import encrypt_secrets
+
+    key = Fernet.generate_key().decode("ascii")
+    stored_file = tmp_path / SECRETS_FILENAME
+    stored_file.write_text(json.dumps({"APP_ENCRYPTION_KEY": key}), encoding="utf-8")
+    content = stored_file.read_bytes()
+    _pocket_reader_env(monkeypatch, tmp_path)
+    starts = _record_mcp_starts(monkeypatch, encrypt_secrets({"token": "stored-value"}, key))
+
+    code = cli.main(args)
+
+    assert (code, starts) == (0, [{"token": "stored-value"}])
+    assert stored_file.read_bytes() == content
+
+
+@pytest.mark.usefixtures("db_conn")
+def test_mcp_entry_missing_key_file_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#341: the mcp service never creates the key; it stops and says what to do."""
+    from engine import cli
+    from engine.bootstrap import SECRETS_FILENAME
+
+    _pocket_reader_env(monkeypatch, tmp_path)
+    starts = _record_mcp_starts(monkeypatch)
+
+    code = cli.main(MCP_HTTP)
+
+    err = capsys.readouterr().err
+    assert (code, starts) == (1, [])
+    assert str(tmp_path / SECRETS_FILENAME) in err
+    assert "Start Studio first" in err
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("flag", ["--stateless", "--mock"])
+def test_mcp_without_a_database_needs_no_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    """#341: stateless and demo MCP read no stored credential, so they start without a key."""
+    from engine import cli
+
+    _pocket_reader_env(monkeypatch, tmp_path)
+    starts = _record_mcp_starts(monkeypatch)
+
+    assert cli.main(["mcp", flag]) == 0
+
+    assert starts == ["started"]
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("stack", "studio"), [("compose.team.yaml", "studio"), ("compose.pocket.yaml", "macy")]
+)
+def test_mcp_service_mounts_the_volume_with_the_key(stack: str, studio: str) -> None:
+    """#341: mcp reads the same data volume as Studio and starts after Studio made the key."""
+    import yaml
+
+    path = Path(__file__).resolve().parent.parent / "infra" / stack
+    services = yaml.safe_load(path.read_text(encoding="utf-8"))["services"]
+    mcp = services["mcp"]
+
+    def data_volume(service: dict[str, list[str]]) -> list[str]:
+        return [v for v in service["volumes"] if v.endswith(":/data")]
+
+    assert len(data_volume(mcp)) == 1
+    assert data_volume(mcp) == data_volume(services[studio])
+    assert mcp["environment"]["POCKET_MODE"] == "true"
+    assert mcp["environment"]["MACY_DATA_DIR"] == "/data"
+    assert mcp["depends_on"][studio] == {"condition": "service_healthy"}
