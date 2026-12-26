@@ -434,7 +434,7 @@ For a managed database, run the SQL as the table owner in the database console, 
    dc run --rm --no-deps studio macy encrypt-credentials
    ```
 
-   You can run this command again without risk. Do not run it at the same time as `rotate-key`. A line with `FAILED` names a row that did not change:
+   You can run this command again without risk. If `rotate-key` runs at the same time, give both commands the same key list. A line with `FAILED` names a row that did not change:
 
    | Error | Action |
    |---|---|
@@ -448,9 +448,9 @@ For a managed database, run the SQL as the table owner in the database console, 
 
    **Wrong key.** The command cannot know that a valid key is not the key of the app. It reports `InvalidToken` only for a row that already has an encrypted credential. It encrypts each other row with the wrong key and shows no error, and the app cannot read these credentials. Keep the wrong key, and do these steps:
 
-   1. Set `APP_ENCRYPTION_KEY` to `"<app key>,<wrong key>"`. The key of the app must be first, because the first key encrypts. If your key list is in the Pocket key file, write this list into the file: steps 1 to 3 of [Restore the key file](#restore-the-key-file).
+   1. Set `APP_ENCRYPTION_KEY` to `"<app key>,<wrong key>"`. The key of the app must be first, because the first key encrypts. If your key list is in the Pocket key file, write this list into the file: steps 1 to 3 of [Restore the key file](#restore-the-key-file). Here the key of the app is always first, also when that section gives another order.
    2. Run `dc run --rm --no-deps studio macy rotate-key`. An error that the values already open with the first key is correct here: the wrong key encrypted nothing. If the command names a skipped secret, do step 3 of [Secrets and rotation](#secrets-and-rotation).
-   3. Remove the wrong key from the list. Then run `dc run --rm --no-deps studio macy encrypt-credentials` again.
+   3. Remove the wrong key from the list. If the list is in the Pocket key file, do steps 2 and 3 of [Restore the key file](#restore-the-key-file) again with only the key of the app, then delete each `.macy_secrets.damaged-…` file. Then run `dc run --rm --no-deps studio macy encrypt-credentials` again.
 
    In Pocket, **Connected Apps** is not available before step 8. Do its actions after step 8, then do the procedure again.
 

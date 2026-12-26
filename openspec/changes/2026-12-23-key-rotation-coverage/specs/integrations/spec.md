@@ -111,7 +111,7 @@
 - **Tests:** `tests/test_key_rotation_coverage.py::test_move_of_credentials_during_a_rotation_loses_no_value`
 
 #### Scenario: Move with a wrong key
-- **WHEN** a key of the list is not valid
+- **WHEN** the first key of the list is not valid
 - **THEN** the command names the row and the error type, changes nothing and shows no key
 - **Slice:** S1
 - **Tests:** `tests/test_key_rotation_coverage.py::test_move_of_credentials_with_a_wrong_key_shows_no_key`
