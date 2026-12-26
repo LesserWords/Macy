@@ -121,7 +121,9 @@ const EDITABLE = ["draft", "pass", "revision", "reject"];
 let refocusDraft: string | null = null;
 type InspectorTab = "findings" | "facts" | "quality" | "images" | "brief";
 const FIELDS: EditableField[] = ["title", "meta_description", "body_md"];
-const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND", "DRAFT_CHANGED"];
+// The Studio string of these names the repair itself, so the server's English hint stays out.
+const OWN_REPAIR = ["BRIEF_FORMAT_UNKNOWN", "BRIEF_FORMAT_REPAIRED"];
+const KNOWN_ERRORS = ["BUDGET_CAP_EXCEEDED", "PERMISSION_DENIED", "NOT_FOUND", "DRAFT_CHANGED", ...OWN_REPAIR];
 const humanize = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const SCORE_TEXT = { sourced: "text-sourced", query: "text-query", strike: "text-strike", work: "text-primary" };
 const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-3 py-2 text-body text-on-surface";
@@ -148,7 +150,7 @@ function ErrorBanner({ error }: { error: ApiError }) {
   return (
     <div role="alert" className="rounded-lg border border-query bg-query-soft p-4 text-sm text-amber-900">
       <p className="font-medium">{known ? t(`studio.errors.${key}`) : error.message}</p>
-      {error.recoveryHint && <p className="mt-1">{error.recoveryHint}</p>}
+      {error.recoveryHint && !OWN_REPAIR.includes(error.code) && <p className="mt-1">{error.recoveryHint}</p>}
     </div>
   );
 }

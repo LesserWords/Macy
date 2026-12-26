@@ -58,7 +58,7 @@ def test_mock_rescore_no_duplicate_ideas() -> None:
     assert [t["title"] for t in listed] == ["Study"]
 
 
-def test_unknown_format_refusal_names_repair(db_conn: psycopg.Connection[Any]) -> None:
+def test_unknown_format_is_refused(db_conn: psycopg.Connection[Any]) -> None:
     seeded = _seed_workspace_and_brief(db_conn)
     ws, user = seeded["workspace_id"], seeded["user_id"]
     brief = seeded["brief_row"]
@@ -99,7 +99,7 @@ def test_unknown_format_refusal_names_repair(db_conn: psycopg.Connection[Any]) -
         ),
     )
     for refuse in refusals:
-        with pytest.raises(ValueError, match="macy brief --force"):
+        with pytest.raises(services.UnknownBriefFormatError, match="Unknown format_slug 'blogg'"):
             refuse()
 
 

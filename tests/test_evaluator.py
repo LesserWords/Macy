@@ -85,6 +85,18 @@ def _extract_input_json(captured_prompt: str) -> dict[str, Any]:
     return parsed
 
 
+def test_evaluate_prompt_says_which_evidence_macy_checked() -> None:
+    """#347: ingested evidence is `not_fetched`, so the prompt must not call all of it verified."""
+    from engine.quality.evaluate import get_evaluate_prompt_and_version
+
+    prompt = get_evaluate_prompt_and_version()[0]
+    evidence_lines = [line for line in prompt.splitlines() if "`evidence_documents`" in line]
+    assert not any("erified" in line.replace("unverified", "") for line in evidence_lines)
+    rule = "Do not lower the score or the verdict only because a source is `not_fetched`"
+    assert rule in prompt
+    assert "All other rules still apply" in prompt
+
+
 def test_evaluate_prompt_loading_rubric_and_writer_isolation() -> None:
     """Verify F14 AC2 & AC6: isolated prompt, rubric load, no write prompt or reasoning."""
     from engine.quality.evaluate import (
@@ -189,6 +201,7 @@ def test_evaluate_prompt_loading_rubric_and_writer_isolation() -> None:
     assert "SECRET_BRIEF_WRITER_LEAK" not in captured
 
     parsed_input = _extract_input_json(captured)
+    assert parsed_input["evidence_documents"][0]["fetch_status"] == "ok"
     assert "reasoning" not in parsed_input["draft"]
     assert "thinking" not in parsed_input["draft"]
     assert "writer_prompt" not in parsed_input["draft"]

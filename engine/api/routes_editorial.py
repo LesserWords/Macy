@@ -225,19 +225,36 @@ def rerun_run_stage(
     )
 
 
+_DRAFT_ITEM_FIELDS = (
+    "id",
+    "status",
+    "created_at",
+    "decided_at",
+    "publication_mode",
+    "publication_destination",
+)
+
+
+def _draft_item(row: dict[str, Any]) -> dict[str, Any]:
+    return {**{key: row[key] for key in _DRAFT_ITEM_FIELDS}, "payload": {"title": row["title"]}}
+
+
 @router.get("/drafts")
 def list_drafts(
     workspace_id: uuid.UUID = Query(...),  # noqa: B008
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=10_000),
     user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
 ) -> dict[str, Any]:
-    """List the latest draft of each idea in every status; no cut unless ``limit`` is set."""
-    items = services.list_draft_reviews(
-        workspace_id=workspace_id,
-        user_id=user["user_id"],
-        latest_per_idea=True,
+    """List the latest draft of each idea in every status, ``limit`` drafts and list fields only."""
+    page = services.list_draft_queue(
+        workspace_id=workspace_id, user_id=user["user_id"], limit=limit
     )
-    return {"items": items[:limit]}
+    return {
+        "items": [_draft_item(row) for row in page["items"]],
+        "heads": [_draft_item(row) for row in page["heads"]],
+        "total": page["total"],
+        "counts": page["counts"],
+    }
 
 
 @router.post("/drafts/{draft_id}/decide", dependencies=[Depends(require_csrf)])
@@ -576,6 +593,7 @@ class BriefActionRequest(WorkspaceRequest):
     kind: Literal["regenerate_brief", "revise_brief"]
     instructions: str | None = Field(default=None, max_length=4_000)
     research_depth: ResearchDepth | None = None
+    format_slug: str | None = Field(default=None, max_length=64)
 
 
 class BriefActionRunRequest(BriefActionRequest):
@@ -618,6 +636,7 @@ def preview_brief_ai_action(
         kind=payload.kind,
         instructions=payload.instructions,
         research_depth=payload.research_depth,
+        format_slug=payload.format_slug,
     )
 
 
@@ -636,6 +655,7 @@ def run_brief_ai_action(
         target=payload.target,
         instructions=payload.instructions,
         research_depth=payload.research_depth,
+        format_slug=payload.format_slug,
         confirm_unknown_cost=payload.confirm_unknown_cost,
         offline=_offline_brief(payload.workspace_id, user["user_id"]),
     )

@@ -39,6 +39,24 @@ def _resolve_workspace_owner_id(ws: dict[str, Any]) -> uuid.UUID:
     return uuid.UUID(str(user_id))
 
 
+def _brief_repair(err: services.UnknownBriefFormatError) -> str:
+    write = "`macy write --workspace <workspace> --brief-id"
+    if err.new_brief_id:
+        return f". Write a new draft from the new brief: {write} {err.new_brief_id}`."
+    keeps = " This draft keeps its old brief." if err.draft else ""
+    return (
+        ". Make a new brief: `macy brief --workspace <workspace> "
+        f"--topic-id {err.opportunity_id} --force --format-slug <slug>`. "
+        f"Then write a new draft from it: {write} <new brief id>`.{keeps}"
+    )
+
+
+def _print_brief_error(err: Exception) -> None:
+    """Print the error; for a brief with an unknown format, add the CLI repair (#329)."""
+    repair = _brief_repair(err) if isinstance(err, services.UnknownBriefFormatError) else ""
+    print(f"Error: {err}{repair}", file=sys.stderr)
+
+
 def _resolve_workspace_and_owner(identifier: str | None) -> tuple[uuid.UUID, uuid.UUID]:
     ws = services.resolve_workspace(workspace_identifier=identifier)
     return uuid.UUID(str(ws["workspace_id"])), _resolve_workspace_owner_id(ws)
@@ -182,6 +200,21 @@ def _handle_dedupe_documents(args: argparse.Namespace) -> int:
         _print_copies(item)
     totals = ", ".join(f"{len(report[k])} {k}" for k in ("merged", "readdressed", "skipped"))
     print(f"Done: {totals}." if args.apply else f"Dry run, nothing changed: {totals}.")
+    return 0
+
+
+def _handle_correct_ingested_documents(args: argparse.Namespace) -> int:
+    ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
+    report = services.correct_ingested_documents(workspace_id=ws_id, apply=args.apply)
+    for item in report["corrected"]:
+        print(
+            f"Correct: workspace {item['workspace_id']}, document {item['document_id']}, "
+            f"{item['url']}, {item['title']!r}: date {item['published_at'].date()} "
+            f"{'removed' if item['date_removed'] else 'kept'}"
+            f"{', fetched before the ingest' if item['fetched_before'] else ''}"
+        )
+    total = f"{len(report['corrected'])} corrected"
+    print(f"Done: {total}." if args.apply else f"Dry run, nothing changed: {total}.")
     return 0
 
 
@@ -574,7 +607,7 @@ def _handle_import_draft(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 
@@ -695,7 +728,7 @@ def _handle_write(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 
@@ -720,7 +753,7 @@ def _handle_evaluate(args: argparse.Namespace) -> int:
         )
         return 0
     except Exception as err:
-        print(f"Error: {err}", file=sys.stderr)
+        _print_brief_error(err)
         return 1
 
 
@@ -965,6 +998,11 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     dedupe_parser.add_argument("--workspace-id", default=None)
     dedupe_parser.add_argument("--apply", action="store_true", help="Change the database")
     dedupe_parser.set_defaults(func=_handle_dedupe_documents)
+
+    correct_parser = subparsers.add_parser("correct-ingested-documents")
+    correct_parser.add_argument("--workspace-id", default=None)
+    correct_parser.add_argument("--apply", action="store_true", help="Change the database")
+    correct_parser.set_defaults(func=_handle_correct_ingested_documents)
 
     # create-workspace
     create_ws_parser = subparsers.add_parser("create-workspace")

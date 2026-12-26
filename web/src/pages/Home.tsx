@@ -16,6 +16,8 @@ interface HomeProps {
   onNavigate: (tab: StudioTab) => void;
   ideas?: ContentIdeaItem[];
   drafts?: DraftQueueItem[];
+  /** Drafts of each card status, also those not loaded. */
+  counts?: Record<string, number>;
   showIdeas?: boolean;
   /** A promise that resolves false means the decision failed: the card comes back. */
   onDecideIdea?: (id: string, decision: "approved" | "rejected") => void | boolean | Promise<void | boolean>;
@@ -181,6 +183,7 @@ export function Home({
   onNavigate,
   ideas = [],
   drafts = [],
+  counts = {},
   showIdeas = true,
   onDecideIdea,
   onOpenDraft,
@@ -259,8 +262,10 @@ export function Home({
             );
           }
           const items = byLane(lane);
+          const total = Object.entries(counts).reduce((sum, [status, n]) => (DRAFT_LANE[status] === lane ? sum + n : sum), 0);
+          const count = Math.max(total, items.length);
           return (
-            <LaneColumn key={lane} lane={lane} index={i} count={items.length} missing={unloaded.drafts} more={moreButton(items.length - PER_LANE, "drafts")}>
+            <LaneColumn key={lane} lane={lane} index={i} count={count} missing={unloaded.drafts} more={moreButton(count - PER_LANE, "drafts")}>
               {items.slice(0, PER_LANE).map((item) => (
                 <DraftCard key={item.id} item={item} onOpen={(id) => onOpenDraft?.(id)} />
               ))}

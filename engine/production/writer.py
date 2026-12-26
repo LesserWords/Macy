@@ -170,9 +170,12 @@ def _apply_image_switch(
     return draft.model_copy(update={"image_slots": [], "body_md": re.sub(r"\n{3,}", "\n\n", body)})
 
 
-def load_stored_format_pack(format_slug: str | None) -> dict[str, Any]:
-    """Load the format of a stored brief; a refusal names how to make a new brief."""
-    return config.require_stored_format_pack(format_slug).model_dump(mode="json")
+def load_stored_format_pack(
+    format_slug: str | None, *, opportunity_id: uuid.UUID
+) -> dict[str, Any]:
+    """Load the format of a stored brief as a dict; an unknown one raises with its idea."""
+    pack = config.require_stored_format_pack(format_slug, opportunity_id=opportunity_id)
+    return pack.model_dump(mode="json")
 
 
 def _previous_image_slots(latest_draft: dict[str, Any] | None) -> list[ImageSlot]:
@@ -418,7 +421,9 @@ def _execute_write(conn: psycopg.Connection[Any], spec: _WriteExecutionSpec) -> 
     industry_pack = _safe_load_industry_pack(
         brief_ctx.get("industry_pack"), brief_ctx.get("workspace_config")
     )
-    format_pack = load_stored_format_pack(brief_model.format)
+    format_pack = load_stored_format_pack(
+        brief_model.format, opportunity_id=uuid.UUID(str(brief_ctx["opportunity_id"]))
+    )
     image_briefs = image_briefs_enabled(brief_ctx.get("campaign_config"))
     keep_slots = _previous_image_slots(latest_draft)
     base_prompt, prompt_ver = get_write_prompt_and_version()
