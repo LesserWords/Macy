@@ -769,6 +769,7 @@ _FAKE_BUILDERS: dict[str, Callable[[str], dict[str, Any]]] = {
     "Opportunity": lambda _prompt: _build_fake_opportunity(),
     "EditorialBrief": _build_fake_editorial_brief,
     "ContentDraft": _build_fake_content_draft,
+    "DraftTextAnswer": _build_fake_content_draft,
     "QualityReport": _build_fake_quality_report,
     "ReviewReport": lambda _prompt: {"verdict": "PASS", "findings": [], "human_input_notes": []},
 }

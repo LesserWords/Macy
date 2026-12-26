@@ -8,17 +8,19 @@ import unicodedata
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
-import frontmatter
 import psycopg
+from frontmatter.default_handlers import YAMLHandler
 from pydantic import ValidationError
 
 from engine import config, db, events, llm
 from engine.contracts import (
     CITABLE_FETCH_STATUSES,
     IMAGE_MARKER_RE,
+    MAX_DRAFT_CHARS,
     BrandProfile,
     ContentDraft,
     EditorialBrief,
@@ -28,6 +30,7 @@ from engine.contracts import (
 )
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
+from engine.plain_yaml import UNSAVABLE_RE, PlainYAMLError, load_plain_yaml
 from engine.strategy.brief import (
     _coerce_mapping,
     _load_format_pack,
@@ -39,7 +42,29 @@ PROMPT_FILE = Path(__file__).resolve().parent.parent.parent / "prompts" / "write
 WRITE_VERSION_PREFIX = "write_blog.md"
 MAX_DRAFT_REVISION = 2
 MAX_IMPORT_BYTES = 10 * 1024 * 1024
+MAX_FRONT_MATTER_FIELDS = {"title": 300, "slug": 300, "meta_description": 500}
+MAX_SOURCE_URLS = 200
 MAX_IMPORT_PDF_PAGES = 50
+_OTHER_FORMAT_RE = re.compile(r"\{\s*(?:\"|$)|\+{3,}\s*$", re.MULTILINE)
+_EMPTY_LINE_RE = re.compile(r"\n[ \t]*\n(?=\S)")
+_EMPTY_LINE = (
+    "The text between the first two `---` lines has an empty line. "
+    "Remove it, add the closing `---` line, "
+    "or remove the first line if it is not metadata."
+)
+_NO_END = (
+    "The first line starts with `---`, but no complete block follows. "
+    "Add the closing `---` line, or remove the first line."
+)
+_NOT_A_MAP = (
+    "The text between the first two `---` lines is not `name: value` lines. "
+    "Correct it, or remove the lines."
+)
+_OTHER_FORMAT = (
+    "The draft starts with JSON or TOML lines. Write them as `name: value` lines between "
+    "two `---` lines, or remove them."
+)
+_LONG_DRAFT = f"The draft is longer than {MAX_DRAFT_CHARS} characters."
 
 
 class InvalidDraftProvenanceError(ValueError):
@@ -613,7 +638,75 @@ def extract_file_to_markdown(file_path: Path | str) -> str:
         if page_count > MAX_IMPORT_PDF_PAGES:
             msg = f"PDF exceeds maximum allowed 50 pages ({page_count} pages)."
             raise ValueError(msg)
+        # The layout step takes about 30 s for a text of this length.
+        if sum(len(page.get_text()) for page in doc) > MAX_DRAFT_CHARS:
+            raise ValueError(_LONG_DRAFT)
         return str(pymupdf4llm.to_markdown(doc))
+
+
+def _strip_hidden_start(text: str) -> str:
+    """Leave out white space and characters without a shape, such as a byte-order mark."""
+    for start, char in enumerate(text):
+        if not char.isspace() and unicodedata.category(char) not in {"Cc", "Cf"}:
+            return text[start:]
+    return ""
+
+
+def split_front_matter(markdown_text: str) -> tuple[dict[str, Any], str]:
+    """Split Markdown into its YAML front matter, if any, and its body."""
+    if len(markdown_text) > MAX_DRAFT_CHARS:
+        raise ValueError(_LONG_DRAFT)
+    if UNSAVABLE_RE.search(markdown_text):
+        msg = "The draft has a character that Macy cannot save."
+        raise ValueError(msg)
+    text = re.sub(r"\r\n?", "\n", _strip_hidden_start(markdown_text)).strip()
+    # Metadata can hold internal notes, so what Macy cannot read must not reach the article.
+    if _OTHER_FORMAT_RE.match(text):
+        raise PlainYAMLError(_OTHER_FORMAT)
+    parts = YAMLHandler.FM_BOUNDARY.split(text, 2)
+    if parts[0] or len(parts) < 3:
+        if text.startswith("---"):
+            raise PlainYAMLError(_NO_END)
+        return {}, text
+    _, block, body = parts
+    if not block.strip():
+        return {}, body.strip()
+    if _EMPTY_LINE_RE.search(block.strip()):  # the closing rule can be a rule of the body
+        raise PlainYAMLError(_EMPTY_LINE)
+    meta = load_plain_yaml(block, name="Front matter")
+    if not isinstance(meta, dict):
+        raise PlainYAMLError(_NOT_A_MAP)
+    return meta, body.strip()
+
+
+def front_matter_source_urls(meta: dict[str, Any]) -> dict[str, str]:
+    """Return the `source_urls` entries that are text, by document ID."""
+    raw_map = meta.get("source_urls")
+    if not isinstance(raw_map, dict):
+        return {}
+    if len(raw_map) > MAX_SOURCE_URLS:
+        msg = f"Front matter field 'source_urls' has more than {MAX_SOURCE_URLS} entries."
+        raise PlainYAMLError(msg)
+    return {
+        key: value.strip()
+        for key, value in raw_map.items()
+        if isinstance(key, str) and isinstance(value, str) and value.strip()
+    }
+
+
+def _front_matter_text(meta: dict[str, Any], name: str) -> str:
+    value = meta.get(name)
+    if value is None:
+        return ""
+    limit = MAX_FRONT_MATTER_FIELDS[name]
+    if isinstance(value, bool) or not isinstance(value, (str, int, float, date)):
+        msg = f"Front matter field '{name}' must be plain text. Put it in quotes."
+        raise PlainYAMLError(msg)
+    text = str(value).strip()
+    if len(text) > limit:
+        msg = f"Front matter field '{name}' is longer than {limit} characters."
+        raise PlainYAMLError(msg)
+    return text
 
 
 def parse_markdown_draft(
@@ -622,15 +715,15 @@ def parse_markdown_draft(
     default_title: str | None = None,
 ) -> ContentDraft:
     """Parse Markdown with optional YAML frontmatter into a validated ContentDraft (M5-07)."""
-    post = frontmatter.loads(markdown_text)
-    meta = dict(post.metadata or {})
-    body_md = post.content.strip()
+    meta, body_md = split_front_matter(markdown_text)
+    front_matter_source_urls(meta)  # the same limit for each import
 
-    raw_title = str(meta.get("title") or "").strip()
+    raw_title = _front_matter_text(meta, "title")
     title = raw_title or _extract_h1_title(body_md) or default_title or "Imported Draft"
-    raw_slug = str(meta.get("slug") or "").strip()
-    slug = raw_slug or _slugify_text(title)
-    raw_meta_desc = str(meta.get("meta_description") or "").strip()
+    title = title[: MAX_FRONT_MATTER_FIELDS["title"]].strip()  # a heading can be longer
+    raw_slug = _front_matter_text(meta, "slug")
+    slug = raw_slug or _slugify_text(title)[: MAX_FRONT_MATTER_FIELDS["slug"]].strip("-")
+    raw_meta_desc = _front_matter_text(meta, "meta_description")
     meta_description = raw_meta_desc or _default_meta_description(body_md, title)
 
     cta = (
@@ -641,14 +734,19 @@ def parse_markdown_draft(
     claims = meta["claims"] if isinstance(meta.get("claims"), list) else []
     faq = meta["faq"] if isinstance(meta.get("faq"), list) else []
 
-    return ContentDraft.model_validate(
-        {
-            "title": title,
-            "slug": slug,
-            "meta_description": meta_description,
-            "body_md": body_md,
-            "faq": faq,
-            "cta": cta,
-            "claims": claims,
-        }
-    )
+    try:
+        return ContentDraft.model_validate(
+            {
+                "title": title,
+                "slug": slug,
+                "meta_description": meta_description,
+                "body_md": body_md,
+                "faq": faq,
+                "cta": cta,
+                "claims": claims,
+            }
+        )
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        field = ".".join(map(str, error["loc"]))
+        raise PlainYAMLError(f"Front matter field '{field}': {error['msg']}") from None

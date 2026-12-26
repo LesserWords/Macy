@@ -9,6 +9,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from cryptography.fernet import Fernet
 
 from engine import db
 from engine.contracts import KeywordData
@@ -26,6 +27,11 @@ GSC_SETTINGS = {
     "client_secret": "csecret",
     "refresh_token": "rtoken",
 }
+
+
+@pytest.fixture(autouse=True)
+def _encryption_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 
 def row(query: str, impressions: int) -> dict[str, Any]:

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 export interface Source {
   id: string;
+  workspace_id: string | null; // null: a shared source of the industry pack
   name: string;
   domain: string;
   url: string;
@@ -76,6 +77,11 @@ export function SourcesSettings({ sources, onSave, onToggle, onVerify, reloading
           {t("settings.sources.reloading")}
         </p>
       )}
+      {sources.some((s) => s.workspace_id === null) && (
+        <p id="source-shared-reason" className="text-meta text-on-surface-muted">
+          {t("settings.sources.sharedReason")}
+        </p>
+      )}
       <ul aria-label={t("settings.sources.list")} className="space-y-1">
         {sources.map((s) => (
           <li key={s.id} className="flex items-center justify-between gap-2">
@@ -83,6 +89,7 @@ export function SourcesSettings({ sources, onSave, onToggle, onVerify, reloading
               <input
                 type="checkbox"
                 aria-label={t("settings.sources.use", { name: s.name })}
+                aria-describedby={s.workspace_id === null ? "source-shared-reason" : undefined}
                 checked={s.enabled}
                 onChange={(e) => onToggle(s.id, e.target.checked)}
               />
@@ -90,27 +97,31 @@ export function SourcesSettings({ sources, onSave, onToggle, onVerify, reloading
                 {s.name} <span className="text-slate-500">({s.domain}) · {s.role}</span>
               </span>
             </label>
-            <button
-              type="button"
-              aria-label={t("settings.sources.edit", { name: s.name })}
-              disabled={reloading}
-              aria-describedby={reloading ? "sources-reloading" : undefined}
-              onClick={() => {
-                setEditing(s.id);
-                setForm({
-                  name: s.name,
-                  url: s.url,
-                  fetch_mode: s.fetch_mode,
-                  feed_url: s.feed_url ?? "",
-                  tier: s.tier ?? 1,
-                  role: s.role ?? "news",
-                  locales: s.locales.join(", "),
-                });
-              }}
-              className="text-xs underline disabled:opacity-40"
-            >
-              {t("settings.sources.editShort")}
-            </button>
+            {s.workspace_id === null ? (
+              <span className="text-meta text-on-surface-muted">{t("settings.sources.shared")}</span>
+            ) : (
+              <button
+                type="button"
+                aria-label={t("settings.sources.edit", { name: s.name })}
+                disabled={reloading}
+                aria-describedby={reloading ? "sources-reloading" : undefined}
+                onClick={() => {
+                  setEditing(s.id);
+                  setForm({
+                    name: s.name,
+                    url: s.url,
+                    fetch_mode: s.fetch_mode,
+                    feed_url: s.feed_url ?? "",
+                    tier: s.tier ?? 1,
+                    role: s.role ?? "news",
+                    locales: s.locales.join(", "),
+                  });
+                }}
+                className="text-xs underline disabled:opacity-40"
+              >
+                {t("settings.sources.editShort")}
+              </button>
+            )}
           </li>
         ))}
       </ul>

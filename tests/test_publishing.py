@@ -738,6 +738,21 @@ def test_live_publish_answered_scheduled_keeps_the_decision_354(
     assert _scheduled_at(db_conn, ids) is None
 
 
+def test_republish_answer_decides_the_stored_address(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """An answer without an address keeps the link; one that can hide a credential clears it."""
+    srv, ids = live_webhook
+    good, secret = "https://blog.example.com/lenses", "https://feed-user:PASS/TOKEN@h.example.com/a"
+    srv.answer = {"url": good}
+    services.decide_draft(db_conn, **ids, decision="approved")
+
+    for answer, stored in ((None, good), (secret, None), (None, None), (good, good)):
+        srv.answer = {"url": answer}
+        row = services.publish_draft(db_conn, **ids, mode="live")
+        assert (row["status"], row["mode"], row["url"]) == ("published", "live", stored)
+
+
 SCHEDULED_REFUSED = (
     "The destination scheduled this post to go live, but Macy asked for a draft. "
     "Cancel the schedule there (post {id}). "

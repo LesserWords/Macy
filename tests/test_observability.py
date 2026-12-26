@@ -115,6 +115,17 @@ def test_scrub_sensitive_data() -> None:
     assert bc["Authorization"] == "[REDACTED]"
 
 
+def test_scrub_plugin_credentials() -> None:
+    names = ("service_account_json", "sentry_dsn", "bearer", "jwt", "access_token")
+    settings = {**dict.fromkeys(names, "VALUE"), "site_url": "https://example.com"}
+    scrubbed = scrub_sensitive_data({"extra": {"settings": settings}})
+    assert scrubbed is not None
+    assert scrubbed["extra"]["settings"] == {
+        **dict.fromkeys(names, "[REDACTED]"),
+        "site_url": "https://example.com",
+    }
+
+
 def test_scrub_value_primitives() -> None:
     assert _scrub_value("plain string") == "plain string"
     assert _scrub_value(12345) == 12345

@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import "../i18n";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import i18n from "../i18n";
 import { SourcesSettings } from "../pages/settings/SourcesSettings";
 
 const sources = [
   {
     id: "s-1",
+    workspace_id: "w-1",
     name: "Example News",
     domain: "news.example.com",
     url: "https://news.example.com/",
@@ -74,6 +75,36 @@ describe("Trusted Sources settings", () => {
     fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "Example Daily" } });
     fireEvent.click(screen.getByRole("button", { name: "Save source" }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ source_id: "s-1", name: "Example Daily" }));
+  });
+});
+
+describe("Shared sources", () => {
+  const shared = { ...sources[0], id: "s-9", workspace_id: null, name: "Pack News" };
+  const reasons = {
+    "en-US": "Shared sources come with your industry pack. You can switch them on or off for this workspace, but you cannot edit them.",
+    "pt-BR": "Fontes compartilhadas vêm com o pacote do seu setor. Você pode ligá-las ou desligá-las neste espaço de trabalho, mas não pode editá-las.",
+  };
+  const names = { "en-US": "Use Pack News", "pt-BR": "Usar Pack News" };
+
+  afterEach(() => i18n.changeLanguage("en-US"));
+
+  it.each(["en-US", "pt-BR"] as const)("can be switched but not edited, and says why (%s)", async (lang) => {
+    await i18n.changeLanguage(lang);
+    const onToggle = vi.fn();
+    render(<SourcesSettings sources={[...sources, shared]} onSave={vi.fn()} onToggle={onToggle} />);
+    const [own, pack] = within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
+    expect(within(own).queryAllByRole("button")).toHaveLength(1);
+    expect(within(pack).queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryAllByText(reasons[lang])).toHaveLength(1);
+    const box = within(pack).getByRole("checkbox", { name: names[lang] });
+    expect(box).toHaveAccessibleDescription(reasons[lang]);
+    fireEvent.click(box);
+    expect(onToggle).toHaveBeenCalledWith("s-9", false);
+  });
+
+  it("shows no reason when the workspace has only its own sources", () => {
+    render(<SourcesSettings sources={sources} onSave={vi.fn()} onToggle={vi.fn()} />);
+    expect(screen.queryByText(reasons["en-US"])).toBeNull();
   });
 });
 

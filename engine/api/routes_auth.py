@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from engine import capabilities, services
 from engine.api import google_oidc
@@ -238,7 +238,7 @@ class SetupRequest(BaseModel):
     """First-boot wizard answers (ADR-031)."""
 
     email: str
-    password: str = Field(min_length=1)
+    password: str
     workspace_name: str
     workspace_slug: str
     enabled_capabilities: list[str] | None = None

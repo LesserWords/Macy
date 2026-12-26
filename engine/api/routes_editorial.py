@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine import capabilities, services
 from engine.api.deps import PUBLICATION_FIELDS, get_current_user, require_csrf
-from engine.contracts import ResearchDepth
+from engine.contracts import MAX_DRAFT_CHARS, ResearchDepth
 
 router = APIRouter(prefix="/api/v1", tags=["editorial"])
 
@@ -306,7 +306,7 @@ class DraftEditRequest(WorkspaceRequest):
 
     title: str | None = Field(default=None, max_length=300)
     meta_description: str | None = Field(default=None, max_length=500)
-    body_md: str | None = Field(default=None, max_length=200_000)
+    body_md: str | None = Field(default=None, max_length=MAX_DRAFT_CHARS)
     base_body_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     ai_action: AiActionMeta | None = None
 
@@ -709,7 +709,7 @@ class DraftImportRequest(BaseModel):
     """External Markdown draft; `adapt` rewrites it for this workspace's brand first (ADR-034)."""
 
     workspace_id: uuid.UUID
-    body_md: str = Field(min_length=1, max_length=200_000)
+    body_md: str = Field(min_length=1)  # the service checks the length, after the role
     brief_id: uuid.UUID | None = None
     format: Literal["blog-short", "blog", "blog-long"] = "blog"
     primary_keyword: str | None = Field(default=None, max_length=200)

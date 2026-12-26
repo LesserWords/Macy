@@ -81,6 +81,8 @@
     "signInTitle": "Sign in to Macy Studio",
     "email": "Email",
     "password": "Password",
+    "passwordRule": "Use {{min}} to {{max}} characters. A few words together work well.",
+    "passwordRefused": "This password was not accepted. It must have {{min}} to {{max}} characters, and not only spaces.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "google": "Continue with Google",
@@ -516,6 +518,8 @@
       "use": "Use {{name}}",
       "edit": "Edit {{name}}",
       "editShort": "Edit",
+      "shared": "Shared",
+      "sharedReason": "Shared sources come with your industry pack. You can switch them on or off for this workspace, but you cannot edit them.",
       "name": "Source name",
       "url": "Address",
       "fetchMode": "How Macy reads it",
@@ -766,7 +770,8 @@
     "title": "Join {{workspace}}",
     "details": "Invite for {{email}} as {{role}}.",
     "accept": "Join workspace",
-    "passwordHint": "New to Macy? Choose a password. Already have an account? Type your password."
+    "passwordHint": "New to Macy? Choose a password with {{min}} to {{max}} characters. Already have an account? Type your current password.",
+    "passwordUnconfirmed": "We could not confirm this password. Check it, or sign in first and open the link again."
   },
   "wizard": {
     "title": "Set up Macy",

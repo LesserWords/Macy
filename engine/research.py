@@ -7,6 +7,7 @@ import hashlib
 import logging
 import posixpath
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -113,13 +114,19 @@ def canonicalize_url(url: str) -> str:
         msg = "Invalid URL: empty string"
         raise ValueError(msg)
 
-    parsed = urlsplit(cleaned)
+    # No error repeats the URL: this text reaches run errors, events and logs.
+    try:
+        parsed = urlsplit(cleaned)
+        port = parsed.port
+    except ValueError:
+        msg = "Invalid URL: malformed host or port"
+        raise ValueError(msg) from None
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https") or not parsed.hostname:
-        msg = f"Invalid URL: {url}"
+        msg = "Invalid URL: use http or https and a host name"
         raise ValueError(msg)
 
-    netloc = _format_netloc(scheme, parsed.hostname.lower(), parsed.port)
+    netloc = _format_netloc(scheme, parsed.hostname.lower(), port)
     path = _normalize_url_path(parsed.path)
 
     kept_params = [
@@ -194,11 +201,17 @@ def _get_language_detector() -> LanguageDetector:
     ).build()
 
 
+_LONG_WORD_RE = re.compile(r"(\S{60})(?=\S)")
+
+
 def detect_language(text: str | None) -> str | None:
     """Detect primary BCP-47 language tag ('pt' or 'en') using lingua-py."""
     if not text or not text.strip():
         return None
-    detected = _get_language_detector().detect_language_of(text)
+    # The detector and NFC are slow on one very long word, so the split comes first.
+    # The detector does not know an accent that is apart from its letter, so NFC joins them.
+    sample = unicodedata.normalize("NFC", _LONG_WORD_RE.sub(r"\1 ", text))
+    detected = _get_language_detector().detect_language_of(sample)
     if detected is None:
         return None
     return "pt" if detected == Language.PORTUGUESE else "en"
@@ -688,7 +701,7 @@ def collect_feed_sources(  # noqa: PLR0913
             items = feed_adapter.fetch_feed(str(feed_url), since=since)
         except Exception as exc:
             failures.append(exc)
-            _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+            _LOG.warning("research feed source skipped (%s): %s", src.get("domain"), exc)
             continue
         results.extend(
             _process_collected_items(
@@ -874,7 +887,7 @@ def _fetch_feed_batches(
     feed_adapter: FeedSourcePort,
 ) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
     batches: list[tuple[dict[str, Any], list[ResearchRecord]]] = []
-    failures: list[Exception] = []
+    failures: list[tuple[Any, Exception]] = []
     attempted = 0
     for src in feed_sources:
         feed_url = src.get("feed_url")
@@ -884,10 +897,12 @@ def _fetch_feed_batches(
         try:
             batches.append((src, feed_adapter.fetch_feed(str(feed_url), since=since)))
         except Exception as exc:
-            failures.append(exc)
-            _LOG.warning("research feed source skipped (%s): %s", feed_url, exc)
+            failures.append((src.get("domain"), exc))
+            _LOG.warning("research feed source skipped (%s): %s", src.get("domain"), exc)
     if failures and len(failures) == attempted:
-        raise failures[0]
+        domain, first = failures[0]
+        msg = f"{domain}: {first}"  # several sources can share one feed host
+        raise RuntimeError(msg) from first
     return batches
 
 

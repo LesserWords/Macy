@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 import psycopg
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SecretStr
 
 from engine import budget, db, safe_http
 
@@ -65,7 +65,7 @@ class SerpRankTracker:
         model_config = ConfigDict(extra="forbid")
 
         provider: Literal["serper", "dataforseo"] = "serper"
-        api_key: str = ""
+        api_key: SecretStr = SecretStr("")
         api_login: str = ""
         rank_tracking_enabled: bool = False
         cost_per_check_usd: Decimal = Decimal("0.002000")
@@ -81,7 +81,7 @@ class SerpRankTracker:
     def healthcheck(self) -> None:
         """Verify paid feature flag and credentials."""
         self._require_enabled()
-        if not self.settings.api_key.strip():
+        if not self.settings.api_key.get_secret_value().strip():
             msg = f"{self.settings.provider} API key is required for rank tracking."
             raise ValueError(msg)
 
@@ -102,7 +102,7 @@ class SerpRankTracker:
             resp = safe_http.safe_request(
                 "POST",
                 SERPER_ENDPOINT,
-                headers={"X-API-KEY": self.settings.api_key},
+                headers={"X-API-KEY": self.settings.api_key.get_secret_value()},
                 json_data={"q": keyword, "gl": gl, "hl": hl, "num": 100},
                 timeout=10.0,
             )
@@ -110,7 +110,7 @@ class SerpRankTracker:
             pos, url = _extract_serper_rank(payload, domain)
         else:
             creds = base64.b64encode(
-                f"{self.settings.api_login}:{self.settings.api_key}".encode()
+                f"{self.settings.api_login}:{self.settings.api_key.get_secret_value()}".encode()
             ).decode("ascii")
             resp = safe_http.safe_request(
                 "POST",

@@ -3,7 +3,7 @@
 
 from typing import Any
 
-from engine import config, contracts, db, services
+from engine import config, contracts, db, safe_http, services
 from engine.api import app as api_app
 from engine.api import routes_admin, routes_audit, routes_auth, routes_editorial, routes_mcp
 from engine.integrations import keyword_chain
@@ -284,3 +284,9 @@ _.style_notes = contracts.ImageSlot.style_notes  # S8 export and Studio read it
 _.asset_url = contracts.ImageSlot.asset_url  # S8 update_image_slot sets it
 _._public_dns = test_m18_06_image_api._public_dns
 _.set_image_slot = routes_editorial.set_image_slot
+# urllib calls these by name for a redirect
+_.http_error_301 = safe_http.SafeRedirectHandler.http_error_301
+_.http_error_303 = safe_http.SafeRedirectHandler.http_error_303
+_.http_error_307 = safe_http.SafeRedirectHandler.http_error_307
+_.http_error_308 = safe_http.SafeRedirectHandler.http_error_308
+_._drop_claims = contracts.DraftTextAnswer._drop_claims

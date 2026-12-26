@@ -22,7 +22,7 @@ from engine.mcp.oauth import resolve_issuer
 CALLBACK_PATH = "/api/v1/auth/google/callback"
 DEFAULT_METADATA_URL = "https://accounts.google.com/.well-known/openid-configuration"
 _CONSENT_NEXT = re.compile(r"^/oauth/consent\?request_id=[\w-]+$")
-FLOW_ERRORS = (KeyError, TypeError, ValueError, httpx.HTTPError, JoseError)
+FLOW_ERRORS = (KeyError, TypeError, ValueError, RecursionError, httpx.HTTPError, JoseError)
 
 
 @dataclass(frozen=True)

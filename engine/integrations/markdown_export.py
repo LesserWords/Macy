@@ -17,8 +17,10 @@ from engine.contracts import (
     ImageSlot,
     PublishDefaultMode,
     PublishedContent,
+    PublishError,
     PublishRequest,
 )
+from engine.safe_http import without_credentials
 
 _SEGMENT_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 _MARKER_RE = re.compile(r"<!-- macy:image ([^ >]+) -->")
@@ -140,6 +142,13 @@ class MarkdownExportPublisher:
     def publish(self, request: PublishRequest) -> PublishedContent:
         """Export draft Markdown file idempotently and return PublishedContent."""
         self.healthcheck()
+        base_url = without_credentials(self.settings.base_url or "", keep_query=False)
+        if base_url == "hidden address":
+            msg = (
+                "The base_url of the export app has a malformed host or port, or an '@' that can "
+                "follow a password. An admin must save the app again with a corrected address."
+            )
+            raise PublishError(msg)
         key = (request.draft_id, request.destination)
         cached = self._exported.get(key)
         if cached is not None:
@@ -160,11 +169,7 @@ class MarkdownExportPublisher:
         target_file.write_text(markdown, encoding="utf-8")
 
         pub_at = datetime.fromtimestamp(target_file.stat().st_mtime, tz=UTC)
-        url = (
-            f"{self.settings.base_url.rstrip('/')}/{safe_slug}"
-            if self.settings.base_url
-            else target_file.as_uri()
-        )
+        url = f"{base_url.rstrip('/')}/{safe_slug}" if base_url else target_file.as_uri()
         result = PublishedContent(
             destination=request.destination,
             external_id=f"md-{request.draft_id}",

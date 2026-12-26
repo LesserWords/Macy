@@ -70,9 +70,8 @@ class _MetadataAndLinkParser(HTMLParser):
     def _handle_anchor(self, href: str) -> None:
         if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
             return
-        joined = urljoin(self.base_url, href)
         try:
-            canon = canonicalize_url(joined)
+            canon = canonicalize_url(urljoin(self.base_url, href))
         except ValueError:
             return
         link_host = (urlsplit(canon).hostname or "").lower()

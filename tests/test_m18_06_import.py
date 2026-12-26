@@ -149,7 +149,7 @@ def test_m18_06_import_is_tenant_scoped_and_size_limited(
         )
     assert foreign.status_code == 403
     assert bad_brief.status_code == 400
-    assert too_big.status_code == 422
+    assert too_big.status_code == 400
     assert _count(db_conn, "drafts", other["workspace_id"]) == 0
     assert _count(db_conn, "drafts", foreign_ws) == 0
     assert _count(db_conn, "drafts", team["workspace_id"]) == 0

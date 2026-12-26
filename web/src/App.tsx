@@ -9,6 +9,7 @@ import { SettingsDeck, type SettingsPanel } from "./components/SettingsDeck";
 import { SignIn } from "./components/SignIn";
 import { ApiError, apiFetch, safeNext } from "./lib/api";
 import { withTransition } from "./lib/motion";
+import { PASSWORD_LENGTH } from "./lib/password";
 import { pathToRoute, routeToPath } from "./lib/routes";
 import { WORKSPACE_COLORS, rememberWorkspace, rememberedWorkspace, workspaceColor } from "./lib/workspaceColor";
 import { ContentIdeas, type ContentIdeaItem, type DecisionExtra } from "./pages/ContentIdeas";
@@ -149,6 +150,7 @@ export function App() {
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("invite"));
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [joinPasswordRefused, setJoinPasswordRefused] = useState(false);
   // Undefined until this workspace's campaign has loaded: the form must not show another state first.
   const [campaign, setCampaign] = useState<Campaign | null | undefined>(undefined);
   // A failed flag only shows while the value is still unloaded: a failed reload keeps loaded values.
@@ -502,16 +504,27 @@ export function App() {
         .catch((err: unknown) => setJoinError(err instanceof Error ? err.message : String(err)));
   }, []);
 
+  function accountError(err: unknown) {
+    if (err instanceof ApiError && err.code === "PASSWORD_LENGTH") return t("auth.passwordRefused", PASSWORD_LENGTH);
+    return err instanceof Error ? err.message : String(err);
+  }
+
   if (inviteToken) {
     return (
       <Join
         invite={invite}
         error={joinError}
+        passwordRefused={joinPasswordRefused}
         google={google}
         token={inviteToken}
         signedInEmail={me?.user.email ?? null}
+        onRetype={() => {
+          setJoinError(null);
+          setJoinPasswordRefused(false);
+        }}
         onAccept={async (password) => {
           setJoinError(null);
+          setJoinPasswordRefused(false);
           try {
             const res = await apiFetch<{ workspace_id: string }>("/api/v1/auth/invite/accept", {
               method: "POST",
@@ -523,7 +536,10 @@ export function App() {
             setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
             await openWorkspace(res.workspace_id);
           } catch (err) {
-            setJoinError(err instanceof Error ? err.message : String(err));
+            // PERMISSION_DENIED: a wrong password, an account without a local password, or a locked sign-in.
+            const unconfirmed = err instanceof ApiError && err.code === "PERMISSION_DENIED";
+            setJoinError(unconfirmed ? t("join.passwordUnconfirmed") : accountError(err));
+            setJoinPasswordRefused(unconfirmed || (err instanceof ApiError && err.code === "PASSWORD_LENGTH"));
           }
         }}
       />
@@ -548,7 +564,7 @@ export function App() {
         await loadSettings(res.workspace_id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(accountError(err));
     } finally {
       setSetupBusy(false);
     }

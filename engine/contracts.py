@@ -11,8 +11,10 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     BaseModel,
     BeforeValidator,
+    ConfigDict,
     Field,
     ValidationInfo,
+    WithJsonSchema,
     field_validator,
     model_validator,
 )
@@ -195,7 +197,7 @@ def image_briefs_enabled(campaign_config: CampaignConfig | Mapping[str, Any] | N
 class BrandProfile(BaseModel):
     """Brand voice, positioning and rules contract."""
 
-    schema_version: int = 1
+    schema_version: int = Field(default=1, ge=-(2**63), le=2**63 - 1)  # a bigint column
     brand_name: str | None = None
     target_persona: str | None = None
     canonical_domain: str | None = None
@@ -230,7 +232,7 @@ class BrandProfile(BaseModel):
     @staticmethod
     def validate_list_entries(items: list[str], info: ValidationInfo) -> list[str]:
         cleaned_items: list[str] = []
-        for item in items:
+        for position, item in enumerate(items, 1):
             stripped = item.strip()
             if not stripped:
                 msg = f"Field '{info.field_name}' must not contain empty entries"
@@ -238,8 +240,9 @@ class BrandProfile(BaseModel):
             if info.field_name == "prohibited_phrases":
                 try:
                     re.compile(stripped)
-                except re.error as e:
-                    msg = f"Invalid regex in prohibited_phrases '{stripped}': {e}"
+                except (re.error, OverflowError, RecursionError) as e:
+                    # The text of `e` can quote the phrase.
+                    msg = f"Entry {position} of prohibited_phrases is not a valid regex"
                     raise ValueError(msg) from e
             cleaned_items.append(stripped)
         return cleaned_items
@@ -443,11 +446,20 @@ class EditorialBrief(BaseModel):
         return _parse_funnel_stage(v)
 
 
+# The kinds that `draft_claims` accepts. An empty kind was always stored as `analysis`.
+# The model still gets a plain string in its answer schema, as the prompts were tested.
+ClaimKind = Annotated[
+    Literal["fact", "analysis", "recommendation"],
+    BeforeValidator(lambda v: v.strip().lower() or "analysis" if isinstance(v, str) else v),
+    WithJsonSchema({"type": "string"}),
+]
+
+
 class DraftClaim(BaseModel):
     """Atomic claim with provenance tracing."""
 
     text: str
-    kind: str = "analysis"  # fact, analysis, recommendation
+    kind: ClaimKind = "analysis"
     source_id: str | uuid.UUID | None = None
 
     @model_validator(mode="after")
@@ -522,6 +534,9 @@ class DraftCTA(_DictAccessModel):
         )
 
 
+MAX_DRAFT_CHARS = 200_000  # the Markdown text of a draft, with its front matter
+
+
 class ContentDraft(BaseModel):
     """Generated article draft with claims and metadata."""
 
@@ -534,6 +549,20 @@ class ContentDraft(BaseModel):
     cta: DraftCTA = Field(default_factory=DraftCTA)
     claims: list[DraftClaim] = Field(default_factory=list)
     image_slots: list[ImageSlot] = Field(default_factory=list)
+
+
+# A Send to AI answer. Macy keeps its text fields only, so a wrong claim does not fail a paid
+# answer. The title and the docstring keep the answer schema equal to that of `ContentDraft`.
+# The answer that the usage ledger logs holds no claims.
+class DraftTextAnswer(ContentDraft):
+    """Generated article draft with claims and metadata."""
+
+    model_config = ConfigDict(title="ContentDraft")
+
+    @field_validator("claims", mode="before")
+    @classmethod
+    def _drop_claims(cls, _value: Any) -> list[Any]:
+        return []
 
 
 class Finding(BaseModel):
