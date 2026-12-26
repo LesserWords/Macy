@@ -36,8 +36,8 @@ export interface BriefPanelProps {
   /** Creates the new version; the parent reloads the brief. A rejection keeps the preview open. */
   onRun: (action: BriefRunInput) => Promise<void>;
   onWritePreview: () => Promise<BriefPreview>;
-  /** Resolves once the draft is written; the text says what went wrong after that (#352). */
-  onWrite: (confirmUnknownCost: boolean) => Promise<string | void>;
+  onWrite: (confirmUnknownCost: boolean) => Promise<void>;
+  notice?: string;
   /** Id of the element that says why Run and Write are blocked (unsaved text in the Studio). */
   blockedBy?: string;
 }
@@ -48,7 +48,7 @@ const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-2 py-1 te
 const SOURCES = ["gsc", "autocomplete", "dataforseo"];
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
-export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePreview, onWrite, blockedBy }: BriefPanelProps) {
+export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePreview, onWrite, notice, blockedBy }: BriefPanelProps) {
   const { t, i18n } = useTranslation();
   const ids = useId();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
@@ -97,7 +97,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
     setBusy(true);
     setError(null);
     try {
-      if (pending.action === "write") setError((await onWrite(confirmed)) ?? null);
+      if (pending.action === "write") await onWrite(confirmed);
       else await onRun({ ...pending.action, confirm_unknown_cost: confirmed });
       setPending(null);
     } catch (err) {
@@ -267,9 +267,9 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
           </span>
         </div>
       )}
-      {error && (
+      {(error ?? notice) && (
         <p role="alert" className="text-strike">
-          {error}
+          {error ?? notice}
         </p>
       )}
     </section>
@@ -281,7 +281,9 @@ export interface BriefTabApi {
   preview: (briefId: string, action: BriefActionInput) => Promise<BriefPreview>;
   run: (briefId: string, action: BriefRunInput) => Promise<void>;
   writePreview: (briefId: string) => Promise<BriefPreview>;
-  write: (briefId: string, confirmUnknownCost: boolean) => Promise<string | void>;
+  write: (briefId: string, confirmUnknownCost: boolean) => Promise<void>;
+  /** A draft was written but is not on screen: where it is, so nobody pays for it again (#352). */
+  notice?: string;
 }
 
 /** Loads the idea's latest brief for the panel and reloads it after a new version. */
@@ -316,6 +318,7 @@ export function BriefTab({ api, readOnlyReason, blockedBy }: { api: BriefTabApi;
       }}
       onWritePreview={() => api.writePreview(id)}
       onWrite={(c) => api.write(id, c)}
+      notice={api.notice}
     />
   );
 }

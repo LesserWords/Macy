@@ -254,8 +254,10 @@
     "noSource": "No source",
     "checks": {
       "language_match": "Language matches the campaign",
-      "sources_checked_by_macy": "Macy checked every cited source"
+      "sources_checked_by_macy": "Cited sources checked by Macy"
     },
+    "checkPassed": "Passed",
+    "checkOpen": "Needs attention",
     "criteria": {
       "clarity_and_structure": "Clear structure",
       "factual_accuracy": "Facts match the sources",
@@ -335,7 +337,8 @@
     "publishedOn": "Published (live) on {{date}}",
     "sentAsDraftOn": "Sent as draft to {{destination}} on {{date}}",
     "readOnly": "Viewers can read drafts but not change them.",
-    "decideReadOnly": "Only the person who created the campaign approves, declines and publishes drafts. With Team collaboration on, admins and editors can too.",
+    "decideReadOnly": "Only the admin who created the campaign approves, declines and publishes drafts. With Team collaboration on, admins and editors can too.",
+    "writtenUnsaved": "The draft was written. Open it from Drafts; you have unsaved changes here.",
     "writtenNotOpened": "The draft was written but did not open: {{error}}",
     "unsaved": "Save or discard your changes first.",
     "discard": "Discard changes",

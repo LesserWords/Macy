@@ -17,6 +17,12 @@ Studio SHALL NOT show a brief write or an idea decision as failed when only a la
 - **Slice:** S1
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_decisions_without_team_collab`, `web/src/__tests__/StudioFailures.test.tsx::says that the new draft did not open, not that the write failed`
 
+#### Scenario: Unsaved text keeps the written draft from opening
+- **WHEN** a member types in an image slot while a brief is written
+- **THEN** the text stays and Studio says that the draft was written and is in **Drafts**, in the Brief tab while it is open and on the page otherwise
+- **Slice:** S1
+- **Tests:** `web/src/__tests__/StudioFailures.test.tsx::says %s that unsaved text kept the new draft from opening`
+
 #### Scenario: The lists do not reload after an idea decision
 - **WHEN** an idea decision works and the list reload fails
 - **THEN** the idea stays off the list and the page offers **Try again**
@@ -53,6 +59,12 @@ Without `team-collab`, Draft Studio SHALL disable **Approve**, **Decline** and *
 - **Slice:** S2
 - **Tests:** `web/src/__tests__/StudioRoles.test.tsx::offers them to %s`
 
+#### Scenario: The editorial pipeline is off
+- **WHEN** an admin opens a draft in a workspace without `editorial-pipeline` and without `team-collab`
+- **THEN** the same rule applies: only the admin who created the campaign gets the decisions
+- **Slice:** S2
+- **Tests:** `web/src/__tests__/StudioRoles.test.tsx::with the editorial pipeline off, %s`, `web/src/__tests__/StudioRoles.test.tsx::with the editorial pipeline off, says that the campaign did not load`
+
 #### Scenario: The campaign did not load
 - **WHEN** Studio cannot tell who created the campaign
 - **THEN** the decisions stay disabled, the bar says that the campaign did not load and the page offers **Try again**
@@ -69,10 +81,11 @@ Without `team-collab`, Draft Studio SHALL disable **Approve**, **Decline** and *
 - **Tests:** `web/src/__tests__/ImageSlots.test.tsx::keeps keyboard focus in the decision bar after Discard changes on a %s draft (#353)`
 
 ### Requirement: The unchecked sources warning has a name
-Studio SHALL show `sources_checked_by_macy` with a name in `en-US` and `pt-BR`.
+Studio SHALL show `sources_checked_by_macy` with a name in `en-US` and `pt-BR`. **Quality Checklist** SHALL say the state of each check as text, not only with an icon.
 
 #### Scenario: A draft cites a source that Macy did not fetch
-- **WHEN** a member opens **Findings** or **Quality Checklist**
-- **THEN** the warning reads **Sources Macy did not check** or **Fontes que o Macy não verificou**
+- **WHEN** a member opens **Findings** and **Quality Checklist**
+- **THEN** the finding reads **Sources Macy did not check** or **Fontes que o Macy não verificou**
+- **AND** the check reads **Cited sources checked by Macy** with **Needs attention**, or **Fontes citadas verificadas pelo Macy** with **Requer atenção**
 - **Slice:** S3
 - **Tests:** `web/src/__tests__/DraftStudioGate2.test.tsx::in %s`

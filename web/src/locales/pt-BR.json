@@ -254,8 +254,10 @@
     "noSource": "Sem fonte",
     "checks": {
       "language_match": "Idioma igual ao da campanha",
-      "sources_checked_by_macy": "O Macy verificou todas as fontes citadas"
+      "sources_checked_by_macy": "Fontes citadas verificadas pelo Macy"
     },
+    "checkPassed": "Passou",
+    "checkOpen": "Requer atenção",
     "criteria": {
       "clarity_and_structure": "Estrutura clara",
       "factual_accuracy": "Fatos batem com as fontes",
@@ -335,7 +337,8 @@
     "publishedOn": "Publicado (no ar) em {{date}}",
     "sentAsDraftOn": "Enviado como rascunho para {{destination}} em {{date}}",
     "readOnly": "Leitores veem os rascunhos, mas não os alteram.",
-    "decideReadOnly": "Só quem criou a campanha aprova, recusa e publica rascunhos. Com Colaboração em equipe ativa, admins e editores também podem.",
+    "decideReadOnly": "Só o admin que criou a campanha aprova, recusa e publica rascunhos. Com Colaboração em equipe ativa, admins e editores também podem.",
+    "writtenUnsaved": "O rascunho foi escrito. Abra-o em Rascunhos; você tem alterações não salvas aqui.",
     "writtenNotOpened": "O rascunho foi escrito, mas não abriu: {{error}}",
     "unsaved": "Salve ou descarte suas alterações primeiro.",
     "discard": "Descartar alterações",

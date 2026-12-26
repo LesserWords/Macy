@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefO
 import { useTranslation } from "react-i18next";
 import { BriefTab, type BriefTabApi } from "../components/BriefPanel";
 import { findingAnchor, locateAnchor, selectionPassage, type Anchor } from "../lib/anchors";
-import type { ApiError } from "../lib/api";
+import { ApiError } from "../lib/api";
 import { parseDocument } from "../lib/mdparse";
 import { Markdown, readingMinutes, type PassageMark } from "../lib/markdown";
 import { cardName, withTransition } from "../lib/motion";
@@ -572,6 +572,9 @@ export function DraftStudio({
                 <CircleAlert aria-hidden size={16} className="shrink-0 text-query" />
               )}
               <span>{t(`studio.checks.${name}`, { defaultValue: humanize(name) })}</span>
+              <span className={`ml-auto shrink-0 text-meta ${check.passed ? "text-sourced" : "text-query"}`}>
+                {t(check.passed ? "studio.checkPassed" : "studio.checkOpen")}
+              </span>
             </li>
           ))}
         </ul>
@@ -695,6 +698,8 @@ export function DraftStudio({
         </p>
       )}
       {error && <ErrorBanner error={error} />}
+      {/* The Brief tab shows it itself while it is open. */}
+      {briefApi?.notice && !(tab === "brief" && (wide || drawer)) && <ErrorBanner error={new ApiError(0, "DRAFT_WRITTEN", briefApi.notice, "")} />}
 
       {/* Beside the side panel the bar stops at its column, so it never covers it (#312). */}
       <div

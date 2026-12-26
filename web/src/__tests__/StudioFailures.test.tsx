@@ -762,6 +762,12 @@ describe("A brief that was written never reads as failed (#352)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Shade trees" })).toBeTruthy();
     expect((screen.getByLabelText("Asset delivered (https address)") as HTMLInputElement).value).toBe("https://example.com/a.webp");
     expect(screen.queryByRole("button", { name: "Write now" })).toBeNull();
+
+    // Beside the button that would pay again, also when the tab was closed meanwhile.
+    fireEvent.click(screen.getByRole("tab", { name: "Brief" }));
+    const section = (await screen.findByRole("button", { name: "Write draft" })).closest("section");
+    expect(section?.textContent).toContain("The draft was written. Open it from Drafts");
+    expect(alertTexts().filter((text) => text.includes("The draft was written")).length).toBe(1);
   });
 
   it("still says why the server refused a write", async () => {
