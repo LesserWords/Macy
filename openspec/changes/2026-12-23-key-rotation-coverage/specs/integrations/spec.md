@@ -53,6 +53,12 @@
 - **Slice:** S1
 - **Tests:** `tests/test_key_rotation_coverage.py::test_rotation_needs_two_configured_keys`
 
+#### Scenario: Nothing stored
+- **WHEN** the command finds no stored value
+- **THEN** it shows a count of 0 for apps and webhooks, does not say that a key can be removed, and exits without an error
+- **Slice:** S1
+- **Tests:** `tests/test_key_rotation_coverage.py::test_rotation_without_a_stored_value_does_not_say_that_all_values_open`
+
 #### Scenario: New key in the wrong place
 - **WHEN** each value that a key opens already opens with the first key, also when other values are skipped
 - **THEN** the command says so and exits with an error

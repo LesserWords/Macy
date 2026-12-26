@@ -326,6 +326,17 @@ def test_rotation_needs_two_configured_keys(
     assert "configure two keys first" in capsys.readouterr().err
 
 
+def test_rotation_without_a_stored_value_does_not_say_that_all_values_open(
+    capsys: pytest.CaptureFixture[str], keys: tuple[str, str]
+) -> None:
+    assert _rotate(*keys) == 0
+    out = capsys.readouterr().out
+    assert "Rotated 0 integration secret(s)" in out
+    assert "Rotated 0 webhook secret(s)" in out
+    assert "All stored values now open" not in out
+    assert "Remove only the keys after it" not in out
+
+
 @pytest.mark.parametrize("stored", ["app", "webhook"])
 def test_rotation_with_the_new_key_in_the_wrong_place_is_an_error(
     stored: str,
