@@ -18,7 +18,7 @@ from cryptography.fernet import Fernet
 from pydantic import BaseModel, SecretStr
 from standardwebhooks import Webhook
 
-from engine import cli, db, events, observability, services
+from engine import bootstrap, cli, db, events, observability, services
 from engine.integrations.config import decrypt_secrets, rotate_secrets
 from engine.safe_http import SafeResponse
 from tests import test_m16_01_admin_api as admin_api
@@ -97,6 +97,20 @@ def app_and_webhook(
     return ws, _webhook(ws, team["admin"], keys[0])
 
 
+def _another_waits(conn: psycopg.Connection[Any]) -> bool:
+    """Say if another connection waits for a lock within five seconds."""
+    for _ in range(100):
+        conn.execute("SELECT pg_stat_clear_snapshot()")
+        row = conn.execute(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        ).fetchone()
+        if row is not None and row[0] >= 1:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def _rotate(old: str, new: str, *extra: str) -> int:
     """Run the command with the configured list `<new>,<old>`."""
     with pytest.MonkeyPatch.context() as patch:
@@ -141,6 +155,7 @@ def test_webhook_is_signed_with_its_secret_after_the_earlier_key_is_removed(
     Webhook(hook["secret"]).verify(request["data"], request["headers"])
     assert "Rotated 1 webhook secret(s)" in out.out
     assert "All stored values now open with the first key" in out.out
+    assert "Check that the first key is the new key" in out.out
     assert "Remove only the keys after it" in out.out
     assert hook["secret"] not in out.out + out.err
 
@@ -253,18 +268,6 @@ def test_save_during_a_rotation_is_kept(
 
     monkeypatch.setattr("engine.integrations.config.rotate_secrets", _pause)
 
-    def _save_waits() -> bool:
-        for _ in range(100):
-            db_conn.execute("SELECT pg_stat_clear_snapshot()")
-            row = db_conn.execute(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-            ).fetchone()
-            if row is not None and row[0] >= 1:
-                return True
-            time.sleep(0.05)
-        return False
-
     rotation = threading.Thread(target=cli.main, args=(["rotate-key"],))
     save = threading.Thread(
         target=_app, args=(ws, team["admin"], None), kwargs={"api_key": "second-secret"}
@@ -272,7 +275,7 @@ def test_save_during_a_rotation_is_kept(
     rotation.start()
     has_read = read.wait(20)
     save.start()
-    waits = _save_waits()  # the rotation has read the row and has not written it yet
+    waits = _another_waits(db_conn)  # the rotation has read the row and has not written it yet
     go_on.set()
     rotation.join(20)
     save.join(20)
@@ -449,17 +452,128 @@ def test_command_in_pocket_mode_uses_the_stored_key(
     assert decrypt_secrets(_app_secret(db_conn, ws), [keys[0]]) == {"api_key": "app-secret-123"}
 
 
-def test_command_in_pocket_mode_without_the_key_file_creates_no_key(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
+def _pocket_without_key(monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> Path:
     monkeypatch.setenv("APP_ENCRYPTION_KEY", "")
     monkeypatch.setenv("POCKET_MODE", "true")
-    monkeypatch.setenv("MACY_DATA_DIR", str(tmp_path / "data"))
-    assert cli.main(["plugins", "list"]) == 1
-    assert (
-        f"No instance key in {tmp_path / 'data' / '.macy_secrets.json'}" in capsys.readouterr().err
-    )
+    monkeypatch.setenv("MACY_DATA_DIR", str(data_dir))
+    return data_dir / ".macy_secrets.json"
+
+
+@pytest.mark.parametrize("stateless", ["", "1"])
+def test_command_in_pocket_mode_without_the_key_file_creates_no_key(
+    stateless: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    key_file = _pocket_without_key(monkeypatch, tmp_path / "data")
+    monkeypatch.setenv("MACY_STATELESS", stateless)  # it changes only commands with that option
+    for command in (["crontab"], ["rotate-key"]):
+        assert cli.main(command) == 1
+        assert f"No instance key in {key_file}" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "plugins list",
+        "capabilities list",
+        "integrations preset list",
+        "verify-sources --offline",
+        "test-sentry",
+        "audit https://example.com/",
+        "audit https://example.com/ --stateless",
+        "import-draft --file draft.md --stateless",
+        "adapt-draft --file draft.md --stateless --offline --industry-pack general",
+    ],
+)
+def test_command_without_the_database_needs_no_key(
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    draft = tmp_path / "draft.md"
+    draft.write_text("# Lens guide\n\nChoose a lens for each use.\n", encoding="utf-8")
+    data_dir = tmp_path / "data"
+    _pocket_without_key(monkeypatch, data_dir)
+    report = {"url": "https://example.com/", "overall_score": 90, "grade": "A"}
+    monkeypatch.setattr("engine.services.run_url_audit", lambda **_kwargs: report)
+    monkeypatch.setattr("engine.observability.send_test_sentry_event", lambda: "event-1")
+    assert cli.main([str(draft) if a == "draft.md" else a for a in command.split()]) == 0
+    assert "instance key" not in capsys.readouterr().err
+    assert not data_dir.exists()
+
+
+def _damage(key_file: Path, damage: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave a key file that Macy cannot read; its text holds a secret."""
+    content = b'{"APP_ENCRYPTION_KEY": "hidden-value' + (b"\xff" if damage == "bytes" else b"")
+    key_file.write_bytes(content)
+    if damage == "access":
+        read_text = Path.read_text
+
+        def _refuse(path: Path, *args: Any, **kwargs: Any) -> str:
+            if path == key_file:
+                raise PermissionError(13, "Permission denied")
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", _refuse)
+
+
+@pytest.mark.parametrize("damage", ["json", "bytes", "access"])
+def test_damaged_key_file_is_named_with_the_way_back(
+    damage: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    key_file = _pocket_without_key(monkeypatch, tmp_path)
+    _damage(key_file, damage, monkeypatch)
+    before = key_file.read_bytes()
+    assert cli.main(["crontab"]) == 1
+    err = capsys.readouterr().err
+    studio = _refusal(partial(bootstrap.ensure_pocket_secrets, data_dir=tmp_path))
+    for message in (err, studio):
+        assert f"Cannot read the key file {key_file}" in message
+        assert '"Restore the key file" in docs/runbook.md' in message
+        assert "hidden-value" not in message
+    assert key_file.read_bytes() == before
+
+
+@pytest.mark.parametrize("damage", ["json", "bytes", "access"])
+def test_key_in_the_environment_needs_no_key_file(
+    damage: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    keys: tuple[str, str],
+) -> None:
+    key_file = _pocket_without_key(monkeypatch, tmp_path)
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", keys[0])
+    _damage(key_file, damage, monkeypatch)
+    before = key_file.read_bytes()
+    code = -1
+    try:
+        code = cli.main(["crontab"])
+    except ValueError:
+        code = -2
+    assert (code, capsys.readouterr().err) == (0, "")
+    assert key_file.read_bytes() == before
+
+
+def test_rotation_without_a_database_says_to_check_the_database(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], keys: tuple[str, str]
+) -> None:
+    url = "postgres://app:hidden-value@127.0.0.1:1/macy?connect_timeout=2"
+    monkeypatch.setenv("DATABASE_URL", url)
+    assert _rotate(*keys) == 1
+    err = capsys.readouterr().err
+    assert "the rotation did not complete" in err
+    assert "Check the database" in err
+    assert "Check the keys" not in err
+    assert "hidden-value" not in err
+    assert "127.0.0.1" not in err
 
 
 @pytest.mark.parametrize("wrong", ["key", "workspace"])
@@ -542,3 +656,35 @@ def test_preset_writes_its_apps_in_the_order_of_the_rotation(team: dict[str, Any
     ports = [row["port"] for row in applied]
     assert len(ports) == 5
     assert ports == sorted(ports)
+
+
+def test_removal_of_apps_takes_its_locks_in_the_order_of_the_rotation(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], keys: tuple[str, str]
+) -> None:
+    ws = team["workspace_id"]
+    applied = services.apply_integration_preset(
+        workspace_id=ws, user_id=team["admin"], preset_name="pocket_free", encryption_key=keys[0]
+    )
+    ports = sorted(row["port"] for row in applied)
+    lock = (
+        "SELECT port FROM workspace_integrations WHERE workspace_id = %s AND port = %s "
+        "FOR NO KEY UPDATE SKIP LOCKED"
+    )
+
+    def _remove() -> None:
+        with db.get_connection() as conn, conn.transaction():
+            db.delete_workspace_integrations(conn, workspace_id=ws, ports=ports[::-1])
+
+    removal = threading.Thread(target=_remove)
+    with db_conn.transaction():
+        db_conn.execute(lock, (ws, ports[0]))
+        removal.start()
+        waits = _another_waits(db_conn)
+        last = db_conn.execute(lock, (ws, ports[-1])).fetchone()
+    removal.join(20)
+    assert waits
+    assert last == (ports[-1],)  # the removal waits for the first app and holds no other
+    left = db_conn.execute(
+        "SELECT count(*) FROM workspace_integrations WHERE workspace_id = %s", (ws,)
+    ).fetchone()
+    assert left == (0,)
