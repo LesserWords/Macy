@@ -53,6 +53,27 @@ def test_two_old_rows_become_one(db_conn: psycopg.Connection[Any]) -> None:
     assert _ids(db_conn, "documents", ws) == {kept}
 
 
+@pytest.mark.parametrize("dated_first", [True, False], ids=["dated first", "dated last"])
+def test_the_dated_copy_stays_in_any_order(
+    db_conn: psycopg.Connection[Any], dated_first: bool
+) -> None:
+    """No copy has the canonical address: the one with a real date stays, not the older row."""
+    _, ws, _ = _seed_vertical(db_conn)
+    rows = [
+        (OLD, {"published_at": REAL_DATE}),
+        ("https://example.org/page?utm_source=chat", {}),
+    ]
+    docs = {
+        address: _old_ingest(db_conn, ws, address, **fields)
+        for address, fields in (rows if dated_first else reversed(rows))
+    }
+
+    out = services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
+
+    assert out["skipped"] == []
+    assert _ids(db_conn, "documents", ws) == {docs[OLD]}
+
+
 @pytest.mark.parametrize("date", [None, REAL_DATE], ids=["no date", "same date"])
 def test_an_old_row_gives_way_to_a_new_ingest(
     db_conn: psycopg.Connection[Any], date: datetime | None
@@ -128,13 +149,17 @@ def _two_records_of_one_run(
     return ws, set(docs)
 
 
-BOTH = {"summary": "Till and tax.", "facts": ["One.", "Two."]}
+BOTH = {"summary": "Till and tax.", "facts": ["One.", "Two."], "entities": ["Till", "Tax"]}
 
 
 @pytest.mark.parametrize(
     "removed",
-    [{**BOTH, "facts": ["One.", "Three."]}, {**BOTH, "summary": "Only here."}],
-    ids=["facts", "summary"],
+    [
+        {**BOTH, "facts": ["One.", "Three."]},
+        {**BOTH, "summary": "Only here."},
+        {**BOTH, "entities": ["Till", "Bank"]},
+    ],
+    ids=["facts", "summary", "entities"],
 )
 def test_other_facts_of_one_run_are_kept(
     db_conn: psycopg.Connection[Any], capsys: pytest.CaptureFixture[str], removed: dict[str, Any]
@@ -145,7 +170,7 @@ def test_other_facts_of_one_run_are_kept(
 
     assert cli.main(["dedupe-documents", "--workspace-id", str(ws)]) == 0
     out = capsys.readouterr().out
-    assert "one run holds other facts or another summary for each copy" in out
+    assert "one run holds other facts, entities or another summary for each copy" in out
     assert "Dry run, nothing changed: 0 merged, 0 readdressed, 1 skipped." in out
 
     services.merge_duplicate_documents(db_conn, workspace_id=ws, apply=True)
@@ -153,7 +178,9 @@ def test_other_facts_of_one_run_are_kept(
     assert _ids(db_conn, "research_records", ws) == records
 
 
-@pytest.mark.parametrize("removed", [BOTH, {"summary": "", "facts": ["Two."]}, {"facts": None}])
+@pytest.mark.parametrize(
+    "removed", [BOTH, {"summary": "", "facts": ["Two."]}, {"facts": None, "entities": ["Tax"]}]
+)
 def test_a_record_that_adds_nothing_is_merged(
     db_conn: psycopg.Connection[Any], removed: dict[str, Any]
 ) -> None:
