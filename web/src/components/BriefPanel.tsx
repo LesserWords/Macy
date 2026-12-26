@@ -115,6 +115,11 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
     }
   };
 
+  /** A preview is made for one format and depth, so another choice needs a new one (#329). */
+  const dropPreview = () => {
+    setPending(null);
+    setConfirmed(false);
+  };
   const costLine = (p: BriefPreview) =>
     p.estimate.status === "estimated" && p.estimate.cost_usd !== null
       ? t("brief.estimate.estimated", { cost: usd.format(Number(p.estimate.cost_usd)), count: p.estimate.calls })
@@ -202,11 +207,10 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
                 value={format}
                 onChange={(e) => {
                   setFormat(e.target.value);
-                  setPending(null); // the preview was made for the other format
-                  setConfirmed(false);
+                  dropPreview();
                 }}
                 className={field}
-                disabled={readOnlyReason !== undefined}
+                disabled={busy || readOnlyReason !== undefined}
                 aria-describedby={readOnlyReason ? reasonId : formatReasonId}
               >
                 <option value="">{t("brief.chooseFormat")}</option>
@@ -223,9 +227,12 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
           {t("brief.depth")}
           <select
             value={depth}
-            onChange={(e) => setDepth(e.target.value as BriefDepth | "")}
+            onChange={(e) => {
+              setDepth(e.target.value as BriefDepth | "");
+              dropPreview();
+            }}
             className={field}
-            disabled={readOnlyReason !== undefined}
+            disabled={busy || readOnlyReason !== undefined}
             aria-describedby={readOnlyReason ? reasonId : undefined}
           >
             <option value="">{t("ideas.brief.default")}</option>

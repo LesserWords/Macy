@@ -23,6 +23,12 @@ Draft Studio SHALL offer the installed formats only when the stored format of th
 - **Slice:** S2
 - **Tests:** `web/src/__tests__/BriefPanel.test.tsx::drops the cost preview when the format changes`
 
+#### Scenario: The choices under a cost preview
+- **WHEN** an editor changes the research depth of an open preview, or a preview is loading
+- **THEN** the preview closes on the change, and the format and depth stay fixed while it loads
+- **Slice:** S2
+- **Tests:** `web/src/__tests__/BriefPanel.test.tsx::drops the cost preview when the research depth changes`, `web/src/__tests__/BriefPanel.test.tsx::keeps the format and the depth fixed while the preview is loading`
+
 #### Scenario: A known format
 - **WHEN** the stored format is installed
 - **THEN** the brief view lists no formats
