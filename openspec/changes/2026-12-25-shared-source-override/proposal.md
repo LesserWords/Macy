@@ -10,7 +10,7 @@ A shared industry-pack source (`workspace_id IS NULL`) is one row that every wor
 
 ## What Changes
 
-- A workspace switches a shared source on or off for itself only. The choice is a row in the new table `workspace_source_overrides`.
+- A workspace switches a shared source of its industry pack on or off for itself only. The choice is a row in the new table `workspace_source_overrides`.
 - Any other edit of a shared source from a workspace is refused with `403 PERMISSION_DENIED`.
 - The event of a switch of a shared source holds `"scope": "workspace"` in the values before and after.
 - The `UPDATE` in `engine/db.py` matches only rows that the workspace owns.
@@ -26,4 +26,4 @@ A shared industry-pack source (`workspace_id IS NULL`) is one row that every wor
 
 ### Modified Capabilities
 - `sources`: shared sources are read-only for a workspace, with an on/off override.
-- `admin-ui`: the Sources screen shows shared sources as not editable.
+- `admin-ui`: the Sources screen shows shared sources as not editable; an admin edits only the sources of the own workspace.

@@ -2971,6 +2971,9 @@ def _execute_set_source_enabled(
                 enabled=enabled,
                 updated_by=user_id,
             )
+            if updated is None:
+                msg = f"Source {source_id} not found in workspace {workspace_id}"
+                raise ValueError(msg)
         else:
             updated = db.update_source(
                 conn,

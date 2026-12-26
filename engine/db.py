@@ -2368,15 +2368,19 @@ def set_shared_source_enabled(
     enabled: bool,
     updated_by: uuid.UUID,
 ) -> dict[str, Any] | None:
-    """Switch a shared source for one workspace; the shared row does not change."""
+    """Switch a shared source of the workspace's pack for that workspace only.
+
+    The shared row does not change. Returns None when the pack of the workspace has no such source.
+    """
     with conn.cursor() as cur:
         cur.execute(
             """
             INSERT INTO workspace_source_overrides (workspace_id, source_id, enabled, updated_by)
-            SELECT %(workspace_id)s, id, %(enabled)s, %(updated_by)s
-            FROM sources
-            WHERE id = %(source_id)s
-              AND workspace_id IS NULL
+            SELECT w.id, s.id, %(enabled)s, %(updated_by)s
+            FROM sources s
+            JOIN workspaces w ON w.id = %(workspace_id)s AND w.industry_pack = s.industry_pack
+            WHERE s.id = %(source_id)s
+              AND s.workspace_id IS NULL
             ON CONFLICT (workspace_id, source_id) DO UPDATE
             SET enabled = EXCLUDED.enabled,
                 updated_by = EXCLUDED.updated_by,
@@ -2389,6 +2393,8 @@ def set_shared_source_enabled(
                 "updated_by": updated_by,
             },
         )
+        if cur.rowcount == 0:
+            return None
     return get_source(conn, workspace_id=workspace_id, source_id=source_id)
 
 
@@ -2427,7 +2433,16 @@ def lock_source(
     workspace_id: uuid.UUID,
     source_id: uuid.UUID,
 ) -> None:
-    """Lock a source that the workspace owns until the caller's transaction ends."""
+    """Lock a source for one workspace until the caller's transaction ends.
+
+    Only a row that the workspace owns is locked. The advisory lock covers a shared source, whose
+    row other workspaces use too: its switches in one workspace wait for each other.
+    """
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended("
+        "'macy.sources:' || %(workspace_id)s::text || ':' || %(source_id)s::text, 0))",
+        {"workspace_id": workspace_id, "source_id": source_id},
+    )
     conn.execute(
         """
         SELECT 1 FROM sources

@@ -25,9 +25,9 @@ A.
   - `data` and `management` sources only provide evidence at brief time.
 - **Fetch mode:** `feed` (needs `feed_url`) or `site_search` (domain-scoped search).
 - **Ownership:** `workspace_id NULL` marks a shared pack source.
-- **Shared sources are read-only for a workspace (2026-12-22):**
+- **Shared sources are read-only for a workspace (2026-12-25):**
   - only the owner writes a shared row, with `macy seed-sources` or the runbook;
-  - a workspace admin switches a shared source on or off for that workspace; `workspace_source_overrides` holds the choice;
+  - a workspace admin switches a shared source of its pack on or off for that workspace; `workspace_source_overrides` holds the choice;
   - the choice wins over `sources.enabled` wherever Macy lists, checks or fetches sources for a workspace. Collected documents stay.
 - **Validation on save:**
   - a feed must parse;
