@@ -22,6 +22,7 @@ def test_compose_files_exist_and_define_services() -> None:
         INFRA / "compose.yaml",
         INFRA / "compose.override.yaml",
         INFRA / "compose.e2e.yaml",
+        INFRA / "compose.test-db.yaml",
         INFRA / "compose.prod.yaml",
     ]
     for file_path in compose_files:

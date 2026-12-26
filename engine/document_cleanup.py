@@ -8,6 +8,7 @@ records and citations of the others to it.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -29,6 +30,8 @@ def _canonical(address: str) -> str:
 _FETCH_RANK = {"ok": 2, NOT_FETCHED: 1}
 _DATE_RANK = {"verified": 2, "inferred": 1}
 _UNUSABLE_RECORDS = ("failed", "duplicate")
+# The older ingest wrote its own clock as the date; the row time is the start of its transaction.
+_INGEST_CLOCK = timedelta(minutes=5)
 
 
 def _usable(record: dict[str, Any]) -> bool:
@@ -42,6 +45,16 @@ def _record_stays(record: dict[str, Any], other: dict[str, Any]) -> bool:
     return _usable(record) and not _usable(other)
 
 
+def _holds_more(goes: dict[str, Any], stays: dict[str, Any]) -> bool:
+    """Whether the payload that goes has a summary, fact or entity that the other lacks (#349)."""
+    summary = goes.get("summary")
+    return bool(summary and summary != stays.get("summary")) or any(
+        item not in (stays.get(key) or [])
+        for key in ("facts", "entities")
+        for item in goes.get(key) or []
+    )
+
+
 def _record_conflict(pairs: list[tuple[dict[str, Any], dict[str, Any] | None]]) -> str | None:
     """Why the two records of one run cannot become one, else None."""
     for record, target in pairs:
@@ -52,6 +65,8 @@ def _record_conflict(pairs: list[tuple[dict[str, Any], dict[str, Any] | None]]) 
             return "one run holds an idea for each copy"
         if _usable(goes) and not _usable(stays):
             return "one run has its idea on the record that cannot be read"
+        if _usable(goes) and _holds_more(goes["payload"], stays["payload"]):
+            return "one run holds other facts, entities or another summary for each copy"
     return None
 
 
@@ -88,16 +103,41 @@ def _text(doc: dict[str, Any]) -> str:
     return str(doc["extracted_text"] or "").strip()
 
 
-def _worth(doc: dict[str, Any]) -> tuple[int, int, int]:
+def _honest(doc: dict[str, Any]) -> dict[str, Any]:
+    """The document with the status that an ingest stores today (#349).
+
+    Before #296 an ingest stored `ok`, `verified` and, without a date, its own clock. Only an
+    ingest leaves `meta` empty; a source or a hash is a trace of a fetch.
+    """
+    published_at = doc["published_at"]
+    if (
+        (doc["fetch_status"], doc["date_status"]) != ("ok", "verified")
+        or published_at is None
+        or any(doc[key] for key in ("meta", "source_id", "content_hash"))
+    ):
+        return doc
+    invented = abs(published_at - doc["fetched_at"]) < _INGEST_CLOCK
+    return {
+        **doc,
+        "fetch_status": NOT_FETCHED,
+        "date_status": "unverified",
+        "published_at": None if invented else published_at,
+    }
+
+
+def _worth(doc: dict[str, Any]) -> tuple[int, int, bool, int]:
+    doc = _honest(doc)
     return (
         _FETCH_RANK.get(doc["fetch_status"], 0),
         _DATE_RANK.get(doc["date_status"], 0),
+        doc["published_at"] is not None,
         len(_text(doc)),
     )
 
 
 def _loss(removed: dict[str, Any], kept: dict[str, Any]) -> str | None:
     """What the workspace would lose with `removed`, else None. A doubt is a loss."""
+    removed, kept = _honest(removed), _honest(kept)
     if _FETCH_RANK.get(removed["fetch_status"], 0) > _FETCH_RANK.get(kept["fetch_status"], 0):
         return "the removed copy has a better fetch status"
     if _DATE_RANK.get(removed["date_status"], 0) > _DATE_RANK.get(kept["date_status"], 0) or (

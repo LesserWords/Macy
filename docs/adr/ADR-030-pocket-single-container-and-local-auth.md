@@ -17,7 +17,7 @@ Alongside the zero-Docker stateless CLI/MCP package (**Path B**, `ADR-029`), use
 Implement **Path A — Zero-Config Containerized Pocket Runtime** (`POCKET_MODE=true`, `AUTO_MIGRATE=true`, `EMBEDDED_WORKER=true`, `AUTH_MODE=local|oidc|auto`) supporting both `docker compose -f compose.pocket.yaml up -d` and single-container deployment:
 
 1. **Auto-Bootstrapped Persistent Secrets (`engine/bootstrap.py`):**
-   - When `POCKET_MODE=true` and `APP_ENCRYPTION_KEY` or `AUTH_COOKIE_SECRET` are unset in the environment, generate cryptographically strong keys (`Fernet.generate_key()` and `secrets.token_hex(32)`) and persist them atomically to `${MACY_DATA_DIR:-/data}/.macy_secrets.json` with `0600` permissions. Only the API app creates the key: a separate worker process reads it and stops without it.
+   - When `POCKET_MODE=true` and `APP_ENCRYPTION_KEY` or `AUTH_COOKIE_SECRET` are unset in the environment, generate cryptographically strong keys (`Fernet.generate_key()` and `secrets.token_hex(32)`) and persist them atomically to `${MACY_DATA_DIR:-/data}/.macy_secrets.json` with `0600` permissions. Only the API app creates the key: a separate worker or MCP process reads it and stops without it. Stateless and demo MCP need no key.
    - Standard production (`compose.prod.yaml`, `POCKET_MODE` unset/false) continues to fail fast on missing `.env` variables.
 2. **Idempotent Python Startup Migrations (`engine/migrations.py`):**
    - Parse `-- migrate:up` blocks from `db/migrations/*.sql` and apply unapplied versions into `schema_migrations` using `psycopg` on startup when `AUTO_MIGRATE=true` (default in Pocket mode), eliminating the separate `amacneil/dbmate` container in `compose.pocket.yaml`.
