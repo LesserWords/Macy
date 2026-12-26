@@ -159,6 +159,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_briefs",
             "list_deliveries",
             "list_draft_claims",
+            "list_draft_queue",
             "list_draft_reviews",
             "list_ai_proposals",
             "list_drafts",
@@ -7199,26 +7200,12 @@ def _execute_list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool,
-    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
     statuses: tuple[str, ...] = (
         ("pass", "approved", "declined", "published") if include_decided else ("pass",)
     )
-    if latest_per_idea:
-        statuses = (
-            "draft",
-            "evaluating",
-            "pass",
-            "revision",
-            "reject",
-            "approved",
-            "declined",
-            "published",
-        )
-    rows = db.list_drafts_for_review(
-        conn, workspace_id=workspace_id, statuses=statuses, latest_per_idea=latest_per_idea
-    )
+    rows = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=statuses)
     for row in rows:
         if row["status"] == "pass":
             _ensure_draft_awaiting_approval(
@@ -7249,7 +7236,6 @@ def list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool = True,
-    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     """List drafts in the Gate 2 review queue and recent decisions (F15 AC1)."""
     if conn is not None:
@@ -7258,7 +7244,6 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
-            latest_per_idea=latest_per_idea,
         )
     with db.get_connection() as managed_conn:
         return _execute_list_draft_reviews(
@@ -7266,7 +7251,58 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
-            latest_per_idea=latest_per_idea,
+        )
+
+
+# Cards a Home lane shows: each status returns this many even below the page.
+_DRAFT_HEADS = 5
+
+
+def _execute_list_draft_queue(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int,
+) -> dict[str, Any]:
+    rows = db.list_draft_queue(
+        conn, workspace_id=workspace_id, limit=limit, per_status=_DRAFT_HEADS
+    )
+    # A draft below the page still gets its event: the list is where a missed one is made up.
+    for row in rows:
+        if row["unannounced"]:
+            _ensure_draft_awaiting_approval(
+                conn,
+                meta={**row, "workspace_id": workspace_id, "draft_id": row["id"]},
+                actor_user_id=user_id,
+            )
+    counts = {str(r["card_status"]): int(r["status_count"]) for r in rows}
+    return {
+        "items": [r for r in rows if r["position"] <= limit],
+        "heads": [
+            r for r in rows if r["position"] > limit and r["status_position"] <= _DRAFT_HEADS
+        ],
+        "total": sum(counts.values()),
+        "counts": counts,
+    }
+
+
+@_authorized
+def list_draft_queue(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """A page of the Studio draft list: the latest draft of each idea, list fields only."""
+    if conn is not None:
+        return _execute_list_draft_queue(
+            conn, workspace_id=workspace_id, user_id=user_id, limit=limit
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_list_draft_queue(
+            managed_conn, workspace_id=workspace_id, user_id=user_id, limit=limit
         )
 
 

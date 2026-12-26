@@ -34,7 +34,7 @@ Studio SHALL ask before a person leaves a draft with unsaved changes, and SHALL 
 - **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_draft_safety`
 
 ### Requirement: The draft list shows every idea's latest draft
-`GET /api/v1/drafts` SHALL return the latest revision of each idea in every status, and SHALL NOT cut the list by default.
+`GET /api/v1/drafts` SHALL return the latest revision of each idea in every status.
 
 #### Scenario: Needs work and more than 30
 - **WHEN** a workspace has a draft with status `revision` or `reject`, and more than 30 ideas with drafts
@@ -54,7 +54,7 @@ Studio SHALL ask before a person leaves a draft with unsaved changes, and SHALL 
 #### Scenario: Long list
 - **WHEN** there are more than 50 drafts
 - **THEN** drafts that need action come first, 50 show, and **Show more** shows the rest
-- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_draft_safety`, `web/src/__tests__/DraftSafety.test.tsx`
+- **Tests:** `tests/e2e/test_marketing_studio_e2e.py::test_j_studio_long_lists`, `web/src/__tests__/DraftSafety.test.tsx`
 
 ### Requirement: A post sent in draft mode is not called published
 Studio SHALL show **Sent as draft** for a post that has no live publication; the draft detail also shows the destination and date. A failed later publish SHALL NOT change what an earlier successful publish says.

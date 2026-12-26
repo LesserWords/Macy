@@ -207,6 +207,53 @@ describe("The reason of a failed publish is kept (#331)", () => {
   });
 });
 
+describe("The reason of a failed publish ends when the draft is published after it (#353)", () => {
+  const REASON = "Publishing failed: Connection refused";
+  const first = { destination: "ghost", mode: "live", status: "published", url: "https://blog.example.test/a", published_at: "2026-12-01T10:00:00Z" };
+  const drafts = { name: /Shade trees/ };
+
+  /** A publish that fails, then the draft opened again with the publications of `later`. */
+  async function reopen(before: object[], later: object[]) {
+    await i18n.changeLanguage("en-US");
+    window.history.replaceState(null, "", "/rascunhos/d-1");
+    let publications = before;
+    const row = before[0] ?? { destination: "ghost", mode: "live", url: null, published_at: null };
+    stubApp({
+      on: (path) =>
+        path === "/api/v1/drafts/d-1/publish"
+          ? json({ ...row, status: "failed", error: "Connection refused" })
+          : draftRoutes("approved", { publication: publications[0] ?? null, publications })(path),
+    });
+    render(<App />);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, publish", hidden: true }));
+    await screen.findByText(REASON);
+    publications = later;
+    fireEvent.click(screen.getByRole("button", { name: "Back to drafts" }));
+    fireEvent.click(await screen.findByRole("button", drafts));
+    await screen.findByRole("heading", { level: 1, name: "Shade trees" });
+  }
+
+  it("after a first publish by someone else", async () => {
+    await reopen([], [first]);
+    expect(screen.queryByText(REASON)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("after a re-publish by someone else", async () => {
+    await reopen([first], [{ ...first, published_at: "2026-12-02T10:00:00Z" }]);
+    expect(screen.queryByText(REASON)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("but not because of the publication from before the failure", async () => {
+    await reopen([first], [first]);
+    expect(screen.getByText(REASON)).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("A failed re-publish of a published draft says why (#331)", () => {
   it("shows the reason", async () => {
     await i18n.changeLanguage("en-US");
@@ -220,5 +267,30 @@ describe("A failed re-publish of a published draft says why (#331)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, publish", hidden: true }));
     expect(await screen.findByText("Publishing failed: Connection refused")).toBeInTheDocument();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("The warning about sources Macy did not check has a name (#350)", () => {
+  it.each([
+    ["en-US", "Findings", "Quality Checklist", "Sources Macy did not check", "Cited sources checked by Macy", "Needs attention", "Passed"],
+    ["pt-BR", "Apontamentos", "Lista de qualidade", "Fontes que o Macy não verificou", "Fontes citadas verificadas pelo Macy", "Requer atenção", "Passou"],
+  ])("in %s", async (lang, findings, quality, finding, check, open, passed) => {
+    await i18n.changeLanguage(lang);
+    renderStudio({
+      checklist: {
+        verdict: "pass",
+        score: 90,
+        checks: { language_match: { passed: true }, sources_checked_by_macy: { passed: false } },
+        findings: [{ criterion: "sources_checked_by_macy", severity: "minor", detail: "source not checked by Macy: https://example.com/r (no date)" }],
+      },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: findings }));
+    expect(screen.queryByText(finding)).not.toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: quality }));
+    const rows = screen.getAllByRole("listitem").map((row) => row.textContent ?? "");
+    // The state is text: the icon alone is hidden from assistive technology.
+    expect(rows.find((row) => row.startsWith(check))).toBe(`${check}${open}`);
+    expect(rows.filter((row) => row.endsWith(passed)).length).toBe(1);
+    await i18n.changeLanguage("en-US");
   });
 });

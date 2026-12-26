@@ -95,7 +95,10 @@ function stub() {
         const title = state.studioTitles[id] ?? (state.studio.draft as Json).title;
         return json({ ...state.studio, draft: { ...(state.studio.draft as Json), id, title } });
       }
-      if (path.startsWith("/api/v1/drafts")) return json({ items: state.drafts });
+      if (path.startsWith("/api/v1/drafts")) {
+        const limit = Number(new URL(path, "http://local").searchParams.get("limit") ?? 50);
+        return json({ items: state.drafts.slice(0, limit), total: state.drafts.length });
+      }
       if (path.endsWith("/write")) {
         if (String(init?.body).includes("preview")) {
           return json({ estimate: { status: "estimated", cost_usd: "0.01", calls: 1 }, budget: { monthly_remaining_usd: "9" } });
@@ -667,7 +670,7 @@ describe("The Drafts tab shows a page of cards, drafts needing action first", ()
   it("shows 50 cards and Show more, then all 60", async () => {
     const others = Array.from({ length: 55 }, (_, n) => listItem(`d-${n + 100}`, `Item ${n + 1}`, "approved"));
     const needing = ACTION.map((status) => listItem(`d-${status}`, `Act ${status}`, status));
-    state.drafts = [...others, ...needing];
+    state.drafts = [...needing, ...others];
     await openDrafts();
 
     await waitFor(() => expect(cards()).toHaveLength(50));
