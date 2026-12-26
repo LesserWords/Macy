@@ -45,6 +45,16 @@ MAX_IMPORT_BYTES = 10 * 1024 * 1024
 MAX_FRONT_MATTER_FIELDS = {"title": 300, "slug": 300, "meta_description": 500}
 MAX_SOURCE_URLS = 200
 MAX_IMPORT_PDF_PAGES = 50
+# Editors and copied text put a byte-order mark or zero-width characters here.
+_HIDDEN_START_RE = re.compile(r"\A[\s\u200b-\u200f\u2060\ufeff]+")
+_NOT_A_MAP = (
+    "The text between the first two `---` lines is not `name: value` lines. "
+    "Correct it, or remove the lines."
+)
+_OTHER_FORMAT = (
+    "The draft starts with JSON or TOML lines. Write them as `name: value` lines between "
+    "two `---` lines, or remove them."
+)
 _LONG_DRAFT = f"The draft is longer than {MAX_DRAFT_CHARS} characters."
 
 
@@ -632,22 +642,21 @@ def split_front_matter(markdown_text: str) -> tuple[dict[str, Any], str]:
     if UNSAVABLE_RE.search(markdown_text):
         msg = "The draft has a character that Macy cannot save."
         raise ValueError(msg)
-    # Windows editors add this mark and these line ends.
-    text = markdown_text.removeprefix("\ufeff").replace("\r\n", "\n").strip()
+    text = re.sub(r"\r\n?", "\n", _HIDDEN_START_RE.sub("", markdown_text)).strip()
+    # Metadata can hold internal notes, so what Macy cannot read must not reach the article.
+    if text.partition("\n")[0].rstrip() in {"{", "+++"}:
+        raise PlainYAMLError(_OTHER_FORMAT)
     parts = YAMLHandler.FM_BOUNDARY.split(text, 2)
     if parts[0] or len(parts) < 3:
+        if text.startswith("---"):
+            raise PlainYAMLError(_NOT_A_MAP)
         return {}, text
     _, block, body = parts
     if not block.strip():
         return {}, body.strip()
     meta = load_plain_yaml(block, name="Front matter")
     if not isinstance(meta, dict):
-        # It can hold internal notes, so it must not become a part of the article.
-        msg = (
-            "The text between the first two `---` lines is not `name: value` lines. "
-            "Correct it, or remove the lines."
-        )
-        raise PlainYAMLError(msg)
+        raise PlainYAMLError(_NOT_A_MAP)
     return meta, body.strip()
 
 

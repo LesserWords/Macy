@@ -553,6 +553,7 @@ class ContentDraft(BaseModel):
 
 # A Send to AI answer. Macy keeps its text fields only, so a wrong claim does not fail a paid
 # answer. The title and the docstring keep the answer schema equal to that of `ContentDraft`.
+# The answer that the usage ledger logs holds no claims.
 class DraftTextAnswer(ContentDraft):
     """Generated article draft with claims and metadata."""
 
