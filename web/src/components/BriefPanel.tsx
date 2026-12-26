@@ -37,6 +37,7 @@ export interface BriefPanelProps {
   onRun: (action: BriefRunInput) => Promise<void>;
   onWritePreview: () => Promise<BriefPreview>;
   onWrite: (confirmUnknownCost: boolean) => Promise<void>;
+  notice?: string;
   /** Id of the element that says why Run and Write are blocked (unsaved text in the Studio). */
   blockedBy?: string;
 }
@@ -47,7 +48,7 @@ const field = "mt-1 w-full rounded-sm border border-rule bg-surface px-2 py-1 te
 const SOURCES = ["gsc", "autocomplete", "dataforseo"];
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
-export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePreview, onWrite, blockedBy }: BriefPanelProps) {
+export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePreview, onWrite, notice, blockedBy }: BriefPanelProps) {
   const { t, i18n } = useTranslation();
   const ids = useId();
   const usd = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD" });
@@ -266,9 +267,9 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
           </span>
         </div>
       )}
-      {error && (
+      {(error ?? notice) && (
         <p role="alert" className="text-strike">
-          {error}
+          {error ?? notice}
         </p>
       )}
     </section>
@@ -281,6 +282,8 @@ export interface BriefTabApi {
   run: (briefId: string, action: BriefRunInput) => Promise<void>;
   writePreview: (briefId: string) => Promise<BriefPreview>;
   write: (briefId: string, confirmUnknownCost: boolean) => Promise<void>;
+  /** A draft was written but is not on screen: where it is, so nobody pays for it again (#352). */
+  notice?: string;
 }
 
 /** Loads the idea's latest brief for the panel and reloads it after a new version. */
@@ -315,6 +318,7 @@ export function BriefTab({ api, readOnlyReason, blockedBy }: { api: BriefTabApi;
       }}
       onWritePreview={() => api.writePreview(id)}
       onWrite={(c) => api.write(id, c)}
+      notice={api.notice}
     />
   );
 }

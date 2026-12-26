@@ -253,8 +253,11 @@
     "verifiedSource": "Verified source",
     "noSource": "No source",
     "checks": {
-      "language_match": "Language matches the campaign"
+      "language_match": "Language matches the campaign",
+      "sources_checked_by_macy": "Cited sources checked by Macy"
     },
+    "checkPassed": "Passed",
+    "checkOpen": "Needs attention",
     "criteria": {
       "clarity_and_structure": "Clear structure",
       "factual_accuracy": "Facts match the sources",
@@ -267,7 +270,8 @@
       "generic_section": "Generic section",
       "serp_gap": "Topic other pages cover",
       "voice_drift": "Off brand voice",
-      "structure_repeat": "Same structure as a recent draft"
+      "structure_repeat": "Same structure as a recent draft",
+      "sources_checked_by_macy": "Sources Macy did not check"
     },
     "askAiFix": "Ask AI to Fix",
     "publishReady": "This draft is approved and ready to publish.",
@@ -333,6 +337,9 @@
     "publishedOn": "Published (live) on {{date}}",
     "sentAsDraftOn": "Sent as draft to {{destination}} on {{date}}",
     "readOnly": "Viewers can read drafts but not change them.",
+    "decideReadOnly": "Only the admin who created the campaign approves, declines and publishes drafts. With Team collaboration on, admins and editors can too.",
+    "writtenUnsaved": "The draft was written. Open it from Drafts; unsaved changes kept it from opening here.",
+    "writtenNotOpened": "The draft was written but did not open: {{error}}",
     "unsaved": "Save or discard your changes first.",
     "discard": "Discard changes",
     "leaveUnsaved": "This draft has unsaved changes. Leave and lose them?"

@@ -73,6 +73,16 @@ const WRITES: Array<[string, FailKey]> = [
 ];
 // Shown as "saved, but did not reload"; a later successful reload drops it.
 const NOT_RELOADED = "not-reloaded";
+/** The answer of a publish: the stored publication, with `failed` and the reason when this call failed. */
+type PublishAnswer = { status?: string; error?: string; destination?: string; url?: string | null; published_at?: string | null };
+/**
+ * True when `draft` holds a publication made after the failed call (#353). A re-publish that keeps the
+ * date and the address is not seen: the answer has no value that changes on every success.
+ */
+const publishedSince = (draft: StudioDraft, failed: PublishAnswer) =>
+  (draft.publications ?? []).some(
+    (p) => p.status === "published" && p.destination === failed.destination && (p.published_at !== failed.published_at || p.url !== failed.url),
+  );
 /** A dropped network or a non-JSON answer must show too, not only the API's own errors. */
 const asApiError = (err: unknown) =>
   err instanceof ApiError ? err : new ApiError(0, "UNKNOWN", err instanceof Error ? err.message : String(err), "");
@@ -97,7 +107,9 @@ export function App() {
   const [studio, setStudio] = useState<StudioDraft | null>(null);
   const [studioError, setStudioError] = useState<ApiError | null>(null);
   // Per draft, so the reason of a failed publish outlives leaving the draft or a click on its tab.
-  const [publishErrors, setPublishErrors] = useState<Record<string, string | undefined>>({});
+  const [publishErrors, setPublishErrors] = useState<Record<string, PublishAnswer | undefined>>({});
+  // Set while the draft that a brief wrote is not on screen; `draft` is the one that stayed.
+  const [writtenNotice, setWrittenNotice] = useState<{ draft: string; text: string } | null>(null);
   // Why the draft the person asked for did not open; actions on the open draft use `studioError`.
   const [openError, setOpenError] = useState<string | null>(null);
   // Pending requests per draft id that reload the draft; a counter, so overlapping requests work.
@@ -208,13 +220,21 @@ export function App() {
     }
   };
 
+  /** Whatever the capabilities: its creator decides drafts, also with the editorial pipeline off (#353). */
+  const loadCampaign = (workspaceId: string) =>
+    loadInto<Campaign | null | undefined>(
+      "campaign",
+      () => fetchFor<{ campaign: Campaign | null }>(workspaceId, `/api/v1/campaign?workspace_id=${workspaceId}`).then((r) => r.campaign ?? null),
+      setCampaign,
+    );
+
   /** Campaign, sources, posts, brand, and apps: Settings edits them and the Home checklist reads them. */
   const loadSetup = async (workspaceId: string, editorial: boolean) => {
     const q = `workspace_id=${workspaceId}`;
     const get = <T,>(path: string) => fetchFor<T>(workspaceId, `${path}?${q}`);
     // One failure must not hide the other values.
     const results = await Promise.allSettled([
-      loadInto<Campaign | null | undefined>("campaign", () => (editorial ? get<{ campaign: Campaign | null }>("/api/v1/campaign").then((r) => r.campaign ?? null) : Promise.resolve(undefined)), setCampaign),
+      loadCampaign(workspaceId),
       loadInto<Source[] | undefined>("sources", () => (editorial ? get<{ items: Source[] }>("/api/v1/sources").then((r) => r.items) : Promise.resolve(undefined)), setSources),
       loadInto(
         "posts",
@@ -290,8 +310,7 @@ export function App() {
         ? { ...homeData, enabled_capabilities: prev.enabled_capabilities }
         : homeData,
     );
-    if (homeData.enabled_capabilities.includes("editorial-pipeline"))
-      void loadSetup(workspaceId, true).catch(() => undefined);
+    void (homeData.enabled_capabilities.includes("editorial-pipeline") ? loadSetup(workspaceId, true) : loadCampaign(workspaceId)).catch(() => undefined);
     if (homeData.enabled_capabilities.includes("remote-mcp")) await loadTokens(workspaceId);
     else setTokens([]);
     const draftData = await fetchFor<{ items: Array<Record<string, unknown>> }>(workspaceId,
@@ -553,9 +572,10 @@ export function App() {
   /**
    * `from` names the draft whose request ends here (a reload, or the draft that follows it). It does
    * nothing once that draft left the screen, keeps the current tab, and always settles: `fetchFor`
-   * never does after a workspace switch, which would leave the draft locked.
+   * never does after a workspace switch, which would leave the draft locked. `onKept` runs
+   * when the current draft stays: with the reason of a failed read, or without one for unsaved text.
    */
-  async function openDraft(workspaceId: string, draftId: string, from?: string) {
+  async function openDraft(workspaceId: string, draftId: string, from?: string, onKept?: (error?: string) => void) {
     // An open the person asked for applies only while it is the newest one (a slow first answer loses).
     const seq = from === undefined ? ++opens.current : 0;
     const gone = () => stale(workspaceId) || (from === undefined ? seq !== opens.current : openId.current !== from);
@@ -577,7 +597,8 @@ export function App() {
         // The transition runs later: the workspace may have changed by then.
         if (stale(workspaceId) || gone()) return;
         // Another draft never replaces text typed meanwhile.
-        if (unsaved.current && draftId !== openId.current) return;
+        if (unsaved.current && draftId !== openId.current) return onKept?.();
+        if (draftId !== openId.current) setWrittenNotice(null);
         setProposals(inbox?.proposals ?? []);
         setStudio(data);
         if (from === undefined) setTab("drafts");
@@ -585,6 +606,7 @@ export function App() {
     } catch (err) {
       if (gone()) return;
       if (from === undefined) setOpenError(asApiError(err).message);
+      else if (onKept) onKept(asApiError(err).message);
       else setStudioError(asApiError(err));
     }
   }
@@ -627,13 +649,19 @@ export function App() {
         }),
       writePreview: (id: string) => post<BriefPreview>(`/api/v1/briefs/${id}/write`, { preview: true }),
       write: async (id: string, confirm: boolean) => {
+        let notice: string | undefined;
+        setWrittenNotice(null);
         await track(draftId, async () => {
           const res = await post<{ draft: { id: string } }>(`/api/v1/briefs/${id}/write`, { confirm_unknown_cost: confirm });
-          await openDraft(workspaceId, res.draft.id, draftId);
+          await openDraft(workspaceId, res.draft.id, draftId, (error) => {
+            notice = error === undefined ? t("studio.writtenUnsaved") : t("studio.writtenNotOpened", { error });
+          });
         });
-        // Outside the lock: the list load never settles after a workspace switch.
-        await loadWorkspace(workspaceId);
+        if (notice) setWrittenNotice({ draft: draftId, text: notice });
+        // Not awaited: the write is done, and the list load shows its own failure.
+        void reloadLists(workspaceId);
       },
+      notice: writtenNotice?.draft === draftId ? writtenNotice.text : undefined,
     };
   }
 
@@ -647,14 +675,14 @@ export function App() {
       if (path === "/publish") setPublishErrors((prev) => ({ ...prev, [draftId]: undefined }));
       try {
         await track(draftId, async () => {
-          const res = await apiFetch<{ status?: string; error?: string } | undefined>(`/api/v1/drafts/${draftId}${path}`, {
+          const res = await apiFetch<PublishAnswer | undefined>(`/api/v1/drafts/${draftId}${path}`, {
             method,
             body: JSON.stringify({ workspace_id: workspaceId, ...extra }),
           });
           await openDraft(workspaceId, draftId, draftId);
           // A failed publish answers 200, and only this answer carries the publisher's reason.
           if (path === "/publish" && res?.status === "failed")
-            setPublishErrors((prev) => ({ ...prev, [draftId]: res.error ?? "" }));
+            setPublishErrors((prev) => ({ ...prev, [draftId]: res }));
         });
         // Outside the lock: the list load never settles after a workspace switch.
         await reloadLists(workspaceId);
@@ -918,7 +946,7 @@ export function App() {
       if (!stale(workspaceId)) setIdeasError(err instanceof Error ? err.message : String(err));
     }
     // A reload that fails (network down) must not hide the failed decision.
-    await loadWorkspace(workspaceId).catch(() => undefined);
+    await (ok ? reloadLists(workspaceId) : loadWorkspace(workspaceId).catch(() => undefined));
     return ok;
   }
   async function decideIdeas(ids: string[], decision: "approved" | "rejected", extra?: DecisionExtra) {
@@ -944,21 +972,24 @@ export function App() {
       {ideasError}
     </p>
   );
-  // Gate 1 human gate (ADR-013, ADR-037): admins and editors with team-collab, else only the campaign creator.
+  // Gate 1 and Gate 2 human gates (ADR-013, ADR-037): admins and editors with team-collab, else only the campaign creator.
   // Until the campaign loads, its creator is unknown: do not offer what the server may refuse.
-  const campaignUnknown = editorial && !caps.includes("team-collab") && role === "admin" && campaign === undefined;
-  const canDecideIdeas = caps.includes("team-collab")
+  const campaignUnknown = !caps.includes("team-collab") && role === "admin" && campaign === undefined;
+  const canDecide = caps.includes("team-collab")
     ? role !== "viewer"
     : role === "admin" && !campaignUnknown && (!campaign?.created_by || campaign.created_by === me?.user.user_id);
-  const ideasReadOnlyReason = canDecideIdeas
-    ? undefined
-    : !campaignUnknown
-      ? t("ideas.readOnly")
-      : failed.campaign
-        ? t("settings.campaign.loadFailed", { name: ws?.name ?? "" })
-        : t("desk.ready.loading");
-  // The page banner retries it; with no ideas the first-run list says it instead.
-  const partFailed = openFailed || (campaignUnknown && Boolean(failed.campaign) && ideas.length > 0);
+  const decideReason = (readOnly: string) =>
+    canDecide
+      ? undefined
+      : !campaignUnknown
+        ? readOnly
+        : failed.campaign
+          ? t("settings.campaign.loadFailed", { name: ws?.name ?? "" })
+          : t("desk.ready.loading");
+  const ideasReadOnlyReason = decideReason(t("ideas.readOnly"));
+  // The page banner retries it; on Home with no ideas the first-run list says it instead.
+  const partFailed =
+    openFailed || (campaignUnknown && Boolean(failed.campaign) && (ideas.length > 0 || (shown === "drafts" && studio !== null)));
 
   function settingsPanels(a: NonNullable<typeof actions>): SettingsPanel[] {
     const gate = (id: FailKey, loaded: boolean, message: string, children: ReactNode) => (
@@ -1208,6 +1239,7 @@ export function App() {
         {message}
       </p>
     ) : null;
+  const failedPublish = studio ? publishErrors[studio.draft.id] : undefined;
   const draftAlert = alertLine(openError ? t("desk.draftFailed", { error: openError }) : null);
 
   return (
@@ -1359,15 +1391,16 @@ export function App() {
               data={studio}
               error={
                 studioError ??
-                (publishErrors[studio.draft.id] === undefined
-                  ? null
-                  : new ApiError(200, "PUBLISH_FAILED", t("desk.publishFailed", { error: publishErrors[studio.draft.id] }), ""))
+                (failedPublish && !publishedSince(studio, failedPublish)
+                  ? new ApiError(200, "PUBLISH_FAILED", t("desk.publishFailed", { error: failedPublish.error ?? "" }), "")
+                  : null)
               }
               initialSlotEdits={slotEdits.current.id === studio.draft.id ? slotEdits.current.edits : undefined}
               onSlotEdits={(edits) => {
                 slotEdits.current = { id: studio.draft.id, edits };
               }}
               busy={(working[studio.draft.id] ?? 0) > 0}
+              decideReadOnlyReason={decideReason(t("studio.decideReadOnly"))}
               {...studioActions(ws.workspace_id, studio.draft.id)}
             />
           </div>

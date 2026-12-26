@@ -421,4 +421,16 @@ describe("unsaved slot text during and after a save (#325)", () => {
     expect(within(slot("hero")).queryByRole("alert")).toBeNull();
     expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it.each([
+    ["pass", "Edit text"],
+    ["approved", "Approved"],
+  ])("keeps keyboard focus in the decision bar after Discard changes on a %s draft (#353)", (status, focused) => {
+    renderStudio(draft(status));
+    fireEvent.change(within(slot("hero")).getByLabelText("Asset delivered (https address)"), { target: { value: "x" } });
+    const discard = screen.getByRole("button", { name: "Discard changes" });
+    discard.focus();
+    fireEvent.click(discard);
+    expect(document.activeElement?.textContent).toBe(focused);
+  });
 });
