@@ -7611,6 +7611,19 @@ def _record_failed_publication(
     return {**row, "status": "failed", "mode": meta["mode"]}
 
 
+def _publication_dates(
+    published: PublishedContent, existing: dict[str, Any] | None
+) -> tuple[datetime | None, datetime | None]:
+    """The stored (published_at, scheduled_at) of an answer; None keeps the stored date (#354)."""
+    if published.status != "published":
+        # The post is not live, so its date is the send; `scheduled` answers the go-live time.
+        planned = published.published_at if published.status == "scheduled" else None
+        return datetime.now(UTC), planned
+    if published.published_at is None and existing is not None and existing["mode"] == "draft":
+        return datetime.now(UTC), None  # the stored date is the send of the draft
+    return published.published_at, None
+
+
 def _record_successful_publication(
     conn: psycopg.Connection[Any],
     *,
@@ -7621,22 +7634,27 @@ def _record_successful_publication(
     draft_id: uuid.UUID = meta["draft_id"]
     destination: str = meta["destination"]
     ctx: dict[str, Any] = meta["ctx"]
+    requested_mode: str = meta["mode"]
+    # `draft` or `scheduled`: the post exists but is not live (#354).
+    stored_mode = requested_mode if published.status == "published" else "draft"
 
     with conn.transaction():
         existing_pub = db.get_publication_for_draft(
             conn, workspace_id=workspace_id, draft_id=draft_id, destination=destination
         )
+        published_at, scheduled_at = _publication_dates(published, existing_pub)
         pub_row = db.upsert_draft_publication(
             conn,
             workspace_id=workspace_id,
             draft_id=draft_id,
             destination=destination,
-            mode=meta["mode"],
+            mode=stored_mode,
             status="published",
             title=meta["title"],
             external_id=published.external_id,
             url=published.url,
-            published_at=published.published_at,
+            published_at=published_at,
+            scheduled_at=scheduled_at,
             error=None,
             response=published.raw,
         )
@@ -7644,9 +7662,10 @@ def _record_successful_publication(
         if (
             existing_pub is not None
             and existing_pub.get("status") == "published"
-            and existing_pub.get("mode") != meta["mode"]
+            and (existing_pub.get("mode"), requested_mode) != (stored_mode, stored_mode)
         ):
-            # Taking a published article live (or back) is a decision; keep who made it.
+            # Taking a published article live (or back) is a decision; keep who made it, also
+            # when the destination did not follow it.
             events.emit(
                 conn,
                 workspace_id=workspace_id,
@@ -7657,7 +7676,9 @@ def _record_successful_publication(
                     "draft_id": str(draft_id),
                     "destination": destination,
                     "from_mode": existing_pub.get("mode"),
-                    "to_mode": meta["mode"],
+                    "to_mode": stored_mode,
+                    "requested_mode": requested_mode,
+                    "status": published.status,
                 },
                 actor_user_id=meta["user_id"],
             )
@@ -7675,7 +7696,8 @@ def _record_successful_publication(
                     "run_id": str(ctx["run_id"]),
                     "campaign_id": str(meta["campaign_id"]),
                     "destination": destination,
-                    "mode": meta["mode"],
+                    "mode": stored_mode,
+                    "requested_mode": requested_mode,
                     "external_id": published.external_id,
                     "url": published.url,
                     "status": published.status,
@@ -7762,10 +7784,6 @@ def _execute_publish_draft(
     except (PublishError, safe_http.SafeHTTPError, ValueError, OSError, RuntimeError) as exc:
         return _record_failed_publication(conn, meta=meta, error_msg=str(exc))
 
-    if published.status != "published":
-        # `draft` or `scheduled`: the post exists but is not live, so its date is the send (#354).
-        meta["mode"] = "draft"
-        published = published.model_copy(update={"published_at": datetime.now(UTC)})
     return _record_successful_publication(conn, meta=meta, published=published)
 
 

@@ -777,10 +777,15 @@ def _handle_publish(args: argparse.Namespace) -> int:
             user_id=owner_id,
             destination=getattr(args, "channel", None),
         )
+        summary = f"Published draft {args.draft_id}: {res.get('status')}"
+        if (res.get("status"), res.get("mode")) == ("published", "draft"):
+            summary = (
+                f"Sent draft {args.draft_id} to {res['destination']} as a draft: it is not live"
+            )
         _print_cli_result(
             res,
             as_json=bool(getattr(args, "json", False)),
-            summary=f"Published draft {args.draft_id}: {res.get('status')}",
+            summary=summary,
         )
         return 0
     except Exception as err:

@@ -320,7 +320,7 @@ CREATE TABLE publications (
   status       text NOT NULL CHECK (status IN ('pending','published','failed')),
   external_id  text,
   url          text,
-  scheduled_at timestamptz,
+  scheduled_at timestamptz,                             -- go-live time of a 'scheduled' answer; empty once live
   published_at timestamptz,                             -- the send time when the post is not live
   response     jsonb,                                   -- PublishedContent.raw
   created_at   timestamptz NOT NULL DEFAULT now(),

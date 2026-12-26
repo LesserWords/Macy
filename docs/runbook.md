@@ -454,7 +454,7 @@ An older ingest stored each document as fetched and verified. It used the ingest
 - The removed copy has a better fetch status or date, or text or details that the kept copy does not.
 - The addresses differ after `#`, so they can be different pages.
 - One run holds an idea on each copy, or on a record that cannot be read.
-- One run holds other facts or another summary for each copy.
+- One run holds other facts, entities or another summary for each copy.
 
 ### Separate manual backup of `APP_ENCRYPTION_KEY`
 

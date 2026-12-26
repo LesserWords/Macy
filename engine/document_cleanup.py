@@ -46,10 +46,12 @@ def _record_stays(record: dict[str, Any], other: dict[str, Any]) -> bool:
 
 
 def _holds_more(goes: dict[str, Any], stays: dict[str, Any]) -> bool:
-    """Whether the payload that goes has a summary or a fact that the other does not (#349)."""
-    summary, kept_facts = goes.get("summary"), stays.get("facts") or []
+    """Whether the payload that goes has a summary, fact or entity that the other lacks (#349)."""
+    summary = goes.get("summary")
     return bool(summary and summary != stays.get("summary")) or any(
-        fact not in kept_facts for fact in goes.get("facts") or []
+        item not in (stays.get(key) or [])
+        for key in ("facts", "entities")
+        for item in goes.get(key) or []
     )
 
 
@@ -64,7 +66,7 @@ def _record_conflict(pairs: list[tuple[dict[str, Any], dict[str, Any] | None]]) 
         if _usable(goes) and not _usable(stays):
             return "one run has its idea on the record that cannot be read"
         if _usable(goes) and _holds_more(goes["payload"], stays["payload"]):
-            return "one run holds other facts or another summary for each copy"
+            return "one run holds other facts, entities or another summary for each copy"
     return None
 
 
@@ -123,11 +125,12 @@ def _honest(doc: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _worth(doc: dict[str, Any]) -> tuple[int, int, int]:
+def _worth(doc: dict[str, Any]) -> tuple[int, int, bool, int]:
     doc = _honest(doc)
     return (
         _FETCH_RANK.get(doc["fetch_status"], 0),
         _DATE_RANK.get(doc["date_status"], 0),
+        doc["published_at"] is not None,
         len(_text(doc)),
     )
 
