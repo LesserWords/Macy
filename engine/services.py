@@ -7813,7 +7813,7 @@ def _record_successful_publication(
                     "mode": stored_mode,
                     "requested_mode": requested_mode,
                     "external_id": published.external_id,
-                    "url": published.url,
+                    "url": published.url and safe_http.without_credentials(published.url),
                     "status": published.status,
                 },
                 actor_user_id=meta["user_id"],

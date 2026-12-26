@@ -19,6 +19,7 @@ from engine.contracts import (
     PublishedContent,
     PublishRequest,
 )
+from engine.safe_http import without_credentials
 
 _SEGMENT_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 _MARKER_RE = re.compile(r"<!-- macy:image ([^ >]+) -->")
@@ -160,11 +161,8 @@ class MarkdownExportPublisher:
         target_file.write_text(markdown, encoding="utf-8")
 
         pub_at = datetime.fromtimestamp(target_file.stat().st_mtime, tz=UTC)
-        url = (
-            f"{self.settings.base_url.rstrip('/')}/{safe_slug}"
-            if self.settings.base_url
-            else target_file.as_uri()
-        )
+        base_url = without_credentials(self.settings.base_url or "", keep_query=False)
+        url = f"{base_url.rstrip('/')}/{safe_slug}" if base_url else target_file.as_uri()
         result = PublishedContent(
             destination=request.destination,
             external_id=f"md-{request.draft_id}",

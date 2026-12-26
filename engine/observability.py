@@ -24,6 +24,11 @@ from engine.safe_http import safe_request
 
 logger = logging.getLogger(__name__)
 
+# These clients log each request at INFO with its whole address, and the MCP package sets the
+# root logger to INFO. Every process imports this module.
+for _name in ("httpx", "httpx2"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
+
 _DSN_USERINFO_RE = re.compile(r"((?:postgres(?:ql)?|https?|redis|amqps?)://[^:/\s@]+:)([^@\s]+)(@)")
 _BEARER_TOKEN_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-~+/]+=*")
 _SENSITIVE_QUERY_RE = re.compile(

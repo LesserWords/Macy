@@ -67,6 +67,7 @@ def _detect_regressions(  # noqa: PLR0913
     tls_days_left: int | None,
     tls_expiry_warn_days: int,
 ) -> list[tuple[str, dict[str, Any]]]:
+    url = safe_http.without_credentials(url, keep_query=False)
     alerts: list[tuple[str, dict[str, Any]]] = []
     if prev_score is not None:
         drop = round(float(prev_score) - report.overall_score, 1)

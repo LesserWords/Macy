@@ -309,6 +309,18 @@ def origin_only(url: str) -> str:
     return f"{parts.scheme}://{host}" if _HOST_RE.fullmatch(host) else "hidden address"
 
 
+def without_credentials(url: str, *, keep_query: bool = True) -> str:
+    """Drop the user part of an address that people may see, and its query unless kept."""
+    try:
+        parts = urllib.parse.urlsplit(_as_urlsplit_reads_it(url))
+        _ = parts.port  # raises on a port that is no number, such as `user:pa` of `user:pa/ss@host`
+    except ValueError:
+        return "hidden address"
+    netloc = parts.netloc.rpartition("@")[2]
+    query = parts.query if keep_query else ""
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+
+
 def validate_safe_url(url: str, is_production: bool | None = None) -> None:
     """Validate that the given URL is safe to fetch according to SSRF and scheme rules."""
     if not url or not isinstance(url, str):

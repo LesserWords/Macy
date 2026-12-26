@@ -59,7 +59,7 @@ def _discover_sitemap_urls(
             fetch_titles=False,
         )
     except Exception as exc:  # noqa: BLE001
-        logger.debug("Sitemap discovery skipped for %s: %s", target, exc)
+        logger.debug("Sitemap discovery skipped for %s: %s", safe_http.origin_only(target), exc)
         return []
 
     discovered: list[str] = []
@@ -226,7 +226,7 @@ def crawl_site(
     canonical_host = parsed_start.netloc.lower().removeprefix("www.")
     seed = normalize_crawl_url(start_url, canonical_host=canonical_host)
     if seed is None:
-        msg = f"Invalid crawl start URL: {start_url}"
+        msg = "Invalid crawl start URL: use http or https and a host name"
         raise ValueError(msg)
 
     seed_parsed = urllib.parse.urlparse(seed)

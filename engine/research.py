@@ -113,13 +113,19 @@ def canonicalize_url(url: str) -> str:
         msg = "Invalid URL: empty string"
         raise ValueError(msg)
 
-    parsed = urlsplit(cleaned)
+    # No error repeats the URL: this text reaches run errors, events and logs.
+    try:
+        parsed = urlsplit(cleaned)
+        port = parsed.port
+    except ValueError:
+        msg = "Invalid URL: malformed host or port"
+        raise ValueError(msg) from None
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https") or not parsed.hostname:
-        msg = f"Invalid URL: {url}"
+        msg = "Invalid URL: use http or https and a host name"
         raise ValueError(msg)
 
-    netloc = _format_netloc(scheme, parsed.hostname.lower(), parsed.port)
+    netloc = _format_netloc(scheme, parsed.hostname.lower(), port)
     path = _normalize_url_path(parsed.path)
 
     kept_params = [
@@ -874,7 +880,7 @@ def _fetch_feed_batches(
     feed_adapter: FeedSourcePort,
 ) -> list[tuple[dict[str, Any], list[ResearchRecord]]]:
     batches: list[tuple[dict[str, Any], list[ResearchRecord]]] = []
-    failures: list[Exception] = []
+    failures: list[tuple[Any, Exception]] = []
     attempted = 0
     for src in feed_sources:
         feed_url = src.get("feed_url")
@@ -884,10 +890,12 @@ def _fetch_feed_batches(
         try:
             batches.append((src, feed_adapter.fetch_feed(str(feed_url), since=since)))
         except Exception as exc:
-            failures.append(exc)
+            failures.append((src.get("domain"), exc))
             _LOG.warning("research feed source skipped (%s): %s", src.get("domain"), exc)
     if failures and len(failures) == attempted:
-        raise failures[0]
+        domain, first = failures[0]
+        msg = f"{domain}: {first}"  # several sources can share one feed host
+        raise RuntimeError(msg) from first
     return batches
 
 

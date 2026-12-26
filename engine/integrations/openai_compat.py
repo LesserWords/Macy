@@ -212,11 +212,12 @@ class UniversalOpenAILLM:
         self.call_cost_usd()
 
     def _host(self) -> str:
-        try:
-            return httpx2.URL(self.settings.base_url.strip()).raw_host.decode("ascii")
-        except httpx2.InvalidURL:
-            msg = "Unsafe or invalid http/https URL"
-            raise ValueError(msg) from None
+        base_url = self.settings.base_url.strip()
+        if origin_only(base_url) != "hidden address":
+            with contextlib.suppress(httpx2.InvalidURL):
+                return httpx2.URL(base_url).raw_host.decode("ascii")
+        msg = "Unsafe or invalid http/https URL"
+        raise ValueError(msg)
 
     def _checked_addresses(self) -> tuple[str, ...]:
         """Addresses a call may connect to under the cost rule (ADR-016, issue #151)."""
