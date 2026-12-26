@@ -87,36 +87,55 @@ def validate_settings(settings_cls: type[BaseModel], values: dict[str, Any]) -> 
         problems = [
             f"{'.'.join(map(str, e['loc']))}: {_reason(e)}" for e in exc.errors(include_url=True)
         ]
+    except Exception as exc:  # Pydantic passes on what else a validator raises, with its text
+        problems = [f"the plugin stopped with {type(exc).__name__}"]
     raise InvalidSettings(f"Invalid settings: {'; '.join(problems)}")
 
 
 def checked_secrets(plugin_cls: type[Any], secrets: dict[str, Any]) -> dict[str, Any]:
     """Drop one line break at the end of a paste; refuse other control characters in a secret.
 
-    A plugin lists the secrets that have lines, such as a JSON file, in `multiline_secrets`.
+    A plugin lists the secrets that have lines, such as a JSON file, in `multiline_secrets`, and
+    the keys that it sends in a header in `header_secrets`: these lose the spaces around them too.
     """
     multiline = getattr(plugin_cls, "multiline_secrets", ())
-    cleaned = {
-        name: re.sub(r"(\r\n|\r|\n)\Z", "", value) if isinstance(value, str) else value
-        for name, value in secrets.items()
-    }
-    for name, value in cleaned.items():
-        text = re.sub(r"[\t\r\n]", "", str(value)) if name in multiline else str(value)
-        if _CONTROL_CHARACTER.search(text):
+    in_header = getattr(plugin_cls, "header_secrets", ())
+    cleaned = dict(secrets)
+    for name, value in secrets.items():
+        if not isinstance(value, str):
+            continue
+        cleaned[name] = text = (
+            value.strip() if name in in_header else re.sub(r"(\r\n|\r|\n)\Z", "", value)
+        )
+        problem = None
+        if _CONTROL_CHARACTER.search(re.sub(r"[\t\r\n]", "", text) if name in multiline else text):
+            problem = "has a line break or another control character"
+        elif name in in_header and not _fits_header(text):
+            problem = "has a character that HTTP refuses"
+        if problem:
             raise InvalidSettings(
-                f"Invalid settings: {name}: has a line break or another control character. "
-                "Copy only the key and enter it again"
+                f"Invalid settings: {name}: {problem}. Copy only the key and enter it again"
             )
     return cleaned
 
 
-def sendable_key(key: str) -> str:
+def _fits_header(key: str) -> bool:
+    return key.isascii() and key.isprintable()
+
+
+def sendable_key(settings: Any, key: str, env_name: str) -> str:
     """Refuse a key that a header cannot hold: the error of the AI client would repeat it."""
-    if key.isascii() and key.isprintable() and key == key.strip():
+    key = key.strip()
+    if key and _fits_header(key):
         return key
+    stored = "api_key" in settings.model_fields_set and settings.api_key is not None
+    repair = (
+        "An admin must save the app again with a corrected key."
+        if stored
+        else f"The operator must correct {env_name} in the environment."
+    )
     raise IntegrationMisconfigured(
-        "The key of the AI app has a line break, a space at its start or end, or a character that "
-        "HTTP refuses. An admin must save the app again with a corrected key."
+        "The key of the AI app has a line break or another character that HTTP refuses. " + repair
     )
 
 

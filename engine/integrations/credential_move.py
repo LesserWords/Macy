@@ -40,11 +40,11 @@ def _encrypt_row(
             if untyped:
                 names = ", ".join(sorted(untyped))
                 raise InvalidSettings(f"Credentials not typed as SecretStr: {names}")
-            addresses = sorted(k for k, v in row["settings"].items() if visible_setting(v) != v)
+            shown, credentials = split_credentials(row["settings"], secret_fields(settings_cls))
+            addresses = sorted(k for k, v in shown.items() if visible_setting(v) != v)
             if addresses:
                 names = ", ".join(addresses)
                 raise InvalidSettings(f"User name or password in an address: {names}")
-            shown, credentials = split_credentials(row["settings"], secret_fields(settings_cls))
             if credentials and not check:
                 keys = _resolve_keys(None)
                 stored = decrypt_secrets(row["secrets"], keys) if row["secrets"] is not None else {}

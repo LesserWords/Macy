@@ -3424,6 +3424,7 @@ def list_port_plugins() -> dict[str, list[dict[str, Any]]]:
 _LOCAL_LLM_PLUGINS = frozenset({"ollama", "openai_compat"})
 
 
+_HIDDEN_ADVICE = "enter the full address again, because 'hidden address' only stands for one"
 _USER_PART_ADVICE = (
     "remove the user name and password from the address, and write another '@' as '%40'"
 )
@@ -3470,7 +3471,9 @@ def _validate_integration_urls(
     """Validate URL-like settings against SSRF rules via safe_http (F05 AC7)."""
     for key, val in settings_dict.items():
         advice = None
-        if _is_url_setting(key, val):
+        if '"hidden address"' in json.dumps(val, default=str):  # a form sent the answer back
+            advice = _HIDDEN_ADVICE
+        elif _is_url_setting(key, val):
             advice = _address_advice(val.strip(), allow_local=allow_local)
         elif safe_http.visible_setting(val) != val:
             advice = _USER_PART_ADVICE

@@ -351,11 +351,13 @@ def visible_setting(value: Any) -> Any:
         return value
     try:
         parts = urllib.parse.urlsplit(value)
-        port = parts.port  # raises for `user:pa/ss@host`
+        _ = parts.port  # raises for `user:pa/ss@host`
     except ValueError:
         return without_credentials(value)
-    # `user:12345/ss@host` has a port, so an "@" behind one can follow a password too.
-    can_hold_user_part = "@" in parts.netloc or (port is not None and "@" in value)
+    # `user:12345/ss@host` and `user:/pass@host` have a ":" behind the host name, so an "@" after
+    # one can follow a password too.
+    has_colon = ":" in parts.netloc.rpartition("]")[2]
+    can_hold_user_part = "@" in parts.netloc or (has_colon and "@" in value)
     return without_credentials(value) if can_hold_user_part else value
 
 

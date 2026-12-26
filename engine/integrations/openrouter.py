@@ -16,6 +16,7 @@ class OpenRouterLLM:
 
     SUPPORTED_LOCALES: tuple[str, ...] = ("pt-BR", "en-US")
     required_secrets: tuple[str, ...] = ("api_key",)
+    header_secrets: tuple[str, ...] = ("api_key",)
     # ADR-016/046: ledger rows carry OpenRouter's usage.cost per call; read by llm.py and
     # tied to integrations.config.CHILD_SETTINGS by a test.
     reports_real_cost: bool = True
@@ -59,7 +60,7 @@ class OpenRouterLLM:
         api_key = raw_key or "test-openrouter-key"
         base_client = client or OpenAI(
             base_url=self.settings.base_url,
-            api_key=sendable_key(api_key),
+            api_key=sendable_key(self.settings, api_key, "OPENROUTER_API_KEY"),
             max_retries=0,  # a 5xx is not re-sent unseen by the ledger (ADR-016)
         )
         self.client = base_client

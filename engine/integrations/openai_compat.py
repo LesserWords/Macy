@@ -144,6 +144,7 @@ class UniversalOpenAILLM:
     _REQUIRE_API_KEY: ClassVar[bool] = True
     _API_KEY_ENV: ClassVar[str] = "OPENAI_API_KEY"
     required_secrets: tuple[str, ...] = ("api_key",)
+    header_secrets: tuple[str, ...] = ("api_key",)
 
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -189,7 +190,7 @@ class UniversalOpenAILLM:
         )
         base_client = client or OpenAI(
             base_url=self.settings.base_url,
-            api_key=sendable_key(api_key),
+            api_key=sendable_key(self.settings, api_key, self._API_KEY_ENV),
             timeout=self.settings.timeout_seconds,
             max_retries=0,  # each HTTP request is a charged call (ADR-016)
             http_client=_pinned_http_client(
