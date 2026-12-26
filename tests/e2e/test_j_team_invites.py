@@ -155,6 +155,7 @@ def _invite_join_and_approve(
     password.fill("elevenchars")
     join.click()
     expect(editor.get_by_role("alert")).to_contain_text("Ela deve ter de 12 a 256 caracteres")
+    expect(password).to_be_focused()
     password.fill(editor_pw)
     join.click()
 

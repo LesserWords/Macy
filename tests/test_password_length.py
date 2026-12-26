@@ -54,6 +54,21 @@ def test_setup_refuses_a_short_password(monkeypatch: pytest.MonkeyPatch) -> None
         assert client.get("/api/v1/auth/setup").json()["needed"] is True
 
 
+@pytest.mark.usefixtures("isolated_empty_db")
+@pytest.mark.parametrize("length", [12, 256])
+def test_setup_applies_the_limits(monkeypatch: pytest.MonkeyPatch, length: int) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    sent = {"email": "a@b.example", "workspace_name": "A", "workspace_slug": "a-ws"}
+    with TestClient(create_api_app()) as client:
+        refused = client.post("/api/v1/auth/setup", json=sent | {"password": "a" * 257})
+        assert (refused.status_code, refused.json()["code"]) == (400, "PASSWORD_LENGTH")
+        assert client.get("/api/v1/auth/setup").json()["needed"] is True
+        accepted = client.post("/api/v1/auth/setup", json=sent | {"password": "a" * length})
+        assert accepted.status_code == 200
+        assert client.get("/api/v1/auth/setup").json()["needed"] is False
+
+
 def test_invite_refuses_a_short_password_for_a_new_account(
     team: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -67,6 +82,22 @@ def test_invite_refuses_a_short_password_for_a_new_account(
         assert services.get_user_by_email(email=email) is None
 
         sent["password"] = "twelve-chars"  # noqa: S105
+        assert client.post("/api/v1/auth/invite/accept", json=sent).status_code == 200
+
+
+@pytest.mark.parametrize("length", [12, 256])
+def test_invite_applies_the_limits(
+    team: dict[str, Any], monkeypatch: pytest.MonkeyPatch, length: int
+) -> None:
+    email = f"new-{uuid.uuid4().hex[:6]}@example.com"
+    token = _invite(team, email)
+    with admin_api._client(monkeypatch) as client:
+        sent = {"token": token, "password": "a" * 257}
+        refused = client.post("/api/v1/auth/invite/accept", json=sent)
+        assert (refused.status_code, refused.json()["code"]) == (400, "PASSWORD_LENGTH")
+        assert services.get_user_by_email(email=email) is None
+
+        sent["password"] = "a" * length
         assert client.post("/api/v1/auth/invite/accept", json=sent).status_code == 200
 
 
@@ -97,6 +128,23 @@ def test_cli_init_refuses_a_short_password(capsys: pytest.CaptureFixture[str]) -
     assert cli.main(args) == 1
     assert capsys.readouterr().err == f"Error: {RULE}\n"
     assert services.needs_first_boot_wizard() is True
+
+
+@pytest.mark.usefixtures("isolated_empty_db")
+@pytest.mark.parametrize("length", [12, 256])
+def test_cli_init_applies_the_limits(capsys: pytest.CaptureFixture[str], length: int) -> None:
+    args = ["init", "--email", "a@b.example", "--non-interactive", "--password"]
+    assert cli.main([*args, "a" * 257]) == 1
+    assert capsys.readouterr().err == f"Error: {RULE}\n"
+    assert services.needs_first_boot_wizard() is True
+    assert cli.main([*args, "a" * length]) == 0
+    assert services.needs_first_boot_wizard() is False
+
+
+def test_cli_init_help_names_the_limits(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["init", "--help"])
+    assert "12 to 256 characters" in " ".join(capsys.readouterr().out.split())
 
 
 @pytest.mark.usefixtures("isolated_empty_db")
