@@ -6,6 +6,7 @@ import importlib
 import json
 import pkgutil
 import re
+import traceback
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -26,6 +27,7 @@ from tests import test_m16_01_admin_api as admin_api
 from tests import test_m18_05_integration_inheritance as inheritance
 from tests.test_m16_01_admin_api import _client, _login
 from tests.test_pipeline import _make_pipeline_run, _setup_test_workspace_and_campaign
+from tests.test_publishing import _seed_pass_draft_bed
 
 team = admin_api.team
 APPS = "/api/v1/admin/integrations/analytics_source"
@@ -231,6 +233,255 @@ def test_refused_settings_are_named_without_their_values(
     assert "VALUE" not in str(refused.value)
 
 
+USER_PART = "remove the user name and password from the address"
+BAD_PORT = "the port must be a number from 0 to 65535"
+
+
+@pytest.mark.parametrize(
+    ("port", "plugin", "field", "address", "advice"),
+    [
+        ("llm", "openai_compat", "base_url", "http://user:VALUE@127.0.0.1:8000/v1", USER_PART),
+        ("llm", "ollama", "base_url", "http://VALUE@127.0.0.1:11434/v1", USER_PART),
+        ("publisher", "http_webhook", "endpoint_url", "https://u:VALUE@example.com", USER_PART),
+        ("publisher", "http_webhook", "endpoint_url", "https://example.com:VALUE/in", BAD_PORT),
+        ("llm", "openai_compat", "base_url", "http://user:VALUE/key@127.0.0.1/v1", BAD_PORT),
+    ],
+)
+def test_address_with_a_user_part_or_a_bad_port_is_refused(  # noqa: PLR0913
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    key: str,
+    port: str,
+    plugin: str,
+    field: str,
+    address: str,
+    advice: str,
+) -> None:
+    ws = team["workspace_id"]
+    text = ""
+    try:
+        services.save_integration(
+            db_conn,
+            workspace_id=ws,
+            user_id=team["admin"],
+            port=port,
+            plugin=plugin,
+            settings={field: address},
+        )
+    except ValueError as exc:
+        text = str(exc)
+    assert text == f"Unsafe URL in setting '{field}': {advice}"
+    assert db.get_workspace_integration(db_conn, workspace_id=ws, port=port) is None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("proxy", "socks5://user:VALUE@proxy.example.com"),
+        ("mirrors", ["https://a.example.com", "https://user:VALUE@b.example.com"]),
+        ("routes", {"main": "https://user:VALUE@c.example.com"}),
+    ],
+)
+def test_user_part_under_any_name_is_refused(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    field: str,
+    value: Any,
+) -> None:
+    fields: dict[str, Any] = {field: (type(value), type(value)())}
+    outside = type("Outside", (), {"Settings": create_model("Settings", **fields)})
+    monkeypatch.setattr(services, "get_plugin", lambda port, plugin: outside)
+    with pytest.raises(ValueError, match=f"^Unsafe URL in setting '{field}': {USER_PART}$"):
+        services.save_integration(
+            db_conn,
+            workspace_id=team["workspace_id"],
+            user_id=team["admin"],
+            port="publisher",
+            plugin="outside",
+            settings={field: value},
+        )
+
+
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ("http://user:VALUE@127.0.0.1:8000/v1", "http://127.0.0.1:8000/v1"),
+        ("http://user:VALUE/key@127.0.0.1/v1", "hidden address"),
+        ("http://127.0.0.1:8000/v1?a=b#c", "http://127.0.0.1:8000/v1?a=b#c"),
+    ],
+)
+def test_viewer_sees_no_user_part_of_a_stored_address(  # noqa: PLR0913
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    stored: str,
+    shown: str,
+) -> None:
+    ws = team["workspace_id"]
+    db.upsert_workspace_integration(
+        db_conn,
+        workspace_id=ws,
+        port="llm",
+        plugin="openai_compat",
+        settings={"base_url": stored, "models_by_stage": {"brief": "m"}},
+        secrets=encrypt_secrets({"api_key": "k"}, key),
+        updated_by=team["admin"],
+    )
+    with _client(monkeypatch) as client:
+        _login(client, team["viewer_email"])
+        listed = client.get(f"/api/v1/integrations?workspace_id={ws}")
+    assert listed.status_code == 200, listed.text
+    assert "VALUE" not in listed.text
+    [app] = [i for i in listed.json()["items"] if i["port"] == "llm"]
+    assert app["settings"] == {"base_url": shown, "models_by_stage": {"brief": "m"}}
+
+
+def test_event_of_a_corrected_address_holds_no_user_part(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = team["workspace_id"]
+    outside = type("Outside", (), {"Settings": create_model("Settings", proxy=(str, ""))})
+    monkeypatch.setattr(services, "get_plugin", lambda port, plugin: outside)
+    monkeypatch.setattr(
+        "engine.integrations.credentials.discover_plugins",
+        lambda port: {port: {"outside": outside}},
+    )
+    row = {"workspace_id": ws, "port": "publisher", "plugin": "outside"}
+    db.upsert_workspace_integration(
+        db_conn,
+        **row,
+        settings={"proxy": "socks5://user:VALUE@proxy.example.com"},
+        secrets=None,
+        updated_by=team["admin"],
+    )
+    services.save_integration(
+        db_conn, **row, user_id=team["admin"], settings={"proxy": "socks5://proxy.example.com"}
+    )
+    [event] = db.list_events(db_conn, workspace_id=ws, event_type="settings.changed")
+    assert "VALUE" not in json.dumps(event["payload"])
+    assert event["payload"]["before"]["settings"] == {"proxy": "socks5://proxy.example.com"}
+
+
+def test_form_default_shows_no_user_part(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://user:VALUE@ai.example.com/v1")
+    [app] = [p for p in services.list_port_plugins()["llm"] if p["plugin"] == "openai_compat"]
+    [address] = [f["default"] for f in app["fields"] if f["name"] == "base_url"]
+    assert address == "http://ai.example.com/v1"
+
+
+@pytest.mark.parametrize(
+    ("settings", "api_key", "reason"),
+    [
+        ({}, "VALUE-a\nVALUE-b", "A request header has a line break"),
+        ({"base_url": "https://user:VALUE@search.example.com/news"}, "k", "is not supported"),
+    ],
+    ids=["header", "address"],
+)
+def test_run_repeats_no_part_of_a_refused_request(  # noqa: PLR0913
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    key: str,
+    settings: dict[str, Any],
+    api_key: str,
+    reason: str,
+) -> None:
+    ws, user, campaign = _setup_test_workspace_and_campaign(db_conn)
+    db.create_source(
+        db_conn,
+        workspace_id=ws,
+        name="Site",
+        domain="optics.example.com",
+        industry_pack="general",
+        url="https://optics.example.com",
+        fetch_mode="site_search",
+        feed_url=None,
+        tier=1,
+        role="news",
+        locales=["pt-BR"],
+        topics=["lentes"],
+        enabled=True,
+    )
+    apps: list[tuple[str, str, dict[str, Any], bytes | None]] = [
+        ("llm", "fake", {}, None),
+        ("news_search", "brave", settings, encrypt_secrets({"api_key": api_key}, key)),
+    ]
+    for port, plugin, stored, secrets in apps:
+        db.upsert_workspace_integration(
+            db_conn,
+            workspace_id=ws,
+            port=port,
+            plugin=plugin,
+            settings=stored,
+            secrets=secrets,
+            updated_by=user,
+        )
+    reports: list[BaseException] = []
+    monkeypatch.setattr(
+        "engine.observability.capture_exception", lambda exc, **kwargs: reports.append(exc)
+    )
+    run_id = _make_pipeline_run(db_conn, workspace_id=ws, campaign_id=campaign, user_id=user)
+    with caplog.at_level("DEBUG"):
+        pipeline.execute_run(db_conn, run_id, workspace_id=ws, offline=False)
+    run = db.get_run(db_conn, workspace_id=ws, run_id=run_id)
+    assert run is not None
+    events = [e["payload"] for e in db.list_events(db_conn, workspace_id=ws)]
+    kept = json.dumps([run, events], default=str)
+    traces = "".join("".join(traceback.format_exception(exc)) for exc in reports)
+    assert reason in kept + caplog.text
+    assert "VALUE" not in kept + caplog.text + traces
+
+
+@pytest.mark.parametrize(
+    ("address", "destination", "reason"),
+    [
+        ("https://cms.example.com/in", "web\nVALUE", "A request header has a line break"),
+        ("https://user:VALUE@cms.example.com/in", "web", "is not supported"),
+    ],
+    ids=["header", "address"],
+)
+def test_publish_repeats_no_part_of_a_refused_request(
+    db_conn: psycopg.Connection[Any], key: str, address: str, destination: str, reason: str
+) -> None:
+    bed = _seed_pass_draft_bed(db_conn, f"refused-{uuid.uuid4().hex[:6]}")
+    ids = {"workspace_id": bed["workspace_id"], "draft_id": bed["draft"]["id"]}
+    db.upsert_workspace_integration(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        port="publisher",
+        plugin="http_webhook",
+        settings={"endpoint_url": address},
+        secrets=encrypt_secrets({"signing_secret": "s"}, key),
+        updated_by=bed["creator_id"],
+    )
+    db_conn.execute("UPDATE drafts SET status = 'approved' WHERE id = %s", (ids["draft_id"],))
+    result = services.publish_draft(
+        db_conn, **ids, user_id=bed["creator_id"], destination=destination
+    )
+    assert result["status"] == "failed"
+    assert reason in result["error"]
+    assert "VALUE" not in result["error"]
+
+
+def test_keyword_chain_says_which_providers_it_takes(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], key: str
+) -> None:
+    with pytest.raises(ValueError, match="^Invalid settings: providers: ") as refused:
+        services.save_integration(
+            db_conn,
+            workspace_id=team["workspace_id"],
+            user_id=team["admin"],
+            port="keyword_provider",
+            plugin="chain",
+            settings={"providers": ["VALUE-name"]},
+        )
+    text = str(refused.value)
+    assert "providers must be a non-empty list of distinct names from ['autocomplete'," in text
+    assert "VALUE" not in text
+
+
 def test_direct_store_refuses_settings_that_the_plugin_refuses(
     team: dict[str, Any], db_conn: psycopg.Connection[Any], key: str
 ) -> None:
@@ -374,6 +625,22 @@ def test_encrypt_credentials_reports_an_untyped_credential(
     assert _command(["encrypt-credentials"]) == 1
     out = capsys.readouterr().out
     assert out.count("FAILED (Credentials not typed as SecretStr: signing_key)") == 2
+    assert "VALUE" not in out
+    assert _stored(db_conn, team["workspace_id"]) == before
+
+
+def test_encrypt_credentials_reports_a_user_part_in_an_address(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    capsys: pytest.CaptureFixture[str],
+    cli_key: str,
+) -> None:
+    _put(db_conn, team, {**SHOWN, **CREDENTIALS, "site_url": "https://user:VALUE@example.com/"})
+    before = _stored(db_conn, team["workspace_id"])
+    assert _command(["encrypt-credentials", "--check"]) == 1
+    assert _command(["encrypt-credentials"]) == 1
+    out = capsys.readouterr().out
+    assert out.count("FAILED (User name or password in an address: site_url)") == 2
     assert "VALUE" not in out
     assert _stored(db_conn, team["workspace_id"]) == before
 
@@ -672,7 +939,13 @@ def test_encrypt_credentials_without_a_key_changes_nothing(
     before = _stored(db_conn, team["workspace_id"])
     monkeypatch.delenv("APP_ENCRYPTION_KEY")
     assert _command(["encrypt-credentials"]) == 1
-    assert "FAILED (ValueError)" in capsys.readouterr().out
+    moved = capsys.readouterr()
+    assert _command(["encrypt-credentials", "--check"]) == 1
+    checked = capsys.readouterr()
+    for err in (moved.err, checked.err):
+        assert err.count("APP_ENCRYPTION_KEY is not set") == 1
+    assert moved.out == ""
+    assert "1 app(s) to encrypt, 0 failed" in checked.out
     assert _stored(db_conn, team["workspace_id"]) == before
 
 

@@ -515,6 +515,20 @@ def test_safe_request_past_the_deadline_sends_nothing(monkeypatch: pytest.Monkey
     assert sent == []
 
 
+@pytest.mark.parametrize("value", ["VALUE\nX-More: 1", "VALUE\r\n", "VALUE\0", "VALUE\u2100"])
+@patch("engine.safe_http.resolve_and_validate_host", return_value=["8.8.8.8"])
+def test_header_that_http_refuses_is_not_repeated(_resolve: MagicMock, value: str) -> None:
+    """The value is often a key, and callers log or store the text of the error."""
+    text = ""
+    with patch("urllib.request.OpenerDirector.open", side_effect=http.client.HTTPException("sent")):
+        try:
+            safe_request("GET", "https://example.com/", headers={"X-Key": value})
+        except (UnsafeURLError, http.client.HTTPException) as exc:
+            text = str(exc)
+    assert text.startswith("A request header has a line break or a character that HTTP refuses")
+    assert "VALUE" not in text
+
+
 @pytest.mark.parametrize("check", [validate_safe_url, validate_llm_base_url])
 @pytest.mark.parametrize(
     "address", ["value-key:in", "https:/user:value-key@h", "https://value\u2100.example.com/in"]

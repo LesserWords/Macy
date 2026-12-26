@@ -14,7 +14,8 @@
 - A credential that arrives in `settings` is stored in `secrets`.
 - `macy encrypt-credentials` moves stored values to `secrets`. `--check` lists the apps to change.
 - `services` hides a credential that is still in `settings`, and keeps it when an admin saves the app.
-- An error about plugin settings names the fields only. An error about an address does not repeat it.
+- An error about plugin settings names the fields only. An error about an address or a request header does not repeat it.
+- An address with a user name or a password is not saved. A stored one is shown without them, and the command reports it.
 - `null` in `secrets` clears a credential.
 - An app is not saved when its plugin has an untyped credential field.
 

@@ -41,6 +41,30 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 - **Slice:** S1
 - **Tests:** `tests/test_plugin_credentials.py::test_refused_address_is_named_by_its_setting_only`, `tests/test_safe_http.py::test_malformed_address_is_not_repeated`
 
+#### Scenario: Address with a user name, a password or a wrong port
+- **WHEN** an admin saves an app that has such an address in a setting
+- **THEN** nothing is stored, and the error names the setting and says what to correct
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_address_with_a_user_part_or_a_bad_port_is_refused`, `tests/test_plugin_credentials.py::test_user_part_under_any_name_is_refused`
+
+#### Scenario: Stored address with a user name or a password
+- **WHEN** a viewer lists the apps and a row holds such an address
+- **THEN** the answer has the address without them, and the form defaults and the events hold none
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_viewer_sees_no_user_part_of_a_stored_address`, `tests/test_plugin_credentials.py::test_form_default_shows_no_user_part`, `tests/test_plugin_credentials.py::test_event_of_a_corrected_address_holds_no_user_part`
+
+#### Scenario: Request that HTTP refuses
+- **WHEN** a header or the address of an outgoing request is not valid, in a run or a publish
+- **THEN** no request is sent, and no error, log line, event or report repeats the value
+- **Slice:** S1
+- **Tests:** `tests/test_safe_http.py::test_header_that_http_refuses_is_not_repeated`, `tests/test_plugin_credentials.py::test_run_repeats_no_part_of_a_refused_request`, `tests/test_plugin_credentials.py::test_publish_repeats_no_part_of_a_refused_request`
+
+#### Scenario: Rule of a plugin that holds no value
+- **WHEN** a plugin refuses a setting with a `SettingRule`
+- **THEN** the error has the text of the rule, such as the providers that the keyword chain takes
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_keyword_chain_says_which_providers_it_takes`
+
 #### Scenario: Direct store
 - **WHEN** engine code stores an app with settings that the plugin refuses
 - **THEN** nothing is stored, and the error names the field only
@@ -110,6 +134,12 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 - **Slice:** S1
 - **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_reports_an_untyped_credential`
 
+#### Scenario: Address that holds a user name or a password
+- **WHEN** a row has such an address in a setting
+- **THEN** the command, also with `--check`, names the setting, does not change the row and ends with code 1
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_reports_a_user_part_in_an_address`
+
 #### Scenario: Read before and after
 - **WHEN** a plugin reads its credential before and after the move
 - **THEN** it gets the same value, and one event holds the port, the plugin and the field names
@@ -124,6 +154,6 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 
 #### Scenario: No instance key
 - **WHEN** the operator runs the command without `APP_ENCRYPTION_KEY`
-- **THEN** no row changes and the command ends with code 1
+- **THEN** the command says one time that the key is not set, changes no row and ends with code 1, and `--check` gives the same sign and lists the rows
 - **Slice:** S1
 - **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_without_a_key_changes_nothing`
