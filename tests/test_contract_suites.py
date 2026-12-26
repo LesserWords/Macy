@@ -332,7 +332,7 @@ def verify_publisher_contract(
     assert first.destination == destination
     assert first.external_id
     assert first.url
-    assert first.status in ("published", "scheduled", "draft")
+    assert first.status in ("published", "draft")  # scheduled goes live later (#366)
     assert first.status != "live"
 
     assert second.external_id == first.external_id
@@ -431,6 +431,15 @@ def test_non_idempotent_fake_publisher_fails_contract() -> None:
                 published_at=datetime.now(UTC),
                 raw={"mode": "live", "is_live": True},
             )
+
+    class _ScheduledDraftFakePublisher(_LiveInDraftFakePublisher):
+        def publish(self, request: PublishRequest) -> PublishedContent:
+            answer = super().publish(request)
+            raw = {"mode": "draft", "is_live": False}
+            return answer.model_copy(update={"status": "scheduled", "raw": raw})
+
+    with pytest.raises(AssertionError):
+        verify_publisher_contract(_ScheduledDraftFakePublisher())
 
     with pytest.raises(AssertionError):
         verify_publisher_contract(_NonIdempotentFakePublisher())

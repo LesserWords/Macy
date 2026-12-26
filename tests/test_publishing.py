@@ -738,6 +738,102 @@ def test_live_publish_answered_scheduled_keeps_the_decision_354(
     assert _scheduled_at(db_conn, ids) is None
 
 
+SCHEDULED_REFUSED = (
+    "The destination scheduled this post to go live, but Macy asked for a draft. "
+    "Cancel the schedule there (post {id}). "
+    'Change the flow so that it answers "draft" to a draft request, then publish again.'
+)
+
+
+def test_scheduled_answer_to_a_draft_request_is_refused_366(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """#366: such a post would go live later without a live decision in Macy."""
+    srv, ids = live_webhook
+    services.save_integration(
+        db_conn,
+        workspace_id=ids["workspace_id"],
+        user_id=ids["user_id"],
+        port="publisher",
+        plugin="http_webhook",
+        settings={
+            "endpoint_url": f"http://127.0.0.1:{srv.server_port}/publish",
+            "default_mode": "draft",
+        },
+        secrets={},
+        encryption_key=TEST_ENC_KEY,
+    )
+    srv.answer = SCHEDULED
+    services.decide_draft(db_conn, **ids, decision="approved")
+
+    bundle = services.get_draft_review_bundle(db_conn, **ids)
+    (row,) = bundle["publications"]
+    assert (row["status"], row["mode"], row["error"]) == (
+        "failed",
+        "draft",
+        SCHEDULED_REFUSED.format(id=f"cms-{ids['draft_id']}"),
+    )
+    assert _scheduled_at(db_conn, ids) is None
+    assert bundle["draft"]["status"] == "approved"
+    assert _payloads(db_conn, ids, "article.published", "mode") == []
+
+    # A person decides to go live: the same answer is accepted.
+    assert services.publish_draft(db_conn, **ids, mode="live")["status"] == "published"
+
+
+def test_scheduled_answer_to_a_draft_request_keeps_the_live_post_366(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """The refusal is the answer of this call; the stored live publication keeps its post."""
+    srv, ids = live_webhook
+    services.decide_draft(db_conn, **ids, decision="approved")
+    kept = ("status", "mode", "url", "external_id", "published_at")
+    (live,) = services.get_draft_review_bundle(db_conn, **ids)["publications"]
+    srv.answer = SCHEDULED
+
+    refused = services.publish_draft(db_conn, **ids, mode="draft")
+
+    assert refused["status"] == "failed"
+    assert refused["error"] == SCHEDULED_REFUSED.format(id=f"cms-{ids['draft_id']}")
+    (row,) = services.get_draft_review_bundle(db_conn, **ids)["publications"]
+    assert (row["status"], row["mode"]) == ("published", "live")
+    assert [row[key] for key in kept] == [live[key] for key in kept]
+    assert _payloads(db_conn, ids, *CHANGE) == []
+
+
+def test_scheduled_answer_keeps_the_date_of_an_earlier_live_decision_366(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """A post that a person scheduled live keeps its date when a later draft publish is refused."""
+    srv, ids = live_webhook
+    srv.answer = SCHEDULED
+    services.decide_draft(db_conn, **ids, decision="approved")
+    planned = _scheduled_at(db_conn, ids)
+    assert planned is not None
+
+    refused = services.publish_draft(db_conn, **ids, mode="draft")
+
+    assert refused["error"] == SCHEDULED_REFUSED.format(id=f"cms-{ids['draft_id']}")
+    assert _scheduled_at(db_conn, ids) == planned
+
+
+def test_scheduled_answer_on_staging_is_refused_366(
+    db_conn: psycopg.Connection[Any],
+    live_webhook: tuple[_TestPublishServer, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Staging asks for a draft whatever the person chose, so no post may be scheduled there."""
+    srv, ids = live_webhook
+    monkeypatch.setenv("APP_ENV", "staging")
+    srv.answer = {**SCHEDULED, "external_id": "p" * 2000}
+    services.decide_draft(db_conn, **ids, decision="approved")
+
+    refused = services.publish_draft(db_conn, **ids, mode="live")
+
+    assert (refused["status"], refused["mode"]) == ("failed", "draft")
+    assert refused["error"] == SCHEDULED_REFUSED.format(id="p" * 100)  # the repair is not cut off
+
+
 @pytest.mark.parametrize(
     ("row", "line"),
     [
@@ -746,9 +842,8 @@ def test_live_publish_answered_scheduled_keeps_the_decision_354(
             "Sent draft {id} to http_webhook as a draft: it is not live",
         ),
         ({"status": "published", "mode": "live"}, "Published draft {id}: published"),
-        ({"status": "failed", "mode": "draft"}, "Published draft {id}: failed"),
     ],
-    ids=["draft", "live", "failed"],
+    ids=["draft", "live"],
 )
 def test_cli_publish_says_when_the_post_is_not_live_354(
     monkeypatch: pytest.MonkeyPatch,
@@ -763,6 +858,21 @@ def test_cli_publish_says_when_the_post_is_not_live_354(
     assert cli.main(["publish", "--workspace", "acme", "--draft-id", str(draft_id)]) == 0
 
     assert capsys.readouterr().out.strip() == line.format(id=draft_id)
+
+
+def test_cli_publish_failure_gives_the_reason_and_exit_code_1_366(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    row = {"status": "failed", "mode": "draft", "error": "Cancel the schedule there"}
+    monkeypatch.setattr(cli, "_resolve_workspace_and_owner", lambda _ws: (uuid.uuid4(),) * 2)
+    monkeypatch.setattr(services, "publish_draft", lambda **_kwargs: row)
+
+    command = ["publish", "--workspace", "acme", "--draft-id", str(uuid.uuid4())]
+    assert cli.main(command) == 1
+    assert "Cancel the schedule there" in capsys.readouterr().err
+
+    assert cli.main([*command, "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "failed"
 
 
 def test_publish_draft_permissions_and_guards(db_conn: psycopg.Connection[Any]) -> None:

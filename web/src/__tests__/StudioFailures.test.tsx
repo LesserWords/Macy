@@ -188,6 +188,36 @@ describe("A failed action says so where the person clicked (#307)", () => {
     await findAlert("Publishing failed: Connection refused");
   });
 
+  it.each(["Approve", "Approve & next (1)"])("shows why the publish of %s failed (#366)", async (button) => {
+    stub();
+    let decided = false;
+    let openedNext = false;
+    ctl.on = (path) => {
+      openedNext ||= path.startsWith("/api/v1/drafts/d-2");
+      if (path === "/api/v1/drafts/d-1/decide") {
+        decided = true;
+        return json({ status: "approved", publication: { status: "failed", error: "Cancel the schedule there" } });
+      }
+      if (path.startsWith("/api/v1/drafts?")) return json({ items: [{ id: "d-2", status: "pass", payload: { title: "Oak" } }] });
+      if (!path.startsWith("/api/v1/drafts/")) return undefined;
+      const id = path.includes("/d-2") ? "d-2" : "d-1";
+      return json({
+        draft: { id, revision: 1, status: id === "d-1" && decided ? "approved" : "pass", slug: "s", title: "Shade trees", meta_description: "", body_md: "Text." },
+        claims: [],
+        checklist: { verdict: "pass", score: 90, checks: {}, findings: [] },
+        publication: id === "d-1" && decided ? { status: "failed" } : null,
+        has_publisher: true,
+      });
+    };
+    open("/rascunhos/d-1");
+    fireEvent.click(await screen.findByRole("button", { name: button }));
+    await findAlert("Publishing failed: Cancel the schedule there");
+    // The list reload that comes before "next" has settled: the person is still on this draft.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(openedNext).toBe(false);
+    await findAlert("Publishing failed: Cancel the schedule there");
+  });
+
   it("shows why a run was blocked or failed", async () => {
     stub();
     const run = { trigger: "manual", stage: "research", cost_usd: "0", created_at: "2026-12-01T00:00:00Z" };

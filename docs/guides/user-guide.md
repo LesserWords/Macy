@@ -177,7 +177,7 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
 7. **Brief:** Open the **Brief** tab to read the latest brief of the draft's idea. Choose a **Research depth** and click **Regenerate**, or write **Notes for the revision** and click **Revise**. Macy shows the estimated cost first. Click **Create new version** to run it: the new version is added and the old ones stay. **Write draft** writes a new draft from the latest version. If the format of the brief is not installed, choose a **Format** and click **Regenerate**; then write a new draft. If Studio says that the draft was written but it is not on screen, open it from **Drafts**; do not write it again. Viewers see these controls disabled, with the reason.
 8. **Publish:** Click **Publish**, then **Yes, publish**. Press `Escape` to cancel. You need a publisher in **Connected Apps**.
 
-   **Sent as draft** means that the destination has the post, but it was not live when it answered. This includes a post that the destination scheduled.
+   **Sent as draft** means that the destination has the post, but it was not live when it answered. This includes a post that you published as **Live** and the destination scheduled for later.
 
 > **Staging rule:** With `APP_ENV=staging`, Macy always publishes in draft mode.
 
@@ -241,6 +241,7 @@ Check that your workspace works: open **Runs**, click **Run now**, and wait unti
 | **Publish** stays off | The draft is not approved, or no publisher is connected | Approve the draft and save a **Publishing** app |
 | A screen is missing from the top bar | Its capability is off, or your role does not allow it | Turn the capability on in **Workspace Settings → Features and team** |
 | *Destination reported content live while mode is 'draft'* | The CMS or n8n flow published a draft as live | Fix the flow per [n8n CMS Publishing Guide](n8n-publish.md) and publish again |
+| *The destination scheduled this post to go live, but Macy asked for a draft* | The CMS or n8n flow planned a date for a draft | Cancel the schedule in the CMS, fix the flow per [n8n CMS Publishing Guide](n8n-publish.md) and publish again |
 
 ---
 
