@@ -459,15 +459,16 @@ def _pocket_without_key(monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> Path
     return data_dir / ".macy_secrets.json"
 
 
-@pytest.mark.parametrize("stateless", ["", "1"])
+@pytest.mark.parametrize("without_database", ["", "1"])
 def test_command_in_pocket_mode_without_the_key_file_creates_no_key(
-    stateless: str,
+    without_database: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
     key_file = _pocket_without_key(monkeypatch, tmp_path / "data")
-    monkeypatch.setenv("MACY_STATELESS", stateless)  # it changes only commands with that option
+    for name in ("MACY_STATELESS", "MACY_MCP_STANDALONE"):  # only for commands with that option
+        monkeypatch.setenv(name, without_database)
     for command in (["crontab"], ["rotate-key"]):
         assert cli.main(command) == 1
         assert f"No instance key in {key_file}" in capsys.readouterr().err
@@ -506,10 +507,22 @@ def test_command_without_the_database_needs_no_key(
     assert not data_dir.exists()
 
 
+DAMAGE = {
+    "json": b'{"APP_ENCRYPTION_KEY": "hidden-value',
+    "bytes": b'{"APP_ENCRYPTION_KEY": "hidden-value\xff"}',
+    "access": b'{"APP_ENCRYPTION_KEY": "hidden-value"}',
+    "empty": b"",
+    "list": b"[]",
+    "text": b'"hidden-value"',
+    "no key": b'{"OTHER": "hidden-value"}',
+    "blank key": b'{"APP_ENCRYPTION_KEY": " "}',
+    "null key": b'{"APP_ENCRYPTION_KEY": null}',
+}
+
+
 def _damage(key_file: Path, damage: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Leave a key file that Macy cannot read; its text holds a secret."""
-    content = b'{"APP_ENCRYPTION_KEY": "hidden-value' + (b"\xff" if damage == "bytes" else b"")
-    key_file.write_bytes(content)
+    """Leave a key file that Macy cannot use."""
+    key_file.write_bytes(DAMAGE[damage])
     if damage == "access":
         read_text = Path.read_text
 
@@ -521,7 +534,7 @@ def _damage(key_file: Path, damage: str, monkeypatch: pytest.MonkeyPatch) -> Non
         monkeypatch.setattr(Path, "read_text", _refuse)
 
 
-@pytest.mark.parametrize("damage", ["json", "bytes", "access"])
+@pytest.mark.parametrize("damage", DAMAGE)
 def test_damaged_key_file_is_named_with_the_way_back(
     damage: str,
     monkeypatch: pytest.MonkeyPatch,
