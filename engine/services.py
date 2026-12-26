@@ -3471,7 +3471,7 @@ def _validate_integration_urls(
     """Validate URL-like settings against SSRF rules via safe_http (F05 AC7)."""
     for key, val in settings_dict.items():
         advice = None
-        if '"hidden address"' in json.dumps(val, default=str):  # a form sent the answer back
+        if '"hidden address"' in json.dumps(val, default=str, skipkeys=True):  # sent back
             advice = _HIDDEN_ADVICE
         elif _is_url_setting(key, val):
             advice = _address_advice(val.strip(), allow_local=allow_local)

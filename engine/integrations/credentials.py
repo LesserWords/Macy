@@ -1,7 +1,10 @@
 """Tell plugin credentials from settings that people may see (ADR-008)."""
 
+import logging
 import re
+import traceback
 from decimal import Decimal
+from pathlib import Path
 from types import UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
@@ -9,6 +12,7 @@ from pydantic import BaseModel, SecretStr, ValidationError
 
 from engine.integrations.registry import IntegrationMisconfigured, discover_plugins
 
+_log = logging.getLogger(__name__)
 _CREDENTIAL_NAME = re.compile(
     r"(access|account|api|signing)_?key|(^|_)key$|authorization|bearer|connection_string|cookie"
     r"|credential|pass(word|phrase|wd)|private|secret|service_account|token"
@@ -89,6 +93,14 @@ def validate_settings(settings_cls: type[BaseModel], values: dict[str, Any]) -> 
         ]
     except Exception as exc:  # Pydantic passes on what else a validator raises, with its text
         problems = [f"the plugin stopped with {type(exc).__name__}"]
+        place = traceback.extract_tb(exc.__traceback__)[-1]
+        _log.warning(
+            "%s: %s in %s, line %s",
+            settings_cls.__qualname__,
+            type(exc).__name__,
+            Path(place.filename).name,
+            place.lineno,
+        )
     raise InvalidSettings(f"Invalid settings: {'; '.join(problems)}")
 
 
