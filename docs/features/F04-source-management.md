@@ -44,7 +44,7 @@ As an owner, I manage the list of trusted sources (add, edit, disable) with thei
 | Seam | Test | E2E |
 |---|---|---|
 | services | Validation matrix; feed fetch uses `safe_http` (fake) | — |
-| services | Shared source: switch and refused edit (`tests/test_shared_source_override.py`) | **J2** |
+| services | Shared source: switch and refused edit (`tests/test_shared_source_override.py`) | `test_j_studio_m18_06_brand_fields_and_check_all`, the switch only |
 | plugins | Feed parse via recorded fixtures | — |
 | UI | Add a real feed source; disable another | **J2** |
 
