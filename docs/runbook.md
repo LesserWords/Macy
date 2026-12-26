@@ -436,18 +436,24 @@ dc_prod exec -T studio macy crontab
 
 ### One-time correction of old ingested documents
 
-An older ingest stored each document as fetched and verified, although Macy fetched nothing. `macy correct-ingested-documents` marks these documents as not fetched and unverified. Do this before the clean-up of duplicate documents, so that its list shows the correct marks.
+An older ingest stored each document as fetched and verified, although the caller supplied its text. `macy correct-ingested-documents` marks these documents as not fetched and unverified. Do this before the clean-up of duplicate documents, so that its list shows the correct marks.
 
 1. Trigger a backup: `dc exec backup sh /usr/local/bin/backup.sh --once`.
-2. Run the dry run: `dc run --rm --no-deps studio macy correct-ingested-documents`.
-3. Read the list. A dry run changes nothing.
-4. Apply the list: `dc run --rm --no-deps studio macy correct-ingested-documents --apply`.
+2. Wait until no run, import or ingest is active.
+3. Save the dry run: `dc run --rm -T --no-deps studio macy correct-ingested-documents > correct-dry-run.txt`.
+4. Read the file. A dry run changes nothing.
+5. Apply the list: `dc run --rm -T --no-deps studio macy correct-ingested-documents --apply > correct-applied.txt`.
+6. Keep both files. They are the only record of the changed documents.
 
 - To correct one workspace only, add `--workspace-id <uuid>`.
 - `date … removed` means that the date was the ingest time, within five minutes. `date … kept` means that the date came from the caller.
-- A document with a source, a content hash or stored details does not change, because Macy fetched it.
+- `fetched before the ingest` means that Macy fetched the page first. An older ingest then replaced its text and date, so the correction applies to it too.
+- A brief no longer takes such a page as evidence from its source, until Macy fetches it again.
+- A document with stored details does not change, because Macy fetched it last.
+- After an error, for example a deadlock, run the command again. Workspaces before the error stay corrected, but only the dry-run file lists them.
 - A second run finds nothing to correct.
 - A stored quality report does not change. The next evaluation of a draft that cites such a document shows the warning.
+- That evaluation can change a draft from "needs changes" (source too old) to a pass with a minor warning. Macy never checked that date, so it no longer counts.
 
 ### One-time clean-up of duplicate documents
 

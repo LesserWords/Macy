@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: An operator corrects the marks of old ingested documents
-`macy correct-ingested-documents --apply` SHALL set `not_fetched` and `unverified` on each document that only an ingest before #296 stored. It SHALL empty `published_at` only when that date is within five minutes of the ingest time. A document with details, a source or a content hash SHALL NOT change. Without `--apply` the command SHALL list the documents and change nothing (`F07`).
+`macy correct-ingested-documents --apply` SHALL set `not_fetched` and `unverified` on each document that an ingest before #296 wrote last, also when the document has a source or a content hash. It SHALL empty `published_at` only when that date is within five minutes of the ingest time. A document with details SHALL NOT change. Without `--apply` the command SHALL list the documents, name those with a source or a hash, and change nothing (`F07`).
 
 #### Scenario: Old ingested document
 - **WHEN** the operator applies the correction two times
@@ -19,7 +19,7 @@
 
 #### Scenario: Other documents
 - **WHEN** the operator corrects one workspace
-- **THEN** fetched documents, new ingested documents and documents of other workspaces do not change
+- **THEN** a fetched document that an old ingest replaced changes, and documents that Macy fetched last, new ingested documents and documents of other workspaces do not change
 - **Slice:** S1
 - **Tests:** `tests/test_issue_348.py::test_only_old_ingested_rows_of_the_workspace_change`, `tests/test_issue_348.py::test_an_unknown_workspace_is_refused`
 
@@ -31,6 +31,6 @@
 
 #### Scenario: Before the clean-up of duplicates
 - **WHEN** the correction runs before `macy dedupe-documents`
-- **THEN** the list of copies shows the corrected marks, and the same copies merge
+- **THEN** the list of copies shows the corrected marks, and two old copies still merge
 - **Slice:** S1
 - **Tests:** `tests/test_issue_348.py::test_the_merge_list_shows_the_corrected_marks`

@@ -193,6 +193,7 @@ def _handle_correct_ingested_documents(args: argparse.Namespace) -> int:
             f"Correct: workspace {item['workspace_id']}, document {item['document_id']}, "
             f"{item['url']}, {item['title']!r}: date {item['published_at'].date()} "
             f"{'removed' if item['date_removed'] else 'kept'}"
+            f"{', fetched before the ingest' if item['fetched_before'] else ''}"
         )
     total = f"{len(report['corrected'])} corrected"
     print(f"Done: {total}." if args.apply else f"Dry run, nothing changed: {total}.")
