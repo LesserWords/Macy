@@ -157,6 +157,11 @@ def _llm(base_url: str) -> dict[str, Any]:
         (
             "integrations/llm_local",
             _llm("http://u:submitted-text@10.1.2.3:11434/submitted-text?key=submitted-text"),
+            "'base_url': remove the user name and password",
+        ),
+        (
+            "integrations/llm_local",
+            _llm("http://10.1.2.3:11434/submitted-text?key=submitted-text"),
             "Local AI host '10.1.2.3' is on a private (LAN) address",
         ),
         ("brand", _brand(voice=["submitted-text"]), "voice: "),
