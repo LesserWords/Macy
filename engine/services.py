@@ -2454,8 +2454,11 @@ def _execute_save_brand(
 def _parse_brand_fixture_yaml(yaml_text: str) -> BrandProfile:
     try:
         raw_data = yaml.safe_load(yaml_text)
-    except yaml.YAMLError as exc:
-        msg = f"Invalid brand fixture YAML: {exc}"
+    except (yaml.YAMLError, ValueError) as exc:  # PyYAML: ValueError on a wrong `!!int`
+        # The text of `exc` can quote the YAML.
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        msg = f"Invalid brand fixture YAML{where}"
         raise ValueError(msg) from exc
     if not isinstance(raw_data, dict):
         msg = "Brand fixture must be a YAML mapping"
@@ -3359,19 +3362,21 @@ _LOCAL_LLM_PLUGINS = frozenset({"ollama", "openai_compat"})
 
 
 def _validate_single_integration_url(key: str, clean: str, *, allow_local: bool) -> None:
+    """Refuse an unsafe address; the message never repeats it, because it can hold a key."""
     if allow_local:
         from engine.integrations.openai_compat import validate_llm_base_url
 
         try:
             validate_llm_base_url(clean)
         except ValueError as exc:
-            msg = f"Unsafe URL in setting '{key}': {exc}"
+            advice = "use an http or https address; link-local and metadata hosts are forbidden"
+            msg = f"Unsafe URL in setting '{key}': {advice}"
             raise ValueError(msg) from exc
         return
     try:
         safe_http.validate_safe_url(clean)
-    except safe_http.SafeHTTPError as exc:
-        msg = f"Unsafe URL in setting '{key}': {exc}"
+    except (ValueError, safe_http.SafeHTTPError) as exc:
+        msg = f"Unsafe URL in setting '{key}': use a public https address that resolves"
         raise ValueError(msg) from exc
 
 
@@ -10536,15 +10541,21 @@ def end_user_session(conn: psycopg.Connection[Any] | None = None, *, raw_token: 
         _run(managed_conn)
 
 
-def _execute_authenticate_local_user(
-    conn: psycopg.Connection[Any],
+def authenticate_local_user(
+    conn: psycopg.Connection[Any] | None = None,
     *,
     email: str,
     password: str,
 ) -> dict[str, Any]:
+    """Authenticate a local user with PBKDF2 verification and rate limiting (ADR-030)."""
     clean_email = email.strip().lower()
     passwords.check_local_rate_limit(clean_email)
-    row = db.get_user_auth_by_email(conn, email=clean_email)
+    if conn is not None:
+        row = db.get_user_auth_by_email(conn, email=clean_email)
+    else:
+        with db.get_connection() as managed_conn:
+            row = db.get_user_auth_by_email(managed_conn, email=clean_email)
+    # The hash is slow, so an own connection is closed before it.
     verified = passwords.verify_sign_in(password, row.get("password_hash") if row else None)
     if row is None or not verified:
         passwords.record_local_login_failure(clean_email)
@@ -10557,19 +10568,6 @@ def _execute_authenticate_local_user(
         "name": row.get("name"),
         "ui_locale": row.get("ui_locale"),
     }
-
-
-def authenticate_local_user(
-    conn: psycopg.Connection[Any] | None = None,
-    *,
-    email: str,
-    password: str,
-) -> dict[str, Any]:
-    """Authenticate a local user with PBKDF2 verification and rate limiting (ADR-030)."""
-    if conn is not None:
-        return _execute_authenticate_local_user(conn, email=email, password=password)
-    with db.get_connection() as managed_conn:
-        return _execute_authenticate_local_user(managed_conn, email=email, password=password)
 
 
 def _execute_get_enabled_capabilities(

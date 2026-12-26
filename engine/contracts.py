@@ -230,7 +230,7 @@ class BrandProfile(BaseModel):
     @staticmethod
     def validate_list_entries(items: list[str], info: ValidationInfo) -> list[str]:
         cleaned_items: list[str] = []
-        for item in items:
+        for position, item in enumerate(items, 1):
             stripped = item.strip()
             if not stripped:
                 msg = f"Field '{info.field_name}' must not contain empty entries"
@@ -239,7 +239,8 @@ class BrandProfile(BaseModel):
                 try:
                     re.compile(stripped)
                 except re.error as e:
-                    msg = f"Invalid regex in prohibited_phrases '{stripped}': {e}"
+                    # The text of `e` can quote the phrase.
+                    msg = f"Entry {position} of prohibited_phrases is not a valid regex"
                     raise ValueError(msg) from e
             cleaned_items.append(stripped)
         return cleaned_items

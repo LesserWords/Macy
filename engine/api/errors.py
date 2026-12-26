@@ -154,7 +154,7 @@ async def plain_error_handler(_request: Request, exc: Exception) -> JSONResponse
 async def request_validation_handler(_request: Request, exc: Exception) -> JSONResponse:
     """Name each refused field and the reason; the answer does not repeat the request body."""
     errors = exc.errors() if isinstance(exc, RequestValidationError) else ()
-    detail = [{"loc": error["loc"], "msg": error["msg"]} for error in errors]
+    detail = [{key: error[key] for key in ("loc", "msg", "type")} for error in errors]
     return JSONResponse(status_code=422, content={"detail": detail})
 
 
@@ -166,7 +166,9 @@ async def unsaved_text_handler(request: Request, exc: Exception) -> JSONResponse
     """Answer 400 for a NUL character, which PostgreSQL cannot store; other errors stay errors."""
     if any(text in str(exc) for text in _NUL_ERRORS):
         # The text can also come from the server, such as a model answer: leave a trace.
-        logger.warning("NUL character refused: %s %s", request.method, request.url.path)
+        # The path itself can hold the text, so log the route template.
+        route = getattr(request.scope.get("route"), "path", "(no route template)")
+        logger.warning("NUL character refused: %s %s", request.method, route)
         msg = "The text has a character that cannot be saved (NUL). Remove it."
         return await plain_error_handler(request, ValueError(msg))
     raise exc
