@@ -17,7 +17,7 @@ Alongside the zero-Docker stateless CLI/MCP package (**Path B**, `ADR-029`), use
 Implement **Path A — Zero-Config Containerized Pocket Runtime** (`POCKET_MODE=true`, `AUTO_MIGRATE=true`, `EMBEDDED_WORKER=true`, `AUTH_MODE=local|oidc|auto`) supporting both `docker compose -f compose.pocket.yaml up -d` and single-container deployment:
 
 1. **Auto-Bootstrapped Persistent Secrets (`engine/bootstrap.py`):**
-   - When `POCKET_MODE=true` and `APP_ENCRYPTION_KEY` or `AUTH_COOKIE_SECRET` are unset in the environment, generate cryptographically strong keys (`Fernet.generate_key()` and `secrets.token_hex(32)`) and persist them atomically to `${MACY_DATA_DIR:-/data}/.macy_secrets.json` with `0600` permissions. Only the API app creates the key: a separate worker or MCP process reads it and stops without it. Stateless and demo MCP need no key.
+   - When `POCKET_MODE=true` and `APP_ENCRYPTION_KEY` or `AUTH_COOKIE_SECRET` are unset in the environment, generate cryptographically strong keys (`Fernet.generate_key()` and `secrets.token_hex(32)`) and persist them atomically to `${MACY_DATA_DIR:-/data}/.macy_secrets.json` with `0600` permissions. Only the API app creates the key: a separate worker, an MCP process and each `macy` command that uses the database read it and stop without it. `capabilities list` and a command that uses no database, stateless and demo MCP included, need no key. A key file that is damaged or holds no key stops each process, Studio included: Macy never replaces it. The worker, MCP and `macy` commands use a key in the environment first, and then do not read the file.
    - Standard production (`compose.prod.yaml`, `POCKET_MODE` unset/false) continues to fail fast on missing `.env` variables.
 2. **Idempotent Python Startup Migrations (`engine/migrations.py`):**
    - Parse `-- migrate:up` blocks from `db/migrations/*.sql` and apply unapplied versions into `schema_migrations` using `psycopg` on startup when `AUTO_MIGRATE=true` (default in Pocket mode), eliminating the separate `amacneil/dbmate` container in `compose.pocket.yaml`.
@@ -26,6 +26,7 @@ Implement **Path A — Zero-Config Containerized Pocket Runtime** (`POCKET_MODE=
 4. **Built-in Local Admin Auth (`AUTH_MODE=local | oidc | auto`):**
    - Add `password_hash TEXT NULL` to `users` via non-blocking migration.
    - When `AUTH_MODE=local` (or `AUTH_MODE=auto` and `GOOGLE_CLIENT_ID` is unset), authenticate users via email + password verified against PBKDF2-HMAC-SHA256 (`hashlib.pbkdf2_hmac`, 600,000 iterations, constant-time `hmac.compare_digest`) with in-memory/DB rate limiting (`5` failed attempts per `15m`).
+   - A new password has 12 to 256 characters. There are no rules about character types. Macy counts Unicode code points and does not normalise the text. The browser and the server do not agree on "blank" for a few rare characters; the server decides. `hash_password` applies the rule to setup, invites and `macy init`; sign-in does not apply it, so a password set before this rule keeps working.
    - When `GOOGLE_CLIENT_ID` is configured (`AUTH_MODE=oidc` or `auto`), use Google OIDC (`st.login("google")`, `ADR-013`).
 
 ## Consequences

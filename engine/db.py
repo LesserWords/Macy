@@ -585,11 +585,11 @@ def delete_workspace_integrations(
     ports: list[str],
 ) -> None:
     """Remove own integration rows so linked ports fall back to the parent (ADR-046)."""
-    conn.execute(
-        "DELETE FROM workspace_integrations "
-        "WHERE workspace_id = %(workspace_id)s AND port = ANY(%(ports)s)",
-        {"workspace_id": workspace_id, "ports": ports},
-    )
+    for port in sorted(ports):  # a key rotation locks the rows in this order too
+        conn.execute(
+            "DELETE FROM workspace_integrations WHERE workspace_id = %s AND port = %s",
+            (workspace_id, port),
+        )
 
 
 def update_integration_link_test_status(
@@ -2317,7 +2317,7 @@ def update_source(  # noqa: PLR0913
     last_fetch_ok: bool | None = None,
     last_fetched_at: datetime | None = None,
 ) -> dict[str, Any] | None:
-    """Modify an existing workspace or shared source visible to the workspace."""
+    """Modify a source that the workspace owns; a shared source never matches."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -2335,7 +2335,7 @@ def update_source(  # noqa: PLR0913
                 last_fetch_ok = COALESCE(%(last_fetch_ok)s, last_fetch_ok),
                 last_fetched_at = COALESCE(%(last_fetched_at)s, last_fetched_at)
             WHERE id = %(source_id)s
-              AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+              AND workspace_id = %(workspace_id)s
             RETURNING id, workspace_id, industry_pack, name, domain, url,
                       feed_url, fetch_mode, tier, role, locales, topics,
                       enabled, last_fetch_ok, last_fetched_at, added_by, created_at
@@ -2360,22 +2360,67 @@ def update_source(  # noqa: PLR0913
         return cur.fetchone()
 
 
+def set_shared_source_enabled(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    source_id: uuid.UUID,
+    enabled: bool,
+    updated_by: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Switch a shared source of the workspace's pack for that workspace only.
+
+    The shared row does not change. Returns None when the pack of the workspace has no such source.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO workspace_source_overrides (workspace_id, source_id, enabled, updated_by)
+            SELECT w.id, s.id, %(enabled)s, %(updated_by)s
+            FROM sources s
+            JOIN workspaces w ON w.id = %(workspace_id)s AND w.industry_pack = s.industry_pack
+            WHERE s.id = %(source_id)s
+              AND s.workspace_id IS NULL
+            ON CONFLICT (workspace_id, source_id) DO UPDATE
+            SET enabled = EXCLUDED.enabled,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = now()
+            """,
+            {
+                "workspace_id": workspace_id,
+                "source_id": source_id,
+                "enabled": enabled,
+                "updated_by": updated_by,
+            },
+        )
+        if cur.rowcount == 0:
+            return None
+    return get_source(conn, workspace_id=workspace_id, source_id=source_id)
+
+
 def get_source(
     conn: psycopg.Connection[Any],
     *,
     workspace_id: uuid.UUID | None,
     source_id: uuid.UUID,
 ) -> dict[str, Any] | None:
-    """Retrieve a source by ID within a workspace or shared pack scope."""
+    """Retrieve a source by ID within a workspace or shared pack scope.
+
+    `enabled` is the workspace's own choice for a shared source, if it made one.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, workspace_id, industry_pack, name, domain, url,
-                   feed_url, fetch_mode, tier, role, locales, topics,
-                   enabled, last_fetch_ok, last_fetched_at, added_by, created_at
-            FROM sources
-            WHERE id = %(source_id)s
-              AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+            SELECT s.id, s.workspace_id, s.industry_pack, s.name, s.domain, s.url,
+                   s.feed_url, s.fetch_mode, s.tier, s.role, s.locales, s.topics,
+                   COALESCE(o.enabled, s.enabled) AS enabled,
+                   s.last_fetch_ok, s.last_fetched_at, s.added_by, s.created_at
+            FROM sources s
+            LEFT JOIN workspace_source_overrides o
+              ON o.workspace_id = %(workspace_id)s AND o.source_id = s.id
+             AND s.workspace_id IS NULL
+            WHERE s.id = %(source_id)s
+              AND (s.workspace_id = %(workspace_id)s OR s.workspace_id IS NULL)
             """,
             {"workspace_id": workspace_id, "source_id": source_id},
         )
@@ -2385,15 +2430,24 @@ def get_source(
 def lock_source(
     conn: psycopg.Connection[Any],
     *,
-    workspace_id: uuid.UUID | None,
+    workspace_id: uuid.UUID,
     source_id: uuid.UUID,
 ) -> None:
-    """Lock a source row until the caller's transaction ends."""
+    """Lock a source for one workspace until the caller's transaction ends.
+
+    Only a row that the workspace owns is locked. The advisory lock covers a shared source, whose
+    row other workspaces use too: its switches in one workspace wait for each other.
+    """
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended("
+        "'macy.sources:' || %(workspace_id)s::text || ':' || %(source_id)s::text, 0))",
+        {"workspace_id": workspace_id, "source_id": source_id},
+    )
     conn.execute(
         """
         SELECT 1 FROM sources
         WHERE id = %(source_id)s
-          AND (workspace_id = %(workspace_id)s OR workspace_id IS NULL)
+          AND workspace_id = %(workspace_id)s
         FOR NO KEY UPDATE
         """,
         {"workspace_id": workspace_id, "source_id": source_id},
@@ -2407,23 +2461,30 @@ def list_sources(
     industry_pack: str | None = None,
     include_shared: bool = True,
 ) -> list[dict[str, Any]]:
-    """List workspace sources and optionally shared industry-pack sources."""
+    """List workspace sources and optionally shared industry-pack sources.
+
+    `enabled` is the workspace's own choice for a shared source, if it made one.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, workspace_id, industry_pack, name, domain, url,
-                   feed_url, fetch_mode, tier, role, locales, topics,
-                   enabled, last_fetch_ok, last_fetched_at, added_by, created_at
-            FROM sources
+            SELECT s.id, s.workspace_id, s.industry_pack, s.name, s.domain, s.url,
+                   s.feed_url, s.fetch_mode, s.tier, s.role, s.locales, s.topics,
+                   COALESCE(o.enabled, s.enabled) AS enabled,
+                   s.last_fetch_ok, s.last_fetched_at, s.added_by, s.created_at
+            FROM sources s
+            LEFT JOIN workspace_source_overrides o
+              ON o.workspace_id = %(workspace_id)s AND o.source_id = s.id
+             AND s.workspace_id IS NULL
             WHERE (
-                (%(workspace_id)s::uuid IS NOT NULL AND workspace_id = %(workspace_id)s)
+                (%(workspace_id)s::uuid IS NOT NULL AND s.workspace_id = %(workspace_id)s)
                 OR (
                     %(include_shared)s
-                    AND workspace_id IS NULL
-                    AND (%(industry_pack)s::text IS NULL OR industry_pack = %(industry_pack)s)
+                    AND s.workspace_id IS NULL
+                    AND (%(industry_pack)s::text IS NULL OR s.industry_pack = %(industry_pack)s)
                 )
             )
-            ORDER BY tier ASC, name ASC
+            ORDER BY s.tier ASC, s.name ASC
             """,
             {
                 "workspace_id": workspace_id,
@@ -2721,7 +2782,7 @@ def upsert_document(  # noqa: PLR0913
             if kept is not None:
                 return {**kept, "kept_existing": True}
         if row is None:
-            msg = f"Failed to upsert document {canonical_url}"
+            msg = f"Failed to upsert document in workspace {workspace_id}"
             raise RuntimeError(msg)
         return row
 
@@ -3832,10 +3893,11 @@ def upsert_draft_publication(  # noqa: PLR0913
             )
             ON CONFLICT (workspace_id, draft_id, destination) DO UPDATE
             -- A failed retry keeps what already succeeded and records only its error.
-            SET (mode, status, title, scheduled_at, response) = (
+            SET (mode, status, title, url, scheduled_at, response) = (
                   SELECT CASE WHEN keep THEN publications.mode ELSE EXCLUDED.mode END,
                          CASE WHEN keep THEN publications.status ELSE EXCLUDED.status END,
                          CASE WHEN keep THEN publications.title ELSE EXCLUDED.title END,
+                         CASE WHEN keep THEN publications.url ELSE EXCLUDED.url END,
                          CASE WHEN keep THEN publications.scheduled_at
                               ELSE EXCLUDED.scheduled_at END,
                          CASE WHEN keep THEN publications.response
@@ -3844,7 +3906,6 @@ def upsert_draft_publication(  # noqa: PLR0913
                                AND EXCLUDED.status = 'failed' AS keep) k
                 ),
                 external_id = COALESCE(EXCLUDED.external_id, publications.external_id),
-                url = COALESCE(EXCLUDED.url, publications.url),
                 published_at = COALESCE(EXCLUDED.published_at, publications.published_at),
                 error = EXCLUDED.error
             WHERE publications.workspace_id = %(workspace_id)s

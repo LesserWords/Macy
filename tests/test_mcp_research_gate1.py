@@ -1002,6 +1002,34 @@ def test_decide_topic_gate1_creator_and_weekly_cap(
         assert json.loads(spoof_text)["error"] == MCPErrorCode.PERMISSION_DENIED.value
 
 
+def test_ingest_names_the_position_of_an_address_that_is_too_long(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda _host: ["203.0.113.1"])
+    email = f"mcp-long-{uuid.uuid4().hex[:6]}@example.com"
+    ws = _seed_workspace_fixture(db_conn, tag="inglong", owner_email=email, with_campaign=True)
+    count = "SELECT count(*) FROM documents WHERE workspace_id = %s"
+    before = db_conn.execute(count, (ws["workspace_id"],)).fetchone()
+    db_conn.commit()
+    address = "https://example.org/?q=" + "%C3%A9" * 500
+    answer = _call_mcp_tool(
+        create_mcp_server(mock=False, transport="stdio"),
+        "macy_ingest_research_documents",
+        {
+            "workspace_id": str(ws["workspace_id"]),
+            "topic": "Stock control",
+            "documents": [
+                {"title": "Short", "url": "https://example.org/a", "summary": "a"},
+                {"title": "Long", "url": address, "summary": "b"},
+            ],
+            "actor_email": email,
+        },
+    )
+    assert "Source address 2 is longer than 2500 bytes." in json.dumps(answer)
+    assert "%C3%A9" not in json.dumps(answer)
+    assert db_conn.execute(count, (ws["workspace_id"],)).fetchone() == before
+
+
 def test_macy_ingest_research_documents_persists_validates_ssrf_and_scopes(
     db_conn: psycopg.Connection[Any],
     monkeypatch: pytest.MonkeyPatch,

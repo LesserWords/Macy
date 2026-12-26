@@ -17,20 +17,32 @@ from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from engine.safe_http import is_forbidden_llm_ip, is_local_ip, is_loopback_ip, lookup_host
+from engine.integrations.credentials import sendable_key
+from engine.integrations.registry import IntegrationMisconfigured
+from engine.safe_http import (
+    is_forbidden_llm_ip,
+    is_local_ip,
+    is_loopback_ip,
+    lookup_host,
+    origin_only,
+)
 
 _METADATA_HOSTNAMES = frozenset({"metadata.google.internal", "metadata"})
+_ADDRESS_REFUSED = (
+    "Unsafe or invalid http/https URL: the AI app address has no http:// or https://, a malformed "
+    "host or port, or an '@' after the host name. An admin must save the app again with a "
+    "corrected address (write '@' as '%40')."
+)
 
 
 def validate_llm_base_url(url: str) -> str:
     """Validate HTTP(S) LLM endpoint URL, allowing local/LAN hosts while blocking cloud metadata."""
     clean = url.strip()
-    parsed = urlsplit(clean)
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
-        msg = f"Unsafe or invalid http/https URL: {url}"
-        raise ValueError(msg)
+    origin = origin_only(clean)
+    host = (urlsplit(origin).hostname or "").lower() if "://" in origin else ""
+    if not host:
+        raise IntegrationMisconfigured(_ADDRESS_REFUSED)
 
-    host = parsed.hostname.strip().lower()
     if host in _METADATA_HOSTNAMES:
         msg = f"Unsafe metadata host is forbidden: {host}"
         raise ValueError(msg)
@@ -132,6 +144,7 @@ class UniversalOpenAILLM:
     _REQUIRE_API_KEY: ClassVar[bool] = True
     _API_KEY_ENV: ClassVar[str] = "OPENAI_API_KEY"
     required_secrets: tuple[str, ...] = ("api_key",)
+    header_secrets: tuple[str, ...] = ("api_key",)
 
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -177,7 +190,7 @@ class UniversalOpenAILLM:
         )
         base_client = client or OpenAI(
             base_url=self.settings.base_url,
-            api_key=api_key,
+            api_key=sendable_key(self.settings, api_key, self._API_KEY_ENV),
             timeout=self.settings.timeout_seconds,
             max_retries=0,  # each HTTP request is a charged call (ADR-016)
             http_client=_pinned_http_client(
@@ -206,7 +219,11 @@ class UniversalOpenAILLM:
         self.call_cost_usd()
 
     def _host(self) -> str:
-        return httpx2.URL(self.settings.base_url.strip()).raw_host.decode("ascii")
+        base_url = self.settings.base_url.strip()
+        if origin_only(base_url) != "hidden address":
+            with contextlib.suppress(httpx2.InvalidURL):
+                return httpx2.URL(base_url).raw_host.decode("ascii")
+        raise IntegrationMisconfigured(_ADDRESS_REFUSED)
 
     def _checked_addresses(self) -> tuple[str, ...]:
         """Addresses a call may connect to under the cost rule (ADR-016, issue #151)."""

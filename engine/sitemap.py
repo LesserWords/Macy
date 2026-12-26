@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import time
-import urllib.parse
 import xml.etree.ElementTree as std_ET
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,7 +27,7 @@ DEADLINE_SECONDS = 120.0
 
 def slug_to_title(url: str) -> str:
     """Generate human-readable title from the URL slug as fallback."""
-    parsed = urllib.parse.urlparse(url)
+    parsed = safe_http.split_url(url)
     path = parsed.path.rstrip("/")
     if not path:
         return parsed.netloc or "Article"
@@ -132,7 +131,9 @@ def _load_content(
         deadline=deadline,
     )
     if resp.status_code >= 400:
-        msg = f"Failed to fetch sitemap {url_or_path}: HTTP {resp.status_code}"
+        msg = (
+            f"Failed to fetch sitemap {safe_http.origin_only(url_or_path)}: HTTP {resp.status_code}"
+        )
         raise RuntimeError(msg)
     return resp.content
 
@@ -182,7 +183,7 @@ def _expand_sitemapindex(
         # sitemaps.org: children live on the sitemap's host; one child budget per import.
         # A local fixture file (development only) has no host.
         host = budget["host"]
-        if host is not None and urllib.parse.urlsplit(sub_url).hostname != host:
+        if host is not None and safe_http.split_url(sub_url).hostname != host:
             continue
         if budget["children_left"] <= 0:
             break
@@ -201,7 +202,9 @@ def _expand_sitemapindex(
         except safe_http.DeadlineExceeded:
             raise  # the import's total budget; a socket timeout only skips this child
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Failed to expand sub-sitemap %s: %s", sub_url, exc)
+            logger.warning(
+                "Failed to expand sub-sitemap %s: %s", safe_http.origin_only(sub_url), exc
+            )
         if len(aggregated) > MAX_URLS:
             break
     if sub_sitemaps and read == 0:
@@ -237,7 +240,7 @@ def _resolve_article_title(
     except Exception as exc:  # noqa: BLE001
         logger.debug(
             "Could not fetch page title for %s, falling back to slug: %s",
-            loc,
+            safe_http.origin_only(loc),
             exc,
         )
     return fallback
@@ -265,7 +268,7 @@ def _collect_entries(
     try:
         root = ET.fromstring(raw_content)
     except ET.ParseError as err:
-        msg = f"Invalid sitemap XML at {url_or_path}: {err}"
+        msg = f"Invalid sitemap XML at {safe_http.origin_only(url_or_path)}: {err}"
         raise ValueError(msg) from err
     if root.tag.lower().endswith("sitemapindex") and max_depth > 0:
         return _expand_sitemapindex(
@@ -298,7 +301,7 @@ def fetch_sitemap_articles(  # noqa: PLR0913
         raw: metadata dict
     """
     deadline = time.monotonic() + DEADLINE_SECONDS
-    parts = urllib.parse.urlsplit(sitemap_url_or_path)
+    parts = safe_http.split_url(sitemap_url_or_path)
     host = parts.hostname if parts.scheme in ("http", "https") else None
     entries = _collect_entries(
         sitemap_url_or_path,
@@ -317,7 +320,7 @@ def fetch_sitemap_articles(  # noqa: PLR0913
         fetch = (
             titles_left > 0
             and host is not None
-            and urllib.parse.urlsplit(loc).hostname == host
+            and safe_http.split_url(loc).hostname == host
             and time.monotonic() < deadline
         )
         titles_left -= int(fetch)

@@ -87,7 +87,8 @@ class _LLMClaimVerdict(BaseModel):
 
 
 def _fold_ascii(text: str) -> str:
-    decomposed = unicodedata.normalize("NFKD", text.lower())
+    # One character at a time: on a long run of accents the time grows with the square.
+    decomposed = "".join(unicodedata.normalize("NFKD", ch) for ch in text.lower())
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 

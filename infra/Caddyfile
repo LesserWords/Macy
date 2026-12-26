@@ -8,6 +8,10 @@
         -Server
     }
 
+    request_body {
+        max_size 2MiB
+    }
+
     # Service routing (ADR-041): MCP is the resource server, Studio the authorization server.
     @mcp path /mcp* /.well-known/oauth-protected-resource*
     handle @mcp {

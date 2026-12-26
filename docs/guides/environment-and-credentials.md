@@ -105,7 +105,7 @@ Configured in `.env` on staging/prod VPS deployments (`ADR-023`, `F20 AC4–AC6`
 
 | Variable | Purpose | Where to Get / How to Configure |
 |---|---|---|
-| `SENTRY_DSN` | Sends runtime UI, CLI, and worker exceptions (scrubbed of secrets and tagged with `workspace_id`/`run_id`) to Sentry. Verify with `macy test-sentry`. | Sign in at [Sentry](https://sentry.io/) → **Projects → Create Project → Python** → **Settings → Client Keys (DSN)** → copy the HTTPS DSN (`https://<key>@o<org>.ingest.sentry.io/<id>`). |
+| `SENTRY_DSN` | Sends runtime UI, CLI, and worker exceptions (scrubbed of secrets and tagged with `workspace_id`/`run_id`, or `command` in the CLI) to Sentry. Verify with `macy test-sentry`. | Sign in at [Sentry](https://sentry.io/) → **Projects → Create Project → Python** → **Settings → Client Keys (DSN)** → copy the HTTPS DSN (`https://<key>@o<org>.ingest.sentry.io/<id>`). |
 | `HEARTBEAT_URL` | Dead-man's-switch URL pinged on `run.completed` (`GET <url>`) and on `run.failed`/`blocked` (`GET <url>/fail`). Production enforces HTTPS. | Create a **7-day period** (+ 1 day grace) check on [Healthchecks](https://healthchecks.io/), **Better Stack Heartbeats**, or a self-hosted **Uptime Kuma** Push monitor and paste its Ping URL without a trailing `/`. |
 | `BACKUP_HEARTBEAT_URL` | Daily check pinged by `scripts/backup.sh` on verified dump (`GET <url>`) or failure (`GET <url>/fail`). | Create a **1-day period** (+ 2 hour grace) check in Healthchecks / Better Stack / Uptime Kuma and paste its Ping URL. |
 | `BACKUP_ALERT_URL` | Webhook receiving a JSON `POST` (`{"service":"backup","db":...,"error":...}`) whenever `scripts/backup.sh` fails. | Create an **Incoming Webhook** in **Slack** (`api.slack.com/apps`), **Discord** (*Server Settings → Integrations → Webhooks*), or an **n8n** Webhook trigger URL. |
@@ -149,7 +149,7 @@ Used automatically by `infra/compose.pocket.yaml` or `--stateless` CLI/MCP invoc
 
 | Variable | Default / Accepted Values | Purpose |
 |---|---|---|
-| `POCKET_MODE` | `"false"` (`"true"` in `infra/compose.pocket.yaml` and `infra/compose.team.yaml`) | Enables persistent `.macy_secrets.json` generation inside `MACY_DATA_DIR` (`APP_ENCRYPTION_KEY`). Studio creates the file. A separate worker or `mcp` service only reads it, and stops when it has no key. |
+| `POCKET_MODE` | `"false"` (`"true"` in `infra/compose.pocket.yaml` and `infra/compose.team.yaml`) | Enables persistent `.macy_secrets.json` generation inside `MACY_DATA_DIR` (`APP_ENCRYPTION_KEY`, one key or a comma-separated list with the newest key first). Studio creates the file. A separate worker and each `macy` command that uses the database (`macy mcp` included) only read it. Without a key in the file or in `APP_ENCRYPTION_KEY`, they end with an error. A command with `--stateless` or `--mock` (or `MACY_STATELESS`, or `MACY_MCP_STANDALONE` for `macy mcp`) needs no key. |
 | `AUTO_MIGRATE` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs Python SQL migrations from `db/migrations/` on app startup (`engine/migrations.py`). |
 | `MIGRATION_DATABASE_URL` | Optional owner DSN | Database URL used by startup migrations when distinct from `DATABASE_URL`. |
 | `EMBEDDED_WORKER` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs the advisory-locked background worker supervisor thread inside the Studio container. |

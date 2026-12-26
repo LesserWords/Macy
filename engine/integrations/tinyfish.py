@@ -159,6 +159,7 @@ class _TinyFishPlugin[S: _TinyFishSettings]:
 
     SUPPORTED_LOCALES: tuple[str, ...] = ("pt-BR", "en-US")
     required_secrets: tuple[str, ...] = ("api_key",)
+    header_secrets: tuple[str, ...] = ("api_key",)
     settings: S
 
     def __init__(

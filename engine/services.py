@@ -30,18 +30,21 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 import yaml
-from pydantic import BaseModel, SecretStr
+from cryptography.fernet import InvalidToken
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from engine import budget, capabilities, config, db, events, passwords, safe_http, sitemap, webhooks
 from engine.audit import audit_url as _run_url_audit_core
 from engine.config import UnknownBriefFormatError as UnknownBriefFormatError
 from engine.contracts import (
+    MAX_DRAFT_CHARS,
     NOT_FETCHED,
     BrandProfile,
     CampaignConfig,
     ContentDraft,
     CrawlConfig,
     DraftClaim,
+    DraftTextAnswer,
     ImagePromptProposal,
     ImageSlot,
     PublishedContent,
@@ -63,6 +66,14 @@ from engine.integrations.config import (
     mask_secrets,
     plugin_config,
 )
+from engine.integrations.credentials import (
+    checked_secrets,
+    secret_fields,
+    split_credentials,
+    split_row,
+    untyped_credentials,
+    validate_settings,
+)
 from engine.integrations.ports import (
     ExtractorPort,
     FeedSourcePort,
@@ -80,6 +91,8 @@ from engine.integrations.registry import (
     discover_plugins,
     get_plugin,
 )
+from engine.observability import _is_sensitive_key
+from engine.plain_yaml import load_plain_yaml
 
 
 def _execute_require_member(
@@ -245,6 +258,10 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
         _ADMIN,
     ),
 }
+
+
+class SharedSourceReadOnly(PermissionError):  # noqa: N818 - same style as CapabilityDisabled
+    """A workspace tried to edit a shared pack source (F04 AC13)."""
 
 
 class CapabilityDisabled(PermissionError):  # noqa: N818 - name fixed by ADR-042
@@ -2452,17 +2469,19 @@ def _execute_save_brand(
 
 
 def _parse_brand_fixture_yaml(yaml_text: str) -> BrandProfile:
-    try:
-        raw_data = yaml.safe_load(yaml_text)
-    except yaml.YAMLError as exc:
-        msg = f"Invalid brand fixture YAML: {exc}"
-        raise ValueError(msg) from exc
+    raw_data = load_plain_yaml(yaml_text, name="Brand YAML")
     if not isinstance(raw_data, dict):
         msg = "Brand fixture must be a YAML mapping"
         raise ValueError(msg)
-    return BrandProfile.model_validate(raw_data)
+    try:
+        return BrandProfile.model_validate(raw_data)
+    except ValidationError as exc:
+        field = exc.errors()[0]["loc"][0]
+        msg = f"Brand field '{field}' is missing or not valid."
+        raise ValueError(msg) from None
 
 
+@_authorized
 def import_brand_fixture_yaml(
     conn: psycopg.Connection[Any] | None = None,
     *,
@@ -2553,7 +2572,7 @@ VALID_FEED_ROOT_TAGS = frozenset({"rss", "feed", "rdf", "urlset", "sitemapindex"
 def _validate_source_domain(domain: str | None) -> str:
     clean = (domain or "").strip().lower()
     if not clean or not DOMAIN_RE.match(clean):
-        msg = f"Invalid or missing source domain '{domain}': expected bare lowercase domain"
+        msg = "Invalid or missing source domain: expected bare lowercase domain"
         raise ValueError(msg)
     return clean
 
@@ -2561,7 +2580,7 @@ def _validate_source_domain(domain: str | None) -> str:
 def _validate_source_url(url: str | None) -> str:
     clean = (url or "").strip()
     if not clean or not URL_RE.match(clean):
-        msg = f"Source URL must be a valid http(s) URL (got '{url}')"
+        msg = "Source URL must be a valid http(s) URL"
         raise ValueError(msg)
     return clean
 
@@ -2603,25 +2622,26 @@ def _validate_and_fetch_feed(
     if not should_fetch:
         return clean_feed, None, None
 
+    shown = safe_http.origin_only(clean_feed)
     try:
         resp = safe_http.safe_request("GET", clean_feed)
     except (safe_http.SafeHTTPError, OSError) as exc:
-        msg = f"Feed fetch failed for '{clean_feed}': {exc}"
+        msg = f"Feed fetch failed for '{shown}': {exc}"
         raise ValueError(msg) from exc
 
     if resp.status_code >= 400:
-        msg = f"Feed URL '{clean_feed}' returned HTTP {resp.status_code}"
+        msg = f"Feed URL '{shown}' returned HTTP {resp.status_code}"
         raise ValueError(msg)
 
     try:
         root = ET.fromstring(resp.text.strip())  # noqa: S314
     except ET.ParseError as exc:
-        msg = f"Invalid feed XML at '{clean_feed}': {exc}"
+        msg = f"Invalid feed XML at '{shown}': {exc}"
         raise ValueError(msg) from exc
 
     root_tag = root.tag.split("}")[-1].lower()
     if root_tag not in VALID_FEED_ROOT_TAGS:
-        msg = f"Unrecognized feed root element '<{root_tag}>' at '{clean_feed}'"
+        msg = f"Unrecognized feed root element '<{root_tag}>' at '{shown}'"
         raise ValueError(msg)
 
     return clean_feed, True, datetime.now(UTC)
@@ -2682,15 +2702,44 @@ def _source_snapshot(row: dict[str, Any]) -> dict[str, Any]:
         "workspace_id": str(row["workspace_id"]) if row.get("workspace_id") is not None else None,
         "name": str(row["name"]),
         "domain": str(row["domain"]),
-        "url": str(row["url"]),
-        "feed_url": str(row["feed_url"]) if row.get("feed_url") is not None else None,
+        "url": safe_http.origin_only(str(row["url"])),
+        "feed_url": safe_http.origin_only(str(row["feed_url"]))
+        if row.get("feed_url") is not None
+        else None,
         "fetch_mode": str(row["fetch_mode"]),
         "tier": int(row["tier"]),
         "role": str(row["role"]),
         "locales": list(row["locales"]),
         "topics": list(row["topics"]),
         "enabled": bool(row["enabled"]),
+        # A shared row, but the choice holds for the acting workspace only.
+        **({"scope": "workspace"} if row.get("workspace_id") is None else {}),
     }
+
+
+def _emit_source_event(
+    conn: psycopg.Connection[Any],
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    before: dict[str, Any] | None,
+    after: dict[str, Any],
+) -> None:
+    """Audit a source write; the flags show a URL change that masking hides."""
+    old = before or {}
+    events.emit(
+        conn,
+        workspace_id=workspace_id,
+        event_type="settings.changed",
+        entity_type="source",
+        entity_id=uuid.UUID(str(after["id"])),
+        payload={
+            "before": _source_snapshot(before) if before is not None else None,
+            "after": _source_snapshot(after),
+            "url_changed": old.get("url") != after["url"],
+            "feed_url_changed": old.get("feed_url") != after["feed_url"],
+        },
+        actor_user_id=user_id,
+    )
 
 
 def list_sources(
@@ -2773,6 +2822,20 @@ def save_source(  # noqa: PLR0913
         return _execute_save_source(managed_conn, payload)
 
 
+def _get_own_source(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, source_id: uuid.UUID
+) -> dict[str, Any]:
+    """The source to edit; a shared source is refused, because every workspace reads it."""
+    source = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
+    if source is None:
+        msg = f"Source {source_id} not found in workspace {workspace_id}"
+        raise ValueError(msg)
+    if source["workspace_id"] is None:
+        msg = f"Source {source_id} is shared: a workspace can only switch it on or off"
+        raise SharedSourceReadOnly(msg)
+    return source
+
+
 def _lock_source_for_edit(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -2813,10 +2876,7 @@ def _execute_save_source(
     )
     existing: dict[str, Any] | None = None
     if source_id is not None:
-        existing = db.get_source(conn, workspace_id=workspace_id, source_id=source_id)
-        if existing is None:
-            msg = f"Source {source_id} not found in workspace {workspace_id}"
-            raise ValueError(msg)
+        existing = _get_own_source(conn, workspace_id, source_id)
     enabled_sent = params["enabled"] is not None
     if params["enabled"] is None:
         params["enabled"] = bool(existing["enabled"]) if existing is not None else True
@@ -2846,18 +2906,7 @@ def _execute_save_source(
                     raise RuntimeError(msg)
                 saved = updated
 
-            events.emit(
-                conn,
-                workspace_id=workspace_id,
-                event_type="settings.changed",
-                entity_type="source",
-                entity_id=uuid.UUID(str(saved["id"])),
-                payload={
-                    "before": _source_snapshot(existing) if existing is not None else None,
-                    "after": _source_snapshot(saved),
-                },
-                actor_user_id=user_id,
-            )
+            _emit_source_event(conn, workspace_id, user_id, existing, saved)
     except psycopg.errors.UniqueViolation as exc:
         msg = f"Duplicate source domain '{validated['domain']}' already exists"
         raise ValueError(msg) from exc
@@ -2874,7 +2923,10 @@ def set_source_enabled(
     source_id: uuid.UUID,
     enabled: bool,
 ) -> dict[str, Any]:
-    """Enable or disable a source and record a settings.changed audit event (F04 AC4)."""
+    """Enable or disable a source and record a settings.changed audit event (F04 AC4).
+
+    A shared source changes for this workspace only.
+    """
     if conn is not None:
         return _execute_set_source_enabled(
             conn,
@@ -2914,37 +2966,38 @@ def _execute_set_source_enabled(
         if existing is None:
             msg = f"Source {source_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
-        updated = db.update_source(
-            conn,
-            workspace_id=workspace_id,
-            source_id=source_id,
-            name=str(existing["name"]),
-            domain=str(existing["domain"]),
-            url=str(existing["url"]),
-            feed_url=existing.get("feed_url"),
-            fetch_mode=str(existing["fetch_mode"]),
-            tier=int(existing["tier"]),
-            role=str(existing["role"]),
-            locales=list(existing["locales"]),
-            topics=list(existing["topics"]),
-            enabled=enabled,
-        )
+        if existing["workspace_id"] is None:
+            updated = db.set_shared_source_enabled(
+                conn,
+                workspace_id=workspace_id,
+                source_id=source_id,
+                enabled=enabled,
+                updated_by=user_id,
+            )
+            if updated is None:
+                msg = f"Source {source_id} not found in workspace {workspace_id}"
+                raise ValueError(msg)
+        else:
+            updated = db.update_source(
+                conn,
+                workspace_id=workspace_id,
+                source_id=source_id,
+                name=str(existing["name"]),
+                domain=str(existing["domain"]),
+                url=str(existing["url"]),
+                feed_url=existing.get("feed_url"),
+                fetch_mode=str(existing["fetch_mode"]),
+                tier=int(existing["tier"]),
+                role=str(existing["role"]),
+                locales=list(existing["locales"]),
+                topics=list(existing["topics"]),
+                enabled=enabled,
+            )
         if updated is None:
             msg = f"Failed to update source {source_id}"
             raise RuntimeError(msg)
 
-        events.emit(
-            conn,
-            workspace_id=workspace_id,
-            event_type="settings.changed",
-            entity_type="source",
-            entity_id=source_id,
-            payload={
-                "before": _source_snapshot(existing),
-                "after": _source_snapshot(updated),
-            },
-            actor_user_id=user_id,
-        )
+        _emit_source_event(conn, workspace_id, user_id, existing, updated)
     return updated
 
 
@@ -3288,13 +3341,13 @@ def _unwrap_schema_prop(prop: dict[str, Any]) -> dict[str, Any]:
 def _classify_field_widget(
     field_name: str,
     unwrapped: dict[str, Any],
+    secrets: set[str],
 ) -> tuple[str, str, bool, list[Any] | None]:
     """Classify JSON schema property into (widget, field_type, is_secret, options)."""
-    fmt = str(unwrapped.get("format") or "")
     prop_type = str(unwrapped.get("type") or "string")
     enum_vals = unwrapped.get("enum")
 
-    if fmt == "password":
+    if field_name in secrets:
         return "password", "string", True, None
     if field_name == "models_by_stage":
         return "stage_models", "object", False, None
@@ -3317,12 +3370,19 @@ def extract_settings_field_specs(settings_cls: type[BaseModel]) -> list[dict[str
     properties: dict[str, Any] = schema.get("properties", {})
     required_set = set(schema.get("required", []))
     default_instance = settings_cls()
+    secrets = secret_fields(settings_cls)
 
     specs: list[dict[str, Any]] = []
     for field_name, raw_prop in properties.items():
         unwrapped = _unwrap_schema_prop(raw_prop)
-        widget, field_type, is_secret, options = _classify_field_widget(field_name, unwrapped)
-        default_val = None if is_secret else getattr(default_instance, field_name, None)
+        widget, field_type, is_secret, options = _classify_field_widget(
+            field_name, unwrapped, secrets
+        )
+        default_val = (
+            None
+            if is_secret
+            else safe_http.visible_setting(getattr(default_instance, field_name, None))
+        )
         specs.append(
             {
                 "name": field_name,
@@ -3358,21 +3418,43 @@ def list_port_plugins() -> dict[str, list[dict[str, Any]]]:
 _LOCAL_LLM_PLUGINS = frozenset({"ollama", "openai_compat"})
 
 
-def _validate_single_integration_url(key: str, clean: str, *, allow_local: bool) -> None:
-    if allow_local:
-        from engine.integrations.openai_compat import validate_llm_base_url
+_HIDDEN_ADVICE = "enter the full address again, because 'hidden address' only stands for one"
+_USER_PART_ADVICE = (
+    "remove the user name and password from the address, and write another '@' as '%40'"
+)
 
-        try:
-            validate_llm_base_url(clean)
-        except ValueError as exc:
-            msg = f"Unsafe URL in setting '{key}': {exc}"
-            raise ValueError(msg) from exc
-        return
+
+def _address_advice(clean: str, *, allow_local: bool) -> str | None:
+    """Say how to correct an unsafe address; never repeat it, because it can hold a key."""
+    advice = "use a public https address that resolves"
+    if allow_local:
+        advice = "use an http or https address; link-local and metadata hosts are forbidden"
     try:
-        safe_http.validate_safe_url(clean)
-    except safe_http.SafeHTTPError as exc:
-        msg = f"Unsafe URL in setting '{key}': {exc}"
-        raise ValueError(msg) from exc
+        parts = urlsplit(clean)
+    except ValueError:
+        return advice
+    try:
+        _ = parts.port
+    except ValueError:  # no number, as in `user:pa/ss@host`
+        return "the port must be a number from 0 to 65535"
+    if safe_http.visible_setting(clean) != clean:
+        return _USER_PART_ADVICE
+    try:
+        if allow_local:
+            from engine.integrations.openai_compat import validate_llm_base_url
+
+            validate_llm_base_url(clean)
+        else:
+            safe_http.validate_safe_url(clean)
+    except (ValueError, safe_http.SafeHTTPError):
+        return advice
+    return None
+
+
+def _is_url_setting(key: str, value: Any) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    return "url" in key.lower() or value.strip().lower().startswith(("http://", "https://"))
 
 
 def _validate_integration_urls(
@@ -3382,12 +3464,16 @@ def _validate_integration_urls(
 ) -> None:
     """Validate URL-like settings against SSRF rules via safe_http (F05 AC7)."""
     for key, val in settings_dict.items():
-        if not isinstance(val, str) or not val.strip():
-            continue
-        clean = val.strip()
-        is_url_key = key.lower().endswith("url") or "url" in key.lower()
-        if is_url_key or clean.lower().startswith(("http://", "https://")):
-            _validate_single_integration_url(key, clean, allow_local=allow_local)
+        advice = None
+        if '"hidden address"' in json.dumps(val, default=str, skipkeys=True):  # sent back
+            advice = _HIDDEN_ADVICE
+        elif _is_url_setting(key, val):
+            advice = _address_advice(val.strip(), allow_local=allow_local)
+        elif safe_http.visible_setting(val) != val:
+            advice = _USER_PART_ADVICE
+        if advice:
+            msg = f"Unsafe URL in setting '{key}': {advice}"
+            raise ValueError(msg)
 
 
 def _resolve_integration_masked_secrets(
@@ -3410,11 +3496,13 @@ def _format_integration_row(
     masked: dict[str, str],
 ) -> dict[str, Any]:
     """Format a workspace_integrations row with masked secrets and no raw bytea."""
+    row, credentials = split_row(row)
+    masked = {**mask_secrets(credentials), **masked}
     return {
         "workspace_id": row["workspace_id"],
         "port": str(row["port"]),
         "plugin": str(row["plugin"]),
-        "settings": dict(row.get("settings") or {}),
+        "settings": safe_http.visible_setting(dict(row.get("settings") or {})),
         "masked_secrets": masked,
         "key_version": int(row.get("key_version") or 1),
         "last_test_ok": row.get("last_test_ok"),
@@ -3425,13 +3513,34 @@ def _format_integration_row(
     }
 
 
+def _audit_setting(key: str, value: Any) -> Any:
+    """Show an address as scheme, host and port, and mask a sensitive value."""
+    if isinstance(value, str | list | dict) and value and _is_sensitive_key(key):
+        return "hidden"
+    if isinstance(value, dict):
+        return {name: _audit_setting(name, item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_audit_setting(key, item) for item in value]
+    if _is_url_setting(key, value):
+        return safe_http.origin_only(value.strip())
+    return safe_http.visible_setting(value)
+
+
 def _integration_snapshot(row: dict[str, Any], masked: dict[str, str]) -> dict[str, Any]:
+    settings = dict(row.get("settings") or {})
     return {
         "port": str(row["port"]),
         "plugin": str(row["plugin"]),
-        "settings": dict(row.get("settings") or {}),
+        "settings": {key: _audit_setting(key, value) for key, value in settings.items()},
         "masked_secrets": dict(masked),
     }
+
+
+def _changed_settings(before: dict[str, Any] | None, after: dict[str, Any]) -> list[str]:
+    """Names of the settings that differ, so an edited address stays visible when masked."""
+    old = dict((before or {}).get("settings") or {})
+    new = dict(after.get("settings") or {})
+    return sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
 
 
 def list_integrations(
@@ -3489,10 +3598,12 @@ def _merge_secret_inputs(
     raw_secrets: dict[str, Any],
     existing_secrets: dict[str, Any],
 ) -> dict[str, Any]:
-    """Merge non-empty secret inputs over existing secrets."""
+    """Merge secret inputs over existing secrets: an empty text keeps a value, null clears it."""
     merged = dict(existing_secrets)
     for k, v in raw_secrets.items():
-        if v is not None and str(v).strip() != "":
+        if v is None:
+            merged.pop(k, None)
+        elif str(v).strip() != "":
             merged[k] = v
     return merged
 
@@ -3506,8 +3617,16 @@ def _merge_and_split_integration_inputs(
     allow_local: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate combined plugin settings and split into non-secret settings and raw secrets."""
-    merged_secrets = _merge_secret_inputs(raw_secrets, existing_secrets)
-    validated = plugin_cls.Settings.model_validate({**raw_settings, **merged_secrets})
+    raw_settings, credentials = split_credentials(raw_settings, secret_fields(plugin_cls.Settings))
+    merged_secrets = checked_secrets(
+        plugin_cls,
+        _merge_secret_inputs(raw_secrets, _merge_secret_inputs(credentials, existing_secrets)),
+    )
+    untyped = untyped_credentials(plugin_cls)
+    if untyped:
+        msg = f"This plugin must type its credentials as SecretStr: {', '.join(sorted(untyped))}"
+        raise ValueError(msg)
+    validated = validate_settings(plugin_cls.Settings, {**raw_settings, **merged_secrets})
     json_safe_settings = validated.model_dump(mode="json")
     specs = {f["name"]: f for f in extract_settings_field_specs(plugin_cls.Settings)}
 
@@ -3553,6 +3672,25 @@ def save_integration(  # noqa: PLR0913
         return _execute_save_integration(managed_conn, payload)
 
 
+def _open_saved_secrets(
+    saved: bytes, keys: list[str], *, plugin_cls: type[Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    try:
+        return decrypt_secrets(saved, keys)
+    except InvalidToken:
+        fields = secret_fields(plugin_cls.Settings)
+        # The saved value does not say which fields it holds, so a save must set or clear them all.
+        sent = [*split_credentials(params["settings"], fields)[1].items()]
+        sent += params["secrets"].items()
+        if fields <= {name for name, value in sent if value is None or str(value).strip()}:
+            return {}
+        msg = (
+            "No current key opens the saved secrets. "
+            f"Enter all secrets of this app again: {', '.join(sorted(fields))}."
+        )
+        raise ValueError(msg) from None
+
+
 def _upsert_integration_inside_tx(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
@@ -3573,13 +3711,15 @@ def _upsert_integration_inside_tx(
 
     existing = db.get_workspace_integration(conn, workspace_id=workspace_id, port=port)
     existing_secrets: dict[str, Any] = {}
-    if (
-        existing is not None
-        and existing.get("plugin") == plugin
-        and existing.get("secrets") is not None
-    ):
-        keys = _resolve_keys(encryption_key)
-        existing_secrets = decrypt_secrets(existing["secrets"], keys)
+    if existing is not None:
+        existing, credentials = split_row(existing)
+        if existing.get("plugin") == plugin:
+            existing_secrets = credentials
+            if existing.get("secrets") is not None:
+                keys = _resolve_keys(encryption_key)
+                existing_secrets |= _open_saved_secrets(
+                    existing["secrets"], keys, plugin_cls=plugin_cls, params=params
+                )
 
     clean_settings, clean_secrets = _merge_and_split_integration_inputs(
         plugin_cls,
@@ -3625,6 +3765,7 @@ def _upsert_integration_inside_tx(
                 _integration_snapshot(existing, masked_before) if existing is not None else None
             ),
             "after": _integration_snapshot(saved, masked_after),
+            "settings_changed": _changed_settings(existing, saved),
         },
         actor_user_id=user_id,
     )
@@ -3884,7 +4025,8 @@ def _execute_apply_integration_preset(
 
     results: list[dict[str, Any]] = []
     with conn.transaction():
-        for port, plugin in preset["ports"].items():
+        # A key rotation locks the rows in this order too.
+        for port, plugin in sorted(preset["ports"].items()):
             override = overrides.get(port, {})
             results.append(
                 _upsert_integration_inside_tx(
@@ -6092,7 +6234,7 @@ def _ai_action_call(
     )[0]
     answer = llm_mod.structured_call(
         stage="write",
-        model_cls=ImagePromptProposal if image else ContentDraft,
+        model_cls=ImagePromptProposal if image else DraftTextAnswer,
         prompt=template,
         input=action["input"],
         workspace_id=params["workspace_id"],
@@ -6150,7 +6292,12 @@ def run_ai_action(  # noqa: PLR0913
 
 
 # Same caps as the REST edit and Send to AI routes (routes_editorial.py), now also on MCP.
-PROPOSAL_FIELD_LIMITS = {"body_md": 200_000, "title": 300, "meta_description": 500, "note": 2_000}
+PROPOSAL_FIELD_LIMITS = {
+    "body_md": MAX_DRAFT_CHARS,
+    "title": 300,
+    "meta_description": 500,
+    "note": 2_000,
+}
 MAX_PENDING_PROPOSALS = 20
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
@@ -7709,12 +7856,16 @@ def _record_successful_publication(
     requested_mode: str = meta["mode"]
     # `draft` or `scheduled`: the post exists but is not live (#354).
     stored_mode = requested_mode if published.status == "published" else "draft"
+    shown_url = published.url and safe_http.without_credentials(published.url)
 
     with conn.transaction():
         existing_pub = db.get_publication_for_draft(
             conn, workspace_id=workspace_id, draft_id=draft_id, destination=destination
         )
         published_at, scheduled_at = _publication_dates(published, existing_pub)
+        # An answer without an address says nothing about the link that is stored.
+        old_url = existing_pub["url"] if existing_pub else None
+        stored_url = shown_url or (old_url and safe_http.without_credentials(old_url))
         pub_row = db.upsert_draft_publication(
             conn,
             workspace_id=workspace_id,
@@ -7724,7 +7875,7 @@ def _record_successful_publication(
             status="published",
             title=meta["title"],
             external_id=published.external_id,
-            url=published.url,
+            url=None if stored_url == "hidden address" else stored_url,
             published_at=published_at,
             scheduled_at=scheduled_at,
             error=None,
@@ -7771,7 +7922,7 @@ def _record_successful_publication(
                     "mode": stored_mode,
                     "requested_mode": requested_mode,
                     "external_id": published.external_id,
-                    "url": published.url,
+                    "url": shown_url,
                     "status": published.status,
                 },
                 actor_user_id=meta["user_id"],
@@ -7937,20 +8088,12 @@ def save_subscription(  # noqa: PLR0913
         return _execute_save_subscription(managed_conn, params)
 
 
-def _audit_url(url: str) -> str:
-    """Keep only scheme://host[:port]; drop credentials, path and query (audit logs)."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https"):
-        return "local file"
-    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
-
-
 def _webhook_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return {
         "id": str(row["id"]),
-        "url": _audit_url(str(row["url"])),
+        "url": safe_http.origin_only(str(row["url"])),
         "event_types": list(row["event_types"]),
         "enabled": bool(row["enabled"]),
     }
@@ -8323,7 +8466,7 @@ def _execute_import_sitemap(
             "updated": updated_count,
             "skipped": skipped_count,
         }
-        site = _audit_url(str(params["sitemap_url"]).strip())
+        site = safe_http.origin_only(str(params["sitemap_url"]).strip())
         events.emit(
             conn,
             workspace_id=workspace_id,
@@ -8637,6 +8780,17 @@ def _resolve_mcp_llm(  # noqa: PLR0913
             pipeline._mark_integration_missing(conn, workspace_id, run_id, run_row, exc)
         msg = f"Missing required integration '{exc.port}' for workspace {workspace_id}"
         raise ValueError(msg) from exc
+    except IntegrationMisconfigured as exc:
+        if run_row is not None:
+            pipeline._finish_run(
+                conn,
+                workspace_id,
+                run_id,
+                run_row["campaign_id"],
+                status="failed",
+                error={"message": str(exc)},
+            )
+        raise
     is_fake = offline is True or resolved_llm.__class__.__name__.startswith("Fake")
     return resolved_llm, bool(is_fake and offline is not False)
 
@@ -8896,6 +9050,16 @@ def _execute_run_mcp_research(
         pipeline._mark_integration_missing(conn, workspace_id, target_run_id, run_row, exc)
         msg = f"Missing required integration '{exc.port}' for workspace {workspace_id}"
         raise ValueError(msg) from exc
+    except IntegrationMisconfigured as exc:
+        pipeline._finish_run(
+            conn,
+            workspace_id,
+            target_run_id,
+            run_row["campaign_id"],
+            status="failed",
+            error={"message": str(exc)},
+        )
+        raise
 
     research.collect(
         conn,
@@ -9827,6 +9991,9 @@ class _StoredExternalDoc:
         return uuid.UUID(str(self.document["id"]))
 
 
+MAX_DOCUMENT_URL_BYTES = 2_500  # a unique index holds the address; its limit is about 2,700
+
+
 def _prepare_external_documents(
     documents: Sequence[dict[str, Any]],
 ) -> list[tuple[str, dict[str, Any]]]:
@@ -9837,13 +10004,17 @@ def _prepare_external_documents(
     from engine.research import canonicalize_url
 
     prepared: list[tuple[str, dict[str, Any]]] = []
-    for spec in documents:
+    for position, spec in enumerate(documents, start=1):
         url = str(spec.get("url") or "").strip()
         if url:
             safe_http.validate_safe_url(url)
         else:
             url = f"https://external.macy.local/doc/{uuid.uuid4()}"
-        prepared.append((canonicalize_url(url), {**spec, "url": url}))
+        canonical_url = canonicalize_url(url)
+        if len(canonical_url.encode()) > MAX_DOCUMENT_URL_BYTES:
+            msg = f"Source address {position} is longer than {MAX_DOCUMENT_URL_BYTES} bytes."
+            raise ValueError(msg)
+        prepared.append((canonical_url, {**spec, "url": url}))
     return prepared
 
 
@@ -10185,6 +10356,7 @@ def _execute_import_external_draft(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
 ) -> dict[str, Any]:
+    from engine import llm as llm_mod
     from engine.production import writer
 
     workspace_id: uuid.UUID = params["workspace_id"]
@@ -10211,6 +10383,7 @@ def _execute_import_external_draft(
         _execute_preflight_mcp_spend(
             conn, workspace_id=workspace_id, run_id=resolved_run_id, estimated_cost=Decimal("0")
         )
+        llm_mod._resolve_llm_adapter(conn, workspace_id, None)  # refuses an app it cannot use
 
     if resolved_brief_id is None:
         resolved_brief_id, resolved_run_id, stored = _ensure_external_brief(
@@ -10268,6 +10441,17 @@ def _execute_import_external_draft(
     }
 
 
+def _read_draft_text(*, file_path: Path | str | None, markdown_text: str | None) -> str:
+    from engine.production import writer
+
+    if file_path is not None:
+        return writer.extract_file_to_markdown(file_path)
+    if markdown_text is None:
+        msg = "Either file_path or markdown_text is required."
+        raise ValueError(msg)
+    return markdown_text
+
+
 def _load_draft_model(
     *,
     file_path: Path | str | None = None,
@@ -10276,13 +10460,7 @@ def _load_draft_model(
 ) -> ContentDraft:
     from engine.production import writer
 
-    if file_path is not None:
-        raw_md = writer.extract_file_to_markdown(file_path)
-    elif markdown_text is not None:
-        raw_md = markdown_text
-    else:
-        msg = "Either file_path or markdown_text is required."
-        raise ValueError(msg)
+    raw_md = _read_draft_text(file_path=file_path, markdown_text=markdown_text)
     return writer.parse_markdown_draft(raw_md, default_title=topic)
 
 
@@ -10536,16 +10714,23 @@ def end_user_session(conn: psycopg.Connection[Any] | None = None, *, raw_token: 
         _run(managed_conn)
 
 
-def _execute_authenticate_local_user(
-    conn: psycopg.Connection[Any],
+def authenticate_local_user(
+    conn: psycopg.Connection[Any] | None = None,
     *,
     email: str,
     password: str,
 ) -> dict[str, Any]:
+    """Authenticate a local user with PBKDF2 verification and rate limiting (ADR-030)."""
     clean_email = email.strip().lower()
     passwords.check_local_rate_limit(clean_email)
-    row = db.get_user_auth_by_email(conn, email=clean_email)
-    if row is None or not passwords.verify_password(password, row.get("password_hash")):
+    if conn is not None:
+        row = db.get_user_auth_by_email(conn, email=clean_email)
+    else:
+        with db.get_connection() as managed_conn:
+            row = db.get_user_auth_by_email(managed_conn, email=clean_email)
+    # The hash is slow, so an own connection is closed before it.
+    verified = passwords.verify_sign_in(password, row.get("password_hash") if row else None)
+    if row is None or not verified:
         passwords.record_local_login_failure(clean_email)
         msg = "Invalid email or password"
         raise passwords.AuthError(msg)
@@ -10556,19 +10741,6 @@ def _execute_authenticate_local_user(
         "name": row.get("name"),
         "ui_locale": row.get("ui_locale"),
     }
-
-
-def authenticate_local_user(
-    conn: psycopg.Connection[Any] | None = None,
-    *,
-    email: str,
-    password: str,
-) -> dict[str, Any]:
-    """Authenticate a local user with PBKDF2 verification and rate limiting (ADR-030)."""
-    if conn is not None:
-        return _execute_authenticate_local_user(conn, email=email, password=password)
-    with db.get_connection() as managed_conn:
-        return _execute_authenticate_local_user(managed_conn, email=email, password=password)
 
 
 def _execute_get_enabled_capabilities(
@@ -10939,23 +11111,11 @@ def render_draft_markdown(
     return f"---\n{yaml_header}\n---\n\n{draft_model.body_md.strip()}\n"
 
 
-def _extract_source_url_map(
-    *,
-    file_path: Path | str | None,
-    markdown_text: str | None,
-) -> dict[str, str]:
-    import frontmatter
-
+def _extract_source_url_map(markdown_text: str) -> dict[str, str]:
     from engine.production import writer
 
-    raw_md = writer.extract_file_to_markdown(file_path) if file_path is not None else markdown_text
-    if not raw_md:
-        return {}
-    meta = dict(frontmatter.loads(raw_md).metadata or {})
-    raw_map = meta.get("source_urls")
-    if not isinstance(raw_map, Mapping):
-        return {}
-    return {str(k): str(v).strip() for k, v in raw_map.items() if str(v).strip()}
+    meta, _ = writer.split_front_matter(markdown_text)
+    return writer.front_matter_source_urls(meta)
 
 
 def _resolve_stateless_llm_adapter(*, offline: bool) -> LLMPort:
@@ -11033,8 +11193,9 @@ def adapt_draft_stateless(  # noqa: PLR0913
     from engine.quality import evaluate as evaluate_fn
 
     config.require_format_pack(format_slug)
-    source_draft = _load_draft_model(file_path=file_path, markdown_text=markdown_text)
-    source_urls = _extract_source_url_map(file_path=file_path, markdown_text=markdown_text)
+    raw_md = _read_draft_text(file_path=file_path, markdown_text=markdown_text)
+    source_draft = _load_draft_model(markdown_text=raw_md)
+    source_urls = _extract_source_url_map(raw_md)
     fixture_path = (
         config.resolve_brand_fixture_path(brand_fixture)
         if brand_fixture is not None
@@ -11144,14 +11305,11 @@ def _execute_adapt_draft_for_workspace(
         workspace_config=ws_cfg,
     )
 
-    source_draft = _load_draft_model(
-        file_path=params.get("file_path"),
-        markdown_text=params.get("markdown_text"),
+    raw_md = _read_draft_text(
+        file_path=params.get("file_path"), markdown_text=params.get("markdown_text")
     )
-    source_urls = _extract_source_url_map(
-        file_path=params.get("file_path"),
-        markdown_text=params.get("markdown_text"),
-    )
+    source_draft = _load_draft_model(markdown_text=raw_md)
+    source_urls = _extract_source_url_map(raw_md)
     # A bad source address is refused here, before any spend (#330).
     doc_specs = _adaptation_source_specs(source_urls, params.get("sources"))
     prepared = _prepare_external_documents(doc_specs)

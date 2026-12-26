@@ -656,6 +656,12 @@ def _apply_review(
     return merge_into_quality_report(report, review)
 
 
+def _require_usable_ai_app(conn: psycopg.Connection[Any], spec: EvalExecutionSpec) -> None:
+    """Building the adapter refuses a saved app with an address that cannot be used."""
+    if not (spec.llm_adapter or spec.llm_evaluator or spec.offline or spec.deterministic_only):
+        llm._resolve_llm_adapter(conn, spec.workspace_id, None)
+
+
 def evaluate_persisted_draft(
     conn: psycopg.Connection[Any],
     spec: EvalExecutionSpec,
@@ -668,8 +674,9 @@ def evaluate_persisted_draft(
         msg = f"Draft {spec.draft_id} not found in workspace {spec.workspace_id}"
         raise ValueError(msg)
 
-    # Refuse a bad format pack while the draft is still in `draft`.
+    # Refuse a bad format pack or AI app while the draft is still in `draft`.
     _require_brief_format(conn, spec.workspace_id, ctx)
+    _require_usable_ai_app(conn, spec)
 
     evaluating_row = db.transition_draft_status(
         conn,

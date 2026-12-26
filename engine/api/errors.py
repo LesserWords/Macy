@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from engine import services
+from engine.passwords import PasswordLengthError
 from engine.pipeline import ActiveRunExistsError
+
+logger = logging.getLogger(__name__)
 
 
 class PlainAPIError(Exception):
@@ -35,6 +41,25 @@ class PlainAPIError(Exception):
             "user_message": self.user_message,
             "recovery_hint": self.recovery_hint,
         }
+
+
+def _message(exc: Exception) -> str:
+    """Return the text of an error; a validation error names its fields and not the values."""
+    if not isinstance(exc, ValidationError):
+        return str(exc)
+    return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
+
+
+def _permission_denied(exc: PermissionError) -> PlainAPIError:
+    if isinstance(exc, services.SharedSourceReadOnly):
+        message = "This source is shared, so a workspace cannot edit it."
+        hint = "Switch it off for your workspace and add your own source."
+    else:
+        message = "You do not have permission to perform this action."
+        hint = "Ask a workspace admin to verify your workspace access and role."
+    return PlainAPIError(
+        status_code=403, code="PERMISSION_DENIED", user_message=message, recovery_hint=hint
+    )
 
 
 def map_domain_exception(exc: Exception) -> PlainAPIError:
@@ -81,12 +106,7 @@ def map_domain_exception(exc: Exception) -> PlainAPIError:
             recovery_hint="Ask a workspace admin to turn it on in Settings.",
         )
     if isinstance(exc, PermissionError):
-        return PlainAPIError(
-            status_code=403,
-            code="PERMISSION_DENIED",
-            user_message="You do not have permission to perform this action.",
-            recovery_hint="Ask a workspace admin to verify your workspace access and role.",
-        )
+        return _permission_denied(exc)
     if isinstance(exc, services.SafeHTTPError):
         # Fixed text: the host, its IPs and DNS errors stay on the server.
         return PlainAPIError(
@@ -122,10 +142,12 @@ def _bad_request(exc: Exception) -> PlainAPIError:
     code, hint = "INVALID_REQUEST", "Check your input values and try again."
     if isinstance(exc, services.UnknownBriefFormatError):
         code, hint = _brief_repair(exc)
+    elif isinstance(exc, PasswordLengthError):
+        code = "PASSWORD_LENGTH"
     return PlainAPIError(
         status_code=400,
         code=code,
-        user_message=str(exc) or "Invalid request.",
+        user_message=_message(exc) or "Invalid request.",
         recovery_hint=hint,
     )
 
@@ -134,3 +156,26 @@ async def plain_error_handler(_request: Request, exc: Exception) -> JSONResponse
     """FastAPI exception handler returning plain-language JSON error envelopes."""
     mapped = map_domain_exception(exc)
     return JSONResponse(status_code=mapped.status_code, content=mapped.to_payload())
+
+
+async def request_validation_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """Name each refused field and the reason; the answer does not repeat the request body."""
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else ()
+    detail = [{key: error[key] for key in ("loc", "msg", "type")} for error in errors]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
+# psycopg refuses a text value; PostgreSQL refuses the same character inside JSON.
+_NUL_ERRORS = ("NUL (0x00)", "\\u0000")
+
+
+async def unsaved_text_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Answer 400 for a NUL character, which PostgreSQL cannot store; other errors stay errors."""
+    if any(text in str(exc) for text in _NUL_ERRORS):
+        # The text can also come from the server, such as a model answer: leave a trace.
+        # The path itself can hold the text, so log the route template.
+        route = getattr(request.scope.get("route"), "path", "(no route template)")
+        logger.warning("NUL character refused: %s %s", request.method, route)
+        msg = "The text has a character that cannot be saved (NUL). Remove it."
+        return await plain_error_handler(request, ValueError(msg))
+    raise exc

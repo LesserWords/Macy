@@ -52,10 +52,15 @@ def test_ensure_pocket_secrets_skips_when_non_pocket_or_preset(tmp_path: Path) -
     persisted = json.loads((tmp_path / SECRETS_FILENAME).read_text(encoding="utf-8"))
     assert persisted["APP_ENCRYPTION_KEY"] == explicit_key
 
-    # Non-dict secrets file falls back to regenerating keys safely
+    # A file without a usable key stops Studio: a new key would not open the saved secrets.
     (tmp_path / SECRETS_FILENAME).write_text("[]", encoding="utf-8")
-    recovered = ensure_pocket_secrets(data_dir=tmp_path, env={"POCKET_MODE": "true"})
-    assert recovered["APP_ENCRYPTION_KEY"] != ""
+    message = ""
+    try:
+        ensure_pocket_secrets(data_dir=tmp_path, env={"POCKET_MODE": "true"})
+    except RuntimeError as exc:
+        message = str(exc)
+    assert "Cannot read the key file" in message
+    assert (tmp_path / SECRETS_FILENAME).read_text(encoding="utf-8") == "[]"
 
 
 def test_python_migration_runner_applies_idempotently(tmp_path: Path) -> None:
@@ -272,17 +277,20 @@ def test_mcp_entry_missing_key_file_stops(
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("flag", ["--stateless", "--mock"])
+@pytest.mark.parametrize(
+    ("flags", "standalone"), [(["--stateless"], ""), (["--mock"], ""), ([], "1")]
+)
 def test_mcp_without_a_database_needs_no_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str], standalone: str
 ) -> None:
     """#341: stateless and demo MCP read no stored credential, so they start without a key."""
     from engine import cli
 
     _pocket_reader_env(monkeypatch, tmp_path)
     starts = _record_mcp_starts(monkeypatch)
+    monkeypatch.setenv("MACY_MCP_STANDALONE", standalone)
 
-    assert cli.main(["mcp", flag]) == 0
+    assert cli.main(["mcp", *flags]) == 0
 
     assert starts == ["started"]
     assert list(tmp_path.iterdir()) == []

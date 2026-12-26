@@ -88,7 +88,7 @@ flowchart LR
 
 **First start (empty database)**
 1. Studio shows **Set up Macy** instead of sign-in.
-2. Step 1: type your email, a password, and the workspace name. Click **Next**.
+2. Step 1: type your email, a password with 12 to 256 characters, and the workspace name. Click **Next**.
 3. Step 2: tick the features you want, and pick a **Quick setup**. **Content Compliance & JSON-LD** always stays on. Click **Next**.
 4. Step 3: type your website (optional). Click **Finish setup**.
 5. If Macy cannot read your website, setup still finishes. Studio opens **Workspace Settings** so you can fill in your brand.
@@ -96,7 +96,7 @@ flowchart LR
 **Join from an invite link**
 1. Open the link that your admin sent you.
 2. Check the workspace name, your email, and the role.
-3. New account: choose a password. Existing account: type your current password, or sign in first.
+3. New account: choose a password with 12 to 256 characters. Existing account: type your current password, or sign in first.
 4. Click **Join workspace**. Or click **Continue with Google** with the invited Google email.
 
 > The invite never changes the password of an existing account. It never lowers a role that you already hold (`H1-01`).
@@ -122,6 +122,7 @@ Open **Workspace Settings**. Each section is a tile with a one-line summary, for
    - Click **Save campaign**.
 4. **Trusted Sources** (`editorial-pipeline`):
    - Clear the box next to a source to stop using it.
+   - A source marked **Shared** comes with your industry pack. You can switch it on or off for this workspace. You cannot edit it. To use other settings, switch it off and add your own source.
    - To add a source, type its name and address, pick **How Macy reads it** (**News feed (RSS)** or **Site search**), the **Trust level** (`1`–`3`), and the **Source role**. Click **Save source**.
    - **News** and **Company** sources suggest topics. **Data** and **Management** sources give facts for briefs.
 5. **Brand Voice:** Edit **Voice** and **Positioning**. Type a banned word and press **Enter**. Click **Save brand**. Every save makes a new brand version. Under **Advanced**, click **Export YAML** or **Import YAML**.

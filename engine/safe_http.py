@@ -15,6 +15,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -23,7 +24,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import Future
 from dataclasses import dataclass
-from typing import Any
+from typing import IO, Any
 
 DEFAULT_TIMEOUT_SECONDS: float = 10.0
 DEFAULT_MAX_BYTES: int = 1_048_576  # 1 MB
@@ -282,24 +283,112 @@ def _is_production_environment(is_production: bool | None = None) -> bool:
     return env_name in ("production", "prod")
 
 
+def _as_urlsplit_reads_it(url: str) -> str:
+    """`urlsplit` drops tabs and line ends, so an "@" check must look at the same text."""
+    return re.sub(r"[\t\r\n]", "", url)
+
+
+# `urlsplit` accepts "h.example.com;key=x" as a host, so a path or key could hide in it.
+_HOST_RE = re.compile(r"[\w.:\[\]-]+")
+_REFUSED_IN_HEADER = re.compile(r"[\r\n\0]|[^\x00-\xff]")
+
+
+def origin_only(url: str) -> str:
+    """Keep only scheme://host[:port]; drop credentials, path and query (events, logs, errors)."""
+    clean = _as_urlsplit_reads_it(url)
+    try:
+        parts = urllib.parse.urlsplit(clean)
+        _ = parts.port  # raises on a port that is no number
+    except ValueError:
+        return "hidden address"
+    if parts.scheme not in ("http", "https"):
+        return "local file"
+    if not parts.netloc or "@" in clean.partition(parts.netloc)[2]:
+        # `user:pa/ss@host` parses as host `user`, so a later "@" can follow a credential.
+        return "hidden address"
+    host = parts.netloc.rpartition("@")[2]
+    return f"{parts.scheme}://{host}" if _HOST_RE.fullmatch(host) else "hidden address"
+
+
+def without_credentials(url: str, *, keep_query: bool = True, keep_fragment: bool = True) -> str:
+    """Drop the user part of an address that people may see; hide one that can still hold it."""
+    try:
+        parts = urllib.parse.urlsplit(_as_urlsplit_reads_it(url))
+        _ = parts.port  # raises on a port that is no number, such as `user:pa` of `user:pa/ss@host`
+    except ValueError:
+        return "hidden address"
+    netloc = parts.netloc.rpartition("@")[2]
+    needs_host = bool(netloc) or parts.scheme in ("http", "https")
+    # `user:12345/ss@host` parses too, so an "@" is safe only where a path part starts (`/@writer`).
+    after_host = f"{parts.path}?{parts.query}#{parts.fragment}"
+    if (needs_host and not _HOST_RE.fullmatch(netloc)) or (
+        parts.scheme != "file" and re.search(r"(?<!/)@", after_host)
+    ):
+        return "hidden address"
+    query = parts.query if keep_query else ""
+    fragment = parts.fragment if keep_fragment else ""
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, query, fragment))
+
+
+def split_url(url: str) -> urllib.parse.SplitResult:
+    """`urlsplit` with an error that does not repeat the URL: Python's own names the user part."""
+    try:
+        return urllib.parse.urlsplit(url)
+    except ValueError:
+        raise UnsafeURLError("URL has a malformed host") from None
+
+
+def visible_setting(value: Any) -> Any:
+    """The value with no user part in an address, also inside a list or a dictionary.
+
+    Only an address with a user part, or one that does not parse, changes.
+    """
+    if isinstance(value, dict):
+        return {name: visible_setting(item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [visible_setting(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    try:
+        parts = urllib.parse.urlsplit(value)
+        _ = parts.port  # raises for `user:pa/ss@host`
+    except ValueError:
+        return without_credentials(value)
+    # `user:12345/ss@host` and `user:/pass/@host` have a ":" behind the host name, so an "@" after
+    # one can follow a password too. A setting needs no page such as `:8000/@writer`.
+    has_colon = ":" in parts.netloc.rpartition("]")[2]
+    if has_colon and "@" in parts.path + parts.query + parts.fragment:
+        return "hidden address"
+    return without_credentials(value) if "@" in parts.netloc else value
+
+
 def validate_safe_url(url: str, is_production: bool | None = None) -> None:
     """Validate that the given URL is safe to fetch according to SSRF and scheme rules."""
     if not url or not isinstance(url, str):
         raise UnsafeURLError("URL must be a non-empty string")
 
-    parsed = urllib.parse.urlsplit(url.strip())
+    # No error here repeats the URL: it can hold a credential, and callers log or store the text.
+    parsed = split_url(url.strip())
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https"):
-        raise InsecureSchemeError(f"Unsupported scheme: {parsed.scheme}")
+        raise InsecureSchemeError("Unsupported scheme: use http or https")
 
     prod = _is_production_environment(is_production)
     if prod and scheme != "https":
         raise InsecureSchemeError("HTTPS is required in production")
 
     if not parsed.hostname:
-        raise UnsafeURLError(f"URL missing valid hostname: {url}")
+        raise UnsafeURLError("URL missing valid hostname")
+    if not _HOST_RE.fullmatch(parsed.netloc.rpartition("@")[2]):
+        raise UnsafeURLError("URL has a malformed host")
 
-    resolve_and_validate_host(parsed.hostname)
+    try:
+        resolve_and_validate_host(parsed.hostname)
+    except UnsafeURLError as exc:
+        if "@" in _as_urlsplit_reads_it(url).partition(parsed.netloc)[2]:
+            # `user:pa/ss@host`: the "host" is the user part, so keep it out of the error.
+            raise type(exc)("URL has a malformed or blocked host") from None
+        raise
 
 
 class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -312,10 +401,21 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         max_redirects: int = MAX_REDIRECTS,
     ) -> None:
         super().__init__()
-        self.initial_host = initial_host.split(":")[0].lower()
+        self.initial_host = initial_host.lower()
         self.is_production = is_production
         self.max_redirects = max_redirects
         self._redirect_count = 0
+
+    def http_error_302(
+        self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str, headers: Any
+    ) -> Any:
+        """urllib parses the new address before `redirect_request` sees it."""
+        try:
+            return super().http_error_302(req, fp, code, msg, headers)
+        except ValueError:
+            raise UnsafeURLError("URL has a malformed host") from None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
     def redirect_request(  # noqa: PLR0913
         self,
@@ -330,9 +430,11 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         if self._redirect_count > self.max_redirects:
             raise UnsafeURLError(f"Too many redirects: exceeded {self.max_redirects}")
 
-        full_new_url = urllib.parse.urljoin(req.full_url, newurl)
-        new_parsed = urllib.parse.urlsplit(full_new_url)
-        new_host = (new_parsed.hostname or "").lower()
+        try:
+            full_new_url = urllib.parse.urljoin(req.full_url, newurl)
+        except ValueError:
+            raise UnsafeURLError("URL has a malformed host") from None
+        new_host = (split_url(full_new_url).hostname or "").lower()
 
         if new_host != self.initial_host:
             raise CrossHostRedirectError(
@@ -402,7 +504,8 @@ def _execute_request(
     is_production: bool,
 ) -> Any:
     """Execute HTTP request with custom safe redirect handler."""
-    handler = SafeRedirectHandler(initial_host=req.host, is_production=is_production)
+    host = urllib.parse.urlsplit(req.full_url).hostname or ""  # `req.host` keeps credentials
+    handler = SafeRedirectHandler(initial_host=host, is_production=is_production)
     opener = urllib.request.build_opener(handler)
     return opener.open(req, timeout=timeout)
 
@@ -429,6 +532,12 @@ def safe_request(  # noqa: PLR0913
         timeout = min(timeout, remaining)
 
     req_headers = dict(headers or {})
+    if any(_REFUSED_IN_HEADER.search(value) for value in req_headers.values()):
+        # `http.client` would repeat the value, which is often a key, in its error.
+        raise UnsafeURLError(
+            "A request header has a line break or a character that HTTP refuses. "
+            "Check the stored key and enter it again"
+        )
     req_body = data
     if json_data is not None:
         req_body = json.dumps(json_data).encode("utf-8")
@@ -443,6 +552,10 @@ def safe_request(  # noqa: PLR0913
 
     try:
         response = _execute_request(req, timeout=timeout, is_production=prod)
+    except http.client.InvalidURL:
+        raise UnsafeURLError(
+            "URL has a malformed host, port or path; a user name or password in it is not supported"
+        ) from None
     except urllib.error.HTTPError as err:
         body = _read_body_with_cap(err, max_bytes=max_bytes, deadline=deadline)
         resp_headers = {k: v for k, v in err.headers.items()}

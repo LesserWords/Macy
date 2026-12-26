@@ -104,7 +104,7 @@ Open Macy Studio at [http://localhost:8000](http://localhost:8000) to walk throu
 
 ```sh
 docker compose -f infra/compose.pocket.yaml exec macy \
-  macy init --email admin@example.com --password '<secret>' \
+  macy init --email admin@example.com --password '<12 or more characters>' \
   --slug my-ws --name "My Workspace" --preset pocket_free --non-interactive
 ```
 
@@ -140,7 +140,7 @@ Database migrations create the schema and roles without seeding tenant rows. To 
 1. **Create the first workspace and admin, then seed brand + sources:**
 
    ```sh
-   docker compose exec studio macy init --email editor@example.com --password '<secret>'      --slug acme-demo --name "Acme Demo" --preset pocket_free --non-interactive
+   docker compose exec studio macy init --email editor@example.com --password '<12 or more characters>'      --slug acme-demo --name "Acme Demo" --preset pocket_free --non-interactive
    docker compose exec studio macy seed-brand acme-demo
    # Use the workspace's pack: a run reads only the shared sources of that pack.
    docker compose exec studio macy seed-sources --pack general
@@ -187,7 +187,7 @@ Run via `docker compose exec studio macy <command>` or `uv run macy <command>`:
 - **Bootstrap & Sources:** `init`, `create-workspace`, `add-owner`, `seed-brand`, `seed-sources`, `verify-sources`, `import-sitemap`
 - **Capabilities & Compliance / SEO Audits:** `capabilities {list,enable,disable}`, `import-draft [--stateless]`, `adapt-draft [--stateless]`, `audit [--stateless]`
 - **Runs & Delivery:** `run-week`, `run-now`, `run-stage`, `crontab`, `webhooks-deliver`
-- **Integrations, MCP & Ops:** `plugins list`, `integrations set`, `integrations preset {list,apply}`, `rotate-key`, `test-sentry`, `mcp [--stateless]`
+- **Integrations, MCP & Ops:** `plugins list`, `integrations set`, `integrations preset {list,apply}`, `rotate-key`, `encrypt-credentials`, `test-sentry`, `mcp [--stateless]`
 - **Retention & LGPD:** `purge`, `anonymise-user`
 
 ### Model Context Protocol (`macy mcp`)

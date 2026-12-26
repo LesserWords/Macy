@@ -160,7 +160,7 @@ class BrandYamlRequest(BaseModel):
     """Brand profile as `.yaml` text."""
 
     workspace_id: uuid.UUID
-    yaml_text: str
+    yaml_text: str  # the service checks the length, after the role
 
 
 class WorkspaceColorRequest(BaseModel):

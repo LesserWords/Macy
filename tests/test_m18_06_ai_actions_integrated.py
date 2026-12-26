@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import uuid
@@ -13,6 +14,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from engine import budget, db, services
+from engine.contracts import ContentDraft
 from engine.integrations.fakes import FakeLLM
 from tests.test_m18_06_ai_actions import _bed, _login, _paid_row, _preview
 
@@ -476,3 +478,45 @@ def test_run_route_returns_proposal(
     assert ran.status_code == 200
     assert ran.json()["proposal"]["body_md"]
     assert _draft_rows(db_conn, bed["workspace_id"]) == before
+
+
+class _OtherClaimLLM(_ProposingLLM):
+    """An answer with a good text and claims that Macy does not keep."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.schemas: list[dict[str, Any]] = []
+
+    def complete(self, prompt: str, schema: type[Any] | None = None) -> dict[str, Any]:
+        assert schema is not None
+        self.schemas.append(schema.model_json_schema())
+        claims = [{"text": "a", "kind": "opinion"}, {"text": "b", "kind": "fact"}]
+        return {**super().complete(prompt, schema), "claims": claims}
+
+
+def test_claims_that_are_not_kept_do_not_fail_a_paid_answer(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    bed = _bed(db_conn)
+    adapter = _OtherClaimLLM()
+    before = _ledger_rows(db_conn, bed["workspace_id"])
+    body = ""
+    try:
+        answer = _run(db_conn, bed, llm_adapter=adapter, confirm_unknown_cost=True)
+        body = answer["proposal"]["body_md"]
+    except ValueError as exc:
+        body = str(exc)
+    assert body == PROPOSED_BODY
+    assert len(adapter.schemas) == 1
+    assert _ledger_rows(db_conn, bed["workspace_id"]) == before + 1
+
+
+def test_the_model_gets_the_same_answer_schema_as_before(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    adapter = _OtherClaimLLM()
+    with contextlib.suppress(ValueError):
+        _run(db_conn, _bed(db_conn), llm_adapter=adapter, confirm_unknown_cost=True)
+    assert adapter.schemas[0] == ContentDraft.model_json_schema()
+    kind = ContentDraft.model_json_schema()["$defs"]["DraftClaim"]["properties"]["kind"]
+    assert kind == {"default": "analysis", "title": "Kind", "type": "string"}
