@@ -185,6 +185,12 @@ def _handle_dedupe_documents(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_correct_ingested_documents(args: argparse.Namespace) -> int:
+    ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
+    services.correct_ingested_documents(workspace_id=ws_id, apply=args.apply)
+    return 0
+
+
 def _handle_rotate_key(args: argparse.Namespace) -> int:
     current_keys = [k.strip() for k in args.current_keys.split(",") if k.strip()]
     ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
@@ -962,6 +968,11 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     dedupe_parser.add_argument("--workspace-id", default=None)
     dedupe_parser.add_argument("--apply", action="store_true", help="Change the database")
     dedupe_parser.set_defaults(func=_handle_dedupe_documents)
+
+    correct_parser = subparsers.add_parser("correct-ingested-documents")
+    correct_parser.add_argument("--workspace-id", default=None)
+    correct_parser.add_argument("--apply", action="store_true", help="Change the database")
+    correct_parser.set_defaults(func=_handle_correct_ingested_documents)
 
     # create-workspace
     create_ws_parser = subparsers.add_parser("create-workspace")
