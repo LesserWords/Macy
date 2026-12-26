@@ -963,7 +963,9 @@ def build_brief_action_prompt(
         msg = "The idea or the brand profile of this brief is missing"
         raise ValueError(msg)
     payload = brief_row["payload"]
-    stored = config.require_stored_format_pack(format_slug or payload.get("format"))
+    stored = config.require_stored_format_pack(
+        format_slug or payload.get("format"), opportunity_id=brief_row["opportunity_id"]
+    )
     format_pack = stored.model_dump(mode="json")
     base_prompt, prompt_ver = get_brief_prompt_and_version()
     system_prompt = build_brief_system_prompt(

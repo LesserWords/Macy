@@ -39,14 +39,21 @@ def _resolve_workspace_owner_id(ws: dict[str, Any]) -> uuid.UUID:
     return uuid.UUID(str(user_id))
 
 
+def _brief_repair(err: services.UnknownBriefFormatError) -> str:
+    write = "`macy write --workspace <workspace> --brief-id"
+    if err.new_brief_id:
+        return f". Write a new draft from the new brief: {write} {err.new_brief_id}`."
+    keeps = " This draft keeps its old brief." if err.draft else ""
+    return (
+        ". Make a new brief: `macy brief --workspace <workspace> "
+        f"--topic-id {err.opportunity_id} --force --format-slug <slug>`. "
+        f"Then write a new draft from it: {write} <new brief id>`.{keeps}"
+    )
+
+
 def _print_brief_error(err: Exception) -> None:
     """Print the error; for a brief with an unknown format, add the CLI repair (#329)."""
-    repair = ""
-    if isinstance(err, services.UnknownBriefFormatError):
-        repair = (
-            ". Make a new brief: `macy brief --workspace <workspace> --topic-id <topic id> "
-            "--force --format-slug <slug>`"
-        )
+    repair = _brief_repair(err) if isinstance(err, services.UnknownBriefFormatError) else ""
     print(f"Error: {err}{repair}", file=sys.stderr)
 
 

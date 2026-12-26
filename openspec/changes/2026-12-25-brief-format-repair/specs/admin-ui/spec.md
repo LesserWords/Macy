@@ -17,6 +17,12 @@ Draft Studio SHALL offer the installed formats only when the stored format of th
 - **Slice:** S2
 - **Tests:** `web/src/__tests__/BriefPanel.test.tsx::keeps the actions off until a format is chosen, then regenerates with it`, `web/src/__tests__/BriefPanel.test.tsx::offers the installed formats only when the stored one is unknown`
 
+#### Scenario: The format changes after the cost preview
+- **WHEN** an editor changes the format while the cost preview is open
+- **THEN** the preview closes
+- **Slice:** S2
+- **Tests:** `web/src/__tests__/BriefPanel.test.tsx::drops the cost preview when the format changes`
+
 #### Scenario: A known format
 - **WHEN** the stored format is installed
 - **THEN** the brief view lists no formats
@@ -24,7 +30,7 @@ Draft Studio SHALL offer the installed formats only when the stored format of th
 - **Tests:** `tests/test_issue_329.py::test_known_format_offers_no_choice`
 
 #### Scenario: A choice that is refused
-- **WHEN** the chosen format is unknown, goes with a revision, or comes from a viewer
+- **WHEN** the chosen format is unknown, goes with a revision or a known stored format, or comes from a viewer
 - **THEN** the services refuse it and no brief version is added
 - **Slice:** S2
-- **Tests:** `tests/test_issue_329.py::test_bad_format_choice_is_refused`, `tests/test_issue_329.py::test_viewer_cannot_choose_a_format`
+- **Tests:** `tests/test_issue_329.py::test_bad_format_choice_is_refused`, `tests/test_issue_329.py::test_viewer_cannot_choose_a_format`, `tests/test_issue_329.py::test_known_format_cannot_be_replaced`

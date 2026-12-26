@@ -5217,7 +5217,7 @@ def _execute_revise_brief(
 
     stored = existing.get("payload") or {}
     if not params.get("format_slug"):
-        config.require_stored_format_pack(stored.get("format"))
+        config.require_stored_format_pack(stored.get("format"), opportunity_id=opportunity_id)
     params_with_findings = {
         **params,
         "revision_findings": findings,
@@ -6476,10 +6476,9 @@ def _execute_get_brief_for_idea(
         msg = f"No brief for idea {opp_id}"
         raise LookupError(msg)
     draft = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=latest["id"])
-    installed = config.list_available_format_packs()
-    stored_format = latest["payload"].get("format") or "blog"
+    usable = config.is_installed_format(latest["payload"].get("format"))
     return {
-        "format_choices": [] if stored_format in installed else installed,
+        "format_choices": [] if usable else config.list_available_format_packs(),
         "brief": {**latest, "research_depth": latest["payload"].get("research_depth")},
         "versions": [
             {
@@ -6585,6 +6584,10 @@ def _execute_build_brief_ai_action(
     kind, notes, depth = _brief_action_request(params)
     ws_id = params["workspace_id"]
     row = _latest_approved_brief(conn, params)
+    stored_format = row["payload"].get("format")
+    if params.get("format_slug") and config.is_installed_format(stored_format):
+        msg = "The format can be chosen only when the stored one is unknown"
+        raise ValueError(msg)
     parts = build_brief_action_prompt(
         conn,
         workspace_id=ws_id,
@@ -6766,7 +6769,9 @@ def _execute_preview_write_draft(
     ws_id = params["workspace_id"]
     row = _latest_approved_brief(conn, params)
     _check_draft_revision_left(conn, ws_id, row)
-    writer_mod.load_stored_format_pack(row["payload"].get("format"))
+    writer_mod.load_stored_format_pack(
+        row["payload"].get("format"), opportunity_id=row["opportunity_id"]
+    )
     template, _ = writer_mod.get_write_prompt_and_version()
     stored = json.dumps(row["payload"], ensure_ascii=False)
     return {
@@ -10112,7 +10117,10 @@ def _execute_import_external_draft(
             msg = f"Brief {brief_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
         # The stored format, not the request's, is what the draft is evaluated with (#301).
-        writer.load_stored_format_pack(brief_ctx["brief_payload"].get("format"))
+        writer.load_stored_format_pack(
+            brief_ctx["brief_payload"].get("format"),
+            opportunity_id=brief_ctx["opportunity_id"],
+        )
         resolved_brief_id, resolved_run_id = brief_id, uuid.UUID(str(brief_ctx["run_id"]))
     if not params.get("deterministic_only", True) and not params.get("offline"):
         # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).

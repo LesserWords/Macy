@@ -292,6 +292,8 @@
       "BUDGET_CAP_EXCEEDED": "Você atingiu seu limite de gastos.",
       "PERMISSION_DENIED": "Seu papel não permite esta ação.",
       "NOT_FOUND": "Este rascunho não está mais disponível.",
+      "BRIEF_FORMAT_UNKNOWN": "O formato do briefing deste rascunho não está instalado. Abra a aba Briefing, escolha um formato e clique em Gerar de novo. Depois clique em Escrever rascunho: este continua com o briefing antigo.",
+      "BRIEF_FORMAT_REPAIRED": "O formato do briefing deste rascunho não está instalado. Abra a aba Briefing e clique em Escrever rascunho para escrever um novo rascunho a partir do briefing novo.",
       "DRAFT_CHANGED_SAVED": "Alguém salvou este rascunho depois que a IA o leu.",
       "DRAFT_CHANGED": "Alguém salvou este rascunho depois que a IA o leu. Execute a ação de novo para a IA ler o texto salvo."
     },

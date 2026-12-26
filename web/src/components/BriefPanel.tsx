@@ -200,7 +200,11 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
               {t("brief.format")}
               <select
                 value={format}
-                onChange={(e) => setFormat(e.target.value)}
+                onChange={(e) => {
+                  setFormat(e.target.value);
+                  setPending(null); // the preview was made for the other format
+                  setConfirmed(false);
+                }}
                 className={field}
                 disabled={readOnlyReason !== undefined}
                 aria-describedby={readOnlyReason ? reasonId : formatReasonId}

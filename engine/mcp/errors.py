@@ -48,6 +48,21 @@ class MockForbiddenError(MCPError):
         super().__init__(MCPErrorCode.MOCK_FORBIDDEN, message)
 
 
+def _brief_repair(exc: services.UnknownBriefFormatError) -> str:
+    """The MCP repair of a brief with an unknown format (#329)."""
+    if exc.new_brief_id:
+        return (
+            ". Write a new draft from the new brief: "
+            f"call `macy_generate_draft` with `brief_id={exc.new_brief_id}`."
+        )
+    keeps = " This draft keeps its old brief." if exc.draft else ""
+    return (
+        ". Make a new brief: call `macy_get_editorial_brief` with "
+        f"`opportunity_id={exc.opportunity_id}`, `force_regenerate=true` and a known "
+        f"`format_slug`. Then write a new draft from it with `macy_generate_draft`.{keeps}"
+    )
+
+
 def format_exception_error(
     exc: BaseException,
     *,
@@ -69,11 +84,7 @@ def format_exception_error(
     if isinstance(exc, services.MCP_STATE_EXCEPTIONS):
         return MCPError(MCPErrorCode.INVALID_STATE, str(exc)).to_dict()
     if isinstance(exc, services.UnknownBriefFormatError):
-        msg = (
-            f"{exc}. Make a new brief: call `macy_get_editorial_brief` with "
-            "`force_regenerate=true` and a known `format_slug`."
-        )
-        return MCPError(MCPErrorCode.INVALID_STATE, msg).to_dict()
+        return MCPError(MCPErrorCode.INVALID_STATE, f"{exc}{_brief_repair(exc)}").to_dict()
     if isinstance(exc, ValueError):
         lowered = str(exc).lower()
         code = (
