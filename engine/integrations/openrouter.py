@@ -8,6 +8,8 @@ from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from engine.integrations.credentials import sendable_key
+
 
 class OpenRouterLLM:
     """LLM port adapter communicating with OpenRouter."""
@@ -57,7 +59,7 @@ class OpenRouterLLM:
         api_key = raw_key or "test-openrouter-key"
         base_client = client or OpenAI(
             base_url=self.settings.base_url,
-            api_key=api_key,
+            api_key=sendable_key(api_key),
             max_retries=0,  # a 5xx is not re-sent unseen by the ledger (ADR-016)
         )
         self.client = base_client

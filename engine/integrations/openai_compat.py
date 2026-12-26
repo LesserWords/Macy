@@ -17,6 +17,7 @@ from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from engine.integrations.credentials import sendable_key
 from engine.integrations.registry import IntegrationMisconfigured
 from engine.safe_http import (
     is_forbidden_llm_ip,
@@ -188,7 +189,7 @@ class UniversalOpenAILLM:
         )
         base_client = client or OpenAI(
             base_url=self.settings.base_url,
-            api_key=api_key,
+            api_key=sendable_key(api_key),
             timeout=self.settings.timeout_seconds,
             max_retries=0,  # each HTTP request is a charged call (ADR-016)
             http_client=_pinned_http_client(

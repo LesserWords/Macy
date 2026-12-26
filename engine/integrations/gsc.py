@@ -72,6 +72,8 @@ def _sign_service_account_jwt(sa_info: dict[str, Any], token_uri: str) -> str:
 class GSCAnalyticsSource:
     """Google Search Console integration supporting hybrid Service Account + OAuth2 auth."""
 
+    multiline_secrets = ("service_account_json",)
+
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")
 

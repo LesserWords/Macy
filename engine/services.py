@@ -64,6 +64,7 @@ from engine.integrations.config import (
     plugin_config,
 )
 from engine.integrations.credentials import (
+    checked_secrets,
     secret_fields,
     split_credentials,
     split_row,
@@ -3423,7 +3424,9 @@ def list_port_plugins() -> dict[str, list[dict[str, Any]]]:
 _LOCAL_LLM_PLUGINS = frozenset({"ollama", "openai_compat"})
 
 
-_USER_PART_ADVICE = "remove the user name and password from the address"
+_USER_PART_ADVICE = (
+    "remove the user name and password from the address, and write another '@' as '%40'"
+)
 
 
 def _address_advice(clean: str, *, allow_local: bool) -> str | None:
@@ -3439,7 +3442,7 @@ def _address_advice(clean: str, *, allow_local: bool) -> str | None:
         _ = parts.port
     except ValueError:  # no number, as in `user:pa/ss@host`
         return "the port must be a number from 0 to 65535"
-    if "@" in parts.netloc:
+    if safe_http.visible_setting(clean) != clean:
         return _USER_PART_ADVICE
     try:
         if allow_local:
@@ -3618,8 +3621,9 @@ def _merge_and_split_integration_inputs(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate combined plugin settings and split into non-secret settings and raw secrets."""
     raw_settings, credentials = split_credentials(raw_settings, secret_fields(plugin_cls.Settings))
-    merged_secrets = _merge_secret_inputs(
-        raw_secrets, _merge_secret_inputs(credentials, existing_secrets)
+    merged_secrets = checked_secrets(
+        plugin_cls,
+        _merge_secret_inputs(raw_secrets, _merge_secret_inputs(credentials, existing_secrets)),
     )
     untyped = untyped_credentials(plugin_cls)
     if untyped:

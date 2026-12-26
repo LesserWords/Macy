@@ -14,6 +14,7 @@ _CREDENTIAL_NAME = re.compile(
     r"|credential|pass(word|phrase|wd)|private|secret|service_account|token"
     r"|(^|_)(auth|dsn|jwt|pwd)(_|$)"
 )
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _VALUE_TYPES = (bool, int, float, Decimal, type(None))
 
 
@@ -87,6 +88,36 @@ def validate_settings(settings_cls: type[BaseModel], values: dict[str, Any]) -> 
             f"{'.'.join(map(str, e['loc']))}: {_reason(e)}" for e in exc.errors(include_url=True)
         ]
     raise InvalidSettings(f"Invalid settings: {'; '.join(problems)}")
+
+
+def checked_secrets(plugin_cls: type[Any], secrets: dict[str, Any]) -> dict[str, Any]:
+    """Drop one line break at the end of a paste; refuse other control characters in a secret.
+
+    A plugin lists the secrets that have lines, such as a JSON file, in `multiline_secrets`.
+    """
+    multiline = getattr(plugin_cls, "multiline_secrets", ())
+    cleaned = {
+        name: re.sub(r"(\r\n|\r|\n)\Z", "", value) if isinstance(value, str) else value
+        for name, value in secrets.items()
+    }
+    for name, value in cleaned.items():
+        text = re.sub(r"[\t\r\n]", "", str(value)) if name in multiline else str(value)
+        if _CONTROL_CHARACTER.search(text):
+            raise InvalidSettings(
+                f"Invalid settings: {name}: has a line break or another control character. "
+                "Copy only the key and enter it again"
+            )
+    return cleaned
+
+
+def sendable_key(key: str) -> str:
+    """Refuse a key that a header cannot hold: the error of the AI client would repeat it."""
+    if key.isascii() and key.isprintable() and key == key.strip():
+        return key
+    raise IntegrationMisconfigured(
+        "The key of the AI app has a line break, a space at its start or end, or a character that "
+        "HTTP refuses. An admin must save the app again with a corrected key."
+    )
 
 
 def split_credentials(

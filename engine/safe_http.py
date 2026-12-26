@@ -351,10 +351,12 @@ def visible_setting(value: Any) -> Any:
         return value
     try:
         parts = urllib.parse.urlsplit(value)
-        _ = parts.port  # raises for `user:pa/ss@host`
+        port = parts.port  # raises for `user:pa/ss@host`
     except ValueError:
         return without_credentials(value)
-    return without_credentials(value) if "@" in parts.netloc else value
+    # `user:12345/ss@host` has a port, so an "@" behind one can follow a password too.
+    can_hold_user_part = "@" in parts.netloc or (port is not None and "@" in value)
+    return without_credentials(value) if can_hold_user_part else value
 
 
 def validate_safe_url(url: str, is_production: bool | None = None) -> None:
