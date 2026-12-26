@@ -22,10 +22,11 @@ OLDER = "short"
 RULE = "Password must have 12 to 256 characters, and not only spaces."
 
 
-@pytest.mark.parametrize("length", [1, 11, 257])
-def test_password_of_another_length_is_refused(length: int) -> None:
+@pytest.mark.parametrize("character", ["ç", "\U0001f600"])
+@pytest.mark.parametrize("length", [1, 6, 11, 257])
+def test_password_of_another_length_is_refused(length: int, character: str) -> None:
     with pytest.raises(ValueError, match=RULE):
-        passwords.hash_password("ç" * length)
+        passwords.hash_password(character * length)
 
 
 def test_blank_password_is_refused() -> None:
@@ -33,9 +34,10 @@ def test_blank_password_is_refused() -> None:
         passwords.hash_password(" " * 12)
 
 
+@pytest.mark.parametrize("character", ["ç", "\U0001f600"])
 @pytest.mark.parametrize("length", [12, 256])
-def test_password_at_a_limit_is_accepted(length: int) -> None:
-    password = "ç" * length
+def test_password_at_a_limit_is_accepted(length: int, character: str) -> None:
+    password = character * length
     assert passwords.verify_password(password, passwords.hash_password(password))
 
 

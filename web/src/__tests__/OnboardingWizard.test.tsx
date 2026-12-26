@@ -40,6 +40,20 @@ describe("Onboarding Wizard", () => {
     }
   });
 
+  it.each([
+    [6, true],
+    [11, true],
+    [12, false],
+    [256, false],
+  ])("counts %i emoji as that many characters", (count, refused) => {
+    render(<OnboardingWizard capabilities={capabilities} presets={presets} busy={false} error={null} onFinish={vi.fn()} />);
+    const password = screen.getByLabelText("Password");
+    fireEvent.change(password, { target: { value: "\u{1F600}".repeat(count) } });
+    fireEvent.submit(password.closest("form")!);
+    expect(screen.queryByRole("alert") !== null).toBe(refused);
+    expect(screen.queryByLabelText("Password") !== null).toBe(refused);
+  });
+
   it("walks Account, Features and apps, and Website in three steps", () => {
     const onFinish = vi.fn();
     render(<OnboardingWizard capabilities={capabilities} presets={presets} busy={false} error={null} onFinish={onFinish} />);

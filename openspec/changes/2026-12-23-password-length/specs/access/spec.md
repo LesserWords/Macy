@@ -37,7 +37,8 @@ The system SHALL accept a new local password only when it has 12 to 256 characte
 
 #### Scenario: Refused password on the invite page
 - **WHEN** the server refuses the password that a person typed on the invite page
-- **THEN** Studio marks the password field as invalid and moves the focus to it
+- **THEN** Studio marks the password field as invalid, moves the focus to it, and explains the refusal in the language of the page
+- **AND** the text does not say that an account exists, and the refusal goes away when the person types
 - **Slice:** S1
 - **Tests:** `web/src/__tests__/Join.test.tsx`, `tests/e2e/test_j_team_invites.py::test_j_team_invite_redemption_and_editor_workflow`
 

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import "../i18n";
+import i18n from "../i18n";
 import { Join, type JoinProps } from "../pages/Join";
 
 const base: JoinProps = {
@@ -54,8 +54,10 @@ describe("Join page", () => {
 describe("Refused password on the invite page", () => {
   const RULE = "This password was not accepted. It must have 12 to 256 characters, and not only spaces.";
   const DENIED = "You do not have permission to perform this action.";
+  const UNCONFIRMED = "We could not confirm this password. Check it, or sign in first and open the link again.";
 
-  afterEach(() => {
+  afterEach(async () => {
+    await i18n.changeLanguage("en-US");
     vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/");
   });
@@ -73,8 +75,8 @@ describe("Refused password on the invite page", () => {
     );
     window.history.replaceState(null, "", "/?invite=macy_inv_abc");
     render(<App />);
-    const password = await screen.findByLabelText("Password");
-    const submit = screen.getByRole("button", { name: "Join workspace" });
+    const password = await screen.findByLabelText(/^(Password|Senha)$/);
+    const submit = screen.getByRole("button", { name: /^(Join workspace|Entrar no espaço de trabalho)$/ });
     fireEvent.change(password, { target: { value: "elevenchars" } });
     submit.focus();
     fireEvent.click(submit);
@@ -83,9 +85,9 @@ describe("Refused password on the invite page", () => {
 
   it.each([
     ["PASSWORD_LENGTH", 400, RULE],
-    ["PERMISSION_DENIED", 403, DENIED],
+    ["PERMISSION_DENIED", 403, UNCONFIRMED],
   ])("marks the field and moves the focus to it each time after %s", async (code, status, message) => {
-    const { password, submit } = await join(status, code, message);
+    const { password, submit } = await join(status, code, DENIED);
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(await screen.findByRole("alert")).toHaveTextContent(message);
       expect(password).toHaveAttribute("aria-invalid", "true");
@@ -98,10 +100,29 @@ describe("Refused password on the invite page", () => {
     await screen.findByRole("alert");
   });
 
+  it("explains a password that is not confirmed in Portuguese", async () => {
+    await i18n.changeLanguage("pt-BR");
+    await join(403, "PERMISSION_DENIED", DENIED);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Não foi possível confirmar esta senha. Confira a senha, ou entre primeiro e abra o link de novo.",
+    );
+  });
+
+  it("clears the refusal when the person types", async () => {
+    const { password } = await join(400, "PASSWORD_LENGTH", DENIED);
+    await screen.findByRole("alert");
+    fireEvent.change(password, { target: { value: "twelve-chars" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(password).not.toHaveAttribute("aria-invalid", "true");
+    expect(password).toHaveValue("twelve-chars");
+  });
+
   it("does not blame the password for another error", async () => {
     const { password, submit } = await join(400, "INVALID_REQUEST", "This invitation has expired");
     expect(await screen.findByRole("alert")).toHaveTextContent("This invitation has expired");
     expect(password).not.toHaveAttribute("aria-invalid", "true");
     expect(submit).toHaveFocus();
+    fireEvent.change(password, { target: { value: "twelve-chars" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("This invitation has expired");
   });
 });
