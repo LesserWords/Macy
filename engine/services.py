@@ -9990,6 +9990,9 @@ class _StoredExternalDoc:
         return uuid.UUID(str(self.document["id"]))
 
 
+MAX_DOCUMENT_URL_BYTES = 2_500  # a unique index holds the address; its limit is about 2,700
+
+
 def _prepare_external_documents(
     documents: Sequence[dict[str, Any]],
 ) -> list[tuple[str, dict[str, Any]]]:
@@ -10006,7 +10009,11 @@ def _prepare_external_documents(
             safe_http.validate_safe_url(url)
         else:
             url = f"https://external.macy.local/doc/{uuid.uuid4()}"
-        prepared.append((canonicalize_url(url), {**spec, "url": url}))
+        canonical_url = canonicalize_url(url)
+        if len(canonical_url.encode()) > MAX_DOCUMENT_URL_BYTES:
+            msg = f"A source address is longer than {MAX_DOCUMENT_URL_BYTES} bytes."
+            raise ValueError(msg)
+        prepared.append((canonical_url, {**spec, "url": url}))
     return prepared
 
 

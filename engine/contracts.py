@@ -444,11 +444,18 @@ class EditorialBrief(BaseModel):
         return _parse_funnel_stage(v)
 
 
+# The kinds that `draft_claims` accepts. An empty kind was always stored as `analysis`.
+ClaimKind = Annotated[
+    Literal["fact", "analysis", "recommendation"],
+    BeforeValidator(lambda v: "analysis" if v == "" else v),
+]
+
+
 class DraftClaim(BaseModel):
     """Atomic claim with provenance tracing."""
 
     text: str
-    kind: str = "analysis"  # fact, analysis, recommendation
+    kind: ClaimKind = "analysis"
     source_id: str | uuid.UUID | None = None
 
     @model_validator(mode="after")
