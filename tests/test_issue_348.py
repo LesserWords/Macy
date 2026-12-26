@@ -77,7 +77,16 @@ def test_gate2_warns_about_a_corrected_source(db_conn: psycopg.Connection[Any]) 
     assert not {"cited_urls_fetched", "source_freshness"} & findings.keys()
 
 
+def _fetched_then_ingested(
+    conn: psycopg.Connection[Any], ws: uuid.UUID, address: str, **trace: Any
+) -> uuid.UUID:
+    """Before #295 an ingest replaced a fetched page; only its source and its hash stayed."""
+    _copy(conn, ws, address, meta={"site_name": "Example"}, **trace)
+    return _old_ingest(conn, ws, address)
+
+
 def test_only_old_ingested_rows_of_the_workspace_change(db_conn: psycopg.Connection[Any]) -> None:
+    """The last writer counts: a source or a hash does not make the text of a caller fetched."""
     other_ws, ws, owner = _seed_vertical(db_conn)
     source = db.create_source(
         db_conn,
@@ -96,16 +105,23 @@ def test_only_old_ingested_rows_of_the_workspace_change(db_conn: psycopg.Connect
     old = _old_ingest(db_conn, ws, OLD)
     _new_ingest(db_conn, ws, owner, REAL_DATE)
     _old_ingest(db_conn, ws, "https://example.org/fetched", meta={"site_name": "Example"})
-    _old_ingest(db_conn, ws, "https://example.org/from-source", source_id=source["id"])
-    _old_ingest(db_conn, ws, "https://example.org/hashed", content_hash=b"page")
+    sourced = _fetched_then_ingested(
+        db_conn, ws, "https://example.org/from-source", source_id=source["id"]
+    )
+    hashed = _fetched_then_ingested(db_conn, ws, "https://example.org/hashed", content_hash=b"page")
     _copy(db_conn, ws, "https://example.org/blocked", fetch_status="blocked")
     foreign = _old_ingest(db_conn, other_ws, OLD)
     before = _rows(db_conn, ws, other_ws)
 
-    services.correct_ingested_documents(db_conn, workspace_id=ws, apply=True)
+    out = services.correct_ingested_documents(db_conn, workspace_id=ws, apply=True)
 
     after = _rows(db_conn, ws, other_ws)
-    assert {i for i in before if after[i] != before[i]} == {old}
+    assert {i for i in before if after[i] != before[i]} == {old, sourced, hashed}
+    assert {c["document_id"]: c["fetched_before"] for c in out["corrected"]} == {
+        old: False,
+        sourced: True,
+        hashed: True,
+    }
 
     everywhere = services.correct_ingested_documents(db_conn)["corrected"]
     found = [c["document_id"] for c in everywhere if c["workspace_id"] in (ws, other_ws)]
@@ -124,19 +140,22 @@ def test_cli_lists_first_and_writes_with_apply(
     _, ws, _ = _seed_vertical(db_conn)
     undated = _old_ingest(db_conn, ws, OLD)
     dated = _old_ingest(db_conn, ws, PAGE, published_at=REAL_DATE)
+    hashed = _fetched_then_ingested(db_conn, ws, "https://example.org/hashed", content_hash=b"page")
     before = _rows(db_conn, ws)
 
     assert cli.main(["correct-ingested-documents", "--workspace-id", str(ws)]) == 0
     out = capsys.readouterr().out
     line = f"Correct: workspace {ws}, document"
     invented = before[undated]["published_at"].date()
-    assert f"{line} {undated}, {OLD}, 'Page': date {invented} removed" in out
-    assert f"{line} {dated}, {PAGE}, 'Page': date 2026-11-02 kept" in out
-    assert "Dry run, nothing changed: 2 corrected." in out
+    assert f"{line} {undated}, {OLD}, 'Page': date {invented} removed\n" in out
+    assert f"{line} {dated}, {PAGE}, 'Page': date 2026-11-02 kept\n" in out
+    marked = [row for row in out.splitlines() if row.endswith(", fetched before the ingest")]
+    assert [str(hashed) in row for row in marked] == [True]
+    assert "Dry run, nothing changed: 3 corrected." in out
     assert _rows(db_conn, ws) == before
 
     assert cli.main(["correct-ingested-documents", "--workspace-id", str(ws), "--apply"]) == 0
-    assert "Done: 2 corrected." in capsys.readouterr().out
+    assert "Done: 3 corrected." in capsys.readouterr().out
     assert {r["fetch_status"] for r in _rows(db_conn, ws).values()} == {"not_fetched"}
 
 
