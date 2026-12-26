@@ -40,6 +40,7 @@ class _TestPublishServer(HTTPServer):
     def __init__(self, server_address: tuple[str, int], secret: str) -> None:
         self.secret = secret
         self.mode = "good"
+        self.answer: dict[str, Any] = {}  # fields that replace those of the good answer
         self.received: list[dict[str, Any]] = []
         super().__init__(server_address, _TestPublishHandler)
 
@@ -105,6 +106,7 @@ class _TestPublishHandler(BaseHTTPRequestHandler):
                 "idempotency_key": headers.get("idempotency-key"),
             },
         }
+        payload.update(server.answer)
         self._send_bytes(200, json.dumps(payload).encode("utf-8"))
 
     def _send_bytes(self, code: int, body: bytes) -> None:
@@ -596,6 +598,64 @@ def test_failed_http_webhook_stores_error_and_allows_retry_ac4(
         )
         assert len(pub_evts) == 1
         assert pub_evts[0]["payload"]["url"] == retried["url"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"status": "draft", "published_at": None},
+        {"status": "scheduled", "published_at": "2099-01-04T09:00:00Z"},
+    ],
+    ids=["draft", "scheduled"],
+)
+def test_answer_that_is_not_live_is_stored_as_draft_354(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]
+) -> None:
+    """#354: the post exists but is not live, so it is recorded and does not read as live."""
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", TEST_ENC_KEY)
+    monkeypatch.setattr(safe_http, "is_ip_allowed", lambda _ip: True)
+    bed = _seed_pass_draft_bed(db_conn, f"not-live-{answer['status']}")
+    ws, user = bed["workspace_id"], bed["creator_id"]
+    ids = {"workspace_id": ws, "draft_id": bed["draft"]["id"]}
+    srv, url, secret = _start_publish_server()
+    srv.answer = answer
+    before = datetime.now(UTC)
+    try:
+        services.save_integration(
+            db_conn,
+            workspace_id=ws,
+            user_id=user,
+            port="publisher",
+            plugin="http_webhook",
+            settings={"endpoint_url": url, "default_mode": "live"},
+            secrets={"signing_secret": secret},
+            encryption_key=TEST_ENC_KEY,
+        )
+        try:
+            services.decide_draft(db_conn, **ids, decision="approved", user_id=user)
+        except psycopg.errors.CheckViolation as exc:
+            pytest.fail(f"the answer was not stored: {exc.diag.constraint_name}")
+
+        bundle = services.get_draft_review_bundle(db_conn, **ids, user_id=user)
+        (row,) = bundle["publications"]
+        assert (row["status"], row["mode"]) == ("published", "draft")
+        assert row["url"] == "https://cms.example.com/posts/gestao-estoque-oticas"
+        assert row["external_id"] == f"cms-{bed['draft']['id']}"
+        assert before <= row["published_at"] <= datetime.now(UTC)
+        assert bundle["draft"]["status"] == "published"
+        (sent,) = db.list_events(db_conn, workspace_id=ws, event_type="article.published")
+        assert (sent["payload"]["mode"], sent["payload"]["status"]) == ("draft", answer["status"])
+
+        # The destination takes it live later: the row and the event say so.
+        srv.answer = {}
+        live = services.publish_draft(db_conn, **ids, user_id=user, mode="live")
+        assert (live["status"], live["mode"], live["is_new"]) == ("published", "live", False)
+        (change,) = db.list_events(db_conn, workspace_id=ws, event_type="publication.mode_changed")
+        assert (change["payload"]["from_mode"], change["payload"]["to_mode"]) == ("draft", "live")
     finally:
         srv.shutdown()
         srv.server_close()
