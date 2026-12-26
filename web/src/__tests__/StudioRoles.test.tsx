@@ -135,9 +135,9 @@ describe("Home does not offer Approve and Skip before it knows who created the c
 
 describe("Draft Studio decides like Home: the campaign creator, or the team with Team collaboration (#353)", () => {
   const REASON =
-    "Only the person who created the campaign approves, declines and publishes drafts. With Team collaboration on, admins and editors can too.";
+    "Only the admin who created the campaign approves, declines and publishes drafts. With Team collaboration on, admins and editors can too.";
   const PT_REASON =
-    "Só quem criou a campanha aprova, recusa e publica rascunhos. Com Colaboração em equipe ativa, admins e editores também podem.";
+    "Só o admin que criou a campanha aprova, recusa e publica rascunhos. Com Colaboração em equipe ativa, admins e editores também podem.";
   const TEAM = ["editorial-pipeline", "team-collab"];
   const SOLO = ["editorial-pipeline"];
   const list = {
@@ -190,6 +190,28 @@ describe("Draft Studio decides like Home: the campaign creator, or the team with
     await waitFor(() => expect(button("Approve").disabled).toBe(false));
     expect(button("Decline").disabled).toBe(false);
     expect(screen.queryByText(REASON)).toBeNull();
+  });
+
+  it.each([
+    ["refuses an admin who did not create the campaign", "u-2", true],
+    ["offers them to the admin who created it", "u-1", false],
+  ])("with the editorial pipeline off, %s", async (_what, creator, refused) => {
+    await open("admin", ["core-compliance"], creator);
+    await waitFor(() => expect([button("Approve").disabled, screen.queryByText(REASON) !== null]).toEqual([refused, refused]));
+    // The answer of the campaign read must not change it afterwards.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([button("Approve").disabled, button("Publish").disabled]).toEqual([refused, true]);
+  });
+
+  it("with the editorial pipeline off, says that the campaign did not load", async () => {
+    let failing = true;
+    await open("admin", ["core-compliance"], "u-1", "pass", () => (failing ? down() : json({ campaign: { created_by: "u-1" } })));
+    await waitFor(() => expect(screen.queryByText("The campaign of Acme did not load.")).not.toBeNull());
+    expect(button("Approve").disabled).toBe(true);
+
+    failing = false;
+    fireEvent.click(button("Try again"));
+    await waitFor(() => expect(button("Approve").disabled).toBe(false));
   });
 
   it("says that the campaign did not load, and Try again enables them", async () => {

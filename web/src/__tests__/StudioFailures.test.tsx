@@ -685,6 +685,7 @@ describe("A brief that was written never reads as failed (#352)", () => {
     has_publisher: false,
     brief: { id: "b-1", opportunity_id: "o-1" },
   });
+  const slots = [{ id: "hero", purpose: "hero", prompt: "Shop front", alt_text: "Shop", aspect_ratio: "16:9" }];
   const estimate = { estimate: { status: "estimated", cost_usd: "0.01", calls: 1 }, budget: { monthly_remaining_usd: "9" } };
   const brief = { brief: { id: "b-1", version: 1, payload: { topic: "Trees" }, keywords: [] }, versions: [{ id: "b-1", version: 1 }], draft_id: "d-1" };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -731,6 +732,36 @@ describe("A brief that was written never reads as failed (#352)", () => {
     expect(screen.getByRole("button", { name: "Write draft" }).closest("section")?.textContent).toContain("The draft was written but did not open:");
     expect(screen.queryByRole("button", { name: "Write now" })).toBeNull();
     expect(written).toBe(1);
+  });
+
+  it.each([
+    ["in the panel", null],
+    ["on the page, when the panel is closed", "Findings"],
+  ])("says %s that unsaved text kept the new draft from opening", async (_where, leaveFor) => {
+    stub();
+    let answer!: (res: Response) => void;
+    ctl.on = (path, init) => {
+      if (path === "/api/v1/briefs/b-1/write")
+        return String(init?.body).includes("preview") ? json(estimate) : new Promise<Response>((resolve) => (answer = resolve));
+      if (path.startsWith("/api/v1/ideas/o-1/brief")) return json(brief);
+      const first = draft("d-1", "Shade trees");
+      if (path.startsWith("/api/v1/drafts/d-1?")) return json({ ...first, draft: { ...first.draft, image_slots: slots } });
+      if (path.startsWith("/api/v1/drafts/d-2?")) return json(draft("d-2", "Rain barrels"));
+      return undefined;
+    };
+    open("/rascunhos/d-1");
+    fireEvent.click(await screen.findByRole("tab", { name: "Brief" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write draft" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write now" }));
+    fireEvent.change(screen.getByLabelText("Asset delivered (https address)"), { target: { value: "https://example.com/a.webp" } });
+    if (leaveFor) fireEvent.click(screen.getByRole("tab", { name: leaveFor }));
+    answer(json({ draft: { id: "d-2" } }));
+
+    await findAlert("The draft was written. Open it from Drafts; you have unsaved changes here.");
+    expect(alertTexts().filter((text) => text.includes("The draft was written")).length).toBe(1);
+    expect(screen.getByRole("heading", { level: 1, name: "Shade trees" })).toBeTruthy();
+    expect((screen.getByLabelText("Asset delivered (https address)") as HTMLInputElement).value).toBe("https://example.com/a.webp");
+    expect(screen.queryByRole("button", { name: "Write now" })).toBeNull();
   });
 
   it("still says why the server refused a write", async () => {

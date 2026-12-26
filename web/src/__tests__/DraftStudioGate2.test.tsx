@@ -272,22 +272,25 @@ describe("A failed re-publish of a published draft says why (#331)", () => {
 
 describe("The warning about sources Macy did not check has a name (#350)", () => {
   it.each([
-    ["en-US", "Findings", "Quality Checklist", "Sources Macy did not check", "Macy checked every cited source"],
-    ["pt-BR", "Apontamentos", "Lista de qualidade", "Fontes que o Macy não verificou", "O Macy verificou todas as fontes citadas"],
-  ])("in %s", async (lang, findings, quality, finding, check) => {
+    ["en-US", "Findings", "Quality Checklist", "Sources Macy did not check", "Cited sources checked by Macy", "Needs attention", "Passed"],
+    ["pt-BR", "Apontamentos", "Lista de qualidade", "Fontes que o Macy não verificou", "Fontes citadas verificadas pelo Macy", "Requer atenção", "Passou"],
+  ])("in %s", async (lang, findings, quality, finding, check, open, passed) => {
     await i18n.changeLanguage(lang);
     renderStudio({
       checklist: {
         verdict: "pass",
         score: 90,
-        checks: { sources_checked_by_macy: { passed: false } },
+        checks: { language_match: { passed: true }, sources_checked_by_macy: { passed: false } },
         findings: [{ criterion: "sources_checked_by_macy", severity: "minor", detail: "source not checked by Macy: https://example.com/r (no date)" }],
       },
     });
     fireEvent.click(screen.getByRole("tab", { name: findings }));
     expect(screen.queryByText(finding)).not.toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: quality }));
-    expect(screen.queryByText(check)).not.toBeNull();
+    const rows = screen.getAllByRole("listitem").map((row) => row.textContent ?? "");
+    // The state is text: the icon alone is hidden from assistive technology.
+    expect(rows.find((row) => row.startsWith(check))).toBe(`${check}${open}`);
+    expect(rows.filter((row) => row.endsWith(passed)).length).toBe(1);
     await i18n.changeLanguage("en-US");
   });
 });

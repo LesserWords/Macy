@@ -1855,14 +1855,16 @@ def test_j_studio_decisions_without_team_collab(studio: tuple[str, dict[str, Any
             )
             conn.commit()
         page.reload()
-        reason = page.get_by_text(re.compile("^Only the person who created the campaign approves"))
+        reason = page.get_by_text(re.compile("^Only the admin who created the campaign approves"))
         expect(reason).to_be_visible()
         for name in ("Approve", "Decline", "Publish"):
             expect(page.get_by_role("button", name=name, exact=True)).to_be_disabled()
         expect(page.get_by_role("button", name="Edit text", exact=True)).to_be_enabled()
         axe = _serious_axe_violations(page, "Draft Studio without team-collab")
         language.select_option("pt-BR")
-        expect(page.get_by_text(re.compile("^Só quem criou a campanha aprova"))).to_be_visible()
+        expect(
+            page.get_by_text(re.compile("^Só o admin que criou a campanha aprova"))
+        ).to_be_visible()
         browser.close()
     assert axe == []
 

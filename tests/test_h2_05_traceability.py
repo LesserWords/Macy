@@ -91,7 +91,20 @@ WEB_TEST = """describe("Drafts", () => {
   it.each([
     ["a"],
   ])("opens %s", async (name) => {});
+  it.each(CASES)("closes %s", async (name) => {});
+  it(
+    "keeps a long title",
+    () => {},
+  );
+  it.skip.each([["a"]])("is skipped", () => {});
+  it.each([
+    ["a"],
+  ])("compares", (name) => {
+    expect(foo())("Not a call of it", 1);
+  });
+  // it("is commented out", () => {});
 });
+describe.each([["a"]])("Group %s", () => {});
 expect(screen.getByText("Not a test", { exact: false }));
 """
 
@@ -101,7 +114,13 @@ expect(screen.getByText("Not a test", { exact: false }));
     [
         ("web/src/Demo.test.tsx::says why a save failed", None),
         ("web/src/Demo.test.tsx::opens %s", None),
+        ("web/src/Demo.test.tsx::closes %s", None),
+        ("web/src/Demo.test.tsx::keeps a long title", None),
         ("web/src/Demo.test.tsx::Drafts", "not found"),
+        ("web/src/Demo.test.tsx::Group %s", "not found"),
+        ("web/src/Demo.test.tsx::is skipped", "not found"),
+        ("web/src/Demo.test.tsx::Not a call of it", "not found"),
+        ("web/src/Demo.test.tsx::is commented out", "not found"),
         ("web/src/Demo.test.tsx::Not a test", "not found"),
         ("web/src/Gone.test.tsx::says why a save failed", "not found"),
         ("web/src/Demo.test.tsx", "no `- **Tests:**"),
@@ -117,6 +136,19 @@ def test_scenario_check_accepts_a_web_test_by_file_and_title(
     problems = scenario_violations(tmp_path)
     assert len(problems) == (0 if problem is None else 1)
     assert problem is None or problem in problems[0]
+
+
+@pytest.mark.parametrize(("web", "missing"), [("Demo", False), ("Gone", True)])
+def test_scenario_check_finds_a_missing_web_file_beside_a_python_test(
+    tmp_path: Path, web: str, missing: bool
+) -> None:
+    """#353: a web file named without a title must still exist."""
+    file = f"web/src/{web}.test.tsx"
+    _change(tmp_path, tests=f"- **Tests:** `tests/test_demo.py::test_demo`, `{file}`")
+    (tmp_path / "web" / "src").mkdir(parents=True)
+    (tmp_path / "web" / "src" / "Demo.test.tsx").write_text(WEB_TEST, encoding="utf-8")
+    problems = scenario_violations(tmp_path)
+    assert [f"{file} not found" in p for p in problems] == ([True] if missing else [])
 
 
 SLICED_SPEC = """# tooling Delta Specification
