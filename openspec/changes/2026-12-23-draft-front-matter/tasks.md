@@ -3,6 +3,6 @@
 ## Vertical Slices (`Red → Green → Refactor`)
 
 - [x] **S1. Front matter holds plain values**
-  - **Red:** `tests/test_draft_front_matter.py`; `tests/test_brand_yaml_rules.py`.
-  - **Green:** `engine/plain_yaml.py`; `engine/contracts.py`; `engine/api/routes_editorial.py`; `engine/production/writer.py`; `engine/services.py`; `engine/api/routes_admin.py`.
-  - **Verify:** `uv run pytest tests/test_draft_front_matter.py tests/test_brand_yaml_rules.py tests/test_writer.py tests/test_m18_06_import.py`.
+  - **Red:** `tests/test_draft_front_matter.py`; `tests/test_brand_yaml_rules.py`; `tests/test_research.py`.
+  - **Green:** `engine/plain_yaml.py`; `engine/contracts.py`; `engine/api/routes_editorial.py`; `engine/production/writer.py`; `engine/services.py`; `engine/api/routes_admin.py`; `engine/research.py`.
+  - **Verify:** `uv run pytest tests/test_draft_front_matter.py tests/test_brand_yaml_rules.py tests/test_research.py tests/test_writer.py tests/test_m18_06_import.py`.

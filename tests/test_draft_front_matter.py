@@ -8,6 +8,7 @@ from typing import Any
 
 import psycopg
 import pymupdf
+import pymupdf4llm  # type: ignore[import-untyped]
 import pytest
 import yaml
 
@@ -58,6 +59,10 @@ REFUSED = {
     + "}"
     + BODY,
     "long front matter": f"---\nnote: {'n' * 100_001}" + BODY,
+    "NUL": '---\ntitle: "a\\0b"' + BODY,
+    "half a character": '---\ntitle: "\\ud800"' + BODY,
+    "same key twice": "---\ntitle: a\ntitle: b" + BODY,
+    "same key twice in a list": "---\nfaq: [{question: a, answer: b, answer: c}]" + BODY,
 }
 
 
@@ -174,29 +179,70 @@ def test_long_draft_is_refused_by_mcp(
     assert TOO_LONG in json.dumps(_call_mcp_tool(server, tool, arguments))
 
 
-@pytest.mark.parametrize("suffix", [".md", ".pdf"])
 @pytest.mark.parametrize("command", ["import-draft", "adapt-draft"])
 def test_long_draft_is_refused_by_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    file = tmp_path / "draft.md"
+    file.write_text(LONGEST + "t", encoding="utf-8")
+    assert cli.main([command, "--file", str(file), "--stateless"]) == 1
+    assert capsys.readouterr().err.strip() == f"Error: {TOO_LONG}"
+
+
+def _pdf(file: Path, line: str, *, rows: int = 1, pages: int = 1) -> Path:
+    with pymupdf.open() as pdf:  # type: ignore[no-untyped-call]
+        for _ in range(pages):
+            page = pdf.new_page(width=4000, height=4000)
+            for row in range(rows):
+                page.insert_text((50, 50 + 20 * row), line)
+        pdf.save(file)
+    return file
+
+
+def _count_layout_steps(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
+    real = pymupdf4llm.to_markdown
+
+    def _to_markdown(doc: Any) -> Any:
+        calls.append(len(doc))
+        return real(doc) if len(doc) == 1 else "# Short"
+
+    monkeypatch.setattr(pymupdf4llm, "to_markdown", _to_markdown)
+    return calls
+
+
+def test_long_pdf_is_refused_before_the_layout_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = _pdf(tmp_path / "draft.pdf", "word " * 101, rows=100, pages=4)
+    calls = _count_layout_steps(monkeypatch)
+    assert cli.main(["import-draft", "--file", str(file), "--stateless"]) == 1
+    assert capsys.readouterr().err.strip() == f"Error: {TOO_LONG}"
+    assert calls == []
+
+
+@pytest.mark.parametrize("stateless", [True, False])
+def test_adapted_pdf_is_read_once(
+    adapt_ready: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    command: str,
-    suffix: str,
+    stateless: bool,
 ) -> None:
-    file = tmp_path / f"draft{suffix}"
-    refusal = TOO_LONG
-    if suffix == ".pdf":
-        # A real PDF through the real extractor. It needs 30 s for 200,000 characters,
-        # so the limit is lower here.
-        with pymupdf.open() as pdf:  # type: ignore[no-untyped-call]
-            pdf.new_page().insert_text((72, 72), "Stock control in a small shop")
-            pdf.save(file)
-        monkeypatch.setattr(writer, "MAX_DRAFT_CHARS", 20, raising=False)
-        refusal = "The draft is longer than 20 characters."
+    file = _pdf(tmp_path / "draft.pdf", "Stock control in a small shop")
+    calls = _count_layout_steps(monkeypatch)
+    if stateless:
+        answer = services.adapt_draft_stateless(file_path=file, offline=True)
     else:
-        file.write_text(LONGEST + "t", encoding="utf-8")
-    assert cli.main([command, "--file", str(file), "--stateless"]) == 1
-    assert capsys.readouterr().err.strip() == f"Error: {refusal}"
+        answer = services.adapt_draft_for_workspace(
+            db_conn,
+            workspace_id=adapt_ready["workspace_id"],
+            user_id=adapt_ready["admin"],
+            file_path=file,
+            offline=True,
+        )
+    assert answer["adapted_markdown"].startswith("---\ntitle: ")
+    assert calls == [1]
 
 
 def test_longest_draft_is_accepted() -> None:
@@ -230,6 +276,33 @@ def test_plain_title_is_kept(value: str, title: str) -> None:
     assert writer.parse_markdown_draft(f"---\ntitle: {value}" + BODY).title == title
 
 
+def test_hint_about_quotes_is_for_syntax_errors_only() -> None:
+    error = ""
+    try:
+        writer.parse_markdown_draft(REFUSED["bad date"])
+    except ValueError as exc:
+        error = str(exc)
+    assert error == "Front matter is not valid."
+
+
+@pytest.mark.parametrize("block", ["A sentence, not a map.", "- one\n- two", "# Heading"])
+def test_text_between_rules_that_is_not_a_map_stays_in_the_body(block: str) -> None:
+    text = f"---\n{block}\n---\n\nLast part."
+    draft = writer.parse_markdown_draft(text)
+    assert draft.body_md == text
+    assert draft.meta_description != "---"
+
+
+def test_empty_front_matter_is_left_out() -> None:
+    assert writer.parse_markdown_draft("---\n\n---\n\nText.").body_md == "Text."
+
+
+@pytest.mark.parametrize("head", ["", "---\r\ntitle: a\r\n---\r\n"])
+def test_windows_line_ends_become_plain_line_ends(head: str) -> None:
+    draft = writer.parse_markdown_draft(f"{head}# Heading\r\n\r\nText.\r\n")
+    assert draft.body_md == "# Heading\n\nText."
+
+
 def test_rules_in_the_body_are_not_front_matter() -> None:
     text = "# Heading\n\nFirst part.\n\n---\n\na: &a [b]\n\n---\n\nLast part."
     assert writer.parse_markdown_draft(text).body_md == text
@@ -257,7 +330,15 @@ def _rows(conn: psycopg.Connection[Any], workspace_id: str) -> tuple[Any, ...] |
 @pytest.mark.parametrize("adapt", [False, True])
 @pytest.mark.parametrize(
     "name",
-    ["alias", "syntax", "too many lists", "typed date", "201 source addresses"],
+    [
+        "alias",
+        "syntax",
+        "too many lists",
+        "typed date",
+        "201 source addresses",
+        "NUL",
+        "half a character",
+    ],
 )
 def test_import_route_answers_400(
     adapt_ready: dict[str, Any],
@@ -277,6 +358,39 @@ def test_import_route_answers_400(
     assert answer.status_code == 400
     assert answer.json()["code"] == "INVALID_REQUEST"
     assert answer.json()["user_message"].startswith("Front matter ")
+    db_conn.commit()
+    assert _rows(db_conn, ws) == before
+
+
+@pytest.mark.parametrize("adapt", [False, True])
+@pytest.mark.parametrize(
+    "case",
+    [
+        (LONGEST + "t", TOO_LONG),
+        ("# Heading\n\na\0b", "The draft has a character that Macy cannot save."),
+    ],
+)
+def test_import_route_checks_the_role_and_then_the_text(
+    adapt_ready: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    case: tuple[str, str],
+    adapt: bool,
+) -> None:
+    text, message = case
+    ws = str(adapt_ready["workspace_id"])
+    db_conn.commit()
+    before = _rows(db_conn, ws)
+    body = {"workspace_id": ws, "body_md": text, "adapt": adapt}
+    answers = []
+    with _client(monkeypatch) as client:
+        monkeypatch.setattr(client._transport, "raise_server_exceptions", False)
+        for who in ("viewer", "editor"):
+            hdrs = _login(client, adapt_ready[f"{who}_email"])
+            answers.append(client.post("/api/v1/drafts/import", json=body, headers=hdrs))
+    assert [answer.status_code for answer in answers] == [403, 400]
+    assert answers[1].json()["user_message"] == message
+    assert all("Heading" not in answer.text for answer in answers)
     db_conn.commit()
     assert _rows(db_conn, ws) == before
 

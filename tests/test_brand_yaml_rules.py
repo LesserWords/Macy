@@ -62,11 +62,17 @@ def test_long_text_is_refused(
 ) -> None:
     longest = VALID + "#" * (100_000 - len(VALID))
     with _client(monkeypatch) as client:
-        answers = [
-            _import(client, team["admin_email"], team["workspace_id"], text).status_code
-            for text in (longest + "#", longest)
-        ]
-    assert answers == [422, 200]
+        viewer, long, accepted = (
+            _import(client, team[f"{who}_email"], team["workspace_id"], text)
+            for who, text in (
+                ("viewer", longest + "#"),
+                ("admin", longest + "#"),
+                ("admin", longest),
+            )
+        )
+    assert [viewer.status_code, long.status_code, accepted.status_code] == [403, 400, 200]
+    assert long.json()["user_message"] == "Brand YAML is longer than 100000 characters."
+    assert "Calm" not in viewer.text + long.text
     assert len(loads) == 1
 
 
@@ -112,6 +118,15 @@ def test_role_is_checked_first(
             "Brand field 'prohibited_phrases' is missing or not valid.",
         ),
         ("private-text", "Brand fixture must be a YAML mapping"),
+        (
+            VALID + 'brand_name: "private-text\\0"\n',
+            "Brand YAML has a character that Macy cannot save.",
+        ),
+        (
+            VALID + "schema_version: 9223372036854775808\n",
+            "Brand field 'schema_version' is missing or not valid.",
+        ),
+        (VALID + "voice: private-text\n", "Brand YAML has the same key twice in one map."),
     ],
 )
 def test_error_names_the_rule_and_not_the_value(

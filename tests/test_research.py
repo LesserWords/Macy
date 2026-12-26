@@ -209,6 +209,19 @@ def test_detect_language_pt_and_en(monkeypatch: pytest.MonkeyPatch) -> None:
     assert research.detect_language("12345") is None
 
 
+def test_language_detector_reads_the_first_part_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The time of the detector grows with the square of the length of one word."""
+    read: list[str] = []
+
+    class _Detector:
+        def detect_language_of(self, text: str) -> None:
+            read.append(text)
+
+    monkeypatch.setattr("engine.research._get_language_detector", _Detector)
+    research.detect_language("\n" * 6_000 + "w" * 200_000)
+    assert read == ["w" * 5_000]
+
+
 def test_rss_plugin_parsing_and_filtering(monkeypatch: pytest.MonkeyPatch) -> None:
     xml_feed = """<?xml version="1.0" encoding="UTF-8"?>
     <rss version="2.0">
