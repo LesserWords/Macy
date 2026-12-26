@@ -289,3 +289,4 @@ _.http_error_301 = safe_http.SafeRedirectHandler.http_error_301
 _.http_error_303 = safe_http.SafeRedirectHandler.http_error_303
 _.http_error_307 = safe_http.SafeRedirectHandler.http_error_307
 _.http_error_308 = safe_http.SafeRedirectHandler.http_error_308
+_._drop_claims = contracts.DraftTextAnswer._drop_claims

@@ -200,15 +200,14 @@ def _get_language_detector() -> LanguageDetector:
     ).build()
 
 
-MAX_LANGUAGE_SAMPLE_CHARS = 5_000  # the detector is slow on one very long word
+_LONG_WORD_RE = re.compile(r"(\w{60})\w+")  # the detector is slow on one very long word
 
 
 def detect_language(text: str | None) -> str | None:
     """Detect primary BCP-47 language tag ('pt' or 'en') using lingua-py."""
-    sample = (text or "").strip()[:MAX_LANGUAGE_SAMPLE_CHARS]
-    if not sample:
+    if not text or not text.strip():
         return None
-    detected = _get_language_detector().detect_language_of(sample)
+    detected = _get_language_detector().detect_language_of(_LONG_WORD_RE.sub(r"\1", text))
     if detected is None:
         return None
     return "pt" if detected == Language.PORTUGUESE else "en"

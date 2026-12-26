@@ -586,7 +586,7 @@ def _default_meta_description(body_md: str, fallback: str) -> str:
     """Derive a concise meta description from the first non-heading paragraph."""
     for line in body_md.splitlines():
         stripped = line.strip()
-        if stripped and not stripped.startswith(("#", "---")):
+        if stripped and not stripped.startswith("#"):
             return stripped[:155]
     return fallback[:155]
 
@@ -641,7 +641,14 @@ def split_front_matter(markdown_text: str) -> tuple[dict[str, Any], str]:
     if not block.strip():
         return {}, body.strip()
     meta = load_plain_yaml(block, name="Front matter")
-    return (meta, body.strip()) if isinstance(meta, dict) else ({}, text)
+    if not isinstance(meta, dict):
+        # It can hold internal notes, so it must not become a part of the article.
+        msg = (
+            "The text between the first two `---` lines is not `name: value` lines. "
+            "Correct it, or remove the lines."
+        )
+        raise PlainYAMLError(msg)
+    return meta, body.strip()
 
 
 def front_matter_source_urls(meta: dict[str, Any]) -> dict[str, str]:

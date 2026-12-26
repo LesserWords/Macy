@@ -44,6 +44,7 @@ from engine.contracts import (
     ContentDraft,
     CrawlConfig,
     DraftClaim,
+    DraftTextAnswer,
     ImagePromptProposal,
     ImageSlot,
     PublishedContent,
@@ -6233,7 +6234,7 @@ def _ai_action_call(
     )[0]
     answer = llm_mod.structured_call(
         stage="write",
-        model_cls=ImagePromptProposal if image else ContentDraft,
+        model_cls=ImagePromptProposal if image else DraftTextAnswer,
         prompt=template,
         input=action["input"],
         workspace_id=params["workspace_id"],
@@ -10003,7 +10004,7 @@ def _prepare_external_documents(
     from engine.research import canonicalize_url
 
     prepared: list[tuple[str, dict[str, Any]]] = []
-    for spec in documents:
+    for position, spec in enumerate(documents, start=1):
         url = str(spec.get("url") or "").strip()
         if url:
             safe_http.validate_safe_url(url)
@@ -10011,7 +10012,7 @@ def _prepare_external_documents(
             url = f"https://external.macy.local/doc/{uuid.uuid4()}"
         canonical_url = canonicalize_url(url)
         if len(canonical_url.encode()) > MAX_DOCUMENT_URL_BYTES:
-            msg = f"A source address is longer than {MAX_DOCUMENT_URL_BYTES} bytes."
+            msg = f"Source address {position} is longer than {MAX_DOCUMENT_URL_BYTES} bytes."
             raise ValueError(msg)
         prepared.append((canonical_url, {**spec, "url": url}))
     return prepared

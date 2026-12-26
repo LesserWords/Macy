@@ -285,7 +285,7 @@ sequenceDiagram
 Macy supports **Agent-Driven Mode** (an external AI agent conducts search/writing and uses Macy as the Editorial Compliance & Gate 2 Pipeline):
 
 1. **Interactive Clients (Antigravity, Claude Code, Cursor):**
-   - Call `macy_ingest_research_documents(workspace_id, topic, documents)` to register SSRF-validated external sources (`documents` + `research_records`). A document that the workspace already stores does not change; `reused_document_ids` lists it, and `reused_documents` gives its `fetch_status` and `date_status`.
+   - Call `macy_ingest_research_documents(workspace_id, topic, documents)` to register SSRF-validated external sources (`documents` + `research_records`). A document that the workspace already stores does not change; `reused_document_ids` lists it, and `reused_documents` gives its `fetch_status` and `date_status`. An address has at most 2,500 bytes; the error gives the position of a longer address in `documents`, and nothing is stored.
    - Read `entry_warnings`. Each item has the position of the entry in your call (`index`, from 0) and a `reason`:
      - `same_address`: an earlier entry has the same address, so the text of this entry was not stored.
      - `record_kept`: the run already has a record for the address, so the text of this entry was not stored.

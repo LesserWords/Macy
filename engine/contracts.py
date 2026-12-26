@@ -11,8 +11,10 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     BaseModel,
     BeforeValidator,
+    ConfigDict,
     Field,
     ValidationInfo,
+    WithJsonSchema,
     field_validator,
     model_validator,
 )
@@ -445,9 +447,11 @@ class EditorialBrief(BaseModel):
 
 
 # The kinds that `draft_claims` accepts. An empty kind was always stored as `analysis`.
+# The model still gets a plain string in its answer schema, as the prompts were tested.
 ClaimKind = Annotated[
     Literal["fact", "analysis", "recommendation"],
-    BeforeValidator(lambda v: "analysis" if v == "" else v),
+    BeforeValidator(lambda v: v.strip().lower() or "analysis" if isinstance(v, str) else v),
+    WithJsonSchema({"type": "string"}),
 ]
 
 
@@ -545,6 +549,19 @@ class ContentDraft(BaseModel):
     cta: DraftCTA = Field(default_factory=DraftCTA)
     claims: list[DraftClaim] = Field(default_factory=list)
     image_slots: list[ImageSlot] = Field(default_factory=list)
+
+
+# A Send to AI answer. Macy keeps its text fields only, so a wrong claim does not fail a paid
+# answer. The title and the docstring keep the answer schema equal to that of `ContentDraft`.
+class DraftTextAnswer(ContentDraft):
+    """Generated article draft with claims and metadata."""
+
+    model_config = ConfigDict(title="ContentDraft")
+
+    @field_validator("claims", mode="before")
+    @classmethod
+    def _drop_claims(cls, _value: Any) -> list[Any]:
+        return []
 
 
 class Finding(BaseModel):
