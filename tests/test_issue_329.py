@@ -16,11 +16,54 @@ from tests.test_m18_06_ai_actions import _login
 from tests.test_m18_06_brief import _route_bed, _run
 from tests.test_mcp_research_gate1 import _call_mcp_tool
 
-CLI_REPAIR = (
-    "`macy brief --workspace <workspace> --topic-id <topic id> --force --format-slug <slug>`"
+REFUSAL = "Unknown format_slug 'blogg'; known formats: blog, blog-long, blog-short"
+KEEPS = " This draft keeps its old brief."
+STUDIO_REPAIR = (
+    "Open the Brief tab of the draft, choose a format and click Regenerate. Then click Write draft."
 )
-MCP_REPAIR = "`macy_get_editorial_brief` with `force_regenerate=true` and a known `format_slug`"
-STUDIO_REPAIR = "Open the Brief tab of the draft, choose a format and click Regenerate."
+STUDIO_DRAFT_REPAIR = (
+    "Open the Brief tab of the draft, choose a format and click Regenerate. "
+    "Then click Write draft: this draft keeps its old brief."
+)
+STUDIO_REPAIRED = (
+    "Open the Brief tab of the draft and click Write draft to write a new draft from the new brief."
+)
+
+
+def _cli_repair(bed: dict[str, Any]) -> str:
+    return (
+        ". Make a new brief: `macy brief --workspace <workspace> "
+        f"--topic-id {bed['opportunity']['id']} --force --format-slug <slug>`. "
+        "Then write a new draft from it: "
+        "`macy write --workspace <workspace> --brief-id <new brief id>`."
+    )
+
+
+def _mcp_repair(bed: dict[str, Any]) -> str:
+    return (
+        ". Make a new brief: call `macy_get_editorial_brief` with "
+        f"`opportunity_id={bed['opportunity']['id']}`, `force_regenerate=true` and a known "
+        "`format_slug`. Then write a new draft from it with `macy_generate_draft`."
+    )
+
+
+def _mcp(bed: dict[str, Any], tool: str, **args: Any) -> str:
+    out = _call_mcp_tool(
+        create_mcp_server(mock=False, allow_owner_fallback=True, env={"APP_ENV": "development"}),
+        tool,
+        {
+            "workspace_id": str(bed["workspace_id"]),
+            "actor_email": bed["editor"]["email"],
+            "offline": True,
+            **args,
+        },
+    )
+    return str(out["message"])
+
+
+def _editable_draft(conn: psycopg.Connection[Any], bed: dict[str, Any]) -> None:
+    conn.execute("UPDATE drafts SET status = 'draft' WHERE id = %s", (bed["draft_id"],))
+    conn.commit()
 
 
 def _unknown_format_bed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
@@ -69,8 +112,7 @@ def test_cli_refusal_names_the_cli_repair(
     tmp_path: Path,
 ) -> None:
     bed = _unknown_format_bed(db_conn)
-    db_conn.execute("UPDATE drafts SET status = 'draft' WHERE id = %s", (bed["draft_id"],))
-    db_conn.commit()
+    _editable_draft(db_conn, bed)
     ids = {"brief": str(bed["brief_row"]["id"]), "draft": str(bed["draft_id"])}
     name, flag, key = command
 
@@ -83,54 +125,94 @@ def test_cli_refusal_names_the_cli_repair(
 
     err = capsys.readouterr().err
     assert code == 1
-    assert "Unknown format_slug 'blogg'" in err
-    assert CLI_REPAIR in err
-    assert "force_regenerate" not in err
+    keeps = KEEPS if name == "evaluate" else ""
+    assert err.strip().endswith(f"Error: {REFUSAL}{_cli_repair(bed)}{keeps}")
 
 
-def test_mcp_refusal_names_the_mcp_repair(db_conn: psycopg.Connection[Any]) -> None:
+@pytest.mark.parametrize("tool", ["macy_generate_draft", "macy_evaluate_draft"])
+def test_mcp_refusal_names_the_mcp_repair(db_conn: psycopg.Connection[Any], tool: str) -> None:
     bed = _unknown_format_bed(db_conn)
-
-    out = _call_mcp_tool(
-        create_mcp_server(mock=False, allow_owner_fallback=True, env={"APP_ENV": "development"}),
-        "macy_generate_draft",
-        {
-            "workspace_id": str(bed["workspace_id"]),
-            "brief_id": str(bed["brief_row"]["id"]),
-            "actor_email": bed["editor"]["email"],
-            "offline": True,
-        },
+    _editable_draft(db_conn, bed)
+    evaluate = tool == "macy_evaluate_draft"
+    target = (
+        {"draft_id": str(bed["draft_id"])}
+        if evaluate
+        else {"brief_id": str(bed["brief_row"]["id"])}
     )
 
-    assert "Unknown format_slug 'blogg'" in out["message"]
-    assert MCP_REPAIR in out["message"]
-    assert "macy brief" not in out["message"]
+    message = _mcp(bed, tool, **target)
+
+    assert message == f"{REFUSAL}{_mcp_repair(bed)}{KEEPS if evaluate else ''}"
 
 
-def test_api_refusal_names_the_studio_repair(api_bed: dict[str, Any]) -> None:
+def test_api_refusal_names_the_studio_repair(
+    db_conn: psycopg.Connection[Any], api_bed: dict[str, Any]
+) -> None:
     bed = api_bed
+    _editable_draft(db_conn, bed)
     ws, url = str(bed["workspace_id"]), f"/api/v1/briefs/{bed['brief_row']['id']}"
     revise = {"workspace_id": ws, "kind": "revise_brief", "instructions": "shorter"}
+    run = {**revise, "target": "integrated", "confirm_unknown_cost": True}
 
     with TestClient(create_api_app()) as client:
         hdrs = _login(client, bed["editor"]["email"])
         refusals = [
             client.post(f"{url}/ai-actions/preview", headers=hdrs, json=revise),
-            client.post(
-                f"{url}/ai-actions/preview",
-                headers=hdrs,
-                json={"workspace_id": ws, "kind": "regenerate_brief"},
-            ),
+            client.post(f"{url}/ai-actions", headers=hdrs, json=run),
             client.post(f"{url}/write", headers=hdrs, json={"workspace_id": ws, "preview": True}),
+            client.post(
+                f"{url}/write",
+                headers=hdrs,
+                json={"workspace_id": ws, "confirm_unknown_cost": True},
+            ),
         ]
+        check = client.post(
+            f"/api/v1/drafts/{bed['draft_id']}/check", headers=hdrs, json={"workspace_id": ws}
+        )
 
-    for resp in refusals:
+    for resp, hint in [*((r, STUDIO_REPAIR) for r in refusals), (check, STUDIO_DRAFT_REPAIR)]:
         assert resp.status_code == 400
-        body = resp.json()
-        assert body["code"] == "BRIEF_FORMAT_UNKNOWN"
-        assert "Unknown format_slug 'blogg'" in body["user_message"]
-        assert body["recovery_hint"] == STUDIO_REPAIR
-        assert "macy" not in body["user_message"]
+        assert resp.json() == {
+            "code": "BRIEF_FORMAT_UNKNOWN",
+            "user_message": REFUSAL,
+            "recovery_hint": hint,
+        }
+    assert _latest(db_conn, bed) == (1, "blogg")
+
+
+def test_old_draft_of_a_repaired_brief_asks_only_for_a_new_draft(
+    db_conn: psycopg.Connection[Any],
+    api_bed: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bed = api_bed
+    _editable_draft(db_conn, bed)
+    new = _run(db_conn, bed, format_slug="blog-short")["brief"]["id"]
+    ws, draft = str(bed["workspace_id"]), str(bed["draft_id"])
+
+    code = cli.main(["evaluate", "--workspace", ws, "--draft-id", draft, "--offline"])
+    err = capsys.readouterr().err
+    message = _mcp(bed, "macy_evaluate_draft", draft_id=draft)
+    with TestClient(create_api_app()) as client:
+        hdrs = _login(client, bed["editor"]["email"])
+        check = client.post(
+            f"/api/v1/drafts/{draft}/check", headers=hdrs, json={"workspace_id": ws}
+        )
+
+    assert code == 1
+    assert err.strip().endswith(
+        f"Error: {REFUSAL}. Write a new draft from the new brief: "
+        f"`macy write --workspace <workspace> --brief-id {new}`."
+    )
+    assert message == (
+        f"{REFUSAL}. Write a new draft from the new brief: "
+        f"call `macy_generate_draft` with `brief_id={new}`."
+    )
+    assert check.json() == {
+        "code": "BRIEF_FORMAT_REPAIRED",
+        "user_message": REFUSAL,
+        "recovery_hint": STUDIO_REPAIRED,
+    }
 
 
 def test_api_regenerates_with_the_chosen_format(
@@ -222,3 +304,12 @@ def test_viewer_cannot_choose_a_format(
     with pytest.raises(PermissionError):
         _run(db_conn, bed, format_slug="blog", user_id=bed["viewer"]["user_id"])
     assert _latest(db_conn, bed) == (1, "blogg")
+
+
+def test_known_format_cannot_be_replaced(db_conn: psycopg.Connection[Any]) -> None:
+    bed = _route_bed(db_conn)
+
+    with pytest.raises(ValueError, match="only when the stored one is unknown"):
+        _run(db_conn, bed, format_slug="blog-short")
+
+    assert _latest(db_conn, bed) == (1, "blog")

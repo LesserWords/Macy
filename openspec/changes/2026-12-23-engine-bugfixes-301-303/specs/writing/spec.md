@@ -37,4 +37,4 @@ A brief or draft SHALL NOT use a built-in format when the named format pack is u
 - **WHEN** a stored brief holds a format that no pack has
 - **THEN** a request for a known format makes a new brief, and the write preview refuses the old one and names the repair
 - **Slice:** S1
-- **Tests:** `tests/test_review2_301_303.py::test_a_stored_format_with_other_case_is_made_again`, `tests/test_review2_301_303.py::test_the_write_preview_refuses_a_brief_with_an_unknown_format`
+- **Tests:** `tests/test_review2_301_303.py::test_a_stored_format_with_other_case_is_made_again`, `tests/test_review2_301_303.py::test_the_write_preview_refuses_a_brief_with_an_unknown_format`, `tests/test_issue_329.py::test_cli_refusal_names_the_cli_repair`, `tests/test_issue_329.py::test_mcp_refusal_names_the_mcp_repair`, `tests/test_issue_329.py::test_api_refusal_names_the_studio_repair`

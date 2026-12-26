@@ -233,4 +233,15 @@ describe("BriefTab", () => {
     );
     expect(props.onPreview).toHaveBeenCalledWith({ kind: "regenerate_brief", format_slug: "blog-short" });
   });
+
+  it("drops the cost preview when the format changes", async () => {
+    const props = renderPanel({ data: UNKNOWN_FORMAT });
+    const format = screen.getByLabelText("Format");
+    fireEvent.change(format, { target: { value: "blog-short" } });
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await screen.findByRole("button", { name: "Create new version" });
+    fireEvent.change(format, { target: { value: "blog-long" } });
+    expect(screen.queryByRole("button", { name: "Create new version" })).toBeNull();
+    expect(props.onRun).not.toHaveBeenCalled();
+  });
 });
