@@ -739,10 +739,12 @@ describe("A brief that was written never reads as failed (#352)", () => {
     ["on the page, when the panel is closed", "Findings"],
   ])("says %s that unsaved text kept the new draft from opening", async (_where, leaveFor) => {
     stub();
-    let answer!: (res: Response) => void;
+    let answer: ((res: Response) => void) | undefined;
     ctl.on = (path, init) => {
       if (path === "/api/v1/briefs/b-1/write")
         return String(init?.body).includes("preview") ? json(estimate) : new Promise<Response>((resolve) => (answer = resolve));
+      // The message does not wait for the lists.
+      if (answer && path.startsWith("/api/v1/home")) return new Promise<Response>(() => {});
       if (path.startsWith("/api/v1/ideas/o-1/brief")) return json(brief);
       const first = draft("d-1", "Shade trees");
       if (path.startsWith("/api/v1/drafts/d-1?")) return json({ ...first, draft: { ...first.draft, image_slots: slots } });
@@ -755,9 +757,9 @@ describe("A brief that was written never reads as failed (#352)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Write now" }));
     fireEvent.change(screen.getByLabelText("Asset delivered (https address)"), { target: { value: "https://example.com/a.webp" } });
     if (leaveFor) fireEvent.click(screen.getByRole("tab", { name: leaveFor }));
-    answer(json({ draft: { id: "d-2" } }));
+    answer?.(json({ draft: { id: "d-2" } }));
 
-    await findAlert("The draft was written. Open it from Drafts; you have unsaved changes here.");
+    await findAlert("The draft was written. Open it from Drafts; unsaved changes kept it from opening here.");
     expect(alertTexts().filter((text) => text.includes("The draft was written")).length).toBe(1);
     expect(screen.getByRole("heading", { level: 1, name: "Shade trees" })).toBeTruthy();
     expect((screen.getByLabelText("Asset delivered (https address)") as HTMLInputElement).value).toBe("https://example.com/a.webp");

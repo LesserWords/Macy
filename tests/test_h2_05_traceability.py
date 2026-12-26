@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -149,6 +150,20 @@ def test_scenario_check_finds_a_missing_web_file_beside_a_python_test(
     (tmp_path / "web" / "src" / "Demo.test.tsx").write_text(WEB_TEST, encoding="utf-8")
     problems = scenario_violations(tmp_path)
     assert [f"{file} not found" in p for p in problems] == ([True] if missing else [])
+
+
+def test_scenario_check_reads_a_long_web_test_at_once(tmp_path: Path) -> None:
+    """#353: the time to miss a title grew four times with each line of an `it.each` body."""
+    _change(tmp_path, tests="- **Tests:** `web/src/Demo.test.tsx::gone`")
+    (tmp_path / "web" / "src").mkdir(parents=True)
+    body = "      step();\n" * 11
+    (tmp_path / "web" / "src" / "Demo.test.tsx").write_text(
+        f'  it.each(CASES)("opens %s", () => {{\n{body}  }});\n', encoding="utf-8"
+    )
+    start = time.perf_counter()
+    problems = scenario_violations(tmp_path)
+    assert time.perf_counter() - start < 1
+    assert len(problems) == 1
 
 
 SLICED_SPEC = """# tooling Delta Specification
