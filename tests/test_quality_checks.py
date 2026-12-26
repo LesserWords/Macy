@@ -18,6 +18,7 @@ from engine.contracts import (
     ContentDraft,
     DraftClaim,
     EditorialBrief,
+    FAQItem,
     QualityReport,
 )
 from engine.integrations.fakes import FakeLLM
@@ -1013,3 +1014,26 @@ def test_hypothesis_keyword_density_band(n_filler: int) -> None:
     )
     res = checks.check_keyword_density(draft, kw)
     assert res.passed is (0.5 <= res.metadata["density"] <= 2.5)
+
+
+ENGLISH = "The market grew a lot this year because shops sold more glasses. " * 95
+PORTUGUESE = "O mercado cresceu muito neste ano porque as lojas venderam mais. "
+
+
+@pytest.mark.parametrize("place", ["body", "faq"])
+def test_language_check_reads_the_whole_draft(place: str) -> None:
+    """A start in the right language does not hide a draft in another language."""
+    wrong = PORTUGUESE * 780
+    draft = ContentDraft(
+        title="Stock control",
+        slug="stock-control",
+        meta_description="How shops sell more glasses",
+        body_md=ENGLISH + (wrong if place == "body" else ""),
+        faq=[FAQItem(question="Why?", answer=wrong)] if place == "faq" else [],
+    )
+    result = checks.check_language_matches(draft, expected_locale="en-US")
+    assert (result.passed, result.severity, result.metadata["detected"]) == (
+        False,
+        "critical",
+        "pt",
+    )

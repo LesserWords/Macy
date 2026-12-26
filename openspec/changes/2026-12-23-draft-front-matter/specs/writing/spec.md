@@ -54,10 +54,10 @@ The system SHALL accept a draft of at most 200,000 characters, with its front ma
 - **Tests:** `tests/test_draft_front_matter.py::test_long_pdf_is_refused_before_the_layout_step`, `tests/test_draft_front_matter.py::test_adapted_pdf_is_read_once`
 
 #### Scenario: Language check of a long word
-- **WHEN** a text is long
-- **THEN** the language detector reads its first 5,000 characters only
+- **WHEN** a draft has a very long word, or a start in the right language and a longer part in another language
+- **THEN** the detector reads the whole text with words of at most 60 characters, and the check finds the wrong language
 - **Slice:** S1
-- **Tests:** `tests/test_research.py::test_language_detector_reads_the_first_part_only`
+- **Tests:** `tests/test_research.py::test_language_of_one_very_long_word_is_found_in_time`, `tests/test_quality_checks.py::test_language_check_reads_the_whole_draft`
 
 #### Scenario: Long text that is not a number
 - **WHEN** a quoted value has 1,000 or more digits
@@ -79,15 +79,21 @@ The system SHALL accept a draft of at most 200,000 characters, with its front ma
 
 #### Scenario: Kind of a claim
 - **WHEN** a claim has a kind that is not `fact`, `analysis` or `recommendation`
-- **THEN** the import stops before any write, and the error names the field and the kinds; an empty kind is `analysis`
+- **THEN** the import stops before any write, and the error names the field and the kinds; an empty kind is `analysis`, and spaces and capital letters do not matter
 - **Slice:** S1
 - **Tests:** `tests/test_draft_front_matter.py::test_claim_kind_error_names_the_field_and_the_kinds`, `tests/test_draft_front_matter.py::test_claim_kind_that_the_database_holds_is_kept`, `tests/test_draft_front_matter.py::test_import_route_answers_400`
 
-#### Scenario: Long source address
-- **WHEN** a source address of an adaptation has more than 2,500 bytes in its normal form
-- **THEN** the API answers 400 before any write or model call
+#### Scenario: Claims that Macy does not keep
+- **WHEN** the answer to a Send to AI action has a claim with another kind or without a source
+- **THEN** the proposal is accepted with one ledger row, and the model gets the same answer schema as for a draft
 - **Slice:** S1
-- **Tests:** `tests/test_draft_front_matter.py::test_long_source_address_is_refused_before_a_write`
+- **Tests:** `tests/test_m18_06_ai_actions_integrated.py::test_claims_that_are_not_kept_do_not_fail_a_paid_answer`, `tests/test_m18_06_ai_actions_integrated.py::test_the_model_gets_the_same_answer_schema_as_before`
+
+#### Scenario: Long source address
+- **WHEN** a source address of an import, an adaptation or `macy_ingest_research_documents` has more than 2,500 bytes in its normal form
+- **THEN** the call stops before any write or model call, and the error gives the position of the address and not its value
+- **Slice:** S1
+- **Tests:** `tests/test_draft_front_matter.py::test_long_source_address_is_refused_before_a_write`, `tests/test_mcp_research_gate1.py::test_ingest_names_the_position_of_an_address_that_is_too_long`
 
 #### Scenario: Another format
 - **WHEN** a draft starts with a JSON block
@@ -97,9 +103,9 @@ The system SHALL accept a draft of at most 200,000 characters, with its front ma
 
 #### Scenario: Text between rules
 - **WHEN** a draft starts with text between two `---` lines and this text is not a YAML map
-- **THEN** the text and the lines stay in the body; an empty block is left out
+- **THEN** the import stops with an error that says how to correct it, so that notes are not published; an empty block is left out
 - **Slice:** S1
-- **Tests:** `tests/test_draft_front_matter.py::test_text_between_rules_that_is_not_a_map_stays_in_the_body`, `tests/test_draft_front_matter.py::test_empty_front_matter_is_left_out`
+- **Tests:** `tests/test_draft_front_matter.py::test_text_between_rules_that_is_not_a_map_is_refused`, `tests/test_draft_front_matter.py::test_empty_front_matter_is_left_out`
 
 #### Scenario: Windows line ends
 - **WHEN** a draft has CRLF line ends, with or without front matter

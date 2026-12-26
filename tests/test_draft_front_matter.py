@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import random
 import string
@@ -288,12 +289,22 @@ def test_hint_about_quotes_is_for_syntax_errors_only() -> None:
     assert error == "Front matter is not valid."
 
 
-@pytest.mark.parametrize("block", ["A sentence, not a map.", "- one\n- two", "# Heading"])
-def test_text_between_rules_that_is_not_a_map_stays_in_the_body(block: str) -> None:
-    text = f"---\n{block}\n---\n\nLast part."
-    draft = writer.parse_markdown_draft(text)
-    assert draft.body_md == text
-    assert draft.meta_description != "---"
+NOT_A_MAP = (
+    "The text between the first two `---` lines is not `name: value` lines. "
+    "Correct it, or remove the lines."
+)
+
+
+@pytest.mark.parametrize(
+    "block", ["title:Stock", "title = Stock", "- one\n- two", "# internal note", "A sentence."]
+)
+def test_text_between_rules_that_is_not_a_map_is_refused(block: str) -> None:
+    error = ""
+    try:
+        writer.parse_markdown_draft(f"---\n{block}\n---\n\nLast part.")
+    except ValueError as exc:
+        error = str(exc)
+    assert error == NOT_A_MAP
 
 
 def test_empty_front_matter_is_left_out() -> None:
@@ -372,6 +383,7 @@ def test_import_route_answers_400(
     [
         (LONGEST + "t", TOO_LONG),
         ("# Heading\n\na\0b", "The draft has a character that Macy cannot save."),
+        ("---\n# Heading, an internal note\n---\n\nText.", NOT_A_MAP),
     ],
 )
 def test_import_route_checks_the_role_and_then_the_text(
@@ -411,11 +423,15 @@ def test_claim_kind_error_names_the_field_and_the_kinds() -> None:
 
 
 @pytest.mark.parametrize(
-    ("kind", "stored"), [("''", "analysis"), ("recommendation", "recommendation")]
+    ("kind", "stored"),
+    [("''", "analysis"), ("' Analysis '", "analysis"), ("RECOMMENDATION", "recommendation")],
 )
 def test_claim_kind_that_the_database_holds_is_kept(kind: str, stored: str) -> None:
     text = f"---\nclaims: [{{kind: {kind}, text: a}}]" + BODY
-    assert [claim.kind for claim in writer.parse_markdown_draft(text).claims] == [stored]
+    kinds: list[str] = []
+    with contextlib.suppress(ValueError):
+        kinds = [claim.kind for claim in writer.parse_markdown_draft(text).claims]
+    assert kinds == [stored]
 
 
 @pytest.mark.parametrize("size", [2_500, 2_501])
@@ -446,7 +462,7 @@ def test_long_source_address_is_refused_before_a_write(
         assert answer.status_code == 201
         return
     assert answer.status_code == 400
-    assert answer.json()["user_message"] == "A source address is longer than 2500 bytes."
+    assert answer.json()["user_message"] == "Source address 1 is longer than 2500 bytes."
     assert _rows(db_conn, ws) == before
 
 
