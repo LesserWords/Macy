@@ -6615,6 +6615,7 @@ def build_brief_ai_action(  # noqa: PLR0913
     kind: str,
     instructions: str | None = None,
     research_depth: str | None = None,
+    format_slug: str | None = None,
 ) -> dict[str, Any]:
     """Preview of a brief AI action: prompt, estimate and budget; no search, no LLM (ADR-047).
 
@@ -6684,6 +6685,7 @@ def run_brief_ai_action(  # noqa: PLR0913
     target: str,
     instructions: str | None = None,
     research_depth: str | None = None,
+    format_slug: str | None = None,
     confirm_unknown_cost: bool = False,
     llm_adapter: LLMPort | None = None,
     offline: bool = False,

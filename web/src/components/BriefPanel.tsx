@@ -16,6 +16,8 @@ export interface BriefData {
   brief: { id: string; version: number; payload: Record<string, unknown>; keywords?: BriefKeyword[] };
   versions: { id: string; version: number }[];
   draft_id: string | null;
+  /** The installed formats; filled only when the stored format of the brief is unknown (#329). */
+  format_choices?: string[];
 }
 export interface BriefPreview {
   estimate: { status: "estimated" | "unknown" | "not_tracked"; cost_usd: string | null; calls: number };
@@ -25,6 +27,7 @@ export interface BriefActionInput {
   kind: BriefKind;
   instructions?: string;
   research_depth?: BriefDepth;
+  format_slug?: string;
 }
 export type BriefRunInput = BriefActionInput & { confirm_unknown_cost: boolean };
 

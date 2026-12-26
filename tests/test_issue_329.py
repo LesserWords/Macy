@@ -1,0 +1,214 @@
+"""#329: a stored brief with an unknown format is repaired from every surface."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import psycopg
+import pytest
+from starlette.testclient import TestClient
+
+from engine import cli, db, services
+from engine.mcp.server import create_mcp_server
+from tests.test_m18_06_ai_actions import _login
+from tests.test_m18_06_brief import _route_bed, _run
+from tests.test_mcp_research_gate1 import _call_mcp_tool
+
+CLI_REPAIR = (
+    "`macy brief --workspace <workspace> --topic-id <topic id> --force --format-slug <slug>`"
+)
+MCP_REPAIR = "`macy_get_editorial_brief` with `force_regenerate=true` and a known `format_slug`"
+STUDIO_REPAIR = "Open the Brief tab of the draft, choose a format and click Regenerate."
+
+
+def _unknown_format_bed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    bed = _route_bed(conn)
+    _store_format(conn, bed, "blogg")
+    return bed
+
+
+def _store_format(conn: psycopg.Connection[Any], bed: dict[str, Any], slug: str) -> None:
+    conn.execute(
+        "UPDATE briefs SET payload = jsonb_set(payload, '{format}', to_jsonb(%s::text)) "
+        "WHERE id = %s",
+        (slug, bed["brief_row"]["id"]),
+    )
+    conn.commit()
+
+
+def _latest(conn: psycopg.Connection[Any], bed: dict[str, Any]) -> tuple[int, str]:
+    row = db.get_latest_brief_for_opportunity(
+        conn, workspace_id=bed["workspace_id"], opportunity_id=bed["opportunity"]["id"]
+    )
+    assert row is not None
+    return int(row["version"]), str(row["payload"]["format"])
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["write", "--brief-id", "brief"], ["evaluate", "--draft-id", "draft"]],
+    ids=["write", "evaluate"],
+)
+def test_cli_refusal_names_the_cli_repair(
+    db_conn: psycopg.Connection[Any], capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    bed = _unknown_format_bed(db_conn)
+    db_conn.execute("UPDATE drafts SET status = 'draft' WHERE id = %s", (bed["draft_id"],))
+    db_conn.commit()
+    ids = {"brief": str(bed["brief_row"]["id"]), "draft": str(bed["draft_id"])}
+    name, flag, key = command
+
+    code = cli.main([name, "--workspace", str(bed["workspace_id"]), flag, ids[key], "--offline"])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "Unknown format_slug 'blogg'" in err
+    assert CLI_REPAIR in err
+    assert "force_regenerate" not in err
+
+
+def test_mcp_refusal_names_the_mcp_repair(db_conn: psycopg.Connection[Any]) -> None:
+    bed = _unknown_format_bed(db_conn)
+
+    out = _call_mcp_tool(
+        create_mcp_server(mock=False, allow_owner_fallback=True, env={"APP_ENV": "development"}),
+        "macy_generate_draft",
+        {
+            "workspace_id": str(bed["workspace_id"]),
+            "brief_id": str(bed["brief_row"]["id"]),
+            "actor_email": bed["editor"]["email"],
+            "offline": True,
+        },
+    )
+
+    assert "Unknown format_slug 'blogg'" in out["message"]
+    assert MCP_REPAIR in out["message"]
+    assert "macy brief" not in out["message"]
+
+
+def test_api_refusal_names_the_studio_repair(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine.api.app import create_api_app
+
+    bed = _unknown_format_bed(db_conn)
+    monkeypatch.setenv("APP_ENV", "test")
+    ws, url = str(bed["workspace_id"]), f"/api/v1/briefs/{bed['brief_row']['id']}"
+    revise = {"workspace_id": ws, "kind": "revise_brief", "instructions": "shorter"}
+
+    with TestClient(create_api_app()) as client:
+        hdrs = _login(client, bed["editor"]["email"])
+        refusals = [
+            client.post(f"{url}/ai-actions/preview", headers=hdrs, json=revise),
+            client.post(
+                f"{url}/ai-actions/preview",
+                headers=hdrs,
+                json={"workspace_id": ws, "kind": "regenerate_brief"},
+            ),
+            client.post(f"{url}/write", headers=hdrs, json={"workspace_id": ws, "preview": True}),
+        ]
+
+    for resp in refusals:
+        assert resp.status_code == 400
+        body = resp.json()
+        assert body["code"] == "BRIEF_FORMAT_UNKNOWN"
+        assert "Unknown format_slug 'blogg'" in body["user_message"]
+        assert body["recovery_hint"] == STUDIO_REPAIR
+        assert "macy" not in body["user_message"]
+
+
+def test_api_regenerates_with_the_chosen_format(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine.api.app import create_api_app
+
+    bed = _unknown_format_bed(db_conn)
+    monkeypatch.setenv("APP_ENV", "test")
+    ws, url = str(bed["workspace_id"]), f"/api/v1/briefs/{bed['brief_row']['id']}"
+    view = f"/api/v1/ideas/{bed['opportunity']['id']}/brief?workspace_id={ws}"
+    body = {"workspace_id": ws, "kind": "regenerate_brief", "format_slug": "blog-short"}
+
+    with TestClient(create_api_app()) as client:
+        hdrs = _login(client, bed["editor"]["email"])
+        before = client.get(view).json()
+        preview = client.post(f"{url}/ai-actions/preview", headers=hdrs, json=body)
+        ran = client.post(
+            f"{url}/ai-actions",
+            headers=hdrs,
+            json={**body, "target": "integrated", "confirm_unknown_cost": True},
+        )
+        after = client.get(view).json()
+        new_id = ran.json().get("brief", {}).get("id")
+        wrote = client.post(
+            f"/api/v1/briefs/{new_id}/write",
+            headers=hdrs,
+            json={"workspace_id": ws, "confirm_unknown_cost": True},
+        )
+
+    assert before.get("format_choices") == ["blog", "blog-long", "blog-short"]
+    assert (preview.status_code, ran.status_code, wrote.status_code) == (200, 200, 200)
+    assert _latest(db_conn, bed) == (2, "blog-short")
+    assert after.get("format_choices") == []
+    assert wrote.json()["draft"]["brief_id"] == new_id
+
+
+def test_known_format_offers_no_choice(db_conn: psycopg.Connection[Any]) -> None:
+    bed = _route_bed(db_conn)
+
+    out = services.get_brief_for_idea(
+        db_conn,
+        workspace_id=bed["workspace_id"],
+        opportunity_id=bed["opportunity"]["id"],
+        user_id=bed["editor"]["user_id"],
+    )
+
+    assert out.get("format_choices") == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "refusal"),
+    [
+        ({"format_slug": "nope"}, "Unknown format_slug 'nope'"),
+        ({"format_slug": "../blog"}, "Unknown format_slug '../blog'"),
+        (
+            {"kind": "revise_brief", "instructions": "shorter", "format_slug": "blog"},
+            "The format goes only with regenerate_brief",
+        ),
+    ],
+)
+def test_bad_format_choice_is_refused(
+    db_conn: psycopg.Connection[Any], extra: dict[str, str], refusal: str
+) -> None:
+    bed = _unknown_format_bed(db_conn)
+
+    with pytest.raises(ValueError, match=refusal):
+        _run(db_conn, bed, **extra)
+
+    assert _latest(db_conn, bed) == (1, "blogg")
+
+
+def test_viewer_cannot_choose_a_format(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine.api.app import create_api_app
+
+    bed = _unknown_format_bed(db_conn)
+    monkeypatch.setenv("APP_ENV", "test")
+    with TestClient(create_api_app()) as client:
+        hdrs = _login(client, bed["viewer"]["email"])
+        resp = client.post(
+            f"/api/v1/briefs/{bed['brief_row']['id']}/ai-actions",
+            headers=hdrs,
+            json={
+                "workspace_id": str(bed["workspace_id"]),
+                "kind": "regenerate_brief",
+                "format_slug": "blog",
+                "target": "integrated",
+                "confirm_unknown_cost": True,
+            },
+        )
+
+    assert resp.status_code == 403
+    with pytest.raises(PermissionError):
+        _run(db_conn, bed, format_slug="blog", user_id=bed["viewer"]["user_id"])
+    assert _latest(db_conn, bed) == (1, "blogg")

@@ -197,4 +197,40 @@ describe("BriefTab", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
     expect((await screen.findByRole("alert")).textContent).toBe("boom");
   });
+
+  const UNKNOWN_FORMAT = {
+    ...DATA,
+    brief: { ...DATA.brief, payload: { ...DATA.brief.payload, format: "blogg" } },
+    format_choices: ["blog", "blog-long", "blog-short"],
+  };
+  const FORMAT_REASON = "The format “blogg” of this brief is not installed. Choose a format and regenerate the brief.";
+
+  it("offers the installed formats only when the stored one is unknown", () => {
+    renderPanel();
+    expect(screen.queryByLabelText("Format")).toBeNull();
+    cleanup();
+    renderPanel({ data: UNKNOWN_FORMAT });
+    const select = screen.getByLabelText("Format") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["Choose a format", "Post", "Long post", "Short post"]);
+    expect(screen.getByText(FORMAT_REASON)).toBeTruthy();
+  });
+
+  it("keeps the actions off until a format is chosen, then regenerates with it", async () => {
+    const props = renderPanel({ data: UNKNOWN_FORMAT });
+    const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("Notes for the revision"), { target: { value: "shorter" } });
+    for (const name of ["Regenerate", "Revise", "Write draft"]) {
+      expect(button(name).disabled).toBe(true);
+      const described = button(name).getAttribute("aria-describedby") ?? "";
+      expect(document.getElementById(described)?.textContent).toBe(FORMAT_REASON);
+    }
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "blog-short" } });
+    expect(button("Write draft").disabled).toBe(true);
+    fireEvent.click(button("Regenerate"));
+    fireEvent.click(await screen.findByRole("button", { name: "Create new version" }));
+    await waitFor(() =>
+      expect(props.onRun).toHaveBeenCalledWith({ kind: "regenerate_brief", format_slug: "blog-short", confirm_unknown_cost: false }),
+    );
+    expect(props.onPreview).toHaveBeenCalledWith({ kind: "regenerate_brief", format_slug: "blog-short" });
+  });
 });
