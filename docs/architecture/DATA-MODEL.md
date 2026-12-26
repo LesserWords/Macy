@@ -316,12 +316,12 @@ CREATE TABLE publications (
   id           uuid NOT NULL DEFAULT uuidv7(),
   draft_id     uuid NOT NULL,
   destination  text NOT NULL,                           -- plugin name + target, e.g. 'http_webhook'
-  mode         text NOT NULL CHECK (mode IN ('draft','scheduled','live')),
+  mode         text NOT NULL CHECK (mode IN ('draft','scheduled','live')), -- 'draft' when the publisher answers draft or scheduled; 'scheduled' is not written
   status       text NOT NULL CHECK (status IN ('pending','published','failed')),
   external_id  text,
   url          text,
-  scheduled_at timestamptz,
-  published_at timestamptz,
+  scheduled_at timestamptz,                             -- go-live time of a 'scheduled' answer; empty once live
+  published_at timestamptz,                             -- the send time when the post is not live
   response     jsonb,                                   -- PublishedContent.raw
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (id), UNIQUE (workspace_id, id),

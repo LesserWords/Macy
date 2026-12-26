@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from engine import capabilities, config, observability, services
+from engine import bootstrap, capabilities, config, observability, services
 from engine.contracts import CrawlConfig
 from engine.integrations.config import rotate_workspace_integration_keys
 from engine.integrations.registry import list_plugins
@@ -777,10 +777,15 @@ def _handle_publish(args: argparse.Namespace) -> int:
             user_id=owner_id,
             destination=getattr(args, "channel", None),
         )
+        summary = f"Published draft {args.draft_id}: {res.get('status')}"
+        if (res.get("status"), res.get("mode")) == ("published", "draft"):
+            summary = (
+                f"Sent draft {args.draft_id} to {res['destination']} as a draft: it is not live"
+            )
         _print_cli_result(
             res,
             as_json=bool(getattr(args, "json", False)),
-            summary=f"Published draft {args.draft_id}: {res.get('status')}",
+            summary=summary,
         )
         return 0
     except Exception as err:
@@ -866,6 +871,9 @@ def _handle_mcp(args: argparse.Namespace) -> int:
                 transport=args.transport,
                 stateless=use_stateless,
             )
+        if not (bundle.stateless or bundle.mock):
+            # Tools read stored credentials; only Studio creates the key (#341).
+            bootstrap.ensure_pocket_secrets(create=False)
         if args.check:
             mode = "stateless" if bundle.stateless else ("mock" if bundle.mock else "db")
             stream = sys.stderr if args.transport == "stdio" else sys.stdout
