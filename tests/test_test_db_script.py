@@ -12,7 +12,10 @@ import pytest
 from tests.test_deploy_script import _sh_executable
 
 TEST_DB_SH = Path(__file__).resolve().parent.parent / "scripts" / "test-db.sh"
-COMPOSE = r"compose -p macy-test-45441 -f .+/infra/compose\.yaml -f .+/infra/compose\.e2e\.yaml"
+COMPOSE = (
+    r"compose -p macy-test-45441 -f .+/infra/compose\.yaml -f .+/infra/compose\.e2e\.yaml"
+    r" -f .+/infra/compose\.test-db\.yaml"
+)
 ENV = r"\|45441\|macy_test"
 
 
