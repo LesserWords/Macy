@@ -40,7 +40,8 @@ fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export E2E_DB_PORT="$PORT" POSTGRES_DB=macy_test
 compose() {
-    docker compose -p "macy-test-$PORT" -f "$ROOT/infra/compose.yaml" -f "$ROOT/infra/compose.e2e.yaml" "$@" >&2
+    docker compose -p "macy-test-$PORT" -f "$ROOT/infra/compose.yaml" -f "$ROOT/infra/compose.e2e.yaml" \
+        -f "$ROOT/infra/compose.test-db.yaml" "$@" >&2
 }
 
 if [ "$ACTION" = down ]; then

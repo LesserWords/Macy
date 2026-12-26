@@ -165,12 +165,10 @@ class MarkdownExportPublisher:
             if self.settings.base_url
             else target_file.as_uri()
         )
-        status = "scheduled" if request.mode == "scheduled" else "published"
         result = PublishedContent(
             destination=request.destination,
             external_id=f"md-{request.draft_id}",
             url=url,
-            status=status,
             published_at=pub_at,
             raw={
                 "path": str(target_file),

@@ -96,7 +96,7 @@ Run every item. Paste the checklist with results into the PR body.
 |---|-------|---------------------------|
 | 1 | The `test(red): … (#n)` commit comes first. Stubs return wrong-but-valid values; they never always raise. | Red commits in #202, #203 and #204 used raising stubs; the reviewer rejected them (invariant 11). |
 | 2 | Python, web and e2e tests for the slice are all in the red commit. | Web and e2e tests arrived only in green commits. |
-| 3 | DB tests run locally against a `*_test` database only. Prefer a throwaway stack (`docker compose -p <name>`) over the shared dev stack. Run `scripts/red_evidence.py` with `TEST_DATABASE_URL` set: without it, DB tests fail on the conftest guard, which counts as red evidence. After a red e2e run, rebuild the web bundle (`npm --prefix web run build`) before `check.sh`: e2e tests serve the last build. e2e journeys leave rows in the test DB, so recreate it before a full run (#225). | A wrong column name reached CI because no DB test ran locally. A red check without a DB passed on the wrong failure. A stale red build failed a green e2e test, and leftover global sources failed a DB test (#226). |
+| 3 | DB tests run locally against a `*_test` database only. Prefer a throwaway stack (`docker compose -p <name>`) over the shared dev stack. Run `scripts/red_evidence.py` with `TEST_DATABASE_URL` set: without it, DB tests fail on the conftest guard, which counts as red evidence. After a red e2e run or a web change, rebuild the web bundle (`npm --prefix web run build`): `check.sh` stops on an old build (#335). The full run copies the test DB for each worker. A single-process run leaves e2e rows in it, so recreate it after one (#225). | A wrong column name reached CI because no DB test ran locally. A red check without a DB passed on the wrong failure. A stale red build failed a green e2e test, and leftover global sources failed a DB test (#226). |
 | 4 | `diff-cover --fail-under=100` passes locally. Every new branch has a test, including deny cases (viewer, other workspace, not found, old revision). | Coverage gaps failed CI after the push. |
 | 5 | Test fixtures patch the narrowest seam (for example `safe_http.resolve_and_validate_host`), never a global such as `socket.getaddrinfo`. | A global DNS patch broke every DB connection in one test module. |
 | 6 | Add `- **Slice:** S<n>` and `- **Tests:**` lines to this slice's own scenarios, tick the slice box, and run `uv run python scripts/check_traceability.py`. The check skips scenarios of unticked slices and names the slice of each failure. A `Slice:` line that names no slice of `tasks.md` fails. | Ticking one box made the check demand tests of unbuilt slices. |
@@ -133,10 +133,22 @@ Run every item. Paste the checklist with results into the PR body.
 | Symptom | Action |
 |---------|--------|
 | Fails before repo code runs (registry auth, rate limit) | Re-run once. If it fails again, file a CI issue. |
-| Fails only in a known flaky test | Re-run once. Link the flaky-test issue in the PR. |
+| Fails only in a known flaky test | Re-run once. Link the flaky-test issue in the PR. File an issue for a new one; there is no other flake ledger. |
+| The local gate failed only in named tests | Fix the cause, then use the short way back below. |
 | `stack-smoke` fails with "address already in use" on a host port while it boots a smoke stack | The CI overlays `infra/compose.smoke*.yaml` publish free ports (#340). On a branch without them, re-run once and link #340. With them, treat it as real. |
 | Fails in `check_traceability` | Read the slice named in the failure. A scenario without a `- **Slice:**` line is checked as soon as any box is ticked. An unknown slice fails: add its box to `tasks.md` or fix the `Slice:` line. |
 | Any other failure | Treat it as real. Send the log lines to the session. |
+
+**Short way back after one failed local gate (#335).** Use it only when the full run finished and failed only in named tests.
+
+1. Fix the cause and commit it.
+2. Run `sh scripts/check.sh --after-tests <test>...` in the same worktree. Name every test that failed.
+3. The command runs every step again, but pytest runs only those tests. It adds their coverage to the coverage of the full run. It stops while a failed test has not passed. When the fix renamed or removed a failed test, delete `.pytest_cache/v/cache/lastfailed` first.
+4. Say so in the PR body: name the failed tests and the head of the full run.
+5. Let CI be the uninterrupted full run. Do not start a second full local gate.
+
+A test that fails only under parallel load can pass here. CI decides.
+When the fix moves many lines in `engine/`, `diff-cover` can report wrong lines. Then trust the CI result.
 
 ### 6.3 Close-out PR
 
