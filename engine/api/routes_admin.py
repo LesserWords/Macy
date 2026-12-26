@@ -574,6 +574,7 @@ def list_publications(
     return {
         "items": [{key: row[key] for key in PUBLICATION_FIELDS} for row in rows],
         "total": rows[0]["total"] if rows else 0,
+        "live": rows[0]["live"] if rows else 0,
     }
 
 

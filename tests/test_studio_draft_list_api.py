@@ -466,7 +466,7 @@ def _list(base: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *queries: str) 
 
 def _announced(conn: psycopg.Connection[Any], base: dict[str, Any]) -> list[str]:
     rows = db.list_events(
-        conn, workspace_id=base["workspace_id"], event_type="draft.awaiting_approval"
+        conn, workspace_id=base["workspace_id"], event_type="draft.awaiting_approval", limit=200
     )
     return sorted(str(r["entity_id"]) for r in rows)
 
@@ -496,7 +496,7 @@ def test_draft_list_items_hold_only_list_fields(
 
     assert [set(i) for i in own["items"]] == [ITEM_FIELDS]
     assert own["items"][0]["payload"] == {"title": "Title a r0"}
-    assert foreign.status_code == 404
+    assert foreign.status_code == 403
 
 
 def test_draft_list_pages_fifty_and_breaks_ties_by_id(
@@ -565,3 +565,19 @@ def test_publications_route_counts_only_live_posts(
 
     assert (body["total"], len(body["items"]), body.get("live")) == (3, 3, 1)
     assert (empty["total"], empty["items"], empty.get("live")) == (0, [], 0)
+
+
+def test_draft_queue_service_refuses_a_non_member(db_conn: psycopg.Connection[Any]) -> None:
+    base = _bed(db_conn, "member")
+    _add_idea(db_conn, base, "a")
+    other = _bed(db_conn, "memberother")
+
+    own = services.list_draft_queue(
+        db_conn, workspace_id=base["workspace_id"], user_id=base["creator_id"]
+    )
+    with pytest.raises(PermissionError):
+        services.list_draft_queue(
+            db_conn, workspace_id=base["workspace_id"], user_id=other["creator_id"]
+        )
+
+    assert own["total"] == 1
