@@ -35,6 +35,18 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 - **Slice:** S1
 - **Tests:** `tests/test_plugin_credentials.py::test_refused_settings_are_named_without_their_values`
 
+#### Scenario: Refused address
+- **WHEN** a save, Test connection or a plugin refuses an address in the settings
+- **THEN** the error names the setting, or the kind of problem, and does not repeat the address
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_refused_address_is_named_by_its_setting_only`, `tests/test_safe_http.py::test_malformed_address_is_not_repeated`
+
+#### Scenario: Direct store
+- **WHEN** engine code stores an app with settings that the plugin refuses
+- **THEN** nothing is stored, and the error names the field only
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_direct_store_refuses_settings_that_the_plugin_refuses`
+
 #### Scenario: Stored settings that the plugin refuses
 - **WHEN** Test connection, a run or a plugin reads them
 - **THEN** the error names the field and does not repeat its value, and the app list shows only declared settings
@@ -76,9 +88,9 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 
 #### Scenario: Pocket
 - **WHEN** the operator runs the command in a Pocket container
-- **THEN** it uses the key in the Pocket secrets file
+- **THEN** it uses the key in the Pocket secrets file, and without a key it stops and creates none
 - **Slice:** S1
-- **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_reads_the_pocket_key_file`
+- **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_reads_the_pocket_key_file`, `tests/test_plugin_credentials.py::test_encrypt_credentials_creates_no_pocket_key`
 
 #### Scenario: Check
 - **WHEN** the operator uses `--check`
@@ -91,6 +103,12 @@ Each plugin setting that holds a credential SHALL be a `SecretStr`. The system S
 - **THEN** the command names the row and the error type, does not change it, goes on with the other rows and ends with code 1
 - **Slice:** S1
 - **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_reports_a_row_it_cannot_change`
+
+#### Scenario: Untyped credential of a plugin
+- **WHEN** a row holds a value in a credential-like setting that the plugin does not type as `SecretStr`
+- **THEN** the command, also with `--check`, names the setting, does not change the row and ends with code 1
+- **Slice:** S1
+- **Tests:** `tests/test_plugin_credentials.py::test_encrypt_credentials_reports_an_untyped_credential`
 
 #### Scenario: Read before and after
 - **WHEN** a plugin reads its credential before and after the move

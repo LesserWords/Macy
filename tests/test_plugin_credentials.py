@@ -7,6 +7,7 @@ import json
 import pkgutil
 import re
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -15,11 +16,12 @@ import pytest
 from cryptography.fernet import Fernet
 from psycopg.types.json import Jsonb
 from pydantic import AfterValidator, Field, SecretStr, create_model
+from pydantic_core import PydanticCustomError
 
 from engine import cli, db, integrations, pipeline, services
-from engine.integrations.config import decrypt_secrets, encrypt_secrets
+from engine.integrations.config import decrypt_secrets, encrypt_secrets, set_workspace_integration
 from engine.integrations.gsc import GSCAnalyticsSource
-from engine.safe_http import SafeResponse
+from engine.safe_http import SafeResponse, UnsafeURLError
 from tests import test_m16_01_admin_api as admin_api
 from tests import test_m18_05_integration_inheritance as inheritance
 from tests.test_m16_01_admin_api import _client, _login
@@ -229,6 +231,23 @@ def test_refused_settings_are_named_without_their_values(
     assert "VALUE" not in str(refused.value)
 
 
+def test_direct_store_refuses_settings_that_the_plugin_refuses(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], key: str
+) -> None:
+    ws = team["workspace_id"]
+    with pytest.raises(ValueError, match="refreshtoken") as refused:
+        set_workspace_integration(
+            db_conn,
+            workspace_id=ws,
+            port="analytics_source",
+            plugin="gsc",
+            settings={**SHOWN, "refreshtoken": "VALUE-two"},
+            updated_by=team["admin"],
+        )
+    assert "VALUE" not in str(refused.value)
+    assert db.get_workspace_integration(db_conn, workspace_id=ws, port="analytics_source") is None
+
+
 def test_token_exchange_sends_the_stored_credentials(
     team: dict[str, Any],
     db_conn: psycopg.Connection[Any],
@@ -316,6 +335,47 @@ def test_encrypt_credentials_reads_the_pocket_key_file(
     assert _command(["encrypt-credentials"]) == 0
     row = _stored(db_conn, team["workspace_id"])
     assert decrypt_secrets(row["secrets"], cli_key) == CREDENTIALS
+
+
+def test_encrypt_credentials_creates_no_pocket_key(  # noqa: PLR0913
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    cli_key: str,
+) -> None:
+    _put(db_conn, team, {**SHOWN, **CREDENTIALS})
+    before = _stored(db_conn, team["workspace_id"])
+    monkeypatch.setenv("POCKET_MODE", "true")
+    monkeypatch.setenv("MACY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", "")
+    assert _command(["encrypt-credentials"]) == 1
+    assert "Start Studio first" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+    assert _stored(db_conn, team["workspace_id"]) == before
+
+
+def test_encrypt_credentials_reports_an_untyped_credential(
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cli_key: str,
+) -> None:
+    fields: dict[str, Any] = {"signing_key": (str, ""), "auth": (str, ""), "region": (str, "")}
+    outside = type("Outside", (), {"Settings": create_model("Settings", **fields)})
+    monkeypatch.setattr(
+        "engine.integrations.credential_move.get_plugin", lambda port, plugin: outside
+    )
+    _put(db_conn, team, {"signing_key": "VALUE-key", "auth": "", "region": "r"})
+    before = _stored(db_conn, team["workspace_id"])
+    assert _command(["encrypt-credentials", "--check"]) == 1
+    assert _command(["encrypt-credentials"]) == 1
+    out = capsys.readouterr().out
+    assert out.count("FAILED (Credentials not typed as SecretStr: signing_key)") == 2
+    assert "VALUE" not in out
+    assert _stored(db_conn, team["workspace_id"]) == before
 
 
 def test_encrypt_credentials_reports_a_row_it_cannot_change(
@@ -412,16 +472,27 @@ def test_plugin_with_an_untyped_credential_is_not_saved(
     assert app["masked_secrets"] == {"signing_key": "********", "pin": "********"}
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        lambda value: ValueError(f"bad {value}"),
+        lambda value: PydanticCustomError("own_type", "bad {value}", {"value": value}),
+        lambda value: PydanticCustomError("string_type", "bad {value}", {"value": value}),
+    ],
+)
 def test_text_that_a_plugin_writes_about_a_setting_is_not_repeated(
-    team: dict[str, Any], db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    error: Callable[[str], Exception],
 ) -> None:
     def _refuse(value: str) -> str:
-        raise ValueError(f"bad {value}")
+        raise error(value)
 
     fields: dict[str, Any] = {"region": (Annotated[str, AfterValidator(_refuse)], "")}
     outside = type("Outside", (), {"Settings": create_model("Settings", **fields)})
     monkeypatch.setattr(services, "get_plugin", lambda port, plugin: outside)
-    with pytest.raises(ValueError, match="^Invalid settings: region: refused by the plugin$"):
+    with pytest.raises(ValueError, match="^Invalid settings: region: ") as refused:
         services.save_integration(
             db_conn,
             workspace_id=team["workspace_id"],
@@ -430,6 +501,54 @@ def test_text_that_a_plugin_writes_about_a_setting_is_not_repeated(
             plugin="outside",
             settings={"region": "VALUE-r"},
         )
+    assert str(refused.value) == "Invalid settings: region: refused by the plugin"
+
+
+@pytest.mark.parametrize(
+    ("port", "plugin", "field", "address"),
+    [
+        ("publisher", "fake", "endpoint_url", "https://value-key.invalid/in"),
+        ("publisher", "fake", "endpoint_url", "https://user:value/key@example.com/in"),
+        ("publisher", "fake", "endpoint_url", "value-key:in"),
+        ("publisher", "fake", "endpoint_url", "https://value\u2100.example.com/in"),
+        ("llm", "openai_compat", "base_url", "ftp://user:value-key@example.com/v1"),
+        ("llm", "openai_compat", "base_url", "https://user:value/key@example.com/v1"),
+    ],
+)
+def test_refused_address_is_named_by_its_setting_only(  # noqa: PLR0913
+    team: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    port: str,
+    plugin: str,
+    field: str,
+    address: str,
+) -> None:
+    def _resolve(host: str) -> None:
+        if host.endswith(".invalid"):
+            raise UnsafeURLError(f"Failed to resolve hostname {host}")
+
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", _resolve)
+    ws = team["workspace_id"]
+    who = {"workspace_id": ws, "user_id": team["admin"], "port": port}
+    app: dict[str, Any] = {"plugin": plugin, "settings": {field: address}}
+    with pytest.raises(ValueError, match="URL") as saved:
+        services.save_integration(db_conn, **who, **app, secrets={})
+    assert db.get_workspace_integration(db_conn, workspace_id=ws, port=port) is None
+    db.upsert_workspace_integration(
+        db_conn,
+        workspace_id=ws,
+        port=port,
+        **app,
+        secrets=encrypt_secrets({"api_key": "k"}, key) if port == "llm" else None,
+        updated_by=team["admin"],
+    )
+    with pytest.raises(ValueError, match="URL") as tested:
+        services.test_integration(db_conn, **who)
+    assert str(saved.value) == str(tested.value)
+    assert str(saved.value).startswith(f"Unsafe URL in setting '{field}': ")
+    assert "value" not in str(saved.value).lower()
 
 
 def test_stored_settings_that_a_plugin_refuses_are_named_without_their_values(

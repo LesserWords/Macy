@@ -7,6 +7,7 @@ import socket
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -14,11 +15,13 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from engine.integrations.openai_compat import validate_llm_base_url
 from engine.safe_http import (
     BlockedIPError,
     CrossHostRedirectError,
     InsecureSchemeError,
     ResponseTooLargeError,
+    SafeHTTPError,
     SafeRedirectHandler,
     UnsafeURLError,
     _execute_request,
@@ -510,3 +513,18 @@ def test_safe_request_past_the_deadline_sends_nothing(monkeypatch: pytest.Monkey
             "GET", "https://blog.example.com/x", is_production=True, deadline=time.monotonic() - 1
         )
     assert sent == []
+
+
+@pytest.mark.parametrize("check", [validate_safe_url, validate_llm_base_url])
+@pytest.mark.parametrize(
+    "address", ["value-key:in", "https:/user:value-key@h", "https://value\u2100.example.com/in"]
+)
+def test_malformed_address_is_not_repeated(check: Callable[[str], object], address: str) -> None:
+    """An address can hold a credential, and callers log or store the text of the error."""
+    text = ""
+    try:
+        check(address)
+    except (ValueError, SafeHTTPError) as exc:
+        text = str(exc)
+    assert "URL" in text or "scheme" in text
+    assert "value" not in text.lower()
