@@ -229,9 +229,11 @@ def _rotation_error(err: BaseException) -> str:
     """Name the type only: the text of an error can hold a key or a stored value."""
     if isinstance(err, psycopg.errors.LockNotAvailable):
         return "Another change holds a stored secret. Nothing changed. Run the command again."
+    database = isinstance(err, psycopg.Error)
+    check = "the database and DATABASE_URL" if database else "the keys and the workspace id"
     return (
         f"the rotation did not complete ({type(err).__name__}). "
-        "Check the keys and the workspace id, then run the command again."
+        f"Check {check}, then run the command again."
     )
 
 
@@ -273,7 +275,7 @@ def _print_rotation(result: KeyRotation, *, all_workspaces: bool) -> int:
     if opened and all_workspaces:
         print(
             "All stored values now open with the first key of the list. "
-            "Remove only the keys after it."
+            "Check that the first key is the new key. Remove only the keys after it."
         )
     return 0
 
@@ -639,6 +641,13 @@ def _is_stateless_mode(args: argparse.Namespace) -> bool:
     ).strip().lower() in {"1", "true", "yes"}
 
 
+def _needs_instance_key(args: argparse.Namespace) -> bool:
+    """Say if the command can use a value that is stored under the instance key."""
+    if getattr(args, "mock", False) or (hasattr(args, "stateless") and _is_stateless_mode(args)):
+        return False
+    return bool(getattr(args, "needs_key", True))
+
+
 def _handle_import_draft(args: argparse.Namespace) -> int:
     try:
         if _is_stateless_mode(args):
@@ -978,9 +987,6 @@ def _handle_mcp(args: argparse.Namespace) -> int:
                 transport=args.transport,
                 stateless=use_stateless,
             )
-        if not (bundle.stateless or bundle.mock):
-            # Tools read stored credentials; only Studio creates the key (#341).
-            bootstrap.ensure_pocket_secrets(create=False)
         if args.check:
             mode = "stateless" if bundle.stateless else ("mock" if bundle.mock else "db")
             stream = sys.stderr if args.transport == "stdio" else sys.stdout
@@ -1004,14 +1010,14 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     plugins_parser = subparsers.add_parser("plugins")
     plugins_subparsers = plugins_parser.add_subparsers(dest="plugins_action")
     plugins_list_parser = plugins_subparsers.add_parser("list")
-    plugins_list_parser.set_defaults(func=_handle_plugins_list)
+    plugins_list_parser.set_defaults(func=_handle_plugins_list, needs_key=False)
 
     # capabilities list|enable|disable
     cap_parser = subparsers.add_parser("capabilities", help="Inspect and toggle capability plugins")
     cap_sub = cap_parser.add_subparsers(dest="capabilities_action")
     cap_list = cap_sub.add_parser("list")
     cap_list.add_argument("--workspace", default=None)
-    cap_list.set_defaults(func=_handle_capabilities_list)
+    cap_list.set_defaults(func=_handle_capabilities_list, needs_key=False)
     for action_name, flag in (("enable", True), ("disable", False)):
         sub = cap_sub.add_parser(action_name)
         sub.add_argument("slug", help="Capability plugin slug")
@@ -1049,7 +1055,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     preset_subparsers = preset_parser.add_subparsers(dest="preset_action")
     preset_list_parser = preset_subparsers.add_parser("list")
     preset_list_parser.add_argument("--json", dest="json_output", action="store_true")
-    preset_list_parser.set_defaults(func=_handle_integrations_preset_list)
+    preset_list_parser.set_defaults(func=_handle_integrations_preset_list, needs_key=False)
 
     preset_apply_parser = preset_subparsers.add_parser("apply")
     preset_apply_parser.add_argument("preset_name")
@@ -1251,7 +1257,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         action="store_true",
         help="Run verification with fake adapters",
     )
-    verify_sources_parser.set_defaults(func=_handle_verify_sources)
+    verify_sources_parser.set_defaults(func=_handle_verify_sources, needs_key=False)
 
     # webhooks-deliver
     webhooks_deliver_parser = subparsers.add_parser("webhooks-deliver")
@@ -1430,7 +1436,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         default=False,
         help="Run zero-database stateless audit/crawl (Path B)",
     )
-    audit_parser.set_defaults(func=_handle_audit)
+    audit_parser.set_defaults(func=_handle_audit, needs_key=False)
 
     # purge
     purge_parser = subparsers.add_parser("purge")
@@ -1453,7 +1459,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
 
     # test-sentry
     test_sentry_parser = subparsers.add_parser("test-sentry")
-    test_sentry_parser.set_defaults(func=_handle_test_sentry)
+    test_sentry_parser.set_defaults(func=_handle_test_sentry, needs_key=False)
 
     # mcp
     mcp_parser = subparsers.add_parser("mcp", help="Run the Macy Model Context Protocol server")
@@ -1605,8 +1611,9 @@ def main(args: list[str] | None = None) -> int:
         )
     if handler is not None:
         try:
-            bootstrap.ensure_pocket_secrets(create=False)
-        except (OSError, RuntimeError, ValueError) as err:
+            if _needs_instance_key(parsed_args):  # only Studio creates the key (#341)
+                bootstrap.ensure_pocket_secrets(create=False)
+        except RuntimeError as err:
             print(f"Error: {err}", file=sys.stderr)
             return 1
         if not rotates_key:  # this command holds keys: no error report

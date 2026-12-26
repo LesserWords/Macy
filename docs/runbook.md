@@ -737,10 +737,10 @@ Live E2E tests execute Playwright journeys `J0–J4` (plus extended journeys whe
 
 ### Rotate the key in Pocket mode
 
-The key list is `APP_ENCRYPTION_KEY` in `/data/.macy_secrets.json`, in the `macy_data` volume. The first key encrypts, and each key decrypts. Only the `macy` service creates the file. Each `macy` command and the `mcp` service read it, because `infra/compose.pocket.yaml` mounts the volume in both containers. A command that finds no key there exits with an error.
+The key list is `APP_ENCRYPTION_KEY` in `/data/.macy_secrets.json`, in the `macy_data` volume. The first key encrypts, and each key decrypts. Only the `macy` service creates the file. Each `macy` command that uses the database and the `mcp` service read it, because `infra/compose.pocket.yaml` mounts the volume in both containers. A command that finds no key there exits with an error.
 
 - **Team stack:** do the same steps with `infra/compose.team.yaml`, the service `studio` (volume `team_data`), and `restart studio worker mcp` in steps 2 and 5. The `worker` service also reads the key list from the file, and only when it starts (#327).
-- **Key in the environment:** if you give the containers `APP_ENCRYPTION_KEY` yourself (override file), that value replaces the one in the file. Then do the steps in [Secrets and rotation](#secrets-and-rotation) with your override file. After each change of the value, create the containers again with `up -d`: `restart` does not apply it.
+- **Key in the environment:** if you give the containers `APP_ENCRYPTION_KEY` yourself (override file), Macy uses that value. When Studio starts, it also writes that value over the one in the file, so a key that is only in the file is lost. Before you set or change the value, do step 1 to save the file. Put the key from the file in your list, after the new key (`"<new>,<key from the file>"`). Then do the steps in [Secrets and rotation](#secrets-and-rotation) with your override file. After each change of the value, create the containers again with `up -d`: `restart` does not apply it.
 
 1. Show the file and save the key in your password manager:
 
@@ -755,11 +755,7 @@ The key list is `APP_ENCRYPTION_KEY` in `/data/.macy_secrets.json`, in the `macy
    docker compose -f infra/compose.pocket.yaml restart macy
    ```
 
-   Do step 1 again to save the new key too, then clear the terminal. If Macy does not start because the file is damaged, write the saved copy back. Run this command, paste the copy, press Enter and then Ctrl-D, and restart Macy:
-
-   ```sh
-   docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'umask 077; cat > /data/.macy_secrets.json'
-   ```
+   Do step 1 again to save the new key too, then clear the terminal. If Macy does not start because the file is damaged, do [Restore the key file](#restore-the-key-file).
 
 3. Rotate. The command reads the key list from the file:
 
@@ -767,7 +763,7 @@ The key list is `APP_ENCRYPTION_KEY` in `/data/.macy_secrets.json`, in the `macy
    docker compose -f infra/compose.pocket.yaml exec macy macy rotate-key
    ```
 
-4. If the command names a skipped secret, do step 3 of [Secrets and rotation](#secrets-and-rotation) with the list in the file. To add a key at the end of the list, show the file (step 1), add the key to the copy in an editor and write the copy back with the last command of step 2. Restart Macy and do step 3 again. Do the same for a key that you already removed.
+4. If the command names a skipped secret, do step 3 of [Secrets and rotation](#secrets-and-rotation) with the list in the file. To add a key at the end of the list, show the file (step 1), add the key to the copy in an editor and write the copy back ([Restore the key file](#restore-the-key-file)). Do step 3 again. Do the same for a key that you already removed.
 5. When the rotation is complete (step 4 of [Secrets and rotation](#secrets-and-rotation)), remove the earlier keys from the file and restart Macy. If you did step 2 again after the last rotation, do step 3 again first.
 
    ```sh
@@ -778,6 +774,21 @@ The key list is `APP_ENCRYPTION_KEY` in `/data/.macy_secrets.json`, in the `macy
    Keep the earlier key in your password manager as long as you have a copy of the database from before step 3.
 
 If you use the `mcp` profile, restart that service after steps 2 and 5: `docker compose -f infra/compose.pocket.yaml --profile mcp restart mcp`.
+
+#### Restore the key file
+
+Macy stops with `Cannot read the key file` when the file is damaged or not readable. It does not change the file.
+
+1. Get the copy of the file from your password manager.
+2. Run this command, paste the copy, press Enter and then Ctrl-D:
+
+   ```sh
+   docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'umask 077; cat > /data/.macy_secrets.json'
+   ```
+
+3. Restart Macy: `docker compose -f infra/compose.pocket.yaml restart macy`. For the Team stack, use `infra/compose.team.yaml` and `studio` in step 2, and `restart studio worker mcp` here.
+
+Do not delete the file without a copy: Studio then creates a new key, and the stored secrets do not open with it.
 
 ### Path B — Zero-Docker Stateless CLI & MCP
 

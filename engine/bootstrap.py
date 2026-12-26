@@ -30,9 +30,16 @@ def _atomic_write_secrets(target: Path, payload: dict[str, str]) -> None:
 
 
 def _load_stored_secrets(secrets_file: Path) -> dict[str, str]:
-    if not secrets_file.is_file():
-        return {}
-    loaded = json.loads(secrets_file.read_text(encoding="utf-8"))
+    try:
+        if not secrets_file.is_file():
+            return {}
+        loaded = json.loads(secrets_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        msg = (
+            f"Cannot read the key file {secrets_file} ({type(err).__name__}). "
+            'See "Restore the key file" in docs/runbook.md.'
+        )
+        raise RuntimeError(msg) from None  # a JSON error holds the text of the file
     if not isinstance(loaded, dict):
         return {}
     return {str(k): str(v) for k, v in loaded.items()}
@@ -62,7 +69,8 @@ def ensure_pocket_secrets(
         data_dir if data_dir is not None else target_env.get("MACY_DATA_DIR") or "/data"
     )
     secrets_file = resolved_dir / SECRETS_FILENAME
-    stored = _load_stored_secrets(secrets_file)
+    env_is_enough = not create and target_env.get("APP_ENCRYPTION_KEY", "").strip()
+    stored = {} if env_is_enough else _load_stored_secrets(secrets_file)
 
     resolved = {
         "APP_ENCRYPTION_KEY": _resolve_secret(

@@ -14,5 +14,5 @@
 
 - [x] **S3. Use the stored key in each Pocket command**
   - **Red:** `tests/test_key_rotation_coverage.py`.
-  - **Green:** `engine/cli.py`, with the shared `ensure_pocket_secrets(create=False)`; `docs/runbook.md`.
+  - **Green:** `engine/bootstrap.py`; `engine/cli.py`; `docs/runbook.md`.
   - **Verify:** `uv run pytest tests/test_key_rotation_coverage.py`.

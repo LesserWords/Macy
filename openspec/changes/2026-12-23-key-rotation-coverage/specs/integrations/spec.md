@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Key rotation covers all values under the instance key
-`macy rotate-key` SHALL re-encrypt each stored value under the instance key: integration secrets and webhook secrets. It SHALL do this in one transaction. It SHALL take the keys only from the configured list and encrypt with the first one. It SHALL exit with an error when a value stays under an earlier key, or when no value needed an earlier key.
+`macy rotate-key` SHALL re-encrypt each stored value under the instance key: integration secrets and webhook secrets. It SHALL do this in one transaction. It SHALL take the keys only from the configured list and encrypt with the first one. It SHALL exit with an error when a value stays under an earlier key, or when values are stored and none needed an earlier key.
 
 #### Scenario: Earlier key removed
 - **WHEN** the command ends without an error and the earlier key is removed
@@ -71,6 +71,12 @@
 - **Slice:** S1
 - **Tests:** `tests/test_key_rotation_coverage.py::test_wrong_value_shows_no_key`
 
+#### Scenario: No database
+- **WHEN** the command cannot connect to the database
+- **THEN** it says to check the database, and shows no part of its address
+- **Slice:** S1
+- **Tests:** `tests/test_key_rotation_coverage.py::test_rotation_without_a_database_says_to_check_the_database`
+
 #### Scenario: Key as an argument
 - **WHEN** the command gets a key as an argument after its name
 - **THEN** it refuses the argument and does not show it
@@ -88,6 +94,12 @@
 - **THEN** the apps are written in the order in which the command locks them
 - **Slice:** S1
 - **Tests:** `tests/test_key_rotation_coverage.py::test_preset_writes_its_apps_in_the_order_of_the_rotation`
+
+#### Scenario: Apps removed during a rotation
+- **WHEN** an admin replaces own apps with the apps of a parent workspace
+- **THEN** the apps are removed in the order in which the command locks them
+- **Slice:** S1
+- **Tests:** `tests/test_key_rotation_coverage.py::test_removal_of_apps_takes_its_locks_in_the_order_of_the_rotation`
 
 ### Requirement: Error reports hide instance keys
 An error report SHALL NOT hold an instance key, in a named field or in a text.
@@ -108,7 +120,7 @@ When no current key opens the saved secrets of an app, the system SHALL accept a
 - **Tests:** `tests/test_key_rotation_coverage.py::test_app_with_an_unreadable_secret_takes_new_secrets`, `tests/test_key_rotation_coverage.py::test_unreadable_app_with_two_secrets_needs_both`
 
 ### Requirement: Commands use the stored key in Pocket mode
-In Pocket mode, each `macy` command SHALL read the key list from `.macy_secrets.json` when `APP_ENCRYPTION_KEY` is not set. It SHALL NOT create or change that file.
+In Pocket mode, each `macy` command that uses the database SHALL read the key list from `.macy_secrets.json` when `APP_ENCRYPTION_KEY` is not set. It SHALL NOT create or change that file. `capabilities list`, a command that uses no database, and a command with `--stateless` or `--mock` SHALL need no key.
 
 #### Scenario: Stored key
 - **WHEN** an operator saves an app with `macy integrations set` in Pocket mode
@@ -117,7 +129,25 @@ In Pocket mode, each `macy` command SHALL read the key list from `.macy_secrets.
 - **Tests:** `tests/test_key_rotation_coverage.py::test_command_in_pocket_mode_uses_the_stored_key`
 
 #### Scenario: Missing key file
-- **WHEN** a command runs in Pocket mode and the file has no key or does not exist
+- **WHEN** a command that uses the database runs in Pocket mode, and the file has no key or does not exist
 - **THEN** the command names the file, exits with an error and writes no file
 - **Slice:** S3
 - **Tests:** `tests/test_key_rotation_coverage.py::test_command_in_pocket_mode_without_the_key_file_creates_no_key`
+
+#### Scenario: Command without the database
+- **WHEN** a command such as `plugins list`, `test-sentry` or `import-draft --stateless` runs in Pocket mode without a key
+- **THEN** it does its work and writes no file
+- **Slice:** S3
+- **Tests:** `tests/test_key_rotation_coverage.py::test_command_without_the_database_needs_no_key`
+
+#### Scenario: Damaged key file
+- **WHEN** the key file cannot be read, and `APP_ENCRYPTION_KEY` is not set
+- **THEN** the command names the file and the restore step in the runbook, shows no text of the file and does not change it
+- **Slice:** S3
+- **Tests:** `tests/test_key_rotation_coverage.py::test_damaged_key_file_is_named_with_the_way_back`
+
+#### Scenario: Key in the environment
+- **WHEN** the key file cannot be read, and `APP_ENCRYPTION_KEY` is set
+- **THEN** the command uses that key and does not read the file
+- **Slice:** S3
+- **Tests:** `tests/test_key_rotation_coverage.py::test_key_in_the_environment_needs_no_key_file`

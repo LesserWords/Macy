@@ -149,7 +149,7 @@ Used automatically by `infra/compose.pocket.yaml` or `--stateless` CLI/MCP invoc
 
 | Variable | Default / Accepted Values | Purpose |
 |---|---|---|
-| `POCKET_MODE` | `"false"` (`"true"` in `infra/compose.pocket.yaml` and `infra/compose.team.yaml`) | Enables persistent `.macy_secrets.json` generation inside `MACY_DATA_DIR` (`APP_ENCRYPTION_KEY`, one key or a comma-separated list with the newest key first). Studio creates the file. A separate worker and each `macy` command only read it. Without a key in the file or in `APP_ENCRYPTION_KEY`, they end with an error, `macy mcp --stateless` included. |
+| `POCKET_MODE` | `"false"` (`"true"` in `infra/compose.pocket.yaml` and `infra/compose.team.yaml`) | Enables persistent `.macy_secrets.json` generation inside `MACY_DATA_DIR` (`APP_ENCRYPTION_KEY`, one key or a comma-separated list with the newest key first). Studio creates the file. A separate worker and each `macy` command that uses the database (`macy mcp` included) only read it. Without a key in the file or in `APP_ENCRYPTION_KEY`, they end with an error. A command with `--stateless` or `--mock` needs no key. |
 | `AUTO_MIGRATE` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs Python SQL migrations from `db/migrations/` on app startup (`engine/migrations.py`). |
 | `MIGRATION_DATABASE_URL` | Optional owner DSN | Database URL used by startup migrations when distinct from `DATABASE_URL`. |
 | `EMBEDDED_WORKER` | `"false"` (`"true"` in `infra/compose.pocket.yaml`) | Runs the advisory-locked background worker supervisor thread inside the Studio container. |
