@@ -150,6 +150,7 @@ export function App() {
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("invite"));
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [joinPasswordRefused, setJoinPasswordRefused] = useState(false);
   // Undefined until this workspace's campaign has loaded: the form must not show another state first.
   const [campaign, setCampaign] = useState<Campaign | null | undefined>(undefined);
   // A failed flag only shows while the value is still unloaded: a failed reload keeps loaded values.
@@ -513,11 +514,13 @@ export function App() {
       <Join
         invite={invite}
         error={joinError}
+        passwordRefused={joinPasswordRefused}
         google={google}
         token={inviteToken}
         signedInEmail={me?.user.email ?? null}
         onAccept={async (password) => {
           setJoinError(null);
+          setJoinPasswordRefused(false);
           try {
             const res = await apiFetch<{ workspace_id: string }>("/api/v1/auth/invite/accept", {
               method: "POST",
@@ -530,6 +533,8 @@ export function App() {
             await openWorkspace(res.workspace_id);
           } catch (err) {
             setJoinError(accountError(err));
+            // The server answers PERMISSION_DENIED when the password of an existing account is wrong.
+            setJoinPasswordRefused(err instanceof ApiError && ["PASSWORD_LENGTH", "PERMISSION_DENIED"].includes(err.code));
           }
         }}
       />

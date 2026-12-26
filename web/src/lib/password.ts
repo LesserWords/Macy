@@ -1,4 +1,4 @@
-/** Limits of a new password, as in `engine/passwords.py`. The server decides. */
+/** Limits of a new password, for the hint and an early check. The server decides (`engine/passwords.py`). */
 export const PASSWORD_LENGTH = { min: 12, max: 256 };
 
 export function passwordFits(password: string): boolean {

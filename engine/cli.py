@@ -1027,7 +1027,9 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     # init (one-command guided Pocket setup)
     init_parser = subparsers.add_parser("init", help="Initialize first workspace, owner, and stack")
     init_parser.add_argument("--email", default=None)
-    init_parser.add_argument("--password", default=None)
+    init_parser.add_argument(
+        "--password", default=None, help="Password of the owner: 12 to 256 characters"
+    )
     init_parser.add_argument("--slug", default=None)
     init_parser.add_argument("--name", default=None)
     init_parser.add_argument("--pack", default=None)
