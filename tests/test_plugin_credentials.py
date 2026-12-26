@@ -332,6 +332,9 @@ def test_user_part_under_any_name_is_refused(  # noqa: PLR0913
         ("http://admin:/VALUE@10.0.0.5/v1", "hidden address"),
         ("http://admin:?VALUE@10.0.0.5/v1", "hidden address"),
         ("http://admin:#VALUE@10.0.0.5/v1", "hidden address"),
+        ("http://admin:/VALUE/@10.0.0.5/v1", "hidden address"),
+        ("http://admin:12345/@10.0.0.5/v1", "hidden address"),
+        ("http://us@er:/VALUE/@10.0.0.5/v1", "hidden address"),
         ("http://127.0.0.1:8000/v1?a=b#c", "http://127.0.0.1:8000/v1?a=b#c"),
         ("http://[::1]/@x?mail=a@b", "http://[::1]/@x?mail=a@b"),
         ("https://medium.com/@w", "https://medium.com/@w"),
@@ -848,6 +851,27 @@ def test_token_exchange_sends_the_stored_credentials(
     assert "VALUE" not in repr(source.settings)
 
 
+def test_app_with_identifiers_as_setting_names_can_be_tested(
+    team: dict[str, Any], db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fields: dict[str, Any] = {"names": (dict[uuid.UUID, str], {})}
+    outside = type(
+        "Outside",
+        (),
+        {
+            "Settings": create_model("Settings", **fields),
+            "__init__": lambda self, settings: None,
+            "healthcheck": lambda self: None,
+        },
+    )
+    monkeypatch.setattr(services, "get_plugin", lambda port, plugin: outside)
+    monkeypatch.setattr("engine.integrations.config.get_plugin", lambda port, plugin: outside)
+    who = {"workspace_id": team["workspace_id"], "user_id": team["admin"], "port": "publisher"}
+    names = {str(uuid.uuid4()): "one"}
+    services.save_integration(db_conn, plugin="outside", settings={"names": names}, **who)
+    assert services.test_integration(db_conn, **who)["ok"] is True
+
+
 def test_encrypt_credentials_moves_values_once(
     team: dict[str, Any],
     db_conn: psycopg.Connection[Any],
@@ -1094,10 +1118,11 @@ def test_plugin_with_an_untyped_credential_is_not_saved(
         (lambda value: KeyError(value), "the plugin stopped with KeyError"),
     ],
 )
-def test_text_that_a_plugin_writes_about_a_setting_is_not_repeated(
+def test_text_that_a_plugin_writes_about_a_setting_is_not_repeated(  # noqa: PLR0913
     team: dict[str, Any],
     db_conn: psycopg.Connection[Any],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     error: Callable[[str], Exception],
     text: str,
 ) -> None:
@@ -1120,7 +1145,11 @@ def test_text_that_a_plugin_writes_about_a_setting_is_not_repeated(
     except (ValueError, KeyError) as exc:
         refused = "".join(traceback.format_exception(exc, limit=0))
     assert f"InvalidSettings: Invalid settings: {text}\n" in refused
-    assert "VALUE" not in refused
+    assert "VALUE" not in refused + caplog.text
+    where = (
+        f"Settings: KeyError in {Path(__file__).name}, line {_refuse.__code__.co_firstlineno + 1}"
+    )
+    assert (where in caplog.text) == ("KeyError" in text)
 
 
 @pytest.mark.parametrize(
