@@ -657,9 +657,9 @@ export function App() {
             notice = error === undefined ? t("studio.writtenUnsaved") : t("studio.writtenNotOpened", { error });
           });
         });
-        // Outside the lock: the list load never settles after a workspace switch.
-        await reloadLists(workspaceId);
         if (notice) setWrittenNotice({ draft: draftId, text: notice });
+        // Not awaited: the write is done, and the list load shows its own failure.
+        void reloadLists(workspaceId);
       },
       notice: writtenNotice?.draft === draftId ? writtenNotice.text : undefined,
     };

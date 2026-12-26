@@ -32,7 +32,7 @@ _WEB_TEST_ID = re.compile(r"(web/src/[\w/.-]+\.tsx?)(?:::([^`]+))?")
 # by a line with the indent of the call. `.skip` and `describe` do not count.
 _WEB_CALL = (
     r"^([ \t]*)(?:it|test)(?:\.each\((?:(?:(?!=>)[^\n])*"
-    r"|[^\n]*\n(?:(?:\1[ \t]+[^\n]*)?\n)*\1\]?[^\n()]*)\))?"
+    r"|[^\n]*\n(?:(?:\1[ \t][^\n]*)?\n)*\1\]?[^\n()]*)\))?"
 )
 _WEB_TITLE = r"\(\s*([\"'`])%s\2\s*,"
 _CLAIMS = re.compile(r"```macy-claims\n(.*?)```", re.DOTALL)

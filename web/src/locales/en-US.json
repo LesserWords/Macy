@@ -338,7 +338,7 @@
     "sentAsDraftOn": "Sent as draft to {{destination}} on {{date}}",
     "readOnly": "Viewers can read drafts but not change them.",
     "decideReadOnly": "Only the admin who created the campaign approves, declines and publishes drafts. With Team collaboration on, admins and editors can too.",
-    "writtenUnsaved": "The draft was written. Open it from Drafts; you have unsaved changes here.",
+    "writtenUnsaved": "The draft was written. Open it from Drafts; unsaved changes kept it from opening here.",
     "writtenNotOpened": "The draft was written but did not open: {{error}}",
     "unsaved": "Save or discard your changes first.",
     "discard": "Discard changes",
