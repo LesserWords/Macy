@@ -1,4 +1,6 @@
-"""One-time clean-up of documents that an older ingest stored under a non-canonical address.
+"""One-time clean-ups of documents that an older ingest stored.
+
+`run` merges the copies under a non-canonical address. `correct` repairs the marks (#348).
 
 A lookup uses the canonical address, so it does not find such a document and stores the page a
 second time (#330). The clean-up keeps one document for each address and moves the research
@@ -8,6 +10,7 @@ records and citations of the others to it.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -207,11 +210,40 @@ def _clean_workspace(
             _merge_page(conn, workspace_id, address, docs, report)
 
 
-def run(
-    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID | None, apply: bool
+def _correct_workspace(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, report: dict[str, Any]
+) -> None:
+    for doc in db.list_document_addresses(conn, workspace_id=workspace_id):
+        honest = _honest(doc)
+        if honest is doc:
+            continue
+        db.set_document_marks(
+            conn,
+            workspace_id=workspace_id,
+            document_id=doc["id"],
+            fetch_status=honest["fetch_status"],
+            date_status=honest["date_status"],
+            published_at=honest["published_at"],
+        )
+        report["corrected"].append(
+            {
+                "workspace_id": workspace_id,
+                "document_id": doc["id"],
+                "url": doc["url"],
+                "title": doc["title"],
+                "published_at": doc["published_at"],
+                "date_removed": honest["published_at"] is None,
+            }
+        )
+
+
+def _in_each_workspace(
+    conn: psycopg.Connection[Any],
+    clean: Callable[[psycopg.Connection[Any], uuid.UUID, dict[str, Any]], None],
+    report: dict[str, Any],
+    workspace_id: uuid.UUID | None,
 ) -> dict[str, Any]:
-    """One transaction for each workspace; without `apply` each one is rolled back."""
-    report: dict[str, Any] = {"applied": apply, "merged": [], "readdressed": [], "skipped": []}
+    """One transaction for each workspace; unless `applied`, each one is rolled back."""
     workspaces = [w["workspace_id"] for w in db.list_workspaces(conn)]
     if workspace_id is not None:
         if workspace_id not in workspaces:
@@ -220,7 +252,23 @@ def run(
         workspaces = [workspace_id]
     for ws_id in workspaces:
         with conn.transaction() as transaction:
-            _clean_workspace(conn, ws_id, report)
-            if not apply:
+            clean(conn, ws_id, report)
+            if not report["applied"]:
                 raise psycopg.Rollback(transaction)
     return report
+
+
+def run(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID | None, apply: bool
+) -> dict[str, Any]:
+    """Merge the copies of each page."""
+    report: dict[str, Any] = {"applied": apply, "merged": [], "readdressed": [], "skipped": []}
+    return _in_each_workspace(conn, _clean_workspace, report, workspace_id)
+
+
+def correct(
+    conn: psycopg.Connection[Any], *, workspace_id: uuid.UUID | None, apply: bool
+) -> dict[str, Any]:
+    """Store the status that `_honest` reads, so Gate 2 and Studio see it too (#348)."""
+    report: dict[str, Any] = {"applied": apply, "corrected": []}
+    return _in_each_workspace(conn, _correct_workspace, report, workspace_id)

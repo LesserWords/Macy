@@ -2618,6 +2618,30 @@ def set_document_address(
     )
 
 
+def set_document_marks(  # noqa: PLR0913
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    fetch_status: str,
+    date_status: str,
+    published_at: datetime | None,
+) -> None:
+    """Change what a document says about its fetch and its date; the fetch time stays."""
+    conn.execute(
+        "UPDATE documents SET fetch_status = %(fetch_status)s, date_status = %(date_status)s, "
+        "published_at = %(published_at)s "
+        "WHERE workspace_id = %(workspace_id)s AND id = %(document_id)s",
+        {
+            "workspace_id": workspace_id,
+            "document_id": document_id,
+            "fetch_status": fetch_status,
+            "date_status": date_status,
+            "published_at": published_at,
+        },
+    )
+
+
 def upsert_document(  # noqa: PLR0913
     conn: psycopg.Connection[Any],
     *,

@@ -187,7 +187,15 @@ def _handle_dedupe_documents(args: argparse.Namespace) -> int:
 
 def _handle_correct_ingested_documents(args: argparse.Namespace) -> int:
     ws_id = uuid.UUID(args.workspace_id) if args.workspace_id else None
-    services.correct_ingested_documents(workspace_id=ws_id, apply=args.apply)
+    report = services.correct_ingested_documents(workspace_id=ws_id, apply=args.apply)
+    for item in report["corrected"]:
+        print(
+            f"Correct: workspace {item['workspace_id']}, document {item['document_id']}, "
+            f"{item['url']}, {item['title']!r}: date {item['published_at'].date()} "
+            f"{'removed' if item['date_removed'] else 'kept'}"
+        )
+    total = f"{len(report['corrected'])} corrected"
+    print(f"Done: {total}." if args.apply else f"Dry run, nothing changed: {total}.")
     return 0
 
 

@@ -9916,7 +9916,12 @@ def correct_ingested_documents(
 
     An operator command, so it takes no user. It changes nothing unless `apply` is true.
     """
-    return {"applied": apply, "corrected": []}
+    from engine import document_cleanup
+
+    if conn is not None:
+        return document_cleanup.correct(conn, workspace_id=workspace_id, apply=apply)
+    with db.get_connection() as managed_conn:
+        return document_cleanup.correct(managed_conn, workspace_id=workspace_id, apply=apply)
 
 
 @_authorized

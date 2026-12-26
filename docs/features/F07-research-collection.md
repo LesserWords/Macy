@@ -27,6 +27,7 @@ As an owner, I want every weekly run to gather recent, dated articles from my tr
 - **AC7** WHEN the trials run, THEN their results are recorded against the keep criteria:
   - RSSHub: at least 5 sources get dated feeds;
   - GDELT: at least 20% unique relevant pt-BR stories.
+- **AC8 (#348)** WHEN `macy correct-ingested-documents --apply` runs, THEN each document that only an ingest before #296 stored becomes `not_fetched` and `unverified`. Its `published_at` becomes empty only when it is the ingest time. Without `--apply`, the command lists the documents and changes nothing.
 
 ## Data
 `documents`, `research_records`, `runs`

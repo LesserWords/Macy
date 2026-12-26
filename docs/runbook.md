@@ -434,6 +434,21 @@ dc_prod exec -T studio macy crontab
   dc exec backup sh /usr/local/bin/backup.sh --once
   ```
 
+### One-time correction of old ingested documents
+
+An older ingest stored each document as fetched and verified, although Macy fetched nothing. `macy correct-ingested-documents` marks these documents as not fetched and unverified. Do this before the clean-up of duplicate documents, so that its list shows the correct marks.
+
+1. Trigger a backup: `dc exec backup sh /usr/local/bin/backup.sh --once`.
+2. Run the dry run: `dc run --rm --no-deps studio macy correct-ingested-documents`.
+3. Read the list. A dry run changes nothing.
+4. Apply the list: `dc run --rm --no-deps studio macy correct-ingested-documents --apply`.
+
+- To correct one workspace only, add `--workspace-id <uuid>`.
+- `date … removed` means that the date was the ingest time, within five minutes. `date … kept` means that the date came from the caller.
+- A document with a source, a content hash or stored details does not change, because Macy fetched it.
+- A second run finds nothing to correct.
+- A stored quality report does not change. The next evaluation of a draft that cites such a document shows the warning.
+
 ### One-time clean-up of duplicate documents
 
 An older ingest could store a page under a non-canonical address, so the page got a second document. `macy dedupe-documents` moves the research records and citations to one document and removes the others. It works in one transaction for each workspace.
@@ -447,7 +462,7 @@ An older ingest could store a page under a non-canonical address, so the page go
 
 Each line shows the title, text length, fetch status and date status of both copies.
 
-An older ingest stored each document as fetched and verified. It used the ingest time when the caller gave no date. The clean-up ignores that status and that date when it compares two copies. It does not change them on the copy that stays.
+An older ingest stored each document as fetched and verified. It used the ingest time when the caller gave no date. The clean-up ignores that status and that date when it compares two copies. It does not change them on the copy that stays; `macy correct-ingested-documents` does.
 
 `Skipped` means that both documents stay, and it names the reason:
 
