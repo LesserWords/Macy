@@ -27,7 +27,7 @@ A password sign-in SHALL close its database connection before it checks the pass
 - **Tests:** `tests/test_sign_in_hardening.py::test_no_database_connection_is_open_during_the_password_check`
 
 ### Requirement: Validation errors name fields only
-A 422 answer of the API SHALL hold the location, the reason and the error type of each refused field only. When a service refuses app settings or a brand profile (400), the message SHALL name the field or the position and SHALL NOT hold a submitted value. Messages of other rules can quote the value, such as the workspace slug and a spend cap.
+A 422 answer of the API SHALL hold the location, the reason and the error type of each refused field only. A 400 for a brand profile SHALL name the field or the position and SHALL NOT hold a submitted value. A 400 for app settings SHALL NOT hold a secret, a full address, or its user part, path or query; it can name the host, the port or the app. Other rules can quote the value, such as the workspace slug.
 
 #### Scenario: Refused request
 - **WHEN** a request has a field with a wrong type, a missing field or text that is not JSON
@@ -37,7 +37,8 @@ A 422 answer of the API SHALL hold the location, the reason and the error type o
 
 #### Scenario: A service refuses the values
 - **WHEN** a service refuses the settings or the address of an app, a brand profile, a prohibited phrase or brand YAML
-- **THEN** the answer is 400 and its message has the field, or the position in the list or the YAML, and no submitted value
+- **THEN** the answer is 400 and its message has the field, or the position in the list or the YAML
+- **AND** it holds no submitted value, except the host, the port or the name of an app
 - **Slice:** S1
 - **Tests:** `tests/test_sign_in_hardening.py::test_service_validation_error_names_the_field_only`
 

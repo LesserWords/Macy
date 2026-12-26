@@ -154,6 +154,11 @@ def _llm(base_url: str) -> dict[str, Any]:
         ),
         ("integrations/llm", _llm("user:submitted-text@ai.example.com/v1"), "'base_url': "),
         ("integrations/llm", _llm("http://u:submitted-text@a\u2100b.example.com"), "'base_url': "),
+        (
+            "integrations/llm_local",
+            _llm("http://u:submitted-text@10.1.2.3:11434/submitted-text?key=submitted-text"),
+            "Local AI host '10.1.2.3' is on a private (LAN) address",
+        ),
         ("brand", _brand(voice=["submitted-text"]), "voice: "),
         (
             "brand",
@@ -161,6 +166,16 @@ def _llm(base_url: str) -> dict[str, Any]:
             "Entry 2 of prohibited_phrases ",
         ),
         ("brand/yaml", {"yaml_text": 'positioning: x\nvoice: "submitted-text'}, "line 2"),
+        (
+            "brand/yaml",
+            {"yaml_text": 'positioning: x\nvoice: "submitted-text\nbrand_name: x\n'},
+            "starts at line 2, column 8",
+        ),
+        (
+            "brand/yaml",
+            {"yaml_text": "positioning: submitted-text\nvoice: 2024-13-45"},
+            "a date, a number or a character in it is not valid",
+        ),
         ("brand/yaml", {"yaml_text": "positioning: x\nvoice: *submitted-text"}, "line 2"),
         ("brand/yaml", {"yaml_text": "voice: !!int submitted-text"}, "YAML"),
     ],
