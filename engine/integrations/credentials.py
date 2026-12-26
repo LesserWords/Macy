@@ -62,9 +62,13 @@ def untyped_credentials(plugin_cls: type[Any]) -> set[str]:
 
 
 def _reason(error: Any) -> str:
-    """The text of Pydantic. A plugin writes its own text, which can repeat the value."""
-    own = error["type"] in ("value_error", "assertion_error")
-    return "refused by the plugin" if own else str(error["msg"])
+    """The text of Pydantic. A plugin writes its own text, which can repeat the value.
+
+    Only a built-in error has a `url`: a `PydanticCustomError` has none, whatever its type name.
+    """
+    repeats = ("value_error", "assertion_error", "union_tag_invalid")
+    built_in = "url" in error and error["type"] not in repeats
+    return str(error["msg"]) if built_in else "refused by the plugin"
 
 
 def validate_settings(settings_cls: type[BaseModel], values: dict[str, Any]) -> BaseModel:
@@ -72,7 +76,9 @@ def validate_settings(settings_cls: type[BaseModel], values: dict[str, Any]) -> 
     try:
         return settings_cls.model_validate(values)
     except ValidationError as exc:
-        problems = [f"{'.'.join(map(str, e['loc']))}: {_reason(e)}" for e in exc.errors()]
+        problems = [
+            f"{'.'.join(map(str, e['loc']))}: {_reason(e)}" for e in exc.errors(include_url=True)
+        ]
     raise InvalidSettings(f"Invalid settings: {'; '.join(problems)}")
 
 

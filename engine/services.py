@@ -25,6 +25,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, cast, get_args
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
@@ -3419,22 +3420,23 @@ _LOCAL_LLM_PLUGINS = frozenset({"ollama", "openai_compat"})
 
 
 def _validate_single_integration_url(key: str, clean: str, *, allow_local: bool) -> None:
-    """Refuse an unsafe address; the message never repeats it, because it can hold a key."""
-    if allow_local:
-        from engine.integrations.openai_compat import validate_llm_base_url
-
-        try:
-            validate_llm_base_url(clean)
-        except ValueError as exc:
-            advice = "use an http or https address; link-local and metadata hosts are forbidden"
-            msg = f"Unsafe URL in setting '{key}': {advice}"
-            raise ValueError(msg) from exc
-        return
+    """Refuse an unsafe address; the error names the setting, because an address can hold a key."""
     try:
-        safe_http.validate_safe_url(clean)
-    except (ValueError, safe_http.SafeHTTPError) as exc:
-        msg = f"Unsafe URL in setting '{key}': use a public https address that resolves"
-        raise ValueError(msg) from exc
+        _ = urlsplit(clean).port  # raises on a port that is no number, as in `user:pa/ss@host`
+        if allow_local:
+            from engine.integrations.openai_compat import validate_llm_base_url
+
+            validate_llm_base_url(clean)
+        else:
+            safe_http.validate_safe_url(clean)
+    except (ValueError, safe_http.SafeHTTPError):
+        allowed = (
+            "an http or https address; link-local and metadata hosts are forbidden"
+            if allow_local
+            else "a public https address that resolves"
+        )
+        msg = f"Unsafe URL in setting '{key}': use {allowed}"
+        raise ValueError(msg) from None
 
 
 def _is_url_setting(key: str, value: Any) -> bool:

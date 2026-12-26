@@ -242,7 +242,11 @@ def _handle_rotate_key(args: argparse.Namespace) -> int:
 
 
 def _handle_encrypt_credentials(args: argparse.Namespace) -> int:
-    bootstrap.ensure_pocket_secrets()  # Pocket keeps the key in a file, not in the environment
+    try:  # Pocket keeps the key in a file, not in the environment
+        bootstrap.ensure_pocket_secrets(create=False)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     rows = encrypt_credentials(check=args.check)
     failed = [row for row in rows if row["error"]]
     for row in rows:

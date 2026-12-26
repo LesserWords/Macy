@@ -13,6 +13,7 @@ from engine.integrations.credentials import (
     InvalidSettings,
     secret_fields,
     split_credentials,
+    untyped_credentials,
     validate_settings,
 )
 from engine.integrations.registry import get_plugin
@@ -29,10 +30,15 @@ def _encrypt_row(
             key,
         ).fetchall()
         for row in rows:  # one, or none if it was removed since the list was read
-            settings_cls = get_plugin(key[1], row["plugin"]).Settings
+            plugin_cls = get_plugin(key[1], row["plugin"])
+            settings_cls = plugin_cls.Settings
             unknown = sorted(row["settings"].keys() - settings_cls.model_fields.keys())
             if unknown:
                 raise InvalidSettings(f"Unknown settings: {', '.join(unknown)}")
+            untyped = split_credentials(row["settings"], untyped_credentials(plugin_cls))[1]
+            if untyped:
+                names = ", ".join(sorted(untyped))
+                raise InvalidSettings(f"Credentials not typed as SecretStr: {names}")
             shown, credentials = split_credentials(row["settings"], secret_fields(settings_cls))
             if credentials and not check:
                 keys = _resolve_keys(None)

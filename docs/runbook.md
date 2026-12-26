@@ -432,15 +432,16 @@ For a managed database, run the SQL as the table owner in the database console, 
 
    | Error | Action |
    |---|---|
-   | `InvalidToken` | Add the earlier key of this row to `APP_ENCRYPTION_KEY`. Run the command again. |
+   | `InvalidToken` | Add the earlier key of this row after the current key (`"<current>,<earlier>"`) in `APP_ENCRYPTION_KEY`. The first key encrypts, so the current key must stay first. Run the command again. |
    | `ValueError` | Set a correct `APP_ENCRYPTION_KEY`. Run the command again. |
    | `Unknown settings: <names>` | The plugin does not declare these settings. Save the app again in **Connected Apps**. Then rotate a credential that was in one of them. |
+   | `Credentials not typed as SecretStr: <names>` | Install a version of the plugin that types these settings as `SecretStr`. Run the command again. Then rotate these credentials. |
    | `Invalid settings: <field>: <reason>` | Correct the field in **Connected Apps** and save the app. |
    | `IntegrationMissing` | Install the plugin again, or select another plugin for this port in **Connected Apps**. |
 
    In Pocket, **Connected Apps** is not available before step 8. Do its actions after step 8, then do the procedure again.
 
-4. Do step 2 again. The list must be empty, or, in Pocket, have only rows that you must correct in **Connected Apps**. `--check` does not test the key.
+4. Do step 2 again. The list must be empty, or, in Pocket, have only rows that you must correct in **Connected Apps**. A row with a plugin that you must update also stays. `--check` does not test the key.
 5. Count the audit events to clean. Keep the list of workspaces:
 
    ```sh

@@ -589,7 +589,6 @@ def test_save_campaign_unsupported_locale_names_active_plugin(
 ) -> None:
     from decimal import Decimal
 
-    from engine.integrations.config import set_workspace_integration
     from engine.integrations.registry import UnsupportedLocale
 
     slug = f"plug-ws-{uuid.uuid4().hex[:8]}"
@@ -620,12 +619,13 @@ def test_save_campaign_unsupported_locale_names_active_plugin(
     assert exc_info.value.locale == "fr-FR"
 
     # 2. Active workspace plugin restricting supported_locales to pt-BR rejects en-US naming 'fake'
-    set_workspace_integration(
+    db.upsert_workspace_integration(  # no plugin declares this setting, so a save refuses it
         db_conn,
         workspace_id=ws_id,
         port="news_search",
         plugin="fake",
         settings={"supported_locales": ["pt-BR"]},
+        secrets=None,
         updated_by=user_id,
     )
     with pytest.raises(UnsupportedLocale, match="fake") as exc_info2:

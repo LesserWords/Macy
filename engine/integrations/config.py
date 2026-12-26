@@ -200,9 +200,12 @@ def _execute_set_workspace_integration(  # noqa: PLR0913
     updated_by: uuid.UUID,
     encryption_key: str | None,
 ) -> None:
-    names = secret_fields(get_plugin(port, plugin).Settings)
-    non_secret_settings, credentials = split_credentials(settings or {}, names)
+    settings_cls = get_plugin(port, plugin).Settings
+    non_secret_settings, credentials = split_credentials(
+        settings or {}, secret_fields(settings_cls)
+    )
     secrets = {**credentials, **(secrets or {})}
+    validate_settings(settings_cls, {**non_secret_settings, **secrets})
     encrypted_secrets: bytes | None = None
 
     if secrets:
