@@ -10,6 +10,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from engine.contracts import KeywordData
+from engine.integrations.credentials import SettingRule
 from engine.integrations.gsc import GSCAuthError
 from engine.integrations.gsc_keywords import GSCKeywordProvider
 from engine.integrations.ports import KeywordProviderPort
@@ -52,7 +53,7 @@ class ChainKeywordProvider:
             unknown = [n for n in names if n not in known]
             if not names or unknown or len(set(names)) != len(names):
                 msg = f"providers must be a non-empty list of distinct names from {sorted(known)}"
-                raise ValueError(msg)
+                raise SettingRule(msg)
             return names
 
     settings: Settings

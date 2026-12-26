@@ -21,6 +21,10 @@ class InvalidSettings(IntegrationMisconfigured):
     """Settings that a plugin refuses. The text names the fields, never their values."""
 
 
+class SettingRule(ValueError):
+    """A rule that a validator of a plugin gives. Its text never holds a value that was sent."""
+
+
 def _types(annotation: Any) -> tuple[Any, ...]:
     """The members of a union, or the type itself."""
     if get_origin(annotation) is Annotated:
@@ -62,10 +66,13 @@ def untyped_credentials(plugin_cls: type[Any]) -> set[str]:
 
 
 def _reason(error: Any) -> str:
-    """The text of Pydantic. A plugin writes its own text, which can repeat the value.
+    """The text of Pydantic or of a `SettingRule`. Another text of a plugin can repeat the value.
 
     Only a built-in error has a `url`: a `PydanticCustomError` has none, whatever its type name.
     """
+    raised = error.get("ctx", {}).get("error")
+    if isinstance(raised, SettingRule):
+        return str(raised)
     repeats = ("value_error", "assertion_error", "union_tag_invalid")
     built_in = "url" in error and error["type"] not in repeats
     return str(error["msg"]) if built_in else "refused by the plugin"

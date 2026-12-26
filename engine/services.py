@@ -3383,7 +3383,11 @@ def extract_settings_field_specs(settings_cls: type[BaseModel]) -> list[dict[str
         widget, field_type, is_secret, options = _classify_field_widget(
             field_name, unwrapped, secrets
         )
-        default_val = None if is_secret else getattr(default_instance, field_name, None)
+        default_val = (
+            None
+            if is_secret
+            else safe_http.visible_setting(getattr(default_instance, field_name, None))
+        )
         specs.append(
             {
                 "name": field_name,
@@ -3419,10 +3423,25 @@ def list_port_plugins() -> dict[str, list[dict[str, Any]]]:
 _LOCAL_LLM_PLUGINS = frozenset({"ollama", "openai_compat"})
 
 
-def _validate_single_integration_url(key: str, clean: str, *, allow_local: bool) -> None:
-    """Refuse an unsafe address; the error names the setting, because an address can hold a key."""
+_USER_PART_ADVICE = "remove the user name and password from the address"
+
+
+def _address_advice(clean: str, *, allow_local: bool) -> str | None:
+    """Say how to correct an unsafe address; never repeat it, because it can hold a key."""
+    advice = "use a public https address that resolves"
+    if allow_local:
+        advice = "use an http or https address; link-local and metadata hosts are forbidden"
     try:
-        _ = urlsplit(clean).port  # raises on a port that is no number, as in `user:pa/ss@host`
+        parts = urlsplit(clean)
+    except ValueError:
+        return advice
+    try:
+        _ = parts.port
+    except ValueError:  # no number, as in `user:pa/ss@host`
+        return "the port must be a number from 0 to 65535"
+    if "@" in parts.netloc:
+        return _USER_PART_ADVICE
+    try:
         if allow_local:
             from engine.integrations.openai_compat import validate_llm_base_url
 
@@ -3430,13 +3449,8 @@ def _validate_single_integration_url(key: str, clean: str, *, allow_local: bool)
         else:
             safe_http.validate_safe_url(clean)
     except (ValueError, safe_http.SafeHTTPError):
-        allowed = (
-            "an http or https address; link-local and metadata hosts are forbidden"
-            if allow_local
-            else "a public https address that resolves"
-        )
-        msg = f"Unsafe URL in setting '{key}': use {allowed}"
-        raise ValueError(msg) from None
+        return advice
+    return None
 
 
 def _is_url_setting(key: str, value: Any) -> bool:
@@ -3452,8 +3466,14 @@ def _validate_integration_urls(
 ) -> None:
     """Validate URL-like settings against SSRF rules via safe_http (F05 AC7)."""
     for key, val in settings_dict.items():
+        advice = None
         if _is_url_setting(key, val):
-            _validate_single_integration_url(key, val.strip(), allow_local=allow_local)
+            advice = _address_advice(val.strip(), allow_local=allow_local)
+        elif safe_http.visible_setting(val) != val:
+            advice = _USER_PART_ADVICE
+        if advice:
+            msg = f"Unsafe URL in setting '{key}': {advice}"
+            raise ValueError(msg)
 
 
 def _resolve_integration_masked_secrets(
@@ -3482,7 +3502,7 @@ def _format_integration_row(
         "workspace_id": row["workspace_id"],
         "port": str(row["port"]),
         "plugin": str(row["plugin"]),
-        "settings": dict(row.get("settings") or {}),
+        "settings": safe_http.visible_setting(dict(row.get("settings") or {})),
         "masked_secrets": masked,
         "key_version": int(row.get("key_version") or 1),
         "last_test_ok": row.get("last_test_ok"),
@@ -3501,7 +3521,9 @@ def _audit_setting(key: str, value: Any) -> Any:
         return {name: _audit_setting(name, item) for name, item in value.items()}
     if isinstance(value, list):
         return [_audit_setting(key, item) for item in value]
-    return safe_http.origin_only(value.strip()) if _is_url_setting(key, value) else value
+    if _is_url_setting(key, value):
+        return safe_http.origin_only(value.strip())
+    return safe_http.visible_setting(value)
 
 
 def _integration_snapshot(row: dict[str, Any], masked: dict[str, str]) -> dict[str, Any]:

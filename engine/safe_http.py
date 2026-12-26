@@ -290,6 +290,7 @@ def _as_urlsplit_reads_it(url: str) -> str:
 
 # `urlsplit` accepts "h.example.com;key=x" as a host, so a path or key could hide in it.
 _HOST_RE = re.compile(r"[\w.:\[\]-]+")
+_REFUSED_IN_HEADER = re.compile(r"[\r\n\0]|[^\x00-\xff]")
 
 
 def origin_only(url: str) -> str:
@@ -335,6 +336,25 @@ def split_url(url: str) -> urllib.parse.SplitResult:
         return urllib.parse.urlsplit(url)
     except ValueError:
         raise UnsafeURLError("URL has a malformed host") from None
+
+
+def visible_setting(value: Any) -> Any:
+    """The value with no user part in an address, also inside a list or a dictionary.
+
+    Only an address with a user part, or one that does not parse, changes.
+    """
+    if isinstance(value, dict):
+        return {name: visible_setting(item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [visible_setting(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    try:
+        parts = urllib.parse.urlsplit(value)
+        _ = parts.port  # raises for `user:pa/ss@host`
+    except ValueError:
+        return without_credentials(value)
+    return without_credentials(value) if "@" in parts.netloc else value
 
 
 def validate_safe_url(url: str, is_production: bool | None = None) -> None:
@@ -507,6 +527,12 @@ def safe_request(  # noqa: PLR0913
         timeout = min(timeout, remaining)
 
     req_headers = dict(headers or {})
+    if any(_REFUSED_IN_HEADER.search(value) for value in req_headers.values()):
+        # `http.client` would repeat the value, which is often a key, in its error.
+        raise UnsafeURLError(
+            "A request header has a line break or a character that HTTP refuses. "
+            "Check the stored key and enter it again"
+        )
     req_body = data
     if json_data is not None:
         req_body = json.dumps(json_data).encode("utf-8")

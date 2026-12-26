@@ -247,6 +247,11 @@ def _handle_encrypt_credentials(args: argparse.Namespace) -> int:
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    has_key = bool(os.environ.get("APP_ENCRYPTION_KEY", "").strip())
+    if not has_key:
+        print("Error: APP_ENCRYPTION_KEY is not set. The move needs it.", file=sys.stderr)
+        if not args.check:
+            return 1
     rows = encrypt_credentials(check=args.check)
     failed = [row for row in rows if row["error"]]
     for row in rows:
@@ -254,7 +259,7 @@ def _handle_encrypt_credentials(args: argparse.Namespace) -> int:
         print(f"{row['workspace_id']} {row['port']} {row['plugin']}: {state}")
     verb = "to encrypt" if args.check else "encrypted"
     print(f"{len(rows) - len(failed)} app(s) {verb}, {len(failed)} failed")
-    return 1 if failed or (args.check and rows) else 0
+    return 1 if failed or not has_key or (args.check and rows) else 0
 
 
 def _handle_create_workspace(args: argparse.Namespace) -> int:

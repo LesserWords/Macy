@@ -17,6 +17,7 @@ from engine.integrations.credentials import (
     validate_settings,
 )
 from engine.integrations.registry import get_plugin
+from engine.safe_http import visible_setting
 
 
 def _encrypt_row(
@@ -39,6 +40,10 @@ def _encrypt_row(
             if untyped:
                 names = ", ".join(sorted(untyped))
                 raise InvalidSettings(f"Credentials not typed as SecretStr: {names}")
+            addresses = sorted(k for k, v in row["settings"].items() if visible_setting(v) != v)
+            if addresses:
+                names = ", ".join(addresses)
+                raise InvalidSettings(f"User name or password in an address: {names}")
             shown, credentials = split_credentials(row["settings"], secret_fields(settings_cls))
             if credentials and not check:
                 keys = _resolve_keys(None)
