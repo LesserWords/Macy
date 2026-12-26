@@ -15,10 +15,11 @@ export interface JoinProps {
   google: boolean;
   token: string;
   signedInEmail: string | null;
+  onRetype?: () => void;
   onAccept: (password?: string) => void;
 }
 
-export function Join({ invite, error, passwordRefused = false, google, token, signedInEmail, onAccept }: JoinProps) {
+export function Join({ invite, error, passwordRefused = false, google, token, signedInEmail, onRetype, onAccept }: JoinProps) {
   const { t } = useTranslation();
   const [password, setPassword] = useState("");
   const passwordField = useRef<HTMLInputElement>(null);
@@ -69,7 +70,10 @@ export function Join({ invite, error, passwordRefused = false, google, token, si
                   aria-invalid={passwordRefused}
                   aria-describedby={error ? "join-error join-password-hint" : "join-password-hint"}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (passwordRefused) onRetype?.();
+                  }}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm aria-invalid:border-rose-600"
                 />
               </label>

@@ -768,7 +768,8 @@
     "title": "Entrar em {{workspace}}",
     "details": "Convite para {{email}} como {{role}}.",
     "accept": "Entrar no espaço de trabalho",
-    "passwordHint": "Novo no Macy? Escolha uma senha de {{min}} a {{max}} caracteres. Já tem conta? Digite sua senha atual."
+    "passwordHint": "Novo no Macy? Escolha uma senha de {{min}} a {{max}} caracteres. Já tem conta? Digite sua senha atual.",
+    "passwordUnconfirmed": "Não foi possível confirmar esta senha. Confira a senha, ou entre primeiro e abra o link de novo."
   },
   "wizard": {
     "title": "Configurar a Macy",

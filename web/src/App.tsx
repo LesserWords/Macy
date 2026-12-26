@@ -518,6 +518,10 @@ export function App() {
         google={google}
         token={inviteToken}
         signedInEmail={me?.user.email ?? null}
+        onRetype={() => {
+          setJoinError(null);
+          setJoinPasswordRefused(false);
+        }}
         onAccept={async (password) => {
           setJoinError(null);
           setJoinPasswordRefused(false);
@@ -532,9 +536,10 @@ export function App() {
             setMe(await apiFetch<AuthMeResponse>("/api/v1/auth/me"));
             await openWorkspace(res.workspace_id);
           } catch (err) {
-            setJoinError(accountError(err));
-            // The server answers PERMISSION_DENIED when the password of an existing account is wrong.
-            setJoinPasswordRefused(err instanceof ApiError && ["PASSWORD_LENGTH", "PERMISSION_DENIED"].includes(err.code));
+            // PERMISSION_DENIED: a wrong password, an account without a local password, or a locked sign-in.
+            const unconfirmed = err instanceof ApiError && err.code === "PERMISSION_DENIED";
+            setJoinError(unconfirmed ? t("join.passwordUnconfirmed") : accountError(err));
+            setJoinPasswordRefused(unconfirmed || (err instanceof ApiError && err.code === "PASSWORD_LENGTH"));
           }
         }}
       />
