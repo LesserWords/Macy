@@ -244,4 +244,26 @@ describe("BriefTab", () => {
     expect(screen.queryByRole("button", { name: "Create new version" })).toBeNull();
     expect(props.onRun).not.toHaveBeenCalled();
   });
+
+  it("keeps the format and the depth fixed while the preview is loading", async () => {
+    let answer: (preview: BriefPreview) => void = () => undefined;
+    const onPreview = vi.fn(() => new Promise<BriefPreview>((resolve) => (answer = resolve)));
+    renderPanel({ data: UNKNOWN_FORMAT, onPreview });
+    const select = (name: string) => screen.getByLabelText(name) as HTMLSelectElement;
+    fireEvent.change(select("Format"), { target: { value: "blog-short" } });
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    expect([select("Format").disabled, select("Research depth").disabled]).toEqual([true, true]);
+    answer(ESTIMATED);
+    await screen.findByRole("button", { name: "Create new version" });
+    expect([select("Format").disabled, select("Research depth").disabled]).toEqual([false, false]);
+  });
+
+  it("drops the cost preview when the research depth changes", async () => {
+    const props = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await screen.findByRole("button", { name: "Create new version" });
+    fireEvent.change(screen.getByLabelText("Research depth"), { target: { value: "deep" } });
+    expect(screen.queryByRole("button", { name: "Create new version" })).toBeNull();
+    expect(props.onRun).not.toHaveBeenCalled();
+  });
 });
