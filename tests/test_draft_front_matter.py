@@ -307,6 +307,43 @@ def test_text_between_rules_that_is_not_a_map_is_refused(block: str) -> None:
     assert error == NOT_A_MAP
 
 
+OTHER_FORMAT = (
+    "The draft starts with JSON or TOML lines. Write them as `name: value` lines between "
+    "two `---` lines, or remove them."
+)
+NOTE = "title: a\nnote: private"
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (f"---\n{NOTE}\n...\n\nText.", NOT_A_MAP),
+        (f"---\n{NOTE}\n\nText.", NOT_A_MAP),
+        (f"---\n{NOTE}\n  ---\n\nText.", NOT_A_MAP),
+        ("  ---\n  title: a\n  note: private\n  ---\n\nText.", NOT_A_MAP),
+        (f"--- # comment\n{NOTE}\n---\n\nText.", NOT_A_MAP),
+        ("---\n\nText after one rule.", NOT_A_MAP),
+        ('{\n"title": "a"\n}\n\n# Heading\n\nText.', OTHER_FORMAT),
+        ('\ufeff+++ \ntitle = "a"\n+++\n\nText.', OTHER_FORMAT),
+    ],
+)
+def test_metadata_without_a_complete_block_is_refused(text: str, message: str) -> None:
+    error = ""
+    try:
+        writer.parse_markdown_draft(text)
+    except ValueError as exc:
+        error = str(exc)
+    assert error == message
+
+
+@pytest.mark.parametrize("start", ["\n \n\ufeff", "\ufeff\ufeff", "\u200b", "\u2060 \ufeff\n"])
+@pytest.mark.parametrize("line_end", ["\n", "\r"])
+def test_hidden_start_and_old_line_ends_do_not_hide_the_metadata(start: str, line_end: str) -> None:
+    text = start + f"---\n{NOTE}{BODY}".replace("\n", line_end)
+    draft = writer.parse_markdown_draft(text)
+    assert (draft.title, draft.body_md) == ("a", "# Heading\n\nBody text.")
+
+
 def test_empty_front_matter_is_left_out() -> None:
     assert writer.parse_markdown_draft("---\n\n---\n\nText.").body_md == "Text."
 
@@ -464,12 +501,6 @@ def test_long_source_address_is_refused_before_a_write(
     assert answer.status_code == 400
     assert answer.json()["user_message"] == "Source address 1 is longer than 2500 bytes."
     assert _rows(db_conn, ws) == before
-
-
-def test_only_yaml_front_matter_is_read() -> None:
-    text = '{\n"title": "a"\n}\n\n# Heading\n\nText.'
-    draft = writer.parse_markdown_draft(text)
-    assert (draft.title, draft.body_md) == ("Heading", text)
 
 
 def test_nine_levels_are_accepted() -> None:

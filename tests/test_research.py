@@ -210,11 +210,15 @@ def test_detect_language_pt_and_en(monkeypatch: pytest.MonkeyPatch) -> None:
     assert research.detect_language("12345") is None
 
 
-def test_language_of_one_very_long_word_is_found_in_time() -> None:
-    """Without a limit, the time grows with the square of the length of the word (28 s here)."""
+@pytest.mark.parametrize("word", ["w", "\u0915\u093f", "\u0301\u0323"])
+def test_language_of_one_very_long_word_is_found_in_time(word: str) -> None:
+    """Without a split, the time grows with the square of the length of the word.
+
+    The words: Latin letters, Devanagari with vowel signs, and accents that are not in order.
+    """
     start = time.perf_counter()
-    research.detect_language("O mercado cresceu muito neste ano. " + "w" * 200_000)
-    assert time.perf_counter() - start < 10
+    research.detect_language("O mercado cresceu muito neste ano. " + word * (200_000 // len(word)))
+    assert time.perf_counter() - start < 5
 
 
 def test_rss_plugin_parsing_and_filtering(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -54,8 +54,8 @@ The system SHALL accept a draft of at most 200,000 characters, with its front ma
 - **Tests:** `tests/test_draft_front_matter.py::test_long_pdf_is_refused_before_the_layout_step`, `tests/test_draft_front_matter.py::test_adapted_pdf_is_read_once`
 
 #### Scenario: Language check of a long word
-- **WHEN** a draft has a very long word, or a start in the right language and a longer part in another language
-- **THEN** the detector reads the whole text with words of at most 60 characters, and the check finds the wrong language
+- **WHEN** a draft has a very long word in any script, or a start in the right language and a longer part in another language
+- **THEN** the detector reads the whole text, with a space after each 60 characters of a long word and with accents joined to their letters, and the check finds the wrong language
 - **Slice:** S1
 - **Tests:** `tests/test_research.py::test_language_of_one_very_long_word_is_found_in_time`, `tests/test_quality_checks.py::test_language_check_reads_the_whole_draft`
 
@@ -96,10 +96,22 @@ The system SHALL accept a draft of at most 200,000 characters, with its front ma
 - **Tests:** `tests/test_draft_front_matter.py::test_long_source_address_is_refused_before_a_write`, `tests/test_mcp_research_gate1.py::test_ingest_names_the_position_of_an_address_that_is_too_long`
 
 #### Scenario: Another format
-- **WHEN** a draft starts with a JSON block
-- **THEN** the block stays in the body
+- **WHEN** the first line of a draft is only `{` or `+++`
+- **THEN** the import stops with an error that tells the user to write `name: value` lines between two `---` lines
 - **Slice:** S1
-- **Tests:** `tests/test_draft_front_matter.py::test_only_yaml_front_matter_is_read`
+- **Tests:** `tests/test_draft_front_matter.py::test_metadata_without_a_complete_block_is_refused`
+
+#### Scenario: Block that is not complete
+- **WHEN** the first line of a draft starts with `---` and no complete block follows: no closing rule, an indented closing rule, `...` as the end, a comment after the first rule, or only one horizontal rule
+- **THEN** the import stops with the error for text between rules
+- **Slice:** S1
+- **Tests:** `tests/test_draft_front_matter.py::test_metadata_without_a_complete_block_is_refused`
+
+#### Scenario: Characters before the front matter
+- **WHEN** white space, byte-order marks or zero-width characters come before the first `---` line, or the line ends are CR only
+- **THEN** the front matter is read and does not reach the body
+- **Slice:** S1
+- **Tests:** `tests/test_draft_front_matter.py::test_hidden_start_and_old_line_ends_do_not_hide_the_metadata`
 
 #### Scenario: Text between rules
 - **WHEN** a draft starts with text between two `---` lines and this text is not a YAML map

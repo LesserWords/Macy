@@ -23,12 +23,13 @@ The front matter of an imported draft and an imported brand profile hold a few p
 - `title: yes` and `title: no` are refused, because YAML reads them as true and false. `title: 0` gives the title "0".
 - `source_urls` has at most 200 entries. Entries that are not text are left out.
 - A title from the first heading is cut at 300 characters.
-- Only YAML front matter is read. JSON, TOML and other text stay in the body.
+- Only YAML front matter is read. A draft whose first line is only `{` or `+++` (JSON or TOML) is refused.
 - Text between the first two `---` lines that is not a YAML map is refused, so that notes are not published. An empty block is left out.
-- CRLF line ends become LF.
+- A draft whose first line starts with `---` and that has no complete block is refused. This includes a draft that opens with one horizontal rule, because Macy cannot tell it from a block without an end.
+- CRLF and CR line ends become LF.
 - A PDF is read once, and is refused before the layout step if its plain text is too long.
-- The language detector reads words of at most 60 characters; a longer word is cut.
-- Macy ignores a byte-order mark at the start of the text.
+- The language detector gets the whole text, with a space after each 60 characters of a long word and with accents joined to their letters.
+- Macy ignores white space, byte-order marks and zero-width characters at the start of the text.
 - The import of a brand profile as YAML text uses the same loader. The role is checked first. Its errors name the rule or the field.
 
 ## Out of Scope

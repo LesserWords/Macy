@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -1018,17 +1019,20 @@ def test_hypothesis_keyword_density_band(n_filler: int) -> None:
 
 ENGLISH = "The market grew a lot this year because shops sold more glasses. " * 95
 PORTUGUESE = "O mercado cresceu muito neste ano porque as lojas venderam mais. "
+ACCENTS = "A gestão não é só preço: atenção às lojas, à visão e às lentes também são opções. "
 
 
-@pytest.mark.parametrize("place", ["body", "faq"])
+@pytest.mark.parametrize("place", ["body", "faq", "separate accents"])
 def test_language_check_reads_the_whole_draft(place: str) -> None:
     """A start in the right language does not hide a draft in another language."""
     wrong = PORTUGUESE * 780
+    if place == "separate accents":  # each accent is its own character, as macOS writes it
+        wrong = unicodedata.normalize("NFD", ACCENTS * 600)
     draft = ContentDraft(
         title="Stock control",
         slug="stock-control",
         meta_description="How shops sell more glasses",
-        body_md=ENGLISH + (wrong if place == "body" else ""),
+        body_md=ENGLISH + (wrong if place != "faq" else ""),
         faq=[FAQItem(question="Why?", answer=wrong)] if place == "faq" else [],
     )
     result = checks.check_language_matches(draft, expected_locale="en-US")
