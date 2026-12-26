@@ -988,12 +988,10 @@ class FakePublisher:
             return existing
 
         is_live = request.mode == "live"
-        status = "scheduled" if request.mode == "scheduled" else "published"
         result = PublishedContent(
             destination=request.destination,
             external_id=f"fake-{request.draft_id}",
             url=f"https://{request.destination}.example.com/{request.draft.slug}",
-            status=status,
             published_at=datetime.now(UTC),
             raw={
                 "platform": self.settings.platform_name,

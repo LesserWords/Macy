@@ -2505,7 +2505,7 @@ def list_document_addresses(
         cur.execute(
             """
             SELECT id, url, canonical_url, title, fetch_status, date_status, published_at,
-                   extracted_text, meta
+                   extracted_text, meta, source_id, content_hash, fetched_at
             FROM documents
             WHERE workspace_id = %(workspace_id)s
             ORDER BY fetched_at, id
@@ -2523,7 +2523,7 @@ def list_records_of_document(
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT rr.id, rr.run_id, rr.status, EXISTS (
+            SELECT rr.id, rr.run_id, rr.status, rr.payload, EXISTS (
                 SELECT 1 FROM opportunities o
                 WHERE o.workspace_id = rr.workspace_id AND o.record_id = rr.id
             ) AS has_idea

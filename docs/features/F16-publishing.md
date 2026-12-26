@@ -22,6 +22,7 @@ As an owner, approved articles are published through the destination I configure
 - **AC5** WHEN publishing succeeds, THEN `article.published` is emitted with the URL.
 - **AC6** WHEN `markdown_export` runs, THEN a file with front-matter (title, meta, slug, locale) and the body is written.
 - **AC7 (`M18-06` S16, #145)** WHEN an approver publishes from Studio, THEN the confirm dialog offers **Publisher default** (preselected), **Draft (not public)** or **Live (public)**, and `POST /api/v1/drafts/{id}/publish` passes `mode` (`draft` or `live`, left unset for the default) to `publish_draft` (the destination is always the configured publisher; the route refuses any other field). Staging still forces `draft`. WHEN a published article changes mode (draft to live or back), THEN a `publication.mode_changed` event records the old mode, the new mode and the actor.
+- **AC8 (#354)** WHEN a publisher answers `draft` or `scheduled`, THEN the publication is stored with `status = published` and `mode = draft`, for any requested mode, and Studio shows it as sent as draft, never as live. `article.published` keeps the answered status.
 
 ## Data
 `publications`

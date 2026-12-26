@@ -157,4 +157,6 @@ End the n8n workflow with a **Respond to Webhook** node returning HTTP `200` and
 ### Valid `status` Values and Error Handling
 
 - **Success statuses:** `"published"`, `"scheduled"`, `"draft"`. Macy records `external_id`, `url`, `published_at`, and `raw` in `publications`, marks the draft as published, and emits the `article.published` domain event.
+- **`"scheduled"` and `"draft"` mean "not live yet":** For any requested mode, Macy stores the row with `mode = 'draft'` and the send time as `published_at`. Studio shows **Sent as draft**. The event keeps your `status`.
+- **When the post goes live later:** Macy does not learn it by itself. Publish again as **Live (public)** and answer `"published"` with the same `external_id`.
 - **Failure handling:** If your n8n workflow returns HTTP `>= 300`, invalid JSON, schema errors, or `PublishedContent.status == "failed"`, Macy stores `publications.status = 'failed'` with the error message and enables **Retry Publish** in the Draft Review UI.

@@ -7632,7 +7632,7 @@ def _record_successful_publication(
             draft_id=draft_id,
             destination=destination,
             mode=meta["mode"],
-            status=published.status,
+            status="published",
             title=meta["title"],
             external_id=published.external_id,
             url=published.url,
@@ -7762,6 +7762,10 @@ def _execute_publish_draft(
     except (PublishError, safe_http.SafeHTTPError, ValueError, OSError, RuntimeError) as exc:
         return _record_failed_publication(conn, meta=meta, error_msg=str(exc))
 
+    if published.status != "published":
+        # `draft` or `scheduled`: the post exists but is not live, so its date is the send (#354).
+        meta["mode"] = "draft"
+        published = published.model_copy(update={"published_at": datetime.now(UTC)})
     return _record_successful_publication(conn, meta=meta, published=published)
 
 
