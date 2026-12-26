@@ -2451,14 +2451,23 @@ def _execute_save_brand(
     return saved
 
 
+def _yaml_error_place(exc: Exception) -> str:
+    """Say where YAML is wrong; an open quote or bracket is found later than it starts."""
+    end, start = getattr(exc, "problem_mark", None), getattr(exc, "context_mark", None)
+    if end is None:
+        return ": a date, a number or a character in it is not valid"
+    place = f" at line {end.line + 1}, column {end.column + 1}"
+    if start is None:
+        return place
+    return f"{place}, in the part that starts at line {start.line + 1}, column {start.column + 1}"
+
+
 def _parse_brand_fixture_yaml(yaml_text: str) -> BrandProfile:
     try:
         raw_data = yaml.safe_load(yaml_text)
     except (yaml.YAMLError, ValueError) as exc:  # PyYAML: ValueError on a wrong `!!int`
         # The text of `exc` can quote the YAML.
-        mark = getattr(exc, "problem_mark", None)
-        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
-        msg = f"Invalid brand fixture YAML{where}"
+        msg = f"Invalid brand fixture YAML{_yaml_error_place(exc)}"
         raise ValueError(msg) from exc
     if not isinstance(raw_data, dict):
         msg = "Brand fixture must be a YAML mapping"
