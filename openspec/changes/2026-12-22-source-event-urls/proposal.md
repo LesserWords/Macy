@@ -26,9 +26,9 @@ A source URL or an app address can hold a credential. Events, run errors, logs a
 - The address of an exported article does not take over the user part or query of the app address. The `article.published` event holds no user part.
 - A stored publication holds no user part either. Both keep the fragment, because some sites use it as the page address.
 - An export app whose address cannot be read, or can hide a credential, fails the publication with a text that names the repair.
-- A run with a saved AI app address that is refused fails with a text that names the repair. It does not stay `running`. A draft check is refused before the draft changes status.
+- A run with a saved AI app address that is refused fails with a text that names the repair. It does not stay `running`. The same is true for research and scoring from a chat. A draft check or import is refused before anything changes.
 - A monitor event holds no user part, no query and no fragment.
-- Research, evidence and crawl logs name at most the scheme, host and port of a page. A refused article or crawl address is not repeated. A failed write of a page names the workspace only.
+- Research, evidence and crawl logs name at most the scheme, host and port of a page. A refused article or crawl address is not repeated. A failed write of a page names the workspace only. One link or redirect that does not parse does not end a crawl or an audit.
 
 ## Capabilities
 

@@ -27,13 +27,19 @@ A `settings.changed` event of a connected app SHALL show addresses as scheme, ho
 An AI app address with no scheme, a malformed host or port, or an `@` after its host SHALL be refused with a fixed text. The text SHALL name the cause and the repair, and SHALL NOT repeat the address.
 
 #### Scenario: Run with an address saved earlier
-- **WHEN** a run starts and the saved AI app address is refused
+- **WHEN** a run starts, or a chat starts the research or the scoring of a run, and the saved AI app address is refused
 - **THEN** the run fails with one `run.failed` event, and the next run of the campaign can start
 - **Slice:** S4
-- **Tests:** `tests/test_source_event_urls.py::test_run_with_a_refused_ai_app_address_fails_and_frees_the_campaign`, `tests/test_source_event_urls.py::test_refused_ai_app_address_is_not_repeated`
+- **Tests:** `tests/test_source_event_urls.py::test_run_with_a_refused_ai_app_address_fails_and_frees_the_campaign`, `tests/test_source_event_urls.py::test_research_from_a_chat_with_a_refused_ai_app_address_frees_the_campaign`, `tests/test_source_event_urls.py::test_scoring_from_a_chat_with_a_refused_ai_app_address_ends_the_run`, `tests/test_source_event_urls.py::test_refused_ai_app_address_is_not_repeated`
 
 #### Scenario: Draft check with an address saved earlier
 - **WHEN** a person starts the check of a draft and the saved AI app address is refused
 - **THEN** the check is refused with the same text, and the draft keeps the status `draft`
 - **Slice:** S4
 - **Tests:** `tests/test_source_event_urls.py::test_check_with_a_refused_ai_app_address_leaves_the_draft_open`
+
+#### Scenario: Import of a draft with an address saved earlier
+- **WHEN** a person imports a draft with the AI check and the saved AI app address is refused
+- **THEN** the import is refused with the same text before anything is stored
+- **Slice:** S5
+- **Tests:** `tests/test_source_event_urls.py::test_import_with_a_refused_ai_app_address_writes_nothing`

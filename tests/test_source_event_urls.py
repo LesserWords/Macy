@@ -40,6 +40,8 @@ from engine import (
     sitemap,
 )
 from engine.api.errors import PlainAPIError
+from engine.audit import audit_url
+from engine.audit.links import extract_links
 from engine.contracts import (
     PublishError,
     PublishRequest,
@@ -52,6 +54,7 @@ from engine.integrations.config import set_workspace_integration
 from engine.integrations.fakes import FakeExtractor, FakeFeedSource, FakeLLM, FakeNewsSearch
 from engine.integrations.markdown_export import MarkdownExportPublisher
 from engine.integrations.rss import RSSFeedSource
+from engine.integrations.trafilatura_extractor import _MetadataAndLinkParser
 from engine.monitors.runner import check_tls_days_left, run_route_monitor
 from engine.safe_http import SafeResponse
 from tests import test_m16_01_admin_api as admin_api
@@ -590,6 +593,70 @@ def test_check_with_a_refused_ai_app_address_leaves_the_draft_open(
     assert draft["status"] == "draft"
 
 
+def _refused(call: Callable[..., Any], *args: Any, **kwargs: Any) -> str:
+    try:
+        call(*args, **kwargs)
+    except (ValueError, safe_http.SafeHTTPError) as exc:
+        return str(exc)
+    return ""
+
+
+def test_research_from_a_chat_with_a_refused_ai_app_address_frees_the_campaign(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    ws, user_id, _campaign = _setup_test_workspace_and_campaign(db_conn)
+    _save_ai_app(db_conn, ws, user_id, "https://h.example.com/PATHTOKEN@v1")
+    ids: dict[str, Any] = {"workspace_id": ws, "user_id": user_id}
+    assert _refused(services.run_mcp_research, db_conn, **ids) == AI_ADDRESS_REFUSED
+    [run] = db.list_runs(db_conn, workspace_id=ws)
+    assert run["status"] == "failed"
+    [event] = db.list_events(db_conn, workspace_id=ws, event_type="run.failed")
+    assert event["payload"]["error"] == AI_ADDRESS_REFUSED
+    following = services.run_mcp_research(db_conn, llm_adapter=FakeLLM(), **ids)
+    assert following["run_id"] != run["id"]
+
+
+def test_scoring_from_a_chat_with_a_refused_ai_app_address_ends_the_run(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    ws, user_id, _campaign = _setup_test_workspace_and_campaign(db_conn)
+    ids: dict[str, Any] = {"workspace_id": ws, "user_id": user_id}
+    run_id = services.run_mcp_research(db_conn, offline=True, **ids)["run_id"]
+    _save_ai_app(db_conn, ws, user_id, "https://h.example.com/PATHTOKEN@v1")
+    assert _refused(services.score_mcp_topics, db_conn, **ids) == AI_ADDRESS_REFUSED
+    run = db.get_run(db_conn, workspace_id=ws, run_id=run_id)
+    assert run is not None
+    assert run["status"] == "failed"
+    assert len(db.list_events(db_conn, workspace_id=ws, event_type="run.failed")) == 1
+
+
+def test_import_with_a_refused_ai_app_address_writes_nothing(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    bundle = _seed_draft_bundle(db_conn)
+    ws, user_id = bundle["workspace_id"], bundle["user_id"]
+    _save_ai_app(db_conn, ws, user_id, "https://h.example.com/PATHTOKEN@v1")
+
+    def _stored() -> tuple[int, int]:
+        drafts = db.list_drafts(db_conn, workspace_id=ws)
+        return len(drafts), len(db.list_runs(db_conn, workspace_id=ws))
+
+    before = _stored()
+    text = _refused(
+        services.import_external_draft,
+        db_conn,
+        workspace_id=ws,
+        user_id=user_id,
+        markdown_text="# Lenses\n\nA short text about lenses.",
+        deterministic_only=False,
+    )
+    assert text == AI_ADDRESS_REFUSED
+    assert _stored() == before
+
+
 def test_source_domain_that_is_an_address_is_not_repeated() -> None:
     with pytest.raises(ValueError, match="Invalid or missing source domain") as refused:
         services._validate_source_domain("https://h.example.com" + KEYED_PATH)
@@ -747,6 +814,35 @@ def test_log_of_the_mcp_server_holds_no_request_address(
     assert [s for s in SECRETS if s in caplog.text] == []
 
 
+@pytest.mark.parametrize("http", [httpx, httpx2], ids=["httpx", "httpx2"])
+def test_trail_of_requests_is_dropped_from_reports(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, http: Any
+) -> None:
+    """The real SDK options with a real client, also after something sets its log level again."""
+    options: dict[str, Any] = {}
+    monkeypatch.setattr("sentry_sdk.init", lambda **kwargs: options.update(kwargs))
+    assert observability.init_sentry("https://public@sentry.example.com/1") is True
+    for name in ("httpx", "httpx2"):
+        caplog.set_level(logging.INFO, logger=name)
+    reports: list[Any] = []
+
+    def _record(event: Any, hint: Any) -> None:
+        reports.append(options["before_send"](event, hint))
+
+    client = sentry_sdk.Client(**{**options, "before_send": _record})
+    transport = http.MockTransport(lambda _request: http.Response(200, json={}))
+    with sentry_sdk.scope.use_isolation_scope(sentry_sdk.Scope(client=client)):
+        sentry_sdk.add_breadcrumb(category="stage", message="research")
+        with http.Client(transport=transport) as session:
+            session.get("https://ai.example.com" + KEYED_PATH)
+        sentry_sdk.capture_message("failed")
+    client.close()
+    assert KEYED_PATH in caplog.text  # the client did log the request
+    [report] = reports
+    assert [crumb["category"] for crumb in report["breadcrumbs"]["values"]] == ["stage"]
+    assert [s for s in SECRETS if s in json.dumps(report, default=str)] == []
+
+
 @pytest.mark.parametrize("module", ["engine.api.app", "engine.__main__", "engine.mcp.server"])
 def test_each_process_keeps_request_addresses_out_of_its_log(module: str) -> None:
     code = (
@@ -826,6 +922,84 @@ def test_sitemap_entry_with_a_host_that_python_refuses_is_not_repeated(
         )
     except (ValueError, safe_http.SafeHTTPError) as exc:
         text = str(exc)
+    assert text == "URL has a malformed host"
+
+
+def test_page_link_with_a_host_that_python_refuses_is_skipped() -> None:
+    page = f'<a href="{BAD_HOST}">a</a><a href="/b">b</a><a href="https://o.example.com/c">c</a>'
+    links: Any = None
+    with contextlib.suppress(ValueError):
+        links = extract_links("https://h.example.com/", page)
+    assert links == (["https://h.example.com/b"], ["https://o.example.com/c"])
+    parser = _MetadataAndLinkParser("https://h.example.com/")
+    with contextlib.suppress(ValueError):
+        parser.feed(page)
+    assert parser.outbound_links == ["https://o.example.com/c"]
+    report = None
+    with contextlib.suppress(ValueError):
+        report = audit_url(
+            "https://h.example.com/", html_text=page, robots_txt="", has_llms_txt=False
+        )
+    assert report is not None
+
+
+def test_crawl_goes_on_after_a_redirect_that_python_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _answer(_method: str, url: str, **_kwargs: Any) -> SafeResponse:
+        if url.endswith("/moved"):
+            return SafeResponse(status_code=302, headers={"Location": BAD_HOST}, content=b"")
+        return SafeResponse(
+            status_code=200,
+            headers={},
+            content=b'<a href="/moved">a</a><a href="/next">b</a>',
+        )
+
+    monkeypatch.setattr("engine.safe_http.safe_request", _answer)
+    monkeypatch.setattr(sitemap, "fetch_sitemap_articles", lambda *args, **kwargs: [])
+    pages: list[str] = []
+    chains = ""
+    with contextlib.suppress(ValueError):
+        report = crawler.crawl_site("https://h.example.com/")
+        pages = [page.url for page in report.pages]
+        chains = json.dumps(report.redirect_chains)
+    assert "https://h.example.com/next" in pages
+    assert [s for s in SECRETS if s in chains] == []
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_redirect_to_a_host_that_python_refuses_is_a_refused_address(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    class Move(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(status)
+            self.send_header("Location", "https://feed-user:PASSTOKEN@[h.example.com/a")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            del args
+
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)
+    server = HTTPServer(("127.0.0.1", 0), Move)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        text = _refused(
+            safe_http.safe_request,
+            "GET",
+            f"http://127.0.0.1:{server.server_port}/",
+            is_production=False,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert text == "URL has a malformed host"
+
+
+def test_redirect_check_does_not_repeat_a_host_that_python_refuses() -> None:
+    handler = safe_http.SafeRedirectHandler(initial_host="h.example.com")
+    req = urllib.request.Request("https://h.example.com/")  # noqa: S310
+    text = _refused(handler.redirect_request, req, None, 302, "Found", {}, BAD_HOST)
     assert text == "URL has a malformed host"
 
 
@@ -1054,3 +1228,22 @@ def test_published_event_holds_no_user_part(
     )
     assert row is not None
     assert row["url"] == (None if shown == "hidden address" else shown)
+
+
+def test_stored_article_address_goes_when_the_new_one_is_hidden(
+    db_conn: psycopg.Connection[Any],
+) -> None:
+    bed = _seed_pass_draft_bed(db_conn, "old-address")
+    common: dict[str, Any] = {
+        "workspace_id": bed["workspace_id"],
+        "draft_id": bed["draft"]["id"],
+        "destination": "http_webhook",
+        "mode": "live",
+        "title": "Lenses",
+    }
+    old = "https://feed-user:PASSTOKEN@h.example.com/a"
+    db.upsert_draft_publication(db_conn, status="published", url=old, **common)
+    failed = db.upsert_draft_publication(db_conn, status="failed", error="refused", **common)
+    assert failed["url"] == old
+    again = db.upsert_draft_publication(db_conn, status="published", url=None, **common)
+    assert again["url"] is None

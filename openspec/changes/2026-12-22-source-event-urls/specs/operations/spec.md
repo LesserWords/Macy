@@ -9,7 +9,7 @@ A Sentry report SHALL NOT hold local variables of stack frames, request bodies, 
 - **WHEN** a feed, sitemap or onboarding request fails and the error is reported, alone or as the cause of an API error
 - **THEN** the report holds the error text and other breadcrumbs, and no path or query of the address
 - **Slice:** S2
-- **Tests:** `tests/test_source_event_urls.py::test_error_report_holds_no_url_credential`
+- **Tests:** `tests/test_source_event_urls.py::test_error_report_holds_no_url_credential`, `tests/test_source_event_urls.py::test_trail_of_requests_is_dropped_from_reports`
 
 #### Scenario: Failed CLI command
 - **WHEN** a CLI command starts
@@ -61,6 +61,12 @@ An error or log line about a feed, sitemap, crawl, article page, page title, AI 
 - **THEN** the error names the workspace, not the address
 - **Slice:** S4
 - **Tests:** `tests/test_source_event_urls.py::test_failed_document_write_names_the_workspace_only`
+
+#### Scenario: Link or redirect that does not parse
+- **WHEN** a page has a link, or a server answers with a redirect, whose host does not parse
+- **THEN** the link is skipped, the redirect is refused with a fixed text, and the crawl goes on
+- **Slice:** S5
+- **Tests:** `tests/test_source_event_urls.py::test_page_link_with_a_host_that_python_refuses_is_skipped`, `tests/test_source_event_urls.py::test_crawl_goes_on_after_a_redirect_that_python_refuses`, `tests/test_source_event_urls.py::test_redirect_to_a_host_that_python_refuses_is_a_refused_address`, `tests/test_source_event_urls.py::test_redirect_check_does_not_repeat_a_host_that_python_refuses`
 
 ### Requirement: Logs hold no address of an outgoing request
 Each Macy process SHALL keep the INFO request lines of its HTTP clients out of its log.

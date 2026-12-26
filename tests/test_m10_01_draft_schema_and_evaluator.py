@@ -183,6 +183,7 @@ def test_execute_import_external_draft_passes_offline_to_evaluate() -> None:
         patch("engine.production.writer.emit_draft_created"),
         patch.object(services, "_execute_evaluate_draft", _fake_eval),
         patch.object(services, "_execute_preflight_mcp_spend"),
+        patch("engine.llm._resolve_llm_adapter"),
     ):
         services._execute_import_external_draft(
             MagicMock(),

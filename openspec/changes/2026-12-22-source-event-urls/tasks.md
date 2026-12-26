@@ -21,3 +21,8 @@
   - **Red:** `tests/test_source_event_urls.py`.
   - **Green:** `engine/safe_http.py`; `engine/integrations/openai_compat.py`; `engine/integrations/markdown_export.py`; `engine/quality/evaluate.py`; `engine/services.py`; `engine/sitemap.py`; `engine/crawl/crawler.py`; `engine/monitors/runner.py`; `engine/db.py`.
   - **Verify:** `uv run pytest tests/test_source_event_urls.py`.
+
+- [x] **S5. Close the same gaps for chat runs, draft imports, page links and redirects**
+  - **Red:** `tests/test_source_event_urls.py`.
+  - **Green:** `engine/services.py`; `engine/db.py`; `engine/safe_http.py`; `engine/audit/links.py`; `engine/crawl/crawler.py`; `engine/integrations/trafilatura_extractor.py`.
+  - **Verify:** `uv run pytest tests/test_source_event_urls.py`.
