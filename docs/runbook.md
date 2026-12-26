@@ -777,26 +777,35 @@ If you use the `mcp` profile, restart that service after steps 2 and 5: `docker 
 
 #### Restore the key file
 
-Macy stops with `Cannot read the key file` when the file is damaged, not readable, or holds no key. It does not change the file.
+Macy stops with `Cannot read the key file` when the file is damaged, not readable, or holds no key. It does not change the file. Do not delete the file: it can hold the only copy of a key.
 
-1. Get the copy of the file from your password manager.
-2. Run this command, paste the copy, press Enter and then Ctrl-D:
+For the Team stack, use `infra/compose.team.yaml` and `studio` instead of `infra/compose.pocket.yaml` and `macy` in steps 1 to 3, and `restart studio worker mcp` in step 4.
+
+1. Show the file. It holds secrets, so do this where nobody else can read the screen:
 
    ```sh
-   docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'umask 077; rm -f /data/.macy_secrets.json; cat > /data/.macy_secrets.json'
+   docker compose -f infra/compose.pocket.yaml run --rm --no-deps --user root macy cat /data/.macy_secrets.json
    ```
 
-3. Restart Macy: `docker compose -f infra/compose.pocket.yaml restart macy`. For the Team stack, use `infra/compose.team.yaml` and `studio` in step 2, and `restart studio worker mcp` here.
+2. Move the file aside. This command stops when it cannot move the file:
 
-**Without a copy:** Studio creates a new key when there is no file, and stored secrets do not open with a new key.
+   ```sh
+   docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'mv /data/.macy_secrets.json "/data/.macy_secrets.damaged-$(date +%s)"'
+   ```
 
-- **Nothing is stored yet** (for example, after an interrupted first start): delete the file, then do step 3.
+3. Put a good file in its place, or continue without one:
 
-  ```sh
-  docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy rm -f /data/.macy_secrets.json
-  ```
+   - **You set `APP_ENCRYPTION_KEY` yourself:** continue with step 4. Studio writes your key into a new file. Stored secrets open when your list has every key in use. If step 1 shows a key that your list does not have, add it after your keys first.
+   - **Step 1 shows a key, or you have a copy:** write the full content of the file, in the format of your copy: `{"APP_ENCRYPTION_KEY": "<key>"}`. If step 1 and the copy have different keys, use both with a comma between them, the key from step 1 first. Run this command, paste the content, press Enter and then Ctrl-D:
 
-- **Secrets are stored:** look for the key in your password manager first. If it is lost, delete the file, do step 3, and enter each secret again: step 3 of [Secrets and rotation](#secrets-and-rotation).
+     ```sh
+     docker compose -f infra/compose.pocket.yaml run --rm --no-deps macy sh -c 'umask 077; cat > /data/.macy_secrets.json'
+     ```
+
+   - **There is no key in the file, in your password manager or in `.env`:** continue with step 4. Studio creates a new key. Stored secrets do not open with a new key, so enter each secret again: step 3 of [Secrets and rotation](#secrets-and-rotation). After an interrupted first start, nothing is stored yet and there is nothing to enter.
+
+4. Restart Macy: `docker compose -f infra/compose.pocket.yaml restart macy`. If you changed your own `APP_ENCRYPTION_KEY`, use `up -d` instead: `restart` does not apply it.
+5. In Studio, test a connected app that has a stored secret. When it works, save the new file in your password manager and delete the `.macy_secrets.damaged-…` file, because it can hold a key.
 
 ### Path B — Zero-Docker Stateless CLI & MCP
 
