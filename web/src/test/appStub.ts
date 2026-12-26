@@ -28,7 +28,7 @@ export function stubApp({ role = "admin", caps = ["editorial-pipeline"], on }: S
     ["/api/v1/campaign", { campaign: null }],
     ["/api/v1/brand", { brand: null }],
     ["/api/v1/integrations", { items: [], ports: {}, presets: [] }],
-    ["/api/v1/publications", { items: [], total: 0 }],
+    ["/api/v1/publications", { items: [], total: 0, live: 0 }],
   ];
   vi.stubGlobal(
     "fetch",
