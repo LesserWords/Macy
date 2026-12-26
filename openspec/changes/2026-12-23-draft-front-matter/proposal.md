@@ -17,6 +17,8 @@ The front matter of an imported draft and an imported brand profile hold a few p
 - The API checks the role before the length, and answers `400` without the text.
 - `title`, `slug` and `meta_description` are plain values of at most 300, 300 and 500 characters.
 - Front matter with a syntax error gives a validation error with the line number (`400` in the API).
+- The kind of a claim is `fact`, `analysis` or `recommendation`. An empty kind is `analysis`.
+- The address of a source document has at most 2,500 bytes, on each surface that stores one, because the database index has a limit.
 - An error in `faq` or `claims` names the first wrong field.
 - `title: yes` and `title: no` are refused, because YAML reads them as true and false. `title: 0` gives the title "0".
 - `source_urls` has at most 200 entries. Entries that are not text are left out.

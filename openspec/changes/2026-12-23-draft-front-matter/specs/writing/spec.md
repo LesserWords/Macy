@@ -77,6 +77,18 @@ The system SHALL accept a draft of at most 200,000 characters, with its front ma
 - **Slice:** S1
 - **Tests:** `tests/test_draft_front_matter.py::test_source_urls_are_text_and_limited`
 
+#### Scenario: Kind of a claim
+- **WHEN** a claim has a kind that is not `fact`, `analysis` or `recommendation`
+- **THEN** the import stops before any write, and the error names the field and the kinds; an empty kind is `analysis`
+- **Slice:** S1
+- **Tests:** `tests/test_draft_front_matter.py::test_claim_kind_error_names_the_field_and_the_kinds`, `tests/test_draft_front_matter.py::test_claim_kind_that_the_database_holds_is_kept`, `tests/test_draft_front_matter.py::test_import_route_answers_400`
+
+#### Scenario: Long source address
+- **WHEN** a source address of an adaptation has more than 2,500 bytes in its normal form
+- **THEN** the API answers 400 before any write or model call
+- **Slice:** S1
+- **Tests:** `tests/test_draft_front_matter.py::test_long_source_address_is_refused_before_a_write`
+
 #### Scenario: Another format
 - **WHEN** a draft starts with a JSON block
 - **THEN** the block stays in the body

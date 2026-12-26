@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import random
+import string
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +44,7 @@ REFUSED = {
     "boolean title": "---\ntitle: no" + BODY,
     "faq": "---\nfaq: [" + "a, " * 2_000 + "a]" + BODY,
     "claims": "---\nclaims: [{kind: fact, text: a}]" + BODY,
+    "claim kind": "---\nclaims: [{kind: private-text, text: a}]" + BODY,
     "list title": "---\ntitle: [a, b]" + BODY,
     "map slug": "---\nslug: {a: b}" + BODY,
     "list description": "---\nmeta_description: [a]" + BODY,
@@ -338,6 +341,7 @@ def _rows(conn: psycopg.Connection[Any], workspace_id: str) -> tuple[Any, ...] |
         "201 source addresses",
         "NUL",
         "half a character",
+        "claim kind",
     ],
 )
 def test_import_route_answers_400(
@@ -392,6 +396,57 @@ def test_import_route_checks_the_role_and_then_the_text(
     assert answers[1].json()["user_message"] == message
     assert all("Heading" not in answer.text for answer in answers)
     db_conn.commit()
+    assert _rows(db_conn, ws) == before
+
+
+def test_claim_kind_error_names_the_field_and_the_kinds() -> None:
+    error = ""
+    try:
+        writer.parse_markdown_draft(REFUSED["claim kind"])
+    except ValueError as exc:
+        error = str(exc)
+    assert error == (
+        "Front matter field 'claims.0.kind': Input should be 'fact', 'analysis' or 'recommendation'"
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "stored"), [("''", "analysis"), ("recommendation", "recommendation")]
+)
+def test_claim_kind_that_the_database_holds_is_kept(kind: str, stored: str) -> None:
+    text = f"---\nclaims: [{{kind: {kind}, text: a}}]" + BODY
+    assert [claim.kind for claim in writer.parse_markdown_draft(text).claims] == [stored]
+
+
+@pytest.mark.parametrize("size", [2_500, 2_501])
+def test_long_source_address_is_refused_before_a_write(
+    adapt_ready: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    size: int,
+) -> None:
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda _host: ["203.0.113.1"])
+    ws = str(adapt_ready["workspace_id"])
+    db_conn.commit()
+    before = _rows(db_conn, ws)
+    # The database index can compress a repeated text, so this one is random.
+    path = "".join(random.Random(1).choices(string.ascii_letters, k=size))  # noqa: S311
+    address = f"https://example.com/{path}"[:size]
+    body = {
+        "workspace_id": ws,
+        "body_md": f"---\nsource_urls: {{d1: '{address}'}}" + BODY,
+        "adapt": True,
+    }
+    with _client(monkeypatch) as client:
+        monkeypatch.setattr(client._transport, "raise_server_exceptions", False)
+        hdrs = _login(client, adapt_ready["editor_email"])
+        answer = client.post("/api/v1/drafts/import", json=body, headers=hdrs)
+    db_conn.commit()
+    if size == 2_500:
+        assert answer.status_code == 201
+        return
+    assert answer.status_code == 400
+    assert answer.json()["user_message"] == "A source address is longer than 2500 bytes."
     assert _rows(db_conn, ws) == before
 
 
