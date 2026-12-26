@@ -29,6 +29,7 @@ An AI app address with no scheme, a malformed host or port, or an `@` after its 
 #### Scenario: Run with an address saved earlier
 - **WHEN** a run starts, or a chat starts the research or the scoring of a run, and the saved AI app address is refused
 - **THEN** the run fails with one `run.failed` event, and the next run of the campaign can start
+- **AND** a run that a chat asks to score while it is still queued stays queued; the next research takes it and ends it
 - **Slice:** S4
 - **Tests:** `tests/test_source_event_urls.py::test_run_with_a_refused_ai_app_address_fails_and_frees_the_campaign`, `tests/test_source_event_urls.py::test_research_from_a_chat_with_a_refused_ai_app_address_frees_the_campaign`, `tests/test_source_event_urls.py::test_scoring_from_a_chat_with_a_refused_ai_app_address_ends_the_run`, `tests/test_source_event_urls.py::test_refused_ai_app_address_is_not_repeated`
 

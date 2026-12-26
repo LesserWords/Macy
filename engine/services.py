@@ -7758,6 +7758,9 @@ def _record_successful_publication(
             conn, workspace_id=workspace_id, draft_id=draft_id, destination=destination
         )
         published_at, scheduled_at = _publication_dates(published, existing_pub)
+        # An answer without an address says nothing about the link that is stored.
+        old_url = existing_pub["url"] if existing_pub else None
+        stored_url = shown_url or (old_url and safe_http.without_credentials(old_url))
         pub_row = db.upsert_draft_publication(
             conn,
             workspace_id=workspace_id,
@@ -7767,7 +7770,7 @@ def _record_successful_publication(
             status="published",
             title=meta["title"],
             external_id=published.external_id,
-            url=None if shown_url == "hidden address" else shown_url,
+            url=None if stored_url == "hidden address" else stored_url,
             published_at=published_at,
             scheduled_at=scheduled_at,
             error=None,
