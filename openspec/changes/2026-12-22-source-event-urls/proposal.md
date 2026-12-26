@@ -24,13 +24,16 @@ A source URL or an app address can hold a credential. Events, run errors, logs a
 - Error reports to Sentry hold no local variables, no request bodies, no command line and no trail of outgoing requests. A tag names the CLI command.
 - No process logs the address of an outgoing request of its HTTP clients.
 - The address of an exported article does not take over the user part or query of the app address. The `article.published` event holds no user part.
-- A monitor event holds no user part and no query.
-- Research, evidence and crawl logs name at most the scheme, host and port of a page. A refused article or crawl address is not repeated.
+- A stored publication holds no user part either. Both keep the fragment, because some sites use it as the page address.
+- An export app whose address cannot be read, or can hide a credential, fails the publication with a text that names the repair.
+- A run with a saved AI app address that is refused fails with a text that names the repair. It does not stay `running`. A draft check is refused before the draft changes status.
+- A monitor event holds no user part, no query and no fragment.
+- Research, evidence and crawl logs name at most the scheme, host and port of a page. A refused article or crawl address is not repeated. A failed write of a page names the workspace only.
 
 ## Capabilities
 
 ### Modified Capabilities
 - `sources`: source events and feed errors hold no URL credential.
-- `integrations`: app events hold no credential.
+- `integrations`: app events hold no credential, and a refused AI app address stops a run cleanly.
 - `operations`: error reports, fetch errors, logs and monitor events hold less captured data.
 - `publishing`: the address of a published article holds no credential of the app.

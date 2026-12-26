@@ -39,10 +39,10 @@ An error or log line about a feed, sitemap, crawl, article page, page title, AI 
 - **Tests:** `tests/test_source_event_urls.py::test_text_behind_the_host_is_hidden`, `tests/test_source_event_urls.py::test_address_with_a_non_ascii_host_stays_visible`
 
 #### Scenario: Refused address
-- **WHEN** an address has no scheme, has a tab or a line end in its user part, or has a user name and password
+- **WHEN** an address has no scheme, has a tab or a line end in its user part, has a host that does not parse, or has a user name and password
 - **THEN** the refusal does not repeat any part of the credential, and says that credentials in an address are not supported when that is the cause
 - **Slice:** S2
-- **Tests:** `tests/test_source_event_urls.py::test_refused_url_is_not_repeated`, `tests/test_source_event_urls.py::test_refused_ai_app_address_is_not_repeated`, `tests/test_source_event_urls.py::test_stored_ai_app_address_that_does_not_parse_is_not_repeated`, `tests/test_source_event_urls.py::test_address_with_credentials_says_they_are_not_supported`
+- **Tests:** `tests/test_source_event_urls.py::test_refused_url_is_not_repeated`, `tests/test_source_event_urls.py::test_refused_ai_app_address_is_not_repeated`, `tests/test_source_event_urls.py::test_stored_ai_app_address_that_does_not_parse_is_not_repeated`, `tests/test_source_event_urls.py::test_address_with_credentials_says_they_are_not_supported`, `tests/test_source_event_urls.py::test_host_that_python_refuses_is_not_repeated`, `tests/test_source_event_urls.py::test_sitemap_entry_with_a_host_that_python_refuses_is_not_repeated`
 
 #### Scenario: Redirect check
 - **WHEN** a request address has a user part
@@ -56,6 +56,12 @@ An error or log line about a feed, sitemap, crawl, article page, page title, AI 
 - **Slice:** S3
 - **Tests:** `tests/test_source_event_urls.py::test_crawl_log_names_the_origin_of_its_sitemap`, `tests/test_source_event_urls.py::test_refused_crawl_address_is_not_repeated`, `tests/test_source_event_urls.py::test_evidence_logs_name_the_origin_of_a_page`, `tests/test_source_event_urls.py::test_refused_article_address_is_not_repeated`
 
+#### Scenario: Failed write of a page
+- **WHEN** a page cannot be written to the database
+- **THEN** the error names the workspace, not the address
+- **Slice:** S4
+- **Tests:** `tests/test_source_event_urls.py::test_failed_document_write_names_the_workspace_only`
+
 ### Requirement: Logs hold no address of an outgoing request
 Each Macy process SHALL keep the INFO request lines of its HTTP clients out of its log.
 
@@ -66,7 +72,7 @@ Each Macy process SHALL keep the INFO request lines of its HTTP clients out of i
 - **Tests:** `tests/test_source_event_urls.py::test_log_of_the_mcp_server_holds_no_request_address`, `tests/test_source_event_urls.py::test_each_process_keeps_request_addresses_out_of_its_log`
 
 ### Requirement: Monitor events hold no URL credential
-An event of a page monitor SHALL hold the address without its user part and query.
+An event of a page monitor SHALL hold the address without its user part, query and fragment.
 
 #### Scenario: Monitored page with a key in its address
 - **WHEN** a monitor finds a lower score, a new error or a certificate that expires

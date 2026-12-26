@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import json
 import logging
@@ -39,14 +40,22 @@ from engine import (
     sitemap,
 )
 from engine.api.errors import PlainAPIError
-from engine.contracts import PublishRequest, ResearchRecord, resolve_research_profile
+from engine.contracts import (
+    PublishError,
+    PublishRequest,
+    ResearchRecord,
+    resolve_research_profile,
+)
 from engine.crawl import crawler
 from engine.integrations import openai_compat
+from engine.integrations.config import set_workspace_integration
+from engine.integrations.fakes import FakeExtractor, FakeFeedSource, FakeLLM, FakeNewsSearch
 from engine.integrations.markdown_export import MarkdownExportPublisher
 from engine.integrations.rss import RSSFeedSource
-from engine.monitors.runner import run_route_monitor
+from engine.monitors.runner import check_tls_days_left, run_route_monitor
 from engine.safe_http import SafeResponse
 from tests import test_m16_01_admin_api as admin_api
+from tests.test_evaluator import _seed_draft_bundle
 from tests.test_issues_276_278 import SOURCES, _source_body
 from tests.test_m16_01_admin_api import _client, _login
 from tests.test_pipeline import (
@@ -63,6 +72,13 @@ RSS = b'<rss version="2.0"><channel><title>Optics</title></channel></rss>'
 # Not inside a test: a report quotes the source lines around the call.
 KEYED_PATH = "/PATHTOKEN.xml?q=QUERYTOKEN"
 SECRETS = ("PASSTOKEN", "QUERYTOKEN", "PATHTOKEN", "feed-user")
+# Python refuses this host with an error that repeats the user part.
+BAD_HOST = "https://feed-user:PASSTOKEN\u2100@h.example.com/a"
+AI_ADDRESS_REFUSED = (
+    "Unsafe or invalid http/https URL: the AI app address has no http:// or https://, a malformed "
+    "host or port, or an '@' after the host name. An admin must save the app again with a "
+    "corrected address (write '@' as '%40')."
+)
 
 
 def _no_dns(*args: object, **kwargs: object) -> Any:
@@ -303,6 +319,7 @@ def test_error_report_holds_no_url_credential(
     assert [s for s in SECRETS if s in text] == []
     assert '"vars"' not in text
     assert options["data_collection"]["http_bodies"] == []
+    assert options["data_collection"]["stack_frame_variables"] is False
 
 
 @pytest.mark.parametrize(
@@ -486,7 +503,7 @@ def test_refused_ai_app_address_is_not_repeated(url: str) -> None:
         openai_compat.validate_llm_base_url(url)
     except ValueError as exc:
         text = str(exc)
-    assert text == "Unsafe or invalid http/https URL"
+    assert text == AI_ADDRESS_REFUSED
 
 
 @pytest.mark.parametrize("password", ["PASS/TOKEN", "12345/TOKEN"], ids=["no-port", "port"])
@@ -500,7 +517,77 @@ def test_stored_ai_app_address_that_does_not_parse_is_not_repeated(
         llm(llm.Settings(base_url=f"https://feed-user:{password}@h.example.com/v1"))
     except Exception as exc:
         text = str(exc)
-    assert text == "Unsafe or invalid http/https URL"
+    assert text == AI_ADDRESS_REFUSED
+
+
+def _save_ai_app(
+    conn: psycopg.Connection[Any], ws: uuid.UUID, user_id: uuid.UUID, base_url: str
+) -> None:
+    """A row from before the check: `save_integration` refuses this address now."""
+    set_workspace_integration(
+        conn,
+        workspace_id=ws,
+        port="llm",
+        plugin="openai_compat",
+        settings={"base_url": base_url, "unit_cost_usd": "0.01"},
+        secrets={"api_key": "sample"},
+        updated_by=user_id,
+    )
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["https://h.example.com/PATHTOKEN@v1", "https://feed-user:PASS/TOKEN@h.example.com/v1"],
+    ids=["path", "password"],
+)
+def test_run_with_a_refused_ai_app_address_fails_and_frees_the_campaign(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    ws, user_id, campaign_id = _setup_test_workspace_and_campaign(db_conn)
+    _save_ai_app(db_conn, ws, user_id, base_url)
+    ids: dict[str, Any] = {"workspace_id": ws, "campaign_id": campaign_id, "user_id": user_id}
+    adapters: dict[str, Any] = {
+        "feed_adapter": FakeFeedSource(),
+        "news_search_adapter": FakeNewsSearch(),
+        "extractor_adapter": FakeExtractor(),
+    }
+    run_id = _make_pipeline_run(db_conn, **ids)
+    with contextlib.suppress(ValueError):
+        pipeline.execute_run(db_conn, run_id, workspace_id=ws, **adapters)
+    run = db.get_run(db_conn, workspace_id=ws, run_id=run_id)
+    assert run is not None
+    assert run["status"] == "failed"
+    assert run["error"] == {"message": AI_ADDRESS_REFUSED}
+    [event] = db.list_events(db_conn, workspace_id=ws, event_type="run.failed")
+    assert event["payload"]["error"] == AI_ADDRESS_REFUSED
+    following = pipeline.execute_run(
+        db_conn,
+        _make_pipeline_run(db_conn, **ids),
+        workspace_id=ws,
+        llm_adapter=FakeLLM(),
+        **adapters,
+    )
+    assert following["status"] == "completed"
+
+
+def test_check_with_a_refused_ai_app_address_leaves_the_draft_open(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    bundle = _seed_draft_bundle(db_conn)
+    ws, user_id = bundle["workspace_id"], bundle["user_id"]
+    draft_id = uuid.UUID(str(bundle["draft_row"]["id"]))
+    _save_ai_app(db_conn, ws, user_id, "https://h.example.com/PATHTOKEN@v1")
+    text = ""
+    try:
+        services.evaluate_draft(db_conn, workspace_id=ws, draft_id=draft_id, user_id=user_id)
+    except ValueError as exc:
+        text = str(exc)
+    assert text == AI_ADDRESS_REFUSED
+    draft = db.get_draft(db_conn, workspace_id=ws, draft_id=draft_id)
+    assert draft is not None
+    assert draft["status"] == "draft"
 
 
 def test_source_domain_that_is_an_address_is_not_repeated() -> None:
@@ -698,6 +785,68 @@ def test_refused_crawl_address_is_not_repeated() -> None:
 
 
 @pytest.mark.parametrize(
+    ("read", "refusal"),
+    [
+        (sitemap.fetch_sitemap_articles, "URL has a malformed host"),
+        (crawler.crawl_site, "Invalid crawl start URL: use http or https and a host name"),
+        (crawler.normalize_crawl_url, ""),
+        (check_tls_days_left, ""),
+    ],
+    ids=["sitemap", "crawl", "crawl-link", "monitor"],
+)
+def test_host_that_python_refuses_is_not_repeated(read: Callable[[str], Any], refusal: str) -> None:
+    text = ""
+    try:
+        assert read(BAD_HOST) is None
+    except (ValueError, safe_http.SafeHTTPError) as exc:
+        text = str(exc)
+    assert text == refusal
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        "<sitemapindex><sitemap><loc>{}</loc></sitemap></sitemapindex>",
+        "<urlset><url><loc>{}</loc></url></urlset>",
+    ],
+    ids=["child", "article"],
+)
+@pytest.mark.parametrize("fetch_titles", [False, True])
+def test_sitemap_entry_with_a_host_that_python_refuses_is_not_repeated(
+    monkeypatch: pytest.MonkeyPatch, listing: str, *, fetch_titles: bool
+) -> None:
+    monkeypatch.setattr("engine.safe_http.resolve_and_validate_host", lambda host: None)
+    content = listing.format(BAD_HOST).encode()
+    page = SafeResponse(status_code=200, headers={}, content=content)
+    monkeypatch.setattr("engine.safe_http.safe_request", lambda *args, **kwargs: page)
+    text = ""
+    try:
+        sitemap.fetch_sitemap_articles(
+            "https://h.example.com/sitemap.xml", fetch_titles=fetch_titles
+        )
+    except (ValueError, safe_http.SafeHTTPError) as exc:
+        text = str(exc)
+    assert text == "URL has a malformed host"
+
+
+def test_failed_document_write_names_the_workspace_only() -> None:
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value.fetchone.return_value = None
+    ws, page = uuid.uuid4(), "https://h.example.com" + KEYED_PATH
+    with pytest.raises(RuntimeError) as refused:
+        db.upsert_document(
+            conn,
+            workspace_id=ws,
+            url=page,
+            canonical_url=page,
+            title="Lenses",
+            date_status="unknown",
+            fetch_status="ok",
+        )
+    assert str(refused.value) == f"Failed to upsert document in workspace {ws}"
+
+
+@pytest.mark.parametrize(
     "url", ["ftp://h.example.com/PATHTOKEN", "https://h.example.com:PASSTOKEN/a"]
 )
 def test_refused_article_address_is_not_repeated(url: str) -> None:
@@ -749,7 +898,7 @@ def test_evidence_logs_name_the_origin_of_a_page(
     ("url", "shown"),
     [
         (
-            "https://feed-user:PASSTOKEN@h.example.com:8443/a/@writer?q=QUERYTOKEN",
+            "https://feed-user:PASSTOKEN@h.example.com:8443/a/@writer?q=QUERYTOKEN#PATHTOKEN",
             "https://h.example.com:8443/a/@writer",
         ),
         ("https://feed-user:PASS/TOKEN@h.example.com/a", "hidden address"),
@@ -778,12 +927,9 @@ def test_monitor_events_hold_no_url_credential(
     assert [event["payload"]["url"] for [event] in events] == [shown] * 3
 
 
-def test_exported_article_address_has_no_credential_of_the_app(tmp_path: Path) -> None:
-    settings = MarkdownExportPublisher.Settings(
-        export_dir=str(tmp_path),
-        base_url="https://feed-user:PASSTOKEN@h.example.com/blog/?q=QUERYTOKEN",
-    )
-    published = MarkdownExportPublisher(settings).publish(
+def _export(tmp_path: Path, base_url: str) -> Any:
+    settings = MarkdownExportPublisher.Settings(export_dir=str(tmp_path), base_url=base_url)
+    return MarkdownExportPublisher(settings).publish(
         PublishRequest(
             draft_id=uuid.uuid4(),
             draft=_sample_draft(),
@@ -792,7 +938,67 @@ def test_exported_article_address_has_no_credential_of_the_app(tmp_path: Path) -
             mode="draft",
         )
     )
-    assert published.url == "https://h.example.com/blog/optometria-preventiva-varejo"
+
+
+@pytest.mark.parametrize(
+    ("base_url", "shown"),
+    [
+        (
+            "https://feed-user:PASSTOKEN@h.example.com/blog/?q=QUERYTOKEN",
+            "https://h.example.com/blog/optometria-preventiva-varejo",
+        ),
+        (
+            "https://feed-user:PASSTOKEN@h.example.com/#/blog",
+            "https://h.example.com/#/blog/optometria-preventiva-varejo",
+        ),
+    ],
+    ids=["path", "hash-route"],
+)
+def test_exported_article_address_has_no_credential_of_the_app(
+    tmp_path: Path, base_url: str, shown: str
+) -> None:
+    assert _export(tmp_path, base_url).url == shown
+
+
+@pytest.mark.parametrize(
+    "base_url", ["https://feed-user:12345/PASSTOKEN@h.example.com/a", "https://h.example.com:bad/a"]
+)
+def test_export_with_an_address_that_cannot_be_read_is_refused(
+    tmp_path: Path, base_url: str
+) -> None:
+    text = ""
+    try:
+        _export(tmp_path, base_url)
+    except PublishError as exc:
+        text = str(exc)
+    assert text == (
+        "The base_url of the export app has a malformed host or port, or an '@' that can follow a "
+        "password. An admin must save the app again with a corrected address."
+    )
+    assert list(tmp_path.rglob("*.md")) == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://feed-user:12345/PASSTOKEN@h.example.com/x",
+        "https://PASSTOKEN/x@h.example.com/a",
+        "https://feed-user:12?PASSTOKEN@h.example.com/a",
+        "https://feed-user:12#PASSTOKEN@h.example.com/a",
+        "https://PASSTOKEN%40h.example.com/x",
+        "feed-user:PASSTOKEN@h.example.com/x",
+        "https:///PATHTOKEN",
+    ],
+)
+def test_address_that_can_hide_a_credential_is_not_shown(url: str) -> None:
+    assert safe_http.without_credentials(url) == "hidden address"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://h.example.com/@writer/a?p=1#/@writer", "/posts/a", "file:///exports/a@b.md"]
+)
+def test_address_without_a_credential_stays_as_it_is(url: str) -> None:
+    assert safe_http.without_credentials(url) == url
 
 
 @pytest.mark.parametrize(
@@ -802,9 +1008,14 @@ def test_exported_article_address_has_no_credential_of_the_app(tmp_path: Path) -
             "https://feed-user:PASSTOKEN@h.example.com/@writer/?p=12",
             "https://h.example.com/@writer/?p=12",
         ),
+        (
+            "https://feed-user:PASSTOKEN@h.example.com/#/blog/x",
+            "https://h.example.com/#/blog/x",
+        ),
+        ("https://feed-user:PASS/TOKEN@h.example.com/a", "hidden address"),
         ("file:///exports/article.md", "file:///exports/article.md"),
     ],
-    ids=["user-part", "local-file"],
+    ids=["user-part", "hash-route", "no-address", "local-file"],
 )
 def test_published_event_holds_no_user_part(
     db_conn: psycopg.Connection[Any],
@@ -838,3 +1049,8 @@ def test_published_event_holds_no_user_part(
     )
     [event] = db.list_events(db_conn, workspace_id=ws, event_type="article.published")
     assert event["payload"]["url"] == shown
+    row = db.get_publication_for_draft(
+        db_conn, workspace_id=ws, draft_id=bed["draft"]["id"], destination="markdown_export"
+    )
+    assert row is not None
+    assert row["url"] == (None if shown == "hidden address" else shown)

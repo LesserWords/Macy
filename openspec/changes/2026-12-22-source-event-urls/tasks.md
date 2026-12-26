@@ -16,3 +16,8 @@
   - **Red:** `tests/test_source_event_urls.py`.
   - **Green:** `engine/observability.py`; `engine/safe_http.py`; `engine/research.py`; `engine/crawl/crawler.py`; `engine/monitors/runner.py`; `engine/strategy/brief.py`; `engine/integrations/markdown_export.py`; `engine/integrations/openai_compat.py`; `engine/services.py`.
   - **Verify:** `uv run pytest tests/test_source_event_urls.py`.
+
+- [x] **S4. Stop cleanly on a refused app address and hide the last forms of a credential**
+  - **Red:** `tests/test_source_event_urls.py`.
+  - **Green:** `engine/safe_http.py`; `engine/integrations/openai_compat.py`; `engine/integrations/markdown_export.py`; `engine/quality/evaluate.py`; `engine/services.py`; `engine/sitemap.py`; `engine/crawl/crawler.py`; `engine/monitors/runner.py`; `engine/db.py`.
+  - **Verify:** `uv run pytest tests/test_source_event_urls.py`.

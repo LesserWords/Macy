@@ -22,3 +22,18 @@ A `settings.changed` event of a connected app SHALL show addresses as scheme, ho
 - **THEN** a test fails until a person puts its name on the reviewed list
 - **Slice:** S2
 - **Tests:** `tests/test_source_event_urls.py::test_each_plugin_setting_shown_in_events_is_reviewed`
+
+### Requirement: A saved AI app address that is refused stops the work cleanly
+An AI app address with no scheme, a malformed host or port, or an `@` after its host SHALL be refused with a fixed text. The text SHALL name the cause and the repair, and SHALL NOT repeat the address.
+
+#### Scenario: Run with an address saved earlier
+- **WHEN** a run starts and the saved AI app address is refused
+- **THEN** the run fails with one `run.failed` event, and the next run of the campaign can start
+- **Slice:** S4
+- **Tests:** `tests/test_source_event_urls.py::test_run_with_a_refused_ai_app_address_fails_and_frees_the_campaign`, `tests/test_source_event_urls.py::test_refused_ai_app_address_is_not_repeated`
+
+#### Scenario: Draft check with an address saved earlier
+- **WHEN** a person starts the check of a draft and the saved AI app address is refused
+- **THEN** the check is refused with the same text, and the draft keeps the status `draft`
+- **Slice:** S4
+- **Tests:** `tests/test_source_event_urls.py::test_check_with_a_refused_ai_app_address_leaves_the_draft_open`
