@@ -765,24 +765,41 @@ def _run_live_evaluate_cases(writer_adapter: Any, eval_adapter: Any, ledger: Any
             case, writer_adapter, brand_profile, pinned_brand_id
         )
         draft_model = _case_good_draft(case)
-        good_report = quality.evaluate(
-            draft_model,
-            brief=brief_model,
-            evidence=evidence,
-            brand_profile=brand_profile,
-            locale=locale,
-            funnel_stage=case["opportunity"]["funnel_stage"],
-            llm_adapter=eval_adapter,
-            **ledger,
-        )
-        assert good_report.verdict == "PASS", f"{case['id']}: {good_report.findings}"
+        # #347: caller-supplied text, as `_load_draft_evidence_docs` reads it, is no reason to fail.
+        ingested = [
+            {
+                **doc,
+                "source_name": "evidence",
+                "source_role": "data",
+                "published_at": None,
+                "date_status": "unverified",
+                "fetch_status": "not_fetched",
+                "summary": " ".join([str(doc["summary"]), *doc["facts"]])[:500],
+                "facts": [],
+            }
+            for doc in evidence
+        ]
+        for label, documents in (("fetched", evidence), ("ingested", ingested)):
+            good_report = quality.evaluate(
+                draft_model,
+                brief=brief_model,
+                evidence=documents,
+                brand_profile=brand_profile,
+                locale=locale,
+                funnel_stage=case["opportunity"]["funnel_stage"],
+                llm_adapter=eval_adapter,
+                **ledger,
+            )
+            assert good_report.verdict == "PASS", f"{case['id']}:{label} {good_report.findings}"
 
         bad_variants = _build_known_bad_draft_variants(draft_model, brief_model, locale)
-        for label, (bad_draft, _expected_criterion) in bad_variants.items():
+        bad_runs = [(label, draft, evidence) for label, (draft, _) in bad_variants.items()]
+        bad_runs.append(("ingested", bad_variants["hallucinated_stat"][0], ingested))
+        for label, bad_draft, documents in bad_runs:
             bad_report = quality.evaluate(
                 bad_draft,
                 brief=brief_model,
-                evidence=evidence,
+                evidence=documents,
                 brand_profile=brand_profile,
                 locale=locale,
                 funnel_stage=case["opportunity"]["funnel_stage"],
