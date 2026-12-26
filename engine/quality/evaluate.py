@@ -549,8 +549,23 @@ def _load_draft_evidence_docs(
     return docs
 
 
-def _require_brief_format(brief_payload: Mapping[str, Any] | None) -> None:
-    config.require_stored_format_pack((brief_payload or {}).get("format"))
+def _require_brief_format(
+    conn: psycopg.Connection[Any], workspace_id: uuid.UUID, ctx: Mapping[str, Any]
+) -> None:
+    """Refuse a draft whose brief has an unknown format; say if the idea has a new brief."""
+    opportunity_id = uuid.UUID(str(ctx["opportunity_id"]))
+    try:
+        config.require_stored_format_pack(
+            (ctx["brief_payload"] or {}).get("format"), opportunity_id=opportunity_id
+        )
+    except config.UnknownBriefFormatError as exc:
+        exc.draft = True
+        latest = db.get_latest_brief_for_opportunity(
+            conn, workspace_id=workspace_id, opportunity_id=opportunity_id
+        )
+        if latest and config.is_installed_format(latest["payload"].get("format")):
+            exc.new_brief_id = latest["id"]
+        raise
 
 
 def _revision_for_routing(det_report: checks.DeterministicReport, revision: int) -> int:
@@ -654,7 +669,7 @@ def evaluate_persisted_draft(
         raise ValueError(msg)
 
     # Refuse a bad format pack while the draft is still in `draft`.
-    _require_brief_format(ctx["brief_payload"])
+    _require_brief_format(conn, spec.workspace_id, ctx)
 
     evaluating_row = db.transition_draft_status(
         conn,

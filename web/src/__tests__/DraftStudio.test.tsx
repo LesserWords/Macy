@@ -148,6 +148,20 @@ describe("DraftStudio", () => {
     expect(banner).not.toHaveTextContent("Run the action again");
   });
 
+  it.each([
+    [
+      "BRIEF_FORMAT_UNKNOWN",
+      "The format of this draft's brief is not installed. Open the Brief tab, choose a format and click Regenerate. Then click Write draft: this draft keeps its old brief.",
+    ],
+    [
+      "BRIEF_FORMAT_REPAIRED",
+      "The format of this draft's brief is not installed. Open the Brief tab and click Write draft to write a new draft from the new brief.",
+    ],
+  ])("says the %s repair in the person's language only (#329)", (code, text) => {
+    renderStudio({}, new ApiError(400, code, "Unknown format_slug 'blogg'", "Server hint."));
+    expect(screen.getByRole("alert").textContent).toBe(text);
+  });
+
   it("offers Change this passage only on a finding whose quote is in the text (#200)", () => {
     const quoted = (quote: string) => ({ criterion: "tone", severity: "minor", detail: "x", quote });
     renderStudio({

@@ -35,6 +35,9 @@ from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
 from tests.test_m15_03_draft_studio_api import PASSWORD, _bed
 from tests.test_m18_06_gate2 import make_evaluable
+from tests.test_studio_draft_list_api import _add_idea as list_idea
+from tests.test_studio_draft_list_api import _bed as list_bed
+from tests.test_studio_draft_list_api import _publish as list_publish
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 WEB_DIST = ROOT_DIR / "web" / "dist"
@@ -1389,6 +1392,56 @@ def test_j_studio_m18_06_brief_panel_viewer(studio: tuple[str, dict[str, Any]]) 
         browser.close()
 
 
+def test_j_studio_brief_unknown_format(studio: tuple[str, dict[str, Any]]) -> None:
+    """#329: a brief with an unknown format is regenerated with an installed one."""
+    base, users = studio
+    latest = (
+        "SELECT id, payload->>'format', version FROM briefs WHERE workspace_id = %s "
+        "ORDER BY version DESC LIMIT 1"
+    )
+    set_format = (
+        "UPDATE briefs SET payload = jsonb_set(payload, '{format}', to_jsonb(%s::text)) "
+        "WHERE id = %s"
+    )
+    with psycopg.connect(users["db_url"]) as conn:
+        before = conn.execute(latest, (users["workspace_id"],)).fetchone()
+        assert before is not None
+        conn.execute(set_format, ("blogg", before[0]))
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page(locale="en-US", reduced_motion="reduce")
+            _sign_in(page, base, users["editor"])
+            page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option(
+                "en-US"
+            )
+            _nav(page, "^Drafts$")
+            page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+            panel = page.get_by_role("complementary", name="Notes")
+            panel.get_by_role("tab", name="Brief").click()
+            expect(panel.get_by_role("button", name="Regenerate")).to_be_disabled()
+            axe = _serious_axe_violations(page, "Brief with an unknown format")
+            panel.get_by_label("Format").select_option("blog-short")
+            panel.get_by_role("button", name="Regenerate").click()
+            panel.get_by_role("button", name="Create new version").click()
+            expect(panel.get_by_text(f"Version {before[2] + 1} of {before[2] + 1}")).to_be_visible()
+            expect(panel.get_by_label("Format")).to_have_count(0)
+            browser.close()
+        with psycopg.connect(users["db_url"]) as conn:
+            after = conn.execute(latest, (users["workspace_id"],)).fetchone()
+    finally:
+        with psycopg.connect(users["db_url"]) as conn:
+            conn.execute(
+                "DELETE FROM briefs WHERE workspace_id = %s AND version > %s",
+                (users["workspace_id"], before[2]),
+            )
+            conn.execute(set_format, (before[1], before[0]))
+    assert axe == []
+    assert after is not None
+    assert after[1:] == ("blog-short", before[2] + 1)
+
+
 def _add_image_slots(users: dict[str, Any]) -> None:
     """Gives the seeded draft a hero, an inline slot with its marker and a social slot."""
     slots = [
@@ -1969,28 +2022,11 @@ def _check_bar_clears_header(page: Page) -> None:
         )
 
 
-def _check_late_open_and_long_list(page: Page) -> None:
-    """A list over 50 shows 50; an open that answers after the person left changes nothing."""
-
-    def pad(route: Route) -> None:
-        response = route.fetch()
-        body = response.json()
-        first = body["items"][0]
-        extra = [
-            {**first, "id": str(uuid.uuid4()), "payload": {"title": f"Filler {i}"}}
-            for i in range(60)
-        ]
-        route.fulfill(response=response, json={**body, "items": [*body["items"], *extra]})
-
-    page.route(re.compile(r"/api/v1/drafts\?"), pad)
+def _check_late_open(page: Page) -> None:
+    """An open that answers after the person left changes nothing."""
     page.reload()
     _nav(page, "^Drafts")
     page.get_by_role("button", name="Back to drafts").click()
-    filler = page.get_by_role("button", name=re.compile("Filler"))
-    expect(page.get_by_role("button", name="Show more")).to_be_visible()
-    expect(filler).not_to_have_count(60)
-    page.get_by_role("button", name="Show more").click()
-    expect(filler).to_have_count(60)
 
     held: list[Route] = []
     page.route(re.compile(r"/api/v1/drafts/[0-9a-f-]+\?"), held.append)
@@ -2041,10 +2077,41 @@ def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
         expect(approve).to_be_enabled()
         _check_broken_paste(page)
         _check_bar_clears_header(page)
-        _check_late_open_and_long_list(page)
+        _check_late_open(page)
         page.get_by_role("button", name=re.compile("^Drafts")).click()
         page.get_by_role("button", name=re.compile("Varejo Optico")).click()
         _check_busy_then_approved(page)
         browser.close()
 
     assert axe == []
+
+
+def test_j_studio_long_lists(studio_origin: tuple[str, str]) -> None:
+    """#323, #324: Drafts shows 50 then Show more; Published posts counts only live posts."""
+    base, db_url = studio_origin
+    with psycopg.connect(db_url) as conn:
+        bed = list_bed(conn, "jlists")
+        drafts = [list_idea(conn, bed, f"j{n}")[-1] for n in range(53)]
+        for mode in ("live", "draft"):
+            done = list_idea(conn, bed, mode, ("published",))[-1]
+            list_publish(conn, bed, done, mode)
+        conn.commit()
+    assert len(drafts) == 53
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, bed["creator_email"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts")
+        cards = page.get_by_role("button", name=re.compile("^Title "))
+        expect(cards).to_have_count(50)
+        page.get_by_role("button", name="Show more").click()
+        expect(cards).to_have_count(55)
+        expect(cards.nth(50)).to_be_focused()
+        expect(page.get_by_role("button", name="Show more")).to_be_hidden()
+        assert _serious_axe_violations(page, "Drafts after Show more") == []
+        _nav(page, "^Settings$")
+        expect(page.get_by_role("button", name=re.compile("^Published posts"))).to_contain_text(
+            re.compile(r"\b1 published post\b")
+        )
+        browser.close()

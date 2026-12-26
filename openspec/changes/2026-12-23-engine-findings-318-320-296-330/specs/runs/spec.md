@@ -15,4 +15,4 @@ When a weekly run stops the re-run of an ad-hoc run, the refusal SHALL say so. A
 - **WHEN** evaluation or a brief action reads it
 - **THEN** the refusal names the repair
 - **Slice:** S4
-- **Tests:** `tests/test_issue_330.py::test_unknown_format_refusal_names_repair`
+- **Tests:** `tests/test_issue_330.py::test_unknown_format_is_refused`, `tests/test_issue_329.py::test_cli_refusal_names_the_cli_repair`, `tests/test_issue_329.py::test_mcp_refusal_names_the_mcp_repair`, `tests/test_issue_329.py::test_api_refusal_names_the_studio_repair`

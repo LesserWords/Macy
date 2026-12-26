@@ -197,4 +197,73 @@ describe("BriefTab", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
     expect((await screen.findByRole("alert")).textContent).toBe("boom");
   });
+
+  const UNKNOWN_FORMAT = {
+    ...DATA,
+    brief: { ...DATA.brief, payload: { ...DATA.brief.payload, format: "blogg" } },
+    format_choices: ["blog", "blog-long", "blog-short"],
+  };
+  const FORMAT_REASON = "The format “blogg” of this brief is not installed. Choose a format and regenerate the brief.";
+
+  it("offers the installed formats only when the stored one is unknown", () => {
+    renderPanel();
+    expect(screen.queryByLabelText("Format")).toBeNull();
+    cleanup();
+    renderPanel({ data: UNKNOWN_FORMAT });
+    const select = screen.getByLabelText("Format") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["Choose a format", "Post", "Long post", "Short post"]);
+    expect(screen.getByText(FORMAT_REASON)).toBeTruthy();
+  });
+
+  it("keeps the actions off until a format is chosen, then regenerates with it", async () => {
+    const props = renderPanel({ data: UNKNOWN_FORMAT });
+    const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("Notes for the revision"), { target: { value: "shorter" } });
+    for (const name of ["Regenerate", "Revise", "Write draft"]) {
+      expect(button(name).disabled).toBe(true);
+      const described = button(name).getAttribute("aria-describedby") ?? "";
+      expect(document.getElementById(described)?.textContent).toBe(FORMAT_REASON);
+    }
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "blog-short" } });
+    expect(button("Write draft").disabled).toBe(true);
+    fireEvent.click(button("Regenerate"));
+    fireEvent.click(await screen.findByRole("button", { name: "Create new version" }));
+    await waitFor(() =>
+      expect(props.onRun).toHaveBeenCalledWith({ kind: "regenerate_brief", format_slug: "blog-short", confirm_unknown_cost: false }),
+    );
+    expect(props.onPreview).toHaveBeenCalledWith({ kind: "regenerate_brief", format_slug: "blog-short" });
+  });
+
+  it("drops the cost preview when the format changes", async () => {
+    const props = renderPanel({ data: UNKNOWN_FORMAT });
+    const format = screen.getByLabelText("Format");
+    fireEvent.change(format, { target: { value: "blog-short" } });
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await screen.findByRole("button", { name: "Create new version" });
+    fireEvent.change(format, { target: { value: "blog-long" } });
+    expect(screen.queryByRole("button", { name: "Create new version" })).toBeNull();
+    expect(props.onRun).not.toHaveBeenCalled();
+  });
+
+  it("keeps the format and the depth fixed while the preview is loading", async () => {
+    let answer: (preview: BriefPreview) => void = () => undefined;
+    const onPreview = vi.fn(() => new Promise<BriefPreview>((resolve) => (answer = resolve)));
+    renderPanel({ data: UNKNOWN_FORMAT, onPreview });
+    const select = (name: string) => screen.getByLabelText(name) as HTMLSelectElement;
+    fireEvent.change(select("Format"), { target: { value: "blog-short" } });
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    expect([select("Format").disabled, select("Research depth").disabled]).toEqual([true, true]);
+    answer(ESTIMATED);
+    await screen.findByRole("button", { name: "Create new version" });
+    expect([select("Format").disabled, select("Research depth").disabled]).toEqual([false, false]);
+  });
+
+  it("drops the cost preview when the research depth changes", async () => {
+    const props = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await screen.findByRole("button", { name: "Create new version" });
+    fireEvent.change(screen.getByLabelText("Research depth"), { target: { value: "deep" } });
+    expect(screen.queryByRole("button", { name: "Create new version" })).toBeNull();
+    expect(props.onRun).not.toHaveBeenCalled();
+  });
 });

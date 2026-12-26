@@ -34,6 +34,7 @@ from pydantic import BaseModel, SecretStr
 
 from engine import budget, capabilities, config, db, events, passwords, safe_http, sitemap, webhooks
 from engine.audit import audit_url as _run_url_audit_core
+from engine.config import UnknownBriefFormatError as UnknownBriefFormatError
 from engine.contracts import (
     NOT_FETCHED,
     BrandProfile,
@@ -159,6 +160,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_briefs",
             "list_deliveries",
             "list_draft_claims",
+            "list_draft_queue",
             "list_draft_reviews",
             "list_ai_proposals",
             "list_drafts",
@@ -5216,7 +5218,7 @@ def _execute_revise_brief(
 
     stored = existing.get("payload") or {}
     if not params.get("format_slug"):
-        config.require_stored_format_pack(stored.get("format"))
+        config.require_stored_format_pack(stored.get("format"), opportunity_id=opportunity_id)
     params_with_findings = {
         **params,
         "revision_findings": findings,
@@ -6475,7 +6477,9 @@ def _execute_get_brief_for_idea(
         msg = f"No brief for idea {opp_id}"
         raise LookupError(msg)
     draft = db.get_latest_draft_for_brief(conn, workspace_id=ws_id, brief_id=latest["id"])
+    usable = config.is_installed_format(latest["payload"].get("format"))
     return {
+        "format_choices": [] if usable else config.list_available_format_packs(),
         "brief": {**latest, "research_depth": latest["payload"].get("research_depth")},
         "versions": [
             {
@@ -6507,9 +6511,20 @@ def get_brief_for_idea(
         return _execute_get_brief_for_idea(managed_conn, params)
 
 
+def _check_brief_format_choice(kind: str, format_slug: str | None) -> None:
+    """A chosen format replaces the stored one only in a regeneration (#329)."""
+    if format_slug is None:
+        return
+    if kind != "regenerate_brief":
+        msg = "The format goes only with regenerate_brief"
+        raise ValueError(msg)
+    config.require_format_pack(format_slug)
+
+
 def _brief_action_request(params: Mapping[str, Any]) -> tuple[str, str | None, str | None]:
     """Kind, notes and depth the run could use, or the reason it could not (before any call)."""
     kind, depth = params["kind"], params.get("research_depth")
+    _check_brief_format_choice(kind, params.get("format_slug"))
     if kind in DRAFT_AI_ACTION_KINDS:
         msg = f"'{kind}' is a draft action: use build_ai_action"
         raise ValueError(msg)
@@ -6570,8 +6585,16 @@ def _execute_build_brief_ai_action(
     kind, notes, depth = _brief_action_request(params)
     ws_id = params["workspace_id"]
     row = _latest_approved_brief(conn, params)
+    stored_format = row["payload"].get("format")
+    if params.get("format_slug") and config.is_installed_format(stored_format):
+        msg = "The format can be chosen only when the stored one is unknown"
+        raise ValueError(msg)
     parts = build_brief_action_prompt(
-        conn, workspace_id=ws_id, brief_row=row, revision_findings=[notes] if notes else []
+        conn,
+        workspace_id=ws_id,
+        brief_row=row,
+        revision_findings=[notes] if notes else [],
+        format_slug=params.get("format_slug"),
     )
     action = {
         "kind": kind,
@@ -6615,6 +6638,7 @@ def build_brief_ai_action(  # noqa: PLR0913
     kind: str,
     instructions: str | None = None,
     research_depth: str | None = None,
+    format_slug: str | None = None,
 ) -> dict[str, Any]:
     """Preview of a brief AI action: prompt, estimate and budget; no search, no LLM (ADR-047).
 
@@ -6629,6 +6653,7 @@ def build_brief_ai_action(  # noqa: PLR0913
         "kind": kind,
         "instructions": instructions,
         "research_depth": research_depth,
+        "format_slug": format_slug,
     }
     if conn is not None:
         return _execute_build_brief_ai_action(conn, params)
@@ -6659,7 +6684,7 @@ def _execute_run_brief_ai_action(
             "user_id": params["user_id"],
             "offline": params["offline"],
             "llm_adapter": params["llm_adapter"],
-            "format_slug": payload.get("format") or "blog",
+            "format_slug": params.get("format_slug") or payload.get("format") or "blog",
             "funnel_stage": payload.get("funnel_stage"),
             "research_depth": payload.get("research_depth") if revise else action["research_depth"],
             "revision_findings": [params["instructions"].strip()] if revise else None,
@@ -6684,6 +6709,7 @@ def run_brief_ai_action(  # noqa: PLR0913
     target: str,
     instructions: str | None = None,
     research_depth: str | None = None,
+    format_slug: str | None = None,
     confirm_unknown_cost: bool = False,
     llm_adapter: LLMPort | None = None,
     offline: bool = False,
@@ -6704,6 +6730,7 @@ def run_brief_ai_action(  # noqa: PLR0913
         "target": target,
         "instructions": instructions,
         "research_depth": research_depth,
+        "format_slug": format_slug,
         "confirm_unknown_cost": confirm_unknown_cost,
         "llm_adapter": llm_adapter,
         "offline": offline,
@@ -6743,7 +6770,9 @@ def _execute_preview_write_draft(
     ws_id = params["workspace_id"]
     row = _latest_approved_brief(conn, params)
     _check_draft_revision_left(conn, ws_id, row)
-    writer_mod.load_stored_format_pack(row["payload"].get("format"))
+    writer_mod.load_stored_format_pack(
+        row["payload"].get("format"), opportunity_id=row["opportunity_id"]
+    )
     template, _ = writer_mod.get_write_prompt_and_version()
     stored = json.dumps(row["payload"], ensure_ascii=False)
     return {
@@ -7199,26 +7228,12 @@ def _execute_list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool,
-    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
     statuses: tuple[str, ...] = (
         ("pass", "approved", "declined", "published") if include_decided else ("pass",)
     )
-    if latest_per_idea:
-        statuses = (
-            "draft",
-            "evaluating",
-            "pass",
-            "revision",
-            "reject",
-            "approved",
-            "declined",
-            "published",
-        )
-    rows = db.list_drafts_for_review(
-        conn, workspace_id=workspace_id, statuses=statuses, latest_per_idea=latest_per_idea
-    )
+    rows = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=statuses)
     for row in rows:
         if row["status"] == "pass":
             _ensure_draft_awaiting_approval(
@@ -7249,7 +7264,6 @@ def list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool = True,
-    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     """List drafts in the Gate 2 review queue and recent decisions (F15 AC1)."""
     if conn is not None:
@@ -7258,7 +7272,6 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
-            latest_per_idea=latest_per_idea,
         )
     with db.get_connection() as managed_conn:
         return _execute_list_draft_reviews(
@@ -7266,7 +7279,58 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
-            latest_per_idea=latest_per_idea,
+        )
+
+
+# Cards a Home lane shows: each status returns this many even below the page.
+_DRAFT_HEADS = 5
+
+
+def _execute_list_draft_queue(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int,
+) -> dict[str, Any]:
+    rows = db.list_draft_queue(
+        conn, workspace_id=workspace_id, limit=limit, per_status=_DRAFT_HEADS
+    )
+    # A draft below the page still gets its event: the list is where a missed one is made up.
+    for row in rows:
+        if row["unannounced"]:
+            _ensure_draft_awaiting_approval(
+                conn,
+                meta={**row, "workspace_id": workspace_id, "draft_id": row["id"]},
+                actor_user_id=user_id,
+            )
+    counts = {str(r["card_status"]): int(r["status_count"]) for r in rows}
+    return {
+        "items": [r for r in rows if r["position"] <= limit],
+        "heads": [
+            r for r in rows if r["position"] > limit and r["status_position"] <= _DRAFT_HEADS
+        ],
+        "total": sum(counts.values()),
+        "counts": counts,
+    }
+
+
+@_authorized
+def list_draft_queue(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """A page of the Studio draft list: the latest draft of each idea, list fields only."""
+    if conn is not None:
+        return _execute_list_draft_queue(
+            conn, workspace_id=workspace_id, user_id=user_id, limit=limit
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_list_draft_queue(
+            managed_conn, workspace_id=workspace_id, user_id=user_id, limit=limit
         )
 
 
@@ -9914,6 +9978,24 @@ def merge_duplicate_documents(
         return document_cleanup.run(managed_conn, workspace_id=workspace_id, apply=apply)
 
 
+def correct_ingested_documents(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Mark documents of the ingest before #296 as not fetched and not dated by Macy (#348).
+
+    An operator command, so it takes no user. It changes nothing unless `apply` is true.
+    """
+    from engine import document_cleanup
+
+    if conn is not None:
+        return document_cleanup.correct(conn, workspace_id=workspace_id, apply=apply)
+    with db.get_connection() as managed_conn:
+        return document_cleanup.correct(managed_conn, workspace_id=workspace_id, apply=apply)
+
+
 @_authorized
 def ingest_external_research(  # noqa: PLR0913
     conn: psycopg.Connection[Any] | None = None,
@@ -10119,7 +10201,10 @@ def _execute_import_external_draft(
             msg = f"Brief {brief_id} not found in workspace {workspace_id}"
             raise ValueError(msg)
         # The stored format, not the request's, is what the draft is evaluated with (#301).
-        writer.load_stored_format_pack(brief_ctx["brief_payload"].get("format"))
+        writer.load_stored_format_pack(
+            brief_ctx["brief_payload"].get("format"),
+            opportunity_id=brief_ctx["opportunity_id"],
+        )
         resolved_brief_id, resolved_run_id = brief_id, uuid.UUID(str(brief_ctx["run_id"]))
     if not params.get("deterministic_only", True) and not params.get("offline"):
         # The LLM judge is paid: refuse at the monthly and run caps before any write (ADR-016).
