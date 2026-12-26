@@ -75,6 +75,8 @@ const WRITES: Array<[string, FailKey]> = [
 const NOT_RELOADED = "not-reloaded";
 /** The answer of a publish: the stored publication, with `failed` and the reason when this call failed. */
 type PublishAnswer = { status?: string; error?: string; destination?: string; url?: string | null; published_at?: string | null };
+/** Approve can publish at once: its answer holds the publication (#366). */
+type DecideAnswer = { publication?: PublishAnswer | null };
 /**
  * True when `draft` holds a publication made after the failed call (#353). A re-publish that keeps the
  * date and the address is not seen: the answer has no value that changes on every success.
@@ -673,20 +675,24 @@ export function App() {
     const run = (path: string, method: string, extra: Record<string, unknown> = {}, rethrow = false) => async () => {
       setStudioError(null);
       if (path === "/publish") setPublishErrors((prev) => ({ ...prev, [draftId]: undefined }));
+      let published = true;
       try {
         await track(draftId, async () => {
-          const res = await apiFetch<PublishAnswer | undefined>(`/api/v1/drafts/${draftId}${path}`, {
+          const res = await apiFetch<(PublishAnswer & DecideAnswer) | undefined>(`/api/v1/drafts/${draftId}${path}`, {
             method,
             body: JSON.stringify({ workspace_id: workspaceId, ...extra }),
           });
           await openDraft(workspaceId, draftId, draftId);
           // A failed publish answers 200, and only this answer carries the publisher's reason.
-          if (path === "/publish" && res?.status === "failed")
-            setPublishErrors((prev) => ({ ...prev, [draftId]: res }));
+          const answer = path === "/decide" ? res?.publication : path === "/publish" ? res : undefined;
+          if (answer?.status === "failed") {
+            published = false;
+            setPublishErrors((prev) => ({ ...prev, [draftId]: answer }));
+          }
         });
         // Outside the lock: the list load never settles after a workspace switch.
         await reloadLists(workspaceId);
-        return true;
+        return published;
       } catch (err) {
         fail(err);
         if (rethrow) throw err;
@@ -744,6 +750,7 @@ export function App() {
       briefApi: briefApi(workspaceId, draftId),
       nextCount: waiting.length,
       onApproveNext: () =>
+        // A failed publish keeps the person on the draft that needs them.
         void run("/decide", "POST", { decision: "approved" })().then((ok) => {
           if (ok && waiting[0]) void openDraft(workspaceId, waiting[0].id, draftId);
         }),

@@ -777,6 +777,9 @@ def _handle_publish(args: argparse.Namespace) -> int:
             user_id=owner_id,
             destination=getattr(args, "channel", None),
         )
+        failed = res.get("status") == "failed"
+        if failed:
+            print(f"Error: {res.get('error')}", file=sys.stderr)
         summary = f"Published draft {args.draft_id}: {res.get('status')}"
         if (res.get("status"), res.get("mode")) == ("published", "draft"):
             summary = (
@@ -787,7 +790,7 @@ def _handle_publish(args: argparse.Namespace) -> int:
             as_json=bool(getattr(args, "json", False)),
             summary=summary,
         )
-        return 0
+        return int(failed)
     except Exception as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1

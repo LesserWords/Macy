@@ -8,7 +8,10 @@
 A destination can answer `scheduled` to a publish that asked for a draft. Macy stored this as sent as a draft. The destination could then make the post live later, without a live decision in Macy. An answer that says the post is live is already refused.
 
 ## What Changes
-- Macy refuses a `scheduled` answer to a draft request. The publish fails, and Studio shows the reason and the repair.
+- Macy refuses a `scheduled` answer to a draft request. The publish fails, and Studio shows the reason and the repair, after **Approve** and after **Publish**.
+- **Approve & next** stays on the draft when its publish fails.
+- `macy publish` prints the reason of a failed publish and ends with exit code 1. Before, it ended with 0.
+- The publisher contract suite refuses a plugin that schedules a draft.
 - A `scheduled` answer to a live request stays valid.
 - The n8n guides describe the rule and the `publication.mode_changed` event.
 

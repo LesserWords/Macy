@@ -332,7 +332,7 @@ def verify_publisher_contract(
     assert first.destination == destination
     assert first.external_id
     assert first.url
-    assert first.status in ("published", "scheduled", "draft")
+    assert first.status in ("published", "draft")  # scheduled goes live later (#366)
     assert first.status != "live"
 
     assert second.external_id == first.external_id
