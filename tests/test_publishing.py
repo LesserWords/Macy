@@ -738,6 +738,60 @@ def test_live_publish_answered_scheduled_keeps_the_decision_354(
     assert _scheduled_at(db_conn, ids) is None
 
 
+SCHEDULED_REFUSED = (
+    "The destination scheduled this post to go live, but Macy asked for a draft. "
+    "Cancel the schedule there, then publish again."
+)
+
+
+def test_scheduled_answer_to_a_draft_request_is_refused_366(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """#366: such a post would go live later without a live decision in Macy."""
+    srv, ids = live_webhook
+    services.save_integration(
+        db_conn,
+        workspace_id=ids["workspace_id"],
+        user_id=ids["user_id"],
+        port="publisher",
+        plugin="http_webhook",
+        settings={
+            "endpoint_url": f"http://127.0.0.1:{srv.server_port}/publish",
+            "default_mode": "draft",
+        },
+        secrets={},
+        encryption_key=TEST_ENC_KEY,
+    )
+    srv.answer = SCHEDULED
+    services.decide_draft(db_conn, **ids, decision="approved")
+
+    bundle = services.get_draft_review_bundle(db_conn, **ids)
+    (row,) = bundle["publications"]
+    assert (row["status"], row["mode"], row["error"]) == ("failed", "draft", SCHEDULED_REFUSED)
+    assert _scheduled_at(db_conn, ids) is None
+    assert bundle["draft"]["status"] == "approved"
+    assert _payloads(db_conn, ids, "article.published", "mode") == []
+
+    # A person decides to go live: the same answer is accepted.
+    assert services.publish_draft(db_conn, **ids, mode="live")["status"] == "published"
+
+
+def test_scheduled_answer_to_a_draft_request_keeps_the_live_post_366(
+    db_conn: psycopg.Connection[Any], live_webhook: tuple[_TestPublishServer, dict[str, Any]]
+) -> None:
+    """The refusal is the answer of this call; the stored live publication does not change."""
+    srv, ids = live_webhook
+    services.decide_draft(db_conn, **ids, decision="approved")
+    srv.answer = SCHEDULED
+
+    refused = services.publish_draft(db_conn, **ids, mode="draft")
+
+    assert (refused["status"], refused["error"]) == ("failed", SCHEDULED_REFUSED)
+    (row,) = services.get_draft_review_bundle(db_conn, **ids)["publications"]
+    assert (row["status"], row["mode"]) == ("published", "live")
+    assert _payloads(db_conn, ids, *CHANGE) == []
+
+
 @pytest.mark.parametrize(
     ("row", "line"),
     [
