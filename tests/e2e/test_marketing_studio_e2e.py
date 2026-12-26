@@ -35,6 +35,9 @@ from engine import db, passwords, services
 from tests.e2e.editorial_helpers import _wait_for_http, create_isolated_modes_db
 from tests.test_m15_03_draft_studio_api import PASSWORD, _bed
 from tests.test_m18_06_gate2 import make_evaluable
+from tests.test_studio_draft_list_api import _add_idea as list_idea
+from tests.test_studio_draft_list_api import _bed as list_bed
+from tests.test_studio_draft_list_api import _publish as list_publish
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 WEB_DIST = ROOT_DIR / "web" / "dist"
@@ -1793,6 +1796,82 @@ def test_j_studio_feedback_and_roles(studio: tuple[str, dict[str, Any]]) -> None
         browser.close()
 
 
+def _check_written_brief(page: Page) -> None:
+    """#352: the brief was written, but its draft does not open: never shown as a failed write."""
+    preview = {
+        "estimate": {"status": "estimated", "cost_usd": "0.01", "calls": 1},
+        "budget": {"monthly_remaining_usd": "9"},
+    }
+    made = str(uuid.uuid4())
+
+    def write(route: Route) -> None:
+        asked = bool((route.request.post_data_json or {}).get("preview"))
+        _reply(preview if asked else {"draft": {"id": made}})(route)
+
+    page.route(re.compile(r"/api/v1/briefs/[^/]+/write$"), write)
+    page.route(_api(f"drafts/{made}"), _down)
+    page.get_by_role("tab", name="Brief").click()
+    page.get_by_role("button", name="Write draft").click()
+    page.get_by_role("button", name="Write now").click()
+    alert = page.get_by_role("alert").filter(has_text="The draft was written but did not open:")
+    expect(alert).to_be_visible()
+    expect(page.get_by_role("button", name="Write now")).to_have_count(0)
+    page.unroute_all()
+
+
+def test_j_studio_decisions_without_team_collab(studio: tuple[str, dict[str, Any]]) -> None:
+    """#352, #353: honest action results, and Gate 2 for the campaign creator only."""
+    base, users = studio
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(locale="en-US", reduced_motion="reduce")
+        _sign_in(page, base, users["editor"])
+        language = page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$"))
+        language.select_option("en-US")
+        idea = page.get_by_role("article", name="Desk Idea 3")
+        expect(idea).to_be_visible()
+        page.route(_api("home"), _down)
+        idea.get_by_role("button", name="Skip").click()
+        banner = page.get_by_role("alert").filter(has_text=re.compile("^Some of .* did not load"))
+        expect(banner).to_be_visible()
+        expect(idea).to_have_count(0)
+        page.unroute_all()
+        banner.get_by_role("button", name="Try again").click()
+        expect(banner).to_have_count(0)
+
+        _nav(page, "^Drafts$")
+        page.get_by_role("button", name=re.compile("Varejo Optico")).click()
+        expect(page.get_by_role("button", name="Approve", exact=True)).to_be_enabled()
+        _check_written_brief(page)
+
+        with psycopg.connect(users["db_url"]) as conn:
+            workspace_id = uuid.UUID(users["workspace_id"])
+            creator = conn.execute(
+                "SELECT created_by FROM campaigns WHERE workspace_id = %s LIMIT 1", (workspace_id,)
+            ).fetchone()
+            assert creator is not None
+            services.set_enabled_capabilities(
+                conn,
+                workspace_id=workspace_id,
+                user_id=creator[0],
+                enabled_capabilities=[c for c in TEAM_CAPS if c != "team-collab"],
+            )
+            conn.commit()
+        page.reload()
+        reason = page.get_by_text(re.compile("^Only the admin who created the campaign approves"))
+        expect(reason).to_be_visible()
+        for name in ("Approve", "Decline", "Publish"):
+            expect(page.get_by_role("button", name=name, exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="Edit text", exact=True)).to_be_enabled()
+        axe = _serious_axe_violations(page, "Draft Studio without team-collab")
+        language.select_option("pt-BR")
+        expect(
+            page.get_by_text(re.compile("^Só o admin que criou a campanha aprova"))
+        ).to_be_visible()
+        browser.close()
+    assert axe == []
+
+
 def test_j_studio_settings_load_states(studio: tuple[str, dict[str, Any]]) -> None:
     """#289, #290: a panel that did not load shows an alert, and Try again keeps focus."""
     base, users = studio
@@ -1893,28 +1972,11 @@ def _check_bar_clears_header(page: Page) -> None:
         )
 
 
-def _check_late_open_and_long_list(page: Page) -> None:
-    """A list over 50 shows 50; an open that answers after the person left changes nothing."""
-
-    def pad(route: Route) -> None:
-        response = route.fetch()
-        body = response.json()
-        first = body["items"][0]
-        extra = [
-            {**first, "id": str(uuid.uuid4()), "payload": {"title": f"Filler {i}"}}
-            for i in range(60)
-        ]
-        route.fulfill(response=response, json={**body, "items": [*body["items"], *extra]})
-
-    page.route(re.compile(r"/api/v1/drafts\?"), pad)
+def _check_late_open(page: Page) -> None:
+    """An open that answers after the person left changes nothing."""
     page.reload()
     _nav(page, "^Drafts")
     page.get_by_role("button", name="Back to drafts").click()
-    filler = page.get_by_role("button", name=re.compile("Filler"))
-    expect(page.get_by_role("button", name="Show more")).to_be_visible()
-    expect(filler).not_to_have_count(60)
-    page.get_by_role("button", name="Show more").click()
-    expect(filler).to_have_count(60)
 
     held: list[Route] = []
     page.route(re.compile(r"/api/v1/drafts/[0-9a-f-]+\?"), held.append)
@@ -1965,10 +2027,41 @@ def test_j_studio_draft_safety(studio: tuple[str, dict[str, Any]]) -> None:
         expect(approve).to_be_enabled()
         _check_broken_paste(page)
         _check_bar_clears_header(page)
-        _check_late_open_and_long_list(page)
+        _check_late_open(page)
         page.get_by_role("button", name=re.compile("^Drafts")).click()
         page.get_by_role("button", name=re.compile("Varejo Optico")).click()
         _check_busy_then_approved(page)
         browser.close()
 
     assert axe == []
+
+
+def test_j_studio_long_lists(studio_origin: tuple[str, str]) -> None:
+    """#323, #324: Drafts shows 50 then Show more; Published posts counts only live posts."""
+    base, db_url = studio_origin
+    with psycopg.connect(db_url) as conn:
+        bed = list_bed(conn, "jlists")
+        drafts = [list_idea(conn, bed, f"j{n}")[-1] for n in range(53)]
+        for mode in ("live", "draft"):
+            done = list_idea(conn, bed, mode, ("published",))[-1]
+            list_publish(conn, bed, done, mode)
+        conn.commit()
+    assert len(drafts) == 53
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        _sign_in(page, base, bed["creator_email"])
+        page.get_by_role("combobox", name=re.compile("^(Language|Idioma)$")).select_option("en-US")
+        _nav(page, "^Drafts")
+        cards = page.get_by_role("button", name=re.compile("^Title "))
+        expect(cards).to_have_count(50)
+        page.get_by_role("button", name="Show more").click()
+        expect(cards).to_have_count(55)
+        expect(cards.nth(50)).to_be_focused()
+        expect(page.get_by_role("button", name="Show more")).to_be_hidden()
+        assert _serious_axe_violations(page, "Drafts after Show more") == []
+        _nav(page, "^Settings$")
+        expect(page.get_by_role("button", name=re.compile("^Published posts"))).to_contain_text(
+            re.compile(r"\b1 published post\b")
+        )
+        browser.close()
