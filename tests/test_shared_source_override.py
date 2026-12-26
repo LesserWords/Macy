@@ -15,7 +15,7 @@ from engine import db, pipeline, services, strategy
 from engine.contracts import ResearchRecord
 from engine.integrations.fakes import FakeFeedSource
 from tests import test_m16_01_admin_api as admin_api
-from tests.concurrency import SecondWriter
+from tests.concurrency import SecondWriter, after_first_read, assert_before_chain
 from tests.test_brief import _setup_approved_opportunity_env
 from tests.test_issues_276_278 import SOURCES, _source_body
 from tests.test_m16_01_admin_api import _client, _login
@@ -195,6 +195,62 @@ def test_two_workspaces_switch_a_shared_source_at_the_same_time(
         second.start_and_wait()
     assert second.finish() is None
     assert _listed(db_conn, other, shared["id"]) is False
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["first-choice", "stored-choice"])
+def test_two_admins_of_a_workspace_switch_a_shared_source_at_the_same_time(  # noqa: PLR0913
+    team: dict[str, Any],
+    shared: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    stored: bool,
+) -> None:
+    original = True
+    if stored:
+        original = False
+        _switch(db_conn, team, shared["id"], original)
+    earlier = {e["id"] for e in _source_events(db_conn, team["workspace_id"], shared["id"])}
+    second = after_first_read(
+        monkeypatch,
+        request,
+        "get_source",
+        db_conn,
+        lambda c: _switch(c, team, shared["id"], original),
+    )
+    _switch(db_conn, team, shared["id"], not original)
+    assert second.finish() is None
+    updates = [
+        {key: e["payload"][key]["enabled"] for key in ("before", "after")}
+        for e in _source_events(db_conn, team["workspace_id"], shared["id"])
+        if e["id"] not in earlier
+    ]
+    assert_before_chain(updates, original)
+    assert _listed(db_conn, team, shared["id"]) is original
+
+
+def test_a_shared_source_of_another_pack_cannot_be_switched(
+    team: dict[str, Any],
+    shared: dict[str, Any],
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_conn.execute(
+        "UPDATE sources SET industry_pack = 'other-pack' WHERE id = %s", (shared["id"],)
+    )
+    with _client(monkeypatch) as client:
+        resp = client.put(
+            f"{SOURCES}/{shared['id']}/enabled",
+            json={"workspace_id": str(team["workspace_id"]), "enabled": False},
+            headers=_login(client, team["admin_email"]),
+        )
+    assert (resp.status_code, resp.json().get("code")) == (400, "INVALID_REQUEST")
+    assert "not found" in resp.json()["user_message"]
+    row = db_conn.execute(
+        "SELECT 1 FROM workspace_source_overrides WHERE source_id = %s", (shared["id"],)
+    ).fetchone()
+    assert row is None
+    assert _source_events(db_conn, team["workspace_id"], shared["id"]) == []
 
 
 def test_run_and_check_follow_the_workspace_choice(

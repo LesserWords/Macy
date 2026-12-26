@@ -53,7 +53,7 @@ The system SHALL refuse every edit of a shared source (`workspace_id IS NULL`) f
 - **Tests:** `tests/test_shared_source_override.py::test_no_route_deletes_a_shared_source`
 
 ### Requirement: A workspace switches a shared source for itself
-The on/off route SHALL store the choice of the acting workspace for a shared source. It SHALL NOT change the shared row or the view of another workspace.
+The on/off route SHALL store the choice of the acting workspace for a shared source of its industry pack. It SHALL NOT change the shared row or the view of another workspace.
 
 #### Scenario: Off in one workspace
 - **WHEN** an admin of workspace A switches a shared source off
@@ -66,6 +66,18 @@ The on/off route SHALL store the choice of the acting workspace for a shared sou
 - **THEN** B does not wait for A, and each workspace has its own choice
 - **Slice:** S1
 - **Tests:** `tests/test_shared_source_override.py::test_two_workspaces_switch_a_shared_source_at_the_same_time`
+
+#### Scenario: Two admins of one workspace at the same time
+- **WHEN** two admins of A switch the same shared source at the same time, with or without a stored choice
+- **THEN** the second switch waits for the first, and the `before` of each event is the value that the switch replaced
+- **Slice:** S1
+- **Tests:** `tests/test_shared_source_override.py::test_two_admins_of_a_workspace_switch_a_shared_source_at_the_same_time`
+
+#### Scenario: Shared source of another pack
+- **WHEN** an admin switches a shared source of an industry pack that the workspace does not use
+- **THEN** the API answers that the source is not found, as for an unknown source, and no choice and no event are stored
+- **Slice:** S1
+- **Tests:** `tests/test_shared_source_override.py::test_a_shared_source_of_another_pack_cannot_be_switched`
 
 #### Scenario: Run and source check
 - **WHEN** a shared source is off in A and on in B
