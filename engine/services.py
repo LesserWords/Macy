@@ -159,6 +159,7 @@ ACTION_ROLES: dict[str, tuple[WorkspaceRole, ...]] = {
             "list_briefs",
             "list_deliveries",
             "list_draft_claims",
+            "list_draft_queue",
             "list_draft_reviews",
             "list_ai_proposals",
             "list_drafts",
@@ -7199,26 +7200,12 @@ def _execute_list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool,
-    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     require_member(conn, workspace_id=workspace_id, user_id=user_id)
     statuses: tuple[str, ...] = (
         ("pass", "approved", "declined", "published") if include_decided else ("pass",)
     )
-    if latest_per_idea:
-        statuses = (
-            "draft",
-            "evaluating",
-            "pass",
-            "revision",
-            "reject",
-            "approved",
-            "declined",
-            "published",
-        )
-    rows = db.list_drafts_for_review(
-        conn, workspace_id=workspace_id, statuses=statuses, latest_per_idea=latest_per_idea
-    )
+    rows = db.list_drafts_for_review(conn, workspace_id=workspace_id, statuses=statuses)
     for row in rows:
         if row["status"] == "pass":
             _ensure_draft_awaiting_approval(
@@ -7249,7 +7236,6 @@ def list_draft_reviews(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     include_decided: bool = True,
-    latest_per_idea: bool = False,
 ) -> list[dict[str, Any]]:
     """List drafts in the Gate 2 review queue and recent decisions (F15 AC1)."""
     if conn is not None:
@@ -7258,7 +7244,6 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
-            latest_per_idea=latest_per_idea,
         )
     with db.get_connection() as managed_conn:
         return _execute_list_draft_reviews(
@@ -7266,7 +7251,58 @@ def list_draft_reviews(
             workspace_id=workspace_id,
             user_id=user_id,
             include_decided=include_decided,
-            latest_per_idea=latest_per_idea,
+        )
+
+
+# Cards a Home lane shows: each status returns this many even below the page.
+_DRAFT_HEADS = 5
+
+
+def _execute_list_draft_queue(
+    conn: psycopg.Connection[Any],
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int,
+) -> dict[str, Any]:
+    rows = db.list_draft_queue(
+        conn, workspace_id=workspace_id, limit=limit, per_status=_DRAFT_HEADS
+    )
+    # A draft below the page still gets its event: the list is where a missed one is made up.
+    for row in rows:
+        if row["unannounced"]:
+            _ensure_draft_awaiting_approval(
+                conn,
+                meta={**row, "workspace_id": workspace_id, "draft_id": row["id"]},
+                actor_user_id=user_id,
+            )
+    counts = {str(r["card_status"]): int(r["status_count"]) for r in rows}
+    return {
+        "items": [r for r in rows if r["position"] <= limit],
+        "heads": [
+            r for r in rows if r["position"] > limit and r["status_position"] <= _DRAFT_HEADS
+        ],
+        "total": sum(counts.values()),
+        "counts": counts,
+    }
+
+
+@_authorized
+def list_draft_queue(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """A page of the Studio draft list: the latest draft of each idea, list fields only."""
+    if conn is not None:
+        return _execute_list_draft_queue(
+            conn, workspace_id=workspace_id, user_id=user_id, limit=limit
+        )
+    with db.get_connection() as managed_conn:
+        return _execute_list_draft_queue(
+            managed_conn, workspace_id=workspace_id, user_id=user_id, limit=limit
         )
 
 
@@ -7611,6 +7647,19 @@ def _record_failed_publication(
     return {**row, "status": "failed", "mode": meta["mode"]}
 
 
+def _publication_dates(
+    published: PublishedContent, existing: dict[str, Any] | None
+) -> tuple[datetime | None, datetime | None]:
+    """The stored (published_at, scheduled_at) of an answer; None keeps the stored date (#354)."""
+    if published.status != "published":
+        # The post is not live, so its date is the send; `scheduled` answers the go-live time.
+        planned = published.published_at if published.status == "scheduled" else None
+        return datetime.now(UTC), planned
+    if published.published_at is None and existing is not None and existing["mode"] == "draft":
+        return datetime.now(UTC), None  # the stored date is the send of the draft
+    return published.published_at, None
+
+
 def _record_successful_publication(
     conn: psycopg.Connection[Any],
     *,
@@ -7621,22 +7670,27 @@ def _record_successful_publication(
     draft_id: uuid.UUID = meta["draft_id"]
     destination: str = meta["destination"]
     ctx: dict[str, Any] = meta["ctx"]
+    requested_mode: str = meta["mode"]
+    # `draft` or `scheduled`: the post exists but is not live (#354).
+    stored_mode = requested_mode if published.status == "published" else "draft"
 
     with conn.transaction():
         existing_pub = db.get_publication_for_draft(
             conn, workspace_id=workspace_id, draft_id=draft_id, destination=destination
         )
+        published_at, scheduled_at = _publication_dates(published, existing_pub)
         pub_row = db.upsert_draft_publication(
             conn,
             workspace_id=workspace_id,
             draft_id=draft_id,
             destination=destination,
-            mode=meta["mode"],
-            status=published.status,
+            mode=stored_mode,
+            status="published",
             title=meta["title"],
             external_id=published.external_id,
             url=published.url,
-            published_at=published.published_at,
+            published_at=published_at,
+            scheduled_at=scheduled_at,
             error=None,
             response=published.raw,
         )
@@ -7644,9 +7698,10 @@ def _record_successful_publication(
         if (
             existing_pub is not None
             and existing_pub.get("status") == "published"
-            and existing_pub.get("mode") != meta["mode"]
+            and (existing_pub.get("mode"), requested_mode) != (stored_mode, stored_mode)
         ):
-            # Taking a published article live (or back) is a decision; keep who made it.
+            # Taking a published article live (or back) is a decision; keep who made it, also
+            # when the destination did not follow it.
             events.emit(
                 conn,
                 workspace_id=workspace_id,
@@ -7657,7 +7712,9 @@ def _record_successful_publication(
                     "draft_id": str(draft_id),
                     "destination": destination,
                     "from_mode": existing_pub.get("mode"),
-                    "to_mode": meta["mode"],
+                    "to_mode": stored_mode,
+                    "requested_mode": requested_mode,
+                    "status": published.status,
                 },
                 actor_user_id=meta["user_id"],
             )
@@ -7675,7 +7732,8 @@ def _record_successful_publication(
                     "run_id": str(ctx["run_id"]),
                     "campaign_id": str(meta["campaign_id"]),
                     "destination": destination,
-                    "mode": meta["mode"],
+                    "mode": stored_mode,
+                    "requested_mode": requested_mode,
                     "external_id": published.external_id,
                     "url": published.url,
                     "status": published.status,
@@ -9882,6 +9940,24 @@ def merge_duplicate_documents(
         return document_cleanup.run(conn, workspace_id=workspace_id, apply=apply)
     with db.get_connection() as managed_conn:
         return document_cleanup.run(managed_conn, workspace_id=workspace_id, apply=apply)
+
+
+def correct_ingested_documents(
+    conn: psycopg.Connection[Any] | None = None,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Mark documents of the ingest before #296 as not fetched and not dated by Macy (#348).
+
+    An operator command, so it takes no user. It changes nothing unless `apply` is true.
+    """
+    from engine import document_cleanup
+
+    if conn is not None:
+        return document_cleanup.correct(conn, workspace_id=workspace_id, apply=apply)
+    with db.get_connection() as managed_conn:
+        return document_cleanup.correct(managed_conn, workspace_id=workspace_id, apply=apply)
 
 
 @_authorized

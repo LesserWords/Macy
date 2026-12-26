@@ -239,6 +239,8 @@
     "working": "Trabalhando… aguarde para editar.",
     "notEditable": "Este rascunho não pode mais ser editado.",
     "showMore": "Mostrar mais",
+    "loadingMore": "Carregando mais rascunhos…",
+    "moreFailed": "Não foi possível carregar mais rascunhos. Tente de novo.",
     "quickCheck": "Verificação rápida (grátis)",
     "quickCheckOnly": "Só verificação rápida — sem revisão por IA",
     "fullCheck": "Verificação completa",
@@ -253,8 +255,11 @@
     "verifiedSource": "Fonte verificada",
     "noSource": "Sem fonte",
     "checks": {
-      "language_match": "Idioma igual ao da campanha"
+      "language_match": "Idioma igual ao da campanha",
+      "sources_checked_by_macy": "Fontes citadas verificadas pelo Macy"
     },
+    "checkPassed": "Passou",
+    "checkOpen": "Requer atenção",
     "criteria": {
       "clarity_and_structure": "Estrutura clara",
       "factual_accuracy": "Fatos batem com as fontes",
@@ -267,7 +272,8 @@
       "generic_section": "Seção genérica",
       "serp_gap": "Tema que outras páginas cobrem",
       "voice_drift": "Fora da voz da marca",
-      "structure_repeat": "Mesma estrutura de um rascunho recente"
+      "structure_repeat": "Mesma estrutura de um rascunho recente",
+      "sources_checked_by_macy": "Fontes que o Macy não verificou"
     },
     "askAiFix": "Pedir à IA para corrigir",
     "publishReady": "Este rascunho está aprovado e pronto para publicar.",
@@ -333,6 +339,9 @@
     "publishedOn": "Publicado (no ar) em {{date}}",
     "sentAsDraftOn": "Enviado como rascunho para {{destination}} em {{date}}",
     "readOnly": "Leitores veem os rascunhos, mas não os alteram.",
+    "decideReadOnly": "Só o admin que criou a campanha aprova, recusa e publica rascunhos. Com Colaboração em equipe ativa, admins e editores também podem.",
+    "writtenUnsaved": "O rascunho foi escrito. Abra-o em Rascunhos; alterações não salvas impediram que ele abrisse aqui.",
+    "writtenNotOpened": "O rascunho foi escrito, mas não abriu: {{error}}",
     "unsaved": "Salve ou descarte suas alterações primeiro.",
     "discard": "Descartar alterações",
     "leaveUnsaved": "Este rascunho tem alterações não salvas. Sair e perdê-las?"
@@ -546,6 +555,7 @@
     "sourcesSummary": "{{count}} fontes",
     "savedNotReloaded": "Sua alteração foi salva, mas {{name}} não recarregou.",
     "appsSummary": "{{ok}} de {{count}} verificados",
+    "postsSummary_one": "{{count}} post publicado",
     "postsSummary": "{{count}} posts publicados",
     "hooksSummary": "{{count}} endpoints de notificação",
     "brandSet": "Voz da marca definida",
@@ -803,6 +813,7 @@
       "brand": "Definir a voz da marca",
       "brandDone": "Voz da marca definida",
       "posts": "Importar seus posts publicados",
+      "postsDone_one": "{{count}} post publicado",
       "postsDone": "{{count}} posts publicados",
       "done": "Feito",
       "todo": "Pendente",

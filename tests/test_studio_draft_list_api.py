@@ -438,3 +438,187 @@ def test_a_failed_retry_answers_failed_while_the_success_stays(
     assert (answer["status"], answer["mode"]) == ("failed", "live")
     assert stored is not None
     assert (stored["status"], stored["mode"]) == ("published", "draft")
+
+
+ITEM_FIELDS = {
+    "id",
+    "status",
+    "created_at",
+    "decided_at",
+    "publication_mode",
+    "publication_destination",
+    "payload",
+}
+
+
+def _list(base: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *queries: str) -> list[Any]:
+    """Return the draft list answer of each extra query string, in order."""
+    client = _client(base, monkeypatch)
+    try:
+        answers = [
+            client.get(f"/api/v1/drafts?workspace_id={base['workspace_id']}{q}") for q in queries
+        ]
+    finally:
+        client.__exit__(None, None, None)
+    assert [a.status_code for a in answers] == [200] * len(queries)
+    return [a.json() for a in answers]
+
+
+def _announced(conn: psycopg.Connection[Any], base: dict[str, Any]) -> list[str]:
+    rows = db.list_events(
+        conn, workspace_id=base["workspace_id"], event_type="draft.awaiting_approval", limit=200
+    )
+    return sorted(str(r["entity_id"]) for r in rows)
+
+
+def _same_time(conn: psycopg.Connection[Any], base: dict[str, Any]) -> None:
+    conn.execute(
+        "UPDATE drafts SET created_at = '2026-12-01T12:00:00Z' WHERE workspace_id = %s",
+        (base["workspace_id"],),
+    )
+
+
+def test_draft_list_items_hold_only_list_fields(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "fields")
+    _add_idea(db_conn, base, "a")
+    other = _bed(db_conn, "fieldsother")
+    _add_idea(db_conn, other, "b")
+    db_conn.commit()
+
+    client = _client(base, monkeypatch)
+    try:
+        own = client.get(f"/api/v1/drafts?workspace_id={base['workspace_id']}").json()
+        foreign = client.get(f"/api/v1/drafts?workspace_id={other['workspace_id']}")
+    finally:
+        client.__exit__(None, None, None)
+
+    assert [set(i) for i in own["items"]] == [ITEM_FIELDS]
+    assert own["items"][0]["payload"] == {"title": "Title a r0"}
+    assert foreign.status_code == 403
+
+
+def test_draft_list_pages_fifty_and_breaks_ties_by_id(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "page")
+    ids = [str(_add_idea(db_conn, base, f"p{n}")[-1]["id"]) for n in range(55)]
+    _same_time(db_conn, base)
+    db_conn.commit()
+
+    first, more = _list(base, monkeypatch, "", "&limit=100")
+
+    assert [i["id"] for i in first["items"]] == sorted(ids)[:50]
+    assert [i["id"] for i in more["items"]] == sorted(ids)
+    assert (first["total"], first["counts"], first["heads"]) == (55, {"pass": 55}, [])
+    assert _announced(db_conn, base) == sorted(ids)
+
+
+def test_draft_list_counts_and_heads_reach_every_status_below_the_page(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "heads")
+    waiting = [str(_add_idea(db_conn, base, f"w{n}")[-1]["id"]) for n in range(3)]
+    done = [_add_idea(db_conn, base, f"d{n}", ("published",))[-1] for n in range(7)]
+    _publish(db_conn, base, done[0], "draft")
+    _same_time(db_conn, base)
+    db_conn.commit()
+
+    (answer,) = _list(base, monkeypatch, "&limit=2")
+
+    live_ids = sorted(str(d["id"]) for d in done[1:])
+    assert [i["id"] for i in answer["items"]] == sorted(waiting)[:2]
+    assert answer["total"] == 10
+    assert answer["counts"] == {"pass": 3, "published": 6, "sent_draft": 1}
+    assert sorted(i["id"] for i in answer["heads"]) == sorted(
+        [sorted(waiting)[2], str(done[0]["id"]), *live_ids[:5]]
+    )
+    assert _announced(db_conn, base) == sorted(waiting)
+
+
+def test_publications_route_counts_only_live_posts(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "live")
+    sent, live, failed = (
+        _add_idea(db_conn, base, label, ("published",))[-1] for label in ("s", "l", "f")
+    )
+    _publish(db_conn, base, sent, "draft")
+    _publish(db_conn, base, live, "live")
+    db.upsert_draft_publication(
+        db_conn,
+        workspace_id=base["workspace_id"],
+        draft_id=failed["id"],
+        destination="markdown_export",
+        mode="live",
+        status="failed",
+        title="Failed title",
+        error="HTTP 500",
+        response={},
+    )
+    other = _bed(db_conn, "liveother")
+    db_conn.commit()
+
+    body = _get(base, monkeypatch, "/api/v1/publications").json()
+    empty = _get(other, monkeypatch, "/api/v1/publications").json()
+
+    assert (body["total"], len(body["items"]), body.get("live")) == (3, 3, 1)
+    assert (empty["total"], empty["items"], empty.get("live")) == (0, [], 0)
+
+
+def test_draft_queue_service_refuses_a_non_member(db_conn: psycopg.Connection[Any]) -> None:
+    base = _bed(db_conn, "member")
+    _add_idea(db_conn, base, "a")
+    other = _bed(db_conn, "memberother")
+
+    own = services.list_draft_queue(
+        db_conn, workspace_id=base["workspace_id"], user_id=base["creator_id"]
+    )
+    with pytest.raises(PermissionError):
+        services.list_draft_queue(
+            db_conn, workspace_id=base["workspace_id"], user_id=other["creator_id"]
+        )
+
+    assert own["total"] == 1
+
+
+def test_draft_list_order_is_action_then_waiting_then_newest(
+    db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = _bed(db_conn, "order")
+    # label: status, created_at, decided_at
+    rows = {
+        "pass_old": ("pass", "2026-12-01", None),
+        "pass_new": ("pass", "2026-12-03", None),
+        "revision_old": ("revision", "2026-12-02", None),
+        "revision_new": ("revision", "2026-12-05", None),
+        "published_old": ("published", "2026-12-04", None),
+        "published_new": ("published", "2026-12-06", None),
+        "approved_old": ("approved", "2026-11-02", None),
+        "approved_new": ("approved", "2026-11-01", "2026-12-07"),
+    }
+    ids: dict[str, str] = {}
+    for label, (status, created, decided) in rows.items():
+        ids[label] = str(_add_idea(db_conn, base, label.replace("_", "-"), (status,))[-1]["id"])
+        db_conn.execute(
+            "UPDATE drafts SET created_at = %s, decided_at = %s WHERE id = %s",
+            (created, decided, ids[label]),
+        )
+    db_conn.commit()
+
+    (answer,) = _list(base, monkeypatch, "&limit=3")
+
+    assert [i["id"] for i in answer["items"]] == [
+        ids["pass_new"],
+        ids["pass_old"],
+        ids["revision_new"],
+    ]
+    assert [i["id"] for i in answer["heads"]] == [
+        ids["revision_old"],
+        ids["approved_new"],
+        ids["published_new"],
+        ids["published_old"],
+        ids["approved_old"],
+    ]
+    assert answer["items"][0]["payload"] == {"title": "Title pass-new r0"}

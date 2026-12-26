@@ -12,7 +12,10 @@ Macy uses a transactional outbox to emit domain events whenever editorial milest
 - `run.completed`: An orchestration run finished successfully.
 - `run.failed`: A run encountered an unrecoverable error.
 - `budget.cap_reached`: A run or workspace reached its spend ceiling.
-- `article.published`: A draft was published through a configured CMS/publishing integration.
+- `article.published`: A draft was published through a configured CMS/publishing integration. It can be a post that is not live yet, so read these fields of `data`:
+  - `mode`: `live`, or `draft` when the post is not live.
+  - `requested_mode`: the mode that Macy asked the destination for. On staging it is always `draft`.
+  - `status`: the answer of the destination (`published`, `scheduled` or `draft`).
 
 Deliveries are dispatched asynchronously with exponential backoff for up to 24 hours.
 

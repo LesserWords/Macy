@@ -115,6 +115,8 @@ Invoke via `docker compose exec studio macy <command>` (Pocket: `exec macy macy 
 
 | Command | Arguments & Flags | Description |
 |---|---|---|
+| `correct-ingested-documents` | `[--workspace-id <uuid>] [--apply]` | One-time correction: marks documents that an ingest before #296 wrote last as `not_fetched` and `unverified`, and removes a date that is only the ingest time. Lists the documents; `--apply` changes them. See the [runbook](../runbook.md). |
+| `dedupe-documents` | `[--workspace-id <uuid>] [--apply]` | One-time clean-up: merges documents that an older ingest stored under a non-canonical address. Lists the copies; `--apply` merges them and deletes the others. See the [runbook](../runbook.md). |
 | `purge` | `[--now <iso-utc>] [--workspace-id <uuid>]` | Enforces retention under the least-privilege `retention` role (`RETENTION_DATABASE_URL` / `DATABASE_URL`): deletes `llm_payloads` > 90d, nulls `documents.extracted_text` > 365d, deletes `delivered`/`dead` `webhook_deliveries` > 30d, deletes `events` > 24mo, deletes `ai_proposals` > 90d. |
 | `anonymise-user` | `<email>` | LGPD user deletion: replaces email with `deleted-<user_id>@anonymised.invalid`, clears `name`, deletes `memberships`, scrubs PII keys from `events.payload` while keeping opaque `actor_user_id`, and clears the `note` of the user's `ai_proposals`. |
 
@@ -189,7 +191,7 @@ To add a service:
 
 `check.sh` and CI `check` run `uv run python scripts/check_traceability.py`. It runs four checks:
 
-1. **Scenario → test:** in an OpenSpec change with one or more ticked tasks, each `#### Scenario` needs a line `- **Tests:** `tests/<file>.py::<test>``. Each named test must exist.
+1. **Scenario → test:** in an OpenSpec change with one or more ticked tasks, each `#### Scenario` needs a line `- **Tests:** `tests/<file>.py::<test>``. A web test is `` `web/src/<file>.test.tsx::<test title>` ``; a web file without a title does not count, but it must exist. Each named test must exist.
 2. **ADR claim → config:** a ```` ```macy-claims ```` YAML block in an ADR must match Compose. Keys: `containers.<tier>` (services without `profiles`) and `remote_mcp_default.<tier>`. Tiers: `pocket`, `team`. An unknown key or tier fails.
 3. **MODIFIED header → main spec:** each `### Requirement:` under `## MODIFIED Requirements` in an open change must exist in `openspec/specs/<capability>/spec.md`. The failure names the change and the header. Archived changes are skipped.
 4. **Markdown link → file:** each relative link in a tracked `.md` file must point to an existing file. The failure names the file and the line. URLs, anchors, absolute paths and code are skipped.
