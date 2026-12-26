@@ -49,7 +49,8 @@ _OTHER_FORMAT_RE = re.compile(r"\{\s*(?:\"|$)|\+{3,}\s*$", re.MULTILINE)
 _EMPTY_LINE_RE = re.compile(r"\n[ \t]*\n(?=\S)")
 _EMPTY_LINE = (
     "The text between the first two `---` lines has an empty line. "
-    "Remove it, or add the closing `---` line."
+    "Remove it, add the closing `---` line, "
+    "or remove the first line if it is not metadata."
 )
 _NO_END = (
     "The first line starts with `---`, but no complete block follows. "

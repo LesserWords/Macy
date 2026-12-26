@@ -318,7 +318,8 @@ NO_END = (
 )
 EMPTY_LINE = (
     "The text between the first two `---` lines has an empty line. "
-    "Remove it, or add the closing `---` line."
+    "Remove it, add the closing `---` line, "
+    "or remove the first line if it is not metadata."
 )
 NOTE = "title: a\nnote: private"
 
