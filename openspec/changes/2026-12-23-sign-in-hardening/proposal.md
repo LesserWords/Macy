@@ -11,7 +11,8 @@ The API is open to the network. Its answers must hold only what the client needs
 ## What Changes
 
 - A failed password sign-in has the same answer and the same password check cost for each reason.
-- A validation error names each field and the reason only.
+- A password sign-in closes its database connection before the password check.
+- A validation error names each field, the reason and the error type only. A refused app address, prohibited phrase or brand YAML is not repeated.
 - A Google sign-in cookie that cannot be read ends in the normal sign-in error.
 - A security token with characters outside ASCII gets the normal 403.
 - A text with a NUL character, which PostgreSQL cannot store, gets a 400 when a route would store it or look it up, and a log entry.

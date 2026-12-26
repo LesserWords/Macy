@@ -16,6 +16,7 @@ from starlette.testclient import TestClient
 
 from engine import db, passwords
 from engine.api.app import create_api_app
+from engine.api.deps import SESSION_COOKIE_NAME
 from engine.api.routes_auth import GOOGLE_FLOW_COOKIE
 from tests import test_m15_05_google_sign_in as google
 from tests import test_m16_01_admin_api as admin_api
@@ -42,6 +43,11 @@ def _user(conn: psycopg.Connection[Any], password: str | None) -> str:
     return email
 
 
+def _answer(answer: Any) -> tuple[int, str, dict[str, str]]:
+    headers = {name: value for name, value in answer.headers.items() if name != "date"}
+    return answer.status_code, answer.text, headers
+
+
 def test_failed_sign_in_costs_the_same_for_each_reason(
     client: TestClient, db_conn: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -62,10 +68,51 @@ def test_failed_sign_in_costs_the_same_for_each_reason(
     for email in emails:
         iterations.clear()
         answer = client.post(LOGIN, json={"email": email, "password": uuid.uuid4().hex})
-        seen.append((answer.status_code, answer.text, tuple(iterations)))
+        seen.append((*_answer(answer), tuple(iterations)))
     assert seen[0][0] == 401
-    assert seen[0][2] == (passwords.PBKDF2_ITERATIONS,)
+    assert seen[0][3] == (passwords.PBKDF2_ITERATIONS,)
     assert seen[1:] == [seen[0], seen[0]]
+
+
+def test_locked_sign_in_is_the_same_for_a_known_and_an_unknown_email(
+    client: TestClient, db_conn: psycopg.Connection[Any]
+) -> None:
+    seen = []
+    for email in (_user(db_conn, uuid.uuid4().hex), f"nobody-{uuid.uuid4().hex[:8]}@example.com"):
+        for _ in range(passwords.MAX_FAILED_ATTEMPTS):
+            passwords.record_local_login_failure(email)
+        answer = client.post(LOGIN, json={"email": email, "password": uuid.uuid4().hex})
+        seen.append(_answer(answer))
+    assert seen[0][0] == 401
+    assert seen[1] == seen[0]
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_no_database_connection_is_open_during_the_password_check(
+    client: TestClient,
+    db_conn: psycopg.Connection[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    known: bool,
+) -> None:
+    password = uuid.uuid4().hex
+    email = _user(db_conn, password) if known else f"nobody-{uuid.uuid4().hex[:8]}@example.com"
+    opened: list[psycopg.Connection[Any]] = []
+    closed_at_check: list[list[bool]] = []
+    connect, check = db.get_connection, hashlib.pbkdf2_hmac
+
+    def _connect(*args: Any) -> psycopg.Connection[Any]:
+        opened.append(connect(*args))
+        return opened[-1]
+
+    def _check(*args: Any) -> bytes:
+        closed_at_check.append([conn.closed for conn in opened])
+        return check(*args)
+
+    monkeypatch.setattr("engine.db.get_connection", _connect)
+    monkeypatch.setattr("engine.passwords.hashlib.pbkdf2_hmac", _check)
+    answer = client.post(LOGIN, json={"email": email, "password": password})
+    assert answer.status_code == (200 if known else 401)
+    assert closed_at_check == [[True]]
 
 
 @pytest.mark.parametrize(
@@ -81,18 +128,41 @@ def test_validation_error_does_not_repeat_the_body(client: TestClient, body: str
     assert answer.status_code == 422
     assert "submitted-text" not in answer.text
     assert answer.json()["detail"]
-    assert all(set(error) == {"loc", "msg"} for error in answer.json()["detail"])
+    assert all(set(error) == {"loc", "msg", "type"} for error in answer.json()["detail"])
+
+
+def _brand(**fields: Any) -> dict[str, Any]:
+    return {"profile": {"voice": "x", "positioning": "x", **fields}}
+
+
+def _llm(base_url: str) -> dict[str, Any]:
+    return {"plugin": "openai_compat", "settings": {"base_url": base_url}}
 
 
 @pytest.mark.parametrize(
-    ("path", "body", "field"),
+    ("path", "body", "named"),
     [
         (
             "integrations/publisher",
             {"plugin": "http_webhook", "secrets": {"other": "submitted-text"}},
-            "other",
+            "other: ",
         ),
-        ("brand", {"profile": {"voice": ["submitted-text"], "positioning": "x"}}, "voice"),
+        (
+            "integrations/publisher",
+            {"plugin": "http_webhook", "settings": {"endpoint_url": "https:///submitted-text"}},
+            "'endpoint_url': ",
+        ),
+        ("integrations/llm", _llm("user:submitted-text@ai.example.com/v1"), "'base_url': "),
+        ("integrations/llm", _llm("http://u:submitted-text@a\u2100b.example.com"), "'base_url': "),
+        ("brand", _brand(voice=["submitted-text"]), "voice: "),
+        (
+            "brand",
+            _brand(prohibited_phrases=["fine", "(?P=submitted-text)"]),
+            "Entry 2 of prohibited_phrases ",
+        ),
+        ("brand/yaml", {"yaml_text": 'positioning: x\nvoice: "submitted-text'}, "line 2"),
+        ("brand/yaml", {"yaml_text": "positioning: x\nvoice: *submitted-text"}, "line 2"),
+        ("brand/yaml", {"yaml_text": "voice: !!int submitted-text"}, "YAML"),
     ],
 )
 def test_service_validation_error_names_the_field_only(
@@ -100,15 +170,16 @@ def test_service_validation_error_names_the_field_only(
     monkeypatch: pytest.MonkeyPatch,
     path: str,
     body: dict[str, Any],
-    field: str,
+    named: str,
 ) -> None:
     body = {"workspace_id": str(team["workspace_id"]), **body}
+    method = "POST" if path == "brand/yaml" else "PUT"
     with admin_api._client(monkeypatch) as admin:
         headers = admin_api._login(admin, team["admin_email"])
-        answer = admin.put(f"/api/v1/admin/{path}", json=body, headers=headers)
+        answer = admin.request(method, f"/api/v1/admin/{path}", json=body, headers=headers)
     assert answer.status_code == 400
     assert "submitted-text" not in answer.text
-    assert f"{field}: " in answer.json()["user_message"]
+    assert named in answer.json()["user_message"]
 
 
 @pytest.mark.parametrize("path", ["login", "brand"])
@@ -133,6 +204,29 @@ def test_nul_character_is_refused(
     assert "NUL" in answer.json()["user_message"]
     assert "NUL character refused" in caplog.text
     assert saved is None
+
+
+@pytest.mark.parametrize(
+    ("path", "logged"),
+    [
+        (f"/api/v1/drafts/{uuid.UUID(int=7)}", "GET /api/v1/drafts/{draft_id}"),
+        ("/oauth/consent?request_id=x", "GET (no route template)"),
+    ],
+)
+def test_log_of_a_nul_character_names_the_route_only(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, path: str, logged: str
+) -> None:
+    def _fail(*_args: object, **_kwargs: object) -> None:
+        raise psycopg.DataError("PostgreSQL text fields cannot contain NUL (0x00) bytes")
+
+    monkeypatch.setattr("engine.db.get_session_user", _fail)
+    app = create_api_app(env={"DOMAIN": "macy.example.com"})
+    with TestClient(app, raise_server_exceptions=False) as studio:
+        studio.cookies.set(SESSION_COOKIE_NAME, "x")
+        params = {"workspace_id": str(uuid.uuid4())} if "drafts" in path else None
+        answer = studio.get(path, params=params)
+    assert answer.status_code == 400
+    assert f"NUL character refused: {logged}" in caplog.messages
 
 
 def test_other_database_errors_stay_errors(

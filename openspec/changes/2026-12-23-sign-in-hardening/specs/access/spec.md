@@ -7,33 +7,48 @@ A failed password sign-in SHALL give the same answer after the same password che
 
 #### Scenario: Failed sign-in
 - **WHEN** a sign-in fails for one of these reasons
-- **THEN** the status, the answer and the number of hash iterations are the same
+- **THEN** the status, the answer, its headers without the date and the number of hash iterations are the same
 - **Slice:** S1
 - **Tests:** `tests/test_sign_in_hardening.py::test_failed_sign_in_costs_the_same_for_each_reason`
 
+#### Scenario: Locked sign-in
+- **WHEN** a sign-in comes after too many failures for a known or an unknown email
+- **THEN** the status, the answer and its headers without the date are the same
+- **Slice:** S1
+- **Tests:** `tests/test_sign_in_hardening.py::test_locked_sign_in_is_the_same_for_a_known_and_an_unknown_email`
+
+### Requirement: No open connection during the password check
+A password sign-in SHALL close its database connection before it checks the password.
+
+#### Scenario: Password check
+- **WHEN** a person signs in with a known or an unknown email
+- **THEN** no database connection of the request is open while the hash runs
+- **Slice:** S1
+- **Tests:** `tests/test_sign_in_hardening.py::test_no_database_connection_is_open_during_the_password_check`
+
 ### Requirement: Validation errors name fields only
-A 422 answer of the API SHALL hold the location of each refused field and the reason only. When a service refuses app settings or a brand profile (400), the API SHALL give the same two parts and SHALL NOT add the submitted values.
+A 422 answer of the API SHALL hold the location, the reason and the error type of each refused field only. When a service refuses app settings or a brand profile (400), the message SHALL name the field or the position and SHALL NOT hold a submitted value. Messages of other rules can quote the value, such as the workspace slug and a spend cap.
 
 #### Scenario: Refused request
 - **WHEN** a request has a field with a wrong type, a missing field or text that is not JSON
-- **THEN** each error has a location and a message only, and no submitted value
+- **THEN** each error has a location, a message and a type only, and no submitted value
 - **Slice:** S1
 - **Tests:** `tests/test_sign_in_hardening.py::test_validation_error_does_not_repeat_the_body`
 
 #### Scenario: A service refuses the values
-- **WHEN** a service refuses the settings of an app or the fields of a brand profile
-- **THEN** the answer is 400 and its message has the field and the reason, and no submitted value
+- **WHEN** a service refuses the settings or the address of an app, a brand profile, a prohibited phrase or brand YAML
+- **THEN** the answer is 400 and its message has the field, or the position in the list or the YAML, and no submitted value
 - **Slice:** S1
 - **Tests:** `tests/test_sign_in_hardening.py::test_service_validation_error_names_the_field_only`
 
 ### Requirement: Text that cannot be stored
-When the API would store or look up a text with a NUL character, it SHALL answer 400 and log the route without the text, before or after sign-in. Other database errors SHALL stay server errors.
+When the API would store or look up a text with a NUL character, it SHALL answer 400 and log the route template without the text, before or after sign-in. Other database errors SHALL stay server errors.
 
 #### Scenario: NUL character
 - **WHEN** a sign-in email or a brand profile has a NUL character
 - **THEN** the answer is 400 and nothing is saved
 - **Slice:** S1
-- **Tests:** `tests/test_sign_in_hardening.py::test_nul_character_is_refused`, `tests/test_sign_in_hardening.py::test_other_database_errors_stay_errors`
+- **Tests:** `tests/test_sign_in_hardening.py::test_nul_character_is_refused`, `tests/test_sign_in_hardening.py::test_log_of_a_nul_character_names_the_route_only`, `tests/test_sign_in_hardening.py::test_other_database_errors_stay_errors`
 
 ### Requirement: Google sign-in cookie that cannot be read
 The API SHALL redirect to the sign-in page with the normal error when the Google sign-in cookie cannot be read.
