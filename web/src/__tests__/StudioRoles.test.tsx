@@ -1,4 +1,4 @@
-import { draftRoutes } from "../test/appStub";
+import { down, draftRoutes, stubApp } from "../test/appStub";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -130,5 +130,98 @@ describe("Home does not offer Approve and Skip before it knows who created the c
     failing = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(async () => expect((await buttons())[0].disabled).toBe(false));
+  });
+});
+
+describe("Draft Studio decides like Home: the campaign creator, or the team with Team collaboration (#353)", () => {
+  const REASON =
+    "Only the admin who created the campaign approves, declines and publishes drafts. With Team collaboration on, admins and editors can too.";
+  const PT_REASON =
+    "Só o admin que criou a campanha aprova, recusa e publica rascunhos. Com Colaboração em equipe ativa, admins e editores também podem.";
+  const TEAM = ["editorial-pipeline", "team-collab"];
+  const SOLO = ["editorial-pipeline"];
+  const list = {
+    items: [
+      { id: "d-1", status: "pass", payload: { title: "Shade trees" } },
+      { id: "d-2", status: "pass", payload: { title: "Rain barrels" } },
+    ],
+  };
+
+  async function open(role: string, caps: string[], creator: string, status = "pass", campaign?: () => Response) {
+    const routes = draftRoutes(status);
+    stubApp({
+      role,
+      caps,
+      on: (path) => {
+        if (path.startsWith("/api/v1/campaign")) return campaign?.() ?? json({ campaign: { created_by: creator } });
+        return path.startsWith("/api/v1/drafts?") ? json(list) : routes(path);
+      },
+    });
+    window.history.replaceState(null, "", "/rascunhos/d-1");
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Shade trees" });
+  }
+  const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+  it.each([
+    ["an editor", "editor"],
+    ["an admin who did not create the campaign", "admin"],
+  ])("disables the decisions for %s and says why, but not the edits", async (_who, role) => {
+    await open(role, SOLO, "u-2");
+    await waitFor(() => expect(screen.queryByText(REASON)).not.toBeNull());
+    const note = screen.getByText(REASON);
+    for (const name of ["Approve", "Approve & next (1)", "Decline", "Publish"])
+      expect([name, button(name).disabled, button(name).getAttribute("aria-describedby")]).toEqual([name, true, note.id]);
+    expect(button("Edit text").disabled).toBe(false);
+  });
+
+  it("disables Publish on an approved draft, with the reason in Portuguese", async () => {
+    await i18n.changeLanguage("pt-BR");
+    await open("editor", SOLO, "u-2", "approved");
+    await waitFor(() => expect(screen.queryByText(PT_REASON)).not.toBeNull());
+    expect(button("Publicar").disabled).toBe(true);
+  });
+
+  it.each([
+    ["the admin who created the campaign", "admin", SOLO, "u-1"],
+    ["an editor with Team collaboration", "editor", TEAM, "u-2"],
+  ])("offers them to %s", async (_who, role, caps, creator) => {
+    await open(role, caps, creator);
+    await waitFor(() => expect(button("Approve").disabled).toBe(false));
+    expect(button("Decline").disabled).toBe(false);
+    expect(screen.queryByText(REASON)).toBeNull();
+  });
+
+  it.each([
+    ["refuses an admin who did not create the campaign", "u-2", true],
+    ["offers them to the admin who created it", "u-1", false],
+  ])("with the editorial pipeline off, %s", async (_what, creator, refused) => {
+    await open("admin", ["core-compliance"], creator);
+    await waitFor(() => expect([button("Approve").disabled, screen.queryByText(REASON) !== null]).toEqual([refused, refused]));
+    // The answer of the campaign read must not change it afterwards.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([button("Approve").disabled, button("Publish").disabled]).toEqual([refused, true]);
+  });
+
+  it("with the editorial pipeline off, says that the campaign did not load", async () => {
+    let failing = true;
+    await open("admin", ["core-compliance"], "u-1", "pass", () => (failing ? down() : json({ campaign: { created_by: "u-1" } })));
+    await waitFor(() => expect(screen.queryByText("The campaign of Acme did not load.")).not.toBeNull());
+    expect(button("Approve").disabled).toBe(true);
+
+    failing = false;
+    fireEvent.click(button("Try again"));
+    await waitFor(() => expect(button("Approve").disabled).toBe(false));
+  });
+
+  it("says that the campaign did not load, and Try again enables them", async () => {
+    let failing = true;
+    await open("admin", SOLO, "u-1", "pass", () => (failing ? down() : json({ campaign: { created_by: "u-1" } })));
+    await waitFor(() => expect(screen.queryByText("The campaign of Acme did not load.")).not.toBeNull());
+    expect(button("Approve").disabled).toBe(true);
+
+    failing = false;
+    fireEvent.click(button("Try again"));
+    await waitFor(() => expect(button("Approve").disabled).toBe(false));
   });
 });

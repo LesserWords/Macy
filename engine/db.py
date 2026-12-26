@@ -2505,7 +2505,7 @@ def list_document_addresses(
         cur.execute(
             """
             SELECT id, url, canonical_url, title, fetch_status, date_status, published_at,
-                   extracted_text, meta
+                   extracted_text, meta, source_id, content_hash, fetched_at
             FROM documents
             WHERE workspace_id = %(workspace_id)s
             ORDER BY fetched_at, id
@@ -2523,7 +2523,7 @@ def list_records_of_document(
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT rr.id, rr.run_id, rr.status, EXISTS (
+            SELECT rr.id, rr.run_id, rr.status, rr.payload, EXISTS (
                 SELECT 1 FROM opportunities o
                 WHERE o.workspace_id = rr.workspace_id AND o.record_id = rr.id
             ) AS has_idea
@@ -3777,6 +3777,7 @@ def upsert_draft_publication(  # noqa: PLR0913
     external_id: str | None = None,
     url: str | None = None,
     published_at: datetime | None = None,
+    scheduled_at: datetime | None = None,
     error: str | None = None,
     response: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -3798,18 +3799,21 @@ def upsert_draft_publication(  # noqa: PLR0913
             """
             INSERT INTO publications (
                 workspace_id, draft_id, destination, mode, status,
-                external_id, url, title, published_at, error, response
+                external_id, url, title, published_at, scheduled_at, error, response
             )
             VALUES (
                 %(workspace_id)s, %(draft_id)s, %(destination)s, %(mode)s, %(status)s,
-                %(external_id)s, %(url)s, %(title)s, %(published_at)s, %(error)s, %(response)s
+                %(external_id)s, %(url)s, %(title)s, %(published_at)s, %(scheduled_at)s,
+                %(error)s, %(response)s
             )
             ON CONFLICT (workspace_id, draft_id, destination) DO UPDATE
             -- A failed retry keeps what already succeeded and records only its error.
-            SET (mode, status, title, response) = (
+            SET (mode, status, title, scheduled_at, response) = (
                   SELECT CASE WHEN keep THEN publications.mode ELSE EXCLUDED.mode END,
                          CASE WHEN keep THEN publications.status ELSE EXCLUDED.status END,
                          CASE WHEN keep THEN publications.title ELSE EXCLUDED.title END,
+                         CASE WHEN keep THEN publications.scheduled_at
+                              ELSE EXCLUDED.scheduled_at END,
                          CASE WHEN keep THEN publications.response
                               ELSE COALESCE(EXCLUDED.response, publications.response) END
                   FROM (SELECT publications.status = 'published'
@@ -3834,6 +3838,7 @@ def upsert_draft_publication(  # noqa: PLR0913
                 "url": url,
                 "title": title,
                 "published_at": published_at,
+                "scheduled_at": scheduled_at,
                 "error": error,
                 "response": Jsonb(response) if response is not None else None,
             },
