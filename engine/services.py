@@ -10433,6 +10433,17 @@ def _execute_import_external_draft(
     }
 
 
+def _read_draft_text(*, file_path: Path | str | None, markdown_text: str | None) -> str:
+    from engine.production import writer
+
+    if file_path is not None:
+        return writer.extract_file_to_markdown(file_path)
+    if markdown_text is None:
+        msg = "Either file_path or markdown_text is required."
+        raise ValueError(msg)
+    return markdown_text
+
+
 def _load_draft_model(
     *,
     file_path: Path | str | None = None,
@@ -10441,13 +10452,7 @@ def _load_draft_model(
 ) -> ContentDraft:
     from engine.production import writer
 
-    if file_path is not None:
-        raw_md = writer.extract_file_to_markdown(file_path)
-    elif markdown_text is not None:
-        raw_md = markdown_text
-    else:
-        msg = "Either file_path or markdown_text is required."
-        raise ValueError(msg)
+    raw_md = _read_draft_text(file_path=file_path, markdown_text=markdown_text)
     return writer.parse_markdown_draft(raw_md, default_title=topic)
 
 
@@ -11098,17 +11103,10 @@ def render_draft_markdown(
     return f"---\n{yaml_header}\n---\n\n{draft_model.body_md.strip()}\n"
 
 
-def _extract_source_url_map(
-    *,
-    file_path: Path | str | None,
-    markdown_text: str | None,
-) -> dict[str, str]:
+def _extract_source_url_map(markdown_text: str) -> dict[str, str]:
     from engine.production import writer
 
-    raw_md = writer.extract_file_to_markdown(file_path) if file_path is not None else markdown_text
-    if not raw_md:
-        return {}
-    meta, _ = writer.split_front_matter(raw_md)
+    meta, _ = writer.split_front_matter(markdown_text)
     return writer.front_matter_source_urls(meta)
 
 
@@ -11187,8 +11185,9 @@ def adapt_draft_stateless(  # noqa: PLR0913
     from engine.quality import evaluate as evaluate_fn
 
     config.require_format_pack(format_slug)
-    source_draft = _load_draft_model(file_path=file_path, markdown_text=markdown_text)
-    source_urls = _extract_source_url_map(file_path=file_path, markdown_text=markdown_text)
+    raw_md = _read_draft_text(file_path=file_path, markdown_text=markdown_text)
+    source_draft = _load_draft_model(markdown_text=raw_md)
+    source_urls = _extract_source_url_map(raw_md)
     fixture_path = (
         config.resolve_brand_fixture_path(brand_fixture)
         if brand_fixture is not None
@@ -11298,14 +11297,11 @@ def _execute_adapt_draft_for_workspace(
         workspace_config=ws_cfg,
     )
 
-    source_draft = _load_draft_model(
-        file_path=params.get("file_path"),
-        markdown_text=params.get("markdown_text"),
+    raw_md = _read_draft_text(
+        file_path=params.get("file_path"), markdown_text=params.get("markdown_text")
     )
-    source_urls = _extract_source_url_map(
-        file_path=params.get("file_path"),
-        markdown_text=params.get("markdown_text"),
-    )
+    source_draft = _load_draft_model(markdown_text=raw_md)
+    source_urls = _extract_source_url_map(raw_md)
     # A bad source address is refused here, before any spend (#330).
     doc_specs = _adaptation_source_specs(source_urls, params.get("sources"))
     prepared = _prepare_external_documents(doc_specs)

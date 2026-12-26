@@ -99,7 +99,7 @@ export MACY_USER_AGENT="MacyContentEngine/1.0 (+https://example.org)"
 
 1. Open `/workspace/<slug>/admin` and locate the **Brand YAML Import / Export** panel.
 2. Export the current workspace fixture to back it up or edit offline, or upload a `.yaml` / `.yml` fixture to apply it to the workspace.
-   The text has at most 100,000 characters and 10 levels, without YAML anchors (`&`), aliases (`*`), tags (`!`) or numbers of 1,000 or more characters.
+   The text has at most 100,000 characters and 10 levels, without YAML anchors (`&`), aliases (`*`), tags (`!`), keys that occur twice or numbers of 1,000 or more characters.
 3. On workspace creation or seed/source seeding, Macy persists an immutable `industry_pack_snapshot` inside `workspaces.config`. Subsequent scoring, briefing, writing, and quality-evaluation jobs use the DB snapshot if overlay files are later absent or unmounted.
 
 ## Related Documentation

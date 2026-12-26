@@ -195,7 +195,7 @@ def image_briefs_enabled(campaign_config: CampaignConfig | Mapping[str, Any] | N
 class BrandProfile(BaseModel):
     """Brand voice, positioning and rules contract."""
 
-    schema_version: int = 1
+    schema_version: int = Field(default=1, ge=-(2**63), le=2**63 - 1)  # a bigint column
     brand_name: str | None = None
     target_persona: str | None = None
     canonical_domain: str | None = None

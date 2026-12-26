@@ -12,7 +12,6 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-import frontmatter
 import psycopg
 from frontmatter.default_handlers import YAMLHandler
 from pydantic import ValidationError
@@ -31,7 +30,7 @@ from engine.contracts import (
 )
 from engine.integrations.fakes import FakeLLM
 from engine.integrations.ports import LLMPort
-from engine.plain_yaml import PlainYAMLError, load_plain_yaml
+from engine.plain_yaml import UNSAVABLE_RE, PlainYAMLError, load_plain_yaml
 from engine.strategy.brief import (
     _coerce_mapping,
     _load_format_pack,
@@ -46,6 +45,7 @@ MAX_IMPORT_BYTES = 10 * 1024 * 1024
 MAX_FRONT_MATTER_FIELDS = {"title": 300, "slug": 300, "meta_description": 500}
 MAX_SOURCE_URLS = 200
 MAX_IMPORT_PDF_PAGES = 50
+_LONG_DRAFT = f"The draft is longer than {MAX_DRAFT_CHARS} characters."
 
 
 class InvalidDraftProvenanceError(ValueError):
@@ -586,7 +586,7 @@ def _default_meta_description(body_md: str, fallback: str) -> str:
     """Derive a concise meta description from the first non-heading paragraph."""
     for line in body_md.splitlines():
         stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
+        if stripped and not stripped.startswith(("#", "---")):
             return stripped[:155]
     return fallback[:155]
 
@@ -619,25 +619,29 @@ def extract_file_to_markdown(file_path: Path | str) -> str:
         if page_count > MAX_IMPORT_PDF_PAGES:
             msg = f"PDF exceeds maximum allowed 50 pages ({page_count} pages)."
             raise ValueError(msg)
+        # The layout step takes about 30 s for a text of this length.
+        if sum(len(page.get_text()) for page in doc) > MAX_DRAFT_CHARS:
+            raise ValueError(_LONG_DRAFT)
         return str(pymupdf4llm.to_markdown(doc))
-
-
-class _PlainYAMLHandler(YAMLHandler):
-    """YAML front matter with the rules of `load_plain_yaml`."""
-
-    def load(self, fm: str, **_kwargs: object) -> Any:
-        return load_plain_yaml(fm, name="Front matter")
 
 
 def split_front_matter(markdown_text: str) -> tuple[dict[str, Any], str]:
     """Split Markdown into its YAML front matter, if any, and its body."""
     if len(markdown_text) > MAX_DRAFT_CHARS:
-        msg = f"The draft is longer than {MAX_DRAFT_CHARS} characters."
+        raise ValueError(_LONG_DRAFT)
+    if UNSAVABLE_RE.search(markdown_text):
+        msg = "The draft has a character that Macy cannot save."
         raise ValueError(msg)
-    text = markdown_text.removeprefix("\ufeff").strip()  # Windows editors add this mark
-    if not YAMLHandler.FM_BOUNDARY.match(text):
+    # Windows editors add this mark and these line ends.
+    text = markdown_text.removeprefix("\ufeff").replace("\r\n", "\n").strip()
+    parts = YAMLHandler.FM_BOUNDARY.split(text, 2)
+    if parts[0] or len(parts) < 3:
         return {}, text
-    return frontmatter.parse(text, handler=_PlainYAMLHandler())
+    _, block, body = parts
+    if not block.strip():
+        return {}, body.strip()
+    meta = load_plain_yaml(block, name="Front matter")
+    return (meta, body.strip()) if isinstance(meta, dict) else ({}, text)
 
 
 def front_matter_source_urls(meta: dict[str, Any]) -> dict[str, str]:

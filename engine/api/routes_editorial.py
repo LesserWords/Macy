@@ -709,7 +709,7 @@ class DraftImportRequest(BaseModel):
     """External Markdown draft; `adapt` rewrites it for this workspace's brand first (ADR-034)."""
 
     workspace_id: uuid.UUID
-    body_md: str = Field(min_length=1, max_length=MAX_DRAFT_CHARS)
+    body_md: str = Field(min_length=1)  # the service checks the length, after the role
     brief_id: uuid.UUID | None = None
     format: Literal["blog-short", "blog", "blog-long"] = "blog"
     primary_keyword: str | None = Field(default=None, max_length=200)

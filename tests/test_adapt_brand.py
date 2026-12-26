@@ -217,9 +217,9 @@ def test_adapt_draft_stateless_offline_and_openrouter_resolution(
     assert "Core ERP" not in out["adapted_markdown"]
 
     # Non-mapping source_urls + missing source_urls fallback
-    assert services._extract_source_url_map(file_path=None, markdown_text=None) == {}
+    assert services._extract_source_url_map("") == {}
     bad_map_md = "---\ntitle: T\nslug: s\nmeta_description: m\nsource_urls: invalid\n---\n\nBody\n"
-    assert services._extract_source_url_map(file_path=None, markdown_text=bad_map_md) == {}
+    assert services._extract_source_url_map(bad_map_md) == {}
 
 
 def test_adapt_draft_for_workspace_unit_rebinds_claims_and_isolates_tenant(

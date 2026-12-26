@@ -115,12 +115,12 @@ def test_long_heading_gives_a_title_that_can_be_imported_again() -> None:
 def test_source_urls_are_text_and_limited() -> None:
     def _urls(entries: str) -> dict[str, str]:
         text = f"---\nsource_urls: {{{entries}}}" + BODY
-        return services._extract_source_url_map(file_path=None, markdown_text=text)
+        return services._extract_source_url_map(text)
 
     address = "https://example.com/a"
     assert _urls(f"d1: '{address}', d2: [a], 3: '{address}', d4: ''") == {"d1": address}
     not_a_map = "---\nsource_urls: text" + BODY
-    assert services._extract_source_url_map(file_path=None, markdown_text=not_a_map) == {}
+    assert services._extract_source_url_map(not_a_map) == {}
     many = [f"d{n}: '{address}'" for n in range(201)]
     assert len(_urls(", ".join(many[:200]))) == 200
     error = ""
