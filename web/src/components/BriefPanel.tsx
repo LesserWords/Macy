@@ -260,7 +260,7 @@ export function BriefPanel({ data, readOnlyReason, onPreview, onRun, onWritePrev
             aria-describedby={readOnlyReason ? reasonId : undefined}
           />
         </label>
-        {!trimmed && (
+        {!trimmed && !unknownFormat && (
           <p id={notesReasonId} className="text-meta text-on-surface-muted">
             {t("brief.needNotes")}
           </p>
