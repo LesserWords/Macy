@@ -6,6 +6,7 @@ import contextlib
 import json
 import random
 import string
+import time
 from pathlib import Path
 from typing import Any
 
@@ -311,20 +312,33 @@ OTHER_FORMAT = (
     "The draft starts with JSON or TOML lines. Write them as `name: value` lines between "
     "two `---` lines, or remove them."
 )
+NO_END = (
+    "The first line starts with `---`, but no complete block follows. "
+    "Add the closing `---` line, or remove the first line."
+)
+EMPTY_LINE = (
+    "The text between the first two `---` lines has an empty line. "
+    "Remove it, or add the closing `---` line."
+)
 NOTE = "title: a\nnote: private"
 
 
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        (f"---\n{NOTE}\n...\n\nText.", NOT_A_MAP),
-        (f"---\n{NOTE}\n\nText.", NOT_A_MAP),
-        (f"---\n{NOTE}\n  ---\n\nText.", NOT_A_MAP),
-        ("  ---\n  title: a\n  note: private\n  ---\n\nText.", NOT_A_MAP),
-        (f"--- # comment\n{NOTE}\n---\n\nText.", NOT_A_MAP),
-        ("---\n\nText after one rule.", NOT_A_MAP),
+        (f"---\n{NOTE}\n...\n\nText.", NO_END),
+        (f"---\n{NOTE}\n\nText.", NO_END),
+        (f"---\n{NOTE}\n  ---\n\nText.", NO_END),
+        ("  ---\n  title: a\n  note: private\n  ---\n\nText.", NO_END),
+        (f"--- # comment\n{NOTE}\n---\n\nText.", NO_END),
+        ("---\n\nText after one rule.", NO_END),
         ('{\n"title": "a"\n}\n\n# Heading\n\nText.', OTHER_FORMAT),
         ('\ufeff+++ \ntitle = "a"\n+++\n\nText.', OTHER_FORMAT),
+        ('++++\ntitle = "a"\n++++\n\nText.', OTHER_FORMAT),
+        ('{"title": "a", "note": "private"}\n\nText.', OTHER_FORMAT),
+        ('{ "title": "a" }\n\nText.', OTHER_FORMAT),
+        ("---\ntitle: a\n\n# Heading\n\nTip: buy early\n\n---\n\nMore", EMPTY_LINE),
+        ("---\ntitle: a\n \t\nnote: private\n---\n\nText.", EMPTY_LINE),
     ],
 )
 def test_metadata_without_a_complete_block_is_refused(text: str, message: str) -> None:
@@ -336,7 +350,9 @@ def test_metadata_without_a_complete_block_is_refused(text: str, message: str) -
     assert error == message
 
 
-@pytest.mark.parametrize("start", ["\n \n\ufeff", "\ufeff\ufeff", "\u200b", "\u2060 \ufeff\n"])
+@pytest.mark.parametrize(
+    "start", ["\n \n\ufeff", "\ufeff\ufeff", "\u200b", "\u2060 \ufeff\n", "\u00ad\u202a", "\x1b "]
+)
 @pytest.mark.parametrize("line_end", ["\n", "\r"])
 def test_hidden_start_and_old_line_ends_do_not_hide_the_metadata(start: str, line_end: str) -> None:
     text = start + f"---\n{NOTE}{BODY}".replace("\n", line_end)
@@ -354,8 +370,15 @@ def test_windows_line_ends_become_plain_line_ends(head: str) -> None:
     assert draft.body_md == "# Heading\n\nText."
 
 
-def test_rules_in_the_body_are_not_front_matter() -> None:
-    text = "# Heading\n\nFirst part.\n\n---\n\na: &a [b]\n\n---\n\nLast part."
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# Heading\n\nFirst part.\n\n---\n\na: &a [b]\n\n---\n\nLast part.",
+        "{name} has more.",
+        "+++ more",
+    ],
+)
+def test_rules_in_the_body_are_not_front_matter(text: str) -> None:
     assert writer.parse_markdown_draft(text).body_md == text
 
 
@@ -535,6 +558,44 @@ def test_exported_draft_is_imported_again_with_a_byte_order_mark() -> None:
     assert back.model_dump(exclude={"image_slots"}) == draft.model_dump(exclude={"image_slots"})
     adapted = services.adapt_draft_stateless(markdown_text=text, offline=True)
     assert "https://example.com/a" in adapted["adapted_markdown"]
+
+
+@pytest.mark.parametrize("value", ["a\n\nb", "a: b\n\n\n- c\n\n---\n\nd: 'e'", 'a\n\n# b "c"'])
+def test_export_with_empty_lines_in_its_values_is_imported_again(value: str) -> None:
+    draft = ContentDraft(
+        title=value,
+        slug="stock",
+        meta_description=value,
+        body_md="# Stock\n\nText.",
+        faq=[FAQItem(question=value, answer=f"{value}\n")],
+        claims=[DraftClaim(text=value, kind="analysis")],
+    )
+    back = writer.parse_markdown_draft(services.render_draft_markdown(draft))
+    assert back.model_dump(exclude={"image_slots"}) == draft.model_dump(exclude={"image_slots"})
+
+
+# Accents that are not in order: Unicode sorts them in a time that grows with the square.
+ACCENTS = "\u0301\u0323" * 99_000
+
+
+def test_stateless_check_of_many_accents_ends_in_time() -> None:
+    start = time.perf_counter()
+    services.check_draft_stateless(markdown_text=f"# Stock\n\nText a{ACCENTS}")
+    assert time.perf_counter() - start < 5
+
+
+def test_claim_check_of_many_accents_ends_in_time() -> None:
+    arguments = {
+        "workspace_id": str(DEMO_WS_ID),
+        "claims": ["Shops sold more glasses.", "The market grew."],
+        "passages": [f"Shops sold more glasses. a{ACCENTS}"],
+        "actor_email": "owner@example.com",
+    }
+    server = create_mcp_server(mock=True, transport="stdio")
+    start = time.perf_counter()
+    answer = _call_mcp_tool(server, "macy_verify_claims", arguments)
+    assert time.perf_counter() - start < 5
+    assert "supported" in json.dumps(answer)
 
 
 def test_cli_import_and_stateless_check_refuse_it(

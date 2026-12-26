@@ -96,19 +96,31 @@ The system SHALL accept a draft of at most 200,000 characters, with its front ma
 - **Tests:** `tests/test_draft_front_matter.py::test_long_source_address_is_refused_before_a_write`, `tests/test_mcp_research_gate1.py::test_ingest_names_the_position_of_an_address_that_is_too_long`
 
 #### Scenario: Another format
-- **WHEN** the first line of a draft is only `{` or `+++`
+- **WHEN** a draft starts with `{` and a quoted name, or its first line is only `{` or `+++`
 - **THEN** the import stops with an error that tells the user to write `name: value` lines between two `---` lines
 - **Slice:** S1
 - **Tests:** `tests/test_draft_front_matter.py::test_metadata_without_a_complete_block_is_refused`
 
 #### Scenario: Block that is not complete
 - **WHEN** the first line of a draft starts with `---` and no complete block follows: no closing rule, an indented closing rule, `...` as the end, a comment after the first rule, or only one horizontal rule
-- **THEN** the import stops with the error for text between rules
+- **THEN** the import stops, and the error tells the user to add the closing `---` line or to remove the first line
 - **Slice:** S1
 - **Tests:** `tests/test_draft_front_matter.py::test_metadata_without_a_complete_block_is_refused`
 
+#### Scenario: Empty line in the front matter
+- **WHEN** the text between the first two `---` lines has an empty line and then text that is not indented
+- **THEN** the import stops with an error, so that body text is not lost when the closing rule is missing; an export with empty lines in its values is imported
+- **Slice:** S1
+- **Tests:** `tests/test_draft_front_matter.py::test_metadata_without_a_complete_block_is_refused`, `tests/test_draft_front_matter.py::test_export_with_empty_lines_in_its_values_is_imported_again`
+
+#### Scenario: Many accents
+- **WHEN** a draft, or a passage of a claim check, has a very long run of separate accents
+- **THEN** the check ends in a few seconds
+- **Slice:** S1
+- **Tests:** `tests/test_draft_front_matter.py::test_stateless_check_of_many_accents_ends_in_time`, `tests/test_draft_front_matter.py::test_claim_check_of_many_accents_ends_in_time`
+
 #### Scenario: Characters before the front matter
-- **WHEN** white space, byte-order marks or zero-width characters come before the first `---` line, or the line ends are CR only
+- **WHEN** white space, byte-order marks, zero-width or control characters come before the first `---` line, or the line ends are CR only
 - **THEN** the front matter is read and does not reach the body
 - **Slice:** S1
 - **Tests:** `tests/test_draft_front_matter.py::test_hidden_start_and_old_line_ends_do_not_hide_the_metadata`
