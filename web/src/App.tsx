@@ -1,5 +1,5 @@
 import { ArrowLeft, Megaphone, Newspaper, PaintBucket, Palette, Plug, Rss, Users, Webhook } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AppShell, studioRole, type StudioTab } from "./components/AppShell";
 import type { SlotEdits } from "./components/ImageSlots";
@@ -404,8 +404,9 @@ export function App() {
   }, []);
 
   // Leaving for another tab or workspace drops an open that has not answered. Declared before the
-  // effect that opens a deep link, so that open counts as the newer one.
-  useEffect(() => {
+  // effect that opens a deep link, so that open counts as the newer one. A layout effect: a plain one
+  // can run after the first click on the new screen and would drop the draft it opened (#343).
+  useLayoutEffect(() => {
     opens.current += 1;
     setOpenError(null);
   }, [tab, wsId]);

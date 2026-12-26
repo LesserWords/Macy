@@ -53,6 +53,7 @@ Key architectural rules:
 | `infra/compose.pocket.yaml` | Single-app Pocket stack: `db` + `macy` (Studio on `:8000`, `POCKET_MODE=true`, `AUTO_MIGRATE=true`, `EMBEDDED_WORKER=true`, persistent `macy_data` `/data`, zero `.env`), plus optional `--profile mcp` and `--profile local-llm` (`ollama`) |
 | `infra/compose.override.yaml` | Local dev overlay: exposes `5432`, `8000`, and `127.0.0.1:8765` (for `--profile mcp`), sets `APP_ENV=development`, bind-mounts `engine/` |
 | `infra/compose.e2e.yaml` | CI/local offline E2E: sets `APP_ENV=test`, exposes test DB/MCP (`55432`/`8765`), adds `webhook-receiver` (`:9000`) and `fake-oidc` (`:8080`) |
+| `infra/compose.test-db.yaml` | Only for `scripts/test-db.sh`: turns off the disk syncs of the throwaway test database |
 | `infra/compose.prod.yaml` | Staging/prod overlay: adds `caddy` (`80`/`443`; `/mcp*` → `mcp:8765`, everything else → `studio:8000`) + `backup` (`pg_dump` → `/offsite`), requires `.env` secrets (`${VAR:?}`), zero raw host ports on DB/UI/MCP |
 
 ### Sign-In (`engine/api/routes_auth.py`, `engine/passwords.py`, `ADR-040`)
@@ -128,7 +129,18 @@ Run all CI quality gates locally before opening a PR:
 sh scripts/check.sh
 ```
 
-The script exits `2` before its first step when `GIT_DIR` or `GIT_WORK_TREE` is set. Unset the variable and run it again.
+The script exits `2` before its first check in these cases:
+
+- **`GIT_DIR` or `GIT_WORK_TREE` is set:** unset the variable and run it again.
+- **`web/dist` is missing or older than the web sources:** run `npm --prefix web ci && npm --prefix web run build` (`scripts/check_web_build.sh`).
+
+When the full run failed only in named tests, fix them and run the short way back:
+
+```sh
+sh scripts/check.sh --after-tests tests/test_x.py::test_y
+```
+
+It runs every step, but pytest runs only the named tests. The rules are in the [runbook](milestone-delivery-runbook.md#62-verification-and-troubleshooting-ci-failures).
 
 `scripts/check.sh` enforces:
 1. **Lint & Format:** `uv run ruff check .` and `uv run ruff format --check .` (includes McCabe `C901 ≤ 10`, Pylint complexity/branch/arg limits, Bandit `S` rules).
@@ -138,7 +150,7 @@ The script exits `2` before its first step when `GIT_DIR` or `GIT_WORK_TREE` is 
 5. **Architecture Boundaries:** `uv run lint-imports` (no cycles in `engine`; `engine.cli` cannot import `engine.db`).
 6. **Duplication:** `npx --yes jscpd@4.0.5 .`.
 7. **Migration Safety:** `npx --yes squawk-cli --no-error-on-unmatched-pattern db/migrations/*.sql`.
-8. **Unit, Contract & Offline E2E Tests:** `uv run pytest` against `TEST_DATABASE_URL` (`H2-01`; default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
+8. **Unit, Contract & Offline E2E Tests:** `uv run pytest -n auto --dist worksteal` against `TEST_DATABASE_URL` (`H2-01`; default `addopts` excludes `-m 'eval'` and `-m 'live_e2e'`, requires `≥ 90%` branch coverage on `engine`).
 9. **Diff Coverage:** `uv run diff-cover coverage.xml --fail-under=100` against `origin/dev` / `origin/main`.
 10. **Hotspots & OpenSpec:** `scripts/hotspots.py` and `npx --yes @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive`. Set `OPENSPEC_TELEMETRY=0` when you run `openspec` by hand.
 
@@ -209,14 +221,15 @@ When the PR touches auth, invites, tokens, OAuth, sessions, roles, or capabiliti
 
 - **Fast offline suite (requires a migrated `macy_test` database, `H2-01`):**
   ```sh
-  out="$(sh scripts/test-db.sh --port 45432)" && eval "$out" && uv run pytest
+  out="$(sh scripts/test-db.sh --port 45432)" && eval "$out" && uv run pytest -n auto --dist worksteal
   sh scripts/test-db.sh --port 45432 down
   ```
   1. Pick a free port from `1` to `65535`. The script refuses `5432`, the port of the dev database (`macy-db-1`).
   2. The script starts the Compose project `macy-test-<port>`, creates `macy_test`, and runs the migrations.
   3. It prints `export TEST_DATABASE_URL=...` with `127.0.0.1`. On some Windows hosts each `localhost` connection waits about 60 s.
   4. The first line stops if the script fails, so `pytest` never runs against an old URL.
-  5. Run `down` to remove the project and its volume. Your dev stack stays as it is.
+  5. With `-n`, each worker gets a fresh copy of `macy_test` (`macy_gw0_test`, …). Set `PYTEST_XDIST_AUTO_NUM_WORKERS` to use fewer workers. Start one run at a time for each server, with no other client on `macy_test`.
+  6. Run `down` to remove the project and its volume. Your dev stack stays as it is.
   <details>
   <summary>How the test database guard works</summary>
 
