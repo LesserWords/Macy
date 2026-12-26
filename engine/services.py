@@ -8672,6 +8672,17 @@ def _resolve_mcp_llm(  # noqa: PLR0913
             pipeline._mark_integration_missing(conn, workspace_id, run_id, run_row, exc)
         msg = f"Missing required integration '{exc.port}' for workspace {workspace_id}"
         raise ValueError(msg) from exc
+    except IntegrationMisconfigured as exc:
+        if run_row is not None:
+            pipeline._finish_run(
+                conn,
+                workspace_id,
+                run_id,
+                run_row["campaign_id"],
+                status="failed",
+                error={"message": str(exc)},
+            )
+        raise
     is_fake = offline is True or resolved_llm.__class__.__name__.startswith("Fake")
     return resolved_llm, bool(is_fake and offline is not False)
 
@@ -8931,6 +8942,16 @@ def _execute_run_mcp_research(
         pipeline._mark_integration_missing(conn, workspace_id, target_run_id, run_row, exc)
         msg = f"Missing required integration '{exc.port}' for workspace {workspace_id}"
         raise ValueError(msg) from exc
+    except IntegrationMisconfigured as exc:
+        pipeline._finish_run(
+            conn,
+            workspace_id,
+            target_run_id,
+            run_row["campaign_id"],
+            status="failed",
+            error={"message": str(exc)},
+        )
+        raise
 
     research.collect(
         conn,
@@ -10220,6 +10241,7 @@ def _execute_import_external_draft(
     conn: psycopg.Connection[Any],
     params: dict[str, Any],
 ) -> dict[str, Any]:
+    from engine import llm as llm_mod
     from engine.production import writer
 
     workspace_id: uuid.UUID = params["workspace_id"]
@@ -10246,6 +10268,7 @@ def _execute_import_external_draft(
         _execute_preflight_mcp_spend(
             conn, workspace_id=workspace_id, run_id=resolved_run_id, estimated_cost=Decimal("0")
         )
+        llm_mod._resolve_llm_adapter(conn, workspace_id, None)  # refuses an app it cannot use
 
     if resolved_brief_id is None:
         resolved_brief_id, resolved_run_id, stored = _ensure_external_brief(

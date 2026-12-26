@@ -13,7 +13,7 @@ from typing import Any
 from engine import safe_http, sitemap
 from engine.audit import audit_url
 from engine.audit.ai_checks import fetch_robots_and_llms, is_url_allowed_by_robots
-from engine.audit.links import check_external_links
+from engine.audit.links import canonicalize_href, check_external_links
 from engine.audit.scoring import score_to_grade
 from engine.contracts import CrawlConfig, PageAuditReport, SiteAuditReport
 from engine.crawl.multipage import analyze_multipage_issues
@@ -97,10 +97,19 @@ def _fetch_page_with_redirects(
             chain = {"url": url, "hops": hops} if len(hops) >= 2 else None
             return current, resp, ttfb_ms, chain
         next_url = normalize_crawl_url(
-            urllib.parse.urljoin(current, loc), canonical_host=canonical_host
+            canonicalize_href(current, loc) or "", canonical_host=canonical_host
         )
         if not next_url or next_url in hops:
-            return current, resp, ttfb_ms, {"url": url, "hops": [*hops, loc], "loop": True}
+            return (
+                current,
+                resp,
+                ttfb_ms,
+                {
+                    "url": url,
+                    "hops": [*hops, safe_http.without_credentials(loc)],
+                    "loop": True,
+                },
+            )
         hops.append(next_url)
         current = next_url
     return current, resp, ttfb_ms, {"url": url, "hops": hops}

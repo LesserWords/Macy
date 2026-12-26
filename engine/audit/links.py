@@ -19,12 +19,14 @@ def _normalize_host(netloc: str) -> str:
 
 
 def canonicalize_href(base_url: str, href: str) -> str | None:
-    """Resolve relative links and strip fragments; return None for non-HTTP(S) links."""
+    """Resolve relative links and strip fragments; None for malformed or non-HTTP(S) links."""
     raw = href.strip()
     if not raw or raw.startswith("#"):
         return None
-    joined = urllib.parse.urljoin(base_url, raw)
-    parsed = urllib.parse.urlparse(joined)
+    try:
+        parsed = urllib.parse.urlparse(urllib.parse.urljoin(base_url, raw))
+    except ValueError:  # one malformed link does not end an audit or a crawl
+        return None
     if parsed.scheme.lower() in IGNORED_SCHEMES or parsed.scheme.lower() not in {"http", "https"}:
         return None
     if not parsed.netloc:

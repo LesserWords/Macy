@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import Future
 from dataclasses import dataclass
-from typing import Any
+from typing import IO, Any
 
 DEFAULT_TIMEOUT_SECONDS: float = 10.0
 DEFAULT_MAX_BYTES: int = 1_048_576  # 1 MB
@@ -381,6 +381,17 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         self.max_redirects = max_redirects
         self._redirect_count = 0
 
+    def http_error_302(
+        self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str, headers: Any
+    ) -> Any:
+        """urllib parses the new address before `redirect_request` sees it."""
+        try:
+            return super().http_error_302(req, fp, code, msg, headers)
+        except ValueError:
+            raise UnsafeURLError("URL has a malformed host") from None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
     def redirect_request(  # noqa: PLR0913
         self,
         req: urllib.request.Request,
@@ -394,9 +405,11 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         if self._redirect_count > self.max_redirects:
             raise UnsafeURLError(f"Too many redirects: exceeded {self.max_redirects}")
 
-        full_new_url = urllib.parse.urljoin(req.full_url, newurl)
-        new_parsed = urllib.parse.urlsplit(full_new_url)
-        new_host = (new_parsed.hostname or "").lower()
+        try:
+            full_new_url = urllib.parse.urljoin(req.full_url, newurl)
+        except ValueError:
+            raise UnsafeURLError("URL has a malformed host") from None
+        new_host = (split_url(full_new_url).hostname or "").lower()
 
         if new_host != self.initial_host:
             raise CrossHostRedirectError(
