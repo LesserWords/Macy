@@ -270,7 +270,7 @@ def _print_rotation(result: KeyRotation, *, all_workspaces: bool) -> int:
         return 1
     if opened and not result.earlier:
         return 1
-    if all_workspaces:
+    if opened and all_workspaces:
         print(
             "All stored values now open with the first key of the list. "
             "Remove only the keys after it."
