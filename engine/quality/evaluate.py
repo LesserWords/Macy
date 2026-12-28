@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ from engine.quality.review import (
     merge_into_quality_report,
     review_draft,
 )
+
+logger = logging.getLogger(__name__)
 
 EvaluatorFn = Callable[..., QualityReport]
 RouteTarget = Literal["pass", "write", "brief", "research"]
@@ -689,6 +692,31 @@ def evaluate_persisted_draft(
         msg = f"Draft {spec.draft_id} is in status '{ctx['status']}', expected 'draft'"
         raise ValueError(msg)
 
+    try:
+        return _evaluate_claimed_draft(conn, spec, ctx)
+    except BaseException:
+        # The move to `evaluating` is already committed: undo it, or the draft stays stuck.
+        try:
+            db.transition_draft_status(
+                conn,
+                workspace_id=spec.workspace_id,
+                draft_id=spec.draft_id,
+                expected_statuses=("evaluating",),
+                new_status="draft",
+            )
+        except psycopg.Error:
+            # Keep the first error: it says why the evaluation failed.
+            logger.warning(
+                "Draft %s stays in 'evaluating': the move back failed", spec.draft_id, exc_info=True
+            )
+        raise
+
+
+def _evaluate_claimed_draft(
+    conn: psycopg.Connection[Any],
+    spec: EvalExecutionSpec,
+    ctx: dict[str, Any],
+) -> dict[str, Any]:
     draft_model = ContentDraft.model_validate(ctx["draft_payload"])
     brief_model = EditorialBrief.model_validate(ctx["brief_payload"])
     brand_model = BrandProfile.model_validate(ctx["brand_payload"])
