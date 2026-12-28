@@ -195,7 +195,7 @@ The import screen always says which source checks ran.
 |---|---|---|
 | Idea | `scored`, `approved`, `rejected`, `expired` (`db/schema.sql:348`) | **Collides.** See below. |
 | Brief | None, only a version number (`db/schema.sql:107`) | **Collides.** A brief is live as soon as it exists. |
-| Draft | `draft`, `evaluating`, `pass`, `revision`, `reject`, `approved`, `declined`, `published` (`db/schema.sql:221`) | **Partly fits.** The import evaluates at once, so no unchecked draft stays. `prompt_version` is `external-import:v1`. The build shows the origin in Studio. |
+| Draft | `draft`, `evaluating`, `pass`, `revision`, `reject`, `approved`, `declined`, `published` (`db/schema.sql:221`) | **Partly fits.** The import evaluates at once, so no unchecked draft stays, unless the evaluation fails. `prompt_version` is `external-import:v1`. The build shows the origin in Studio. |
 | Source | On or off | Fits: import as off, then verify. |
 | Published post | `pending`, `published`, `failed` (`db/schema.sql:375`) | Needs no such state. The list is a record of facts. |
 
