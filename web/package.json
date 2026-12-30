@@ -11,7 +11,7 @@
     "tokens": "npx -y -p @google/design.md@0.4.0 designmd lint DESIGN.md && npx -y -p @google/design.md@0.4.0 designmd export --format css-tailwind DESIGN.md > src/design-tokens.css"
   },
   "dependencies": {
-    "@fontsource-variable/public-sans": "^5.3.1",
+    "@fontsource-variable/public-sans": "^6.0.1",
     "@fontsource-variable/source-serif-4": "^5.3.2",
     "i18next": "^27.2.16",
     "lucide-react": "^1.94.0",
